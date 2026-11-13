@@ -205,7 +205,14 @@ export function OrdersTable({
                   {row.itemsCount === undefined ? (
                     <Missing />
                   ) : (
-                    t("orders.itemsCount", { count: row.itemsCount })
+                    t(
+                      row.itemsCount === 1
+                        ? "orders.itemsCountOne"
+                        : "orders.itemsCount",
+                      {
+                        count: row.itemsCount,
+                      },
+                    )
                   )}
                 </TD>
                 <TD>

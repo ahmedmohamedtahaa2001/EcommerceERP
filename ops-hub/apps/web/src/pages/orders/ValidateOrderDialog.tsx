@@ -57,18 +57,23 @@ export function ValidateOrderDialog({
       onClose={onClose}
       title={t("orders.detail.validate.title")}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("action.cancel")}
-          </Button>
-          <Button
-            loading={validating}
-            disabled={!canConfirm}
-            onClick={() => onValidate(locationId)}
-          >
-            {t("action.validate")}
-          </Button>
-        </>
+        result !== null ? (
+          // Once the order has been checked, the only thing left to do is close.
+          <Button onClick={onClose}>{t("action.close")}</Button>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {t("action.cancel")}
+            </Button>
+            <Button
+              loading={validating}
+              disabled={!canConfirm}
+              onClick={() => onValidate(locationId)}
+            >
+              {t("action.validate")}
+            </Button>
+          </>
+        )
       }
     >
       <div className="flex flex-col gap-3">

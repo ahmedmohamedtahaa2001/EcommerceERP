@@ -17,7 +17,10 @@ const CUSTOMER_STATUS: Record<string, [ar: string, en: string]> = {
   label_created: ["جاهز للتسليم لشركة الشحن", "Ready for the courier"],
   carrier_accepted: ["طلبك في الطريق إليك", "On the way"],
   shipped: ["طلبك في الطريق إليك", "On the way"],
+  out_for_delivery: ["طلبك خرج للتسليم اليوم", "Out for delivery"],
   delivered: ["تم التسليم", "Delivered"],
+  closed: ["تم التسليم", "Delivered"],
+  returned_to_sender: ["تم إرجاع الطلب", "Returned"],
   cancelled: ["تم إلغاء الطلب", "Cancelled"],
   returned: ["تم إرجاع الطلب", "Returned"],
 };

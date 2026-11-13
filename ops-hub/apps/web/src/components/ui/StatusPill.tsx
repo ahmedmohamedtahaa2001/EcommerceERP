@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { useT } from "../../lib/i18n";
 
-/** The 12-state order state machine (UI_PLAN §4). */
+/** Every order status the server can return (packages/domain order-state-machine). */
 export const ORDER_STATUSES = [
   "pending",
   "validated",
@@ -13,9 +13,12 @@ export const ORDER_STATUSES = [
   "label_created",
   "carrier_accepted",
   "shipped",
+  "out_for_delivery",
   "delivered",
+  "closed",
   "cancelled",
   "returned",
+  "returned_to_sender",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -68,10 +71,20 @@ const ORDER_VISUALS: Record<
     icon: "truck",
     labelKey: "orderStatus.shipped",
   },
+  out_for_delivery: {
+    tone: "bg-info-light text-info",
+    icon: "truck",
+    labelKey: "orderStatus.out_for_delivery",
+  },
   delivered: {
     tone: "bg-success-light text-success",
     icon: "check",
     labelKey: "orderStatus.delivered",
+  },
+  closed: {
+    tone: "bg-ink-100 text-ink-700",
+    icon: "check",
+    labelKey: "orderStatus.closed",
   },
   cancelled: {
     tone: "bg-alert-light text-alert",
@@ -82,6 +95,11 @@ const ORDER_VISUALS: Record<
     tone: "bg-alert-light text-alert",
     icon: "return",
     labelKey: "orderStatus.returned",
+  },
+  returned_to_sender: {
+    tone: "bg-alert-light text-alert",
+    icon: "return",
+    labelKey: "orderStatus.returned_to_sender",
   },
 };
 

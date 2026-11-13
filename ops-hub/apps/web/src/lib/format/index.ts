@@ -77,9 +77,8 @@ export function formatRelative(iso: string, locale?: Locale): string {
     { numeric: "auto" },
   );
   let delta = (new Date(iso).getTime() - Date.now()) / 1000;
-  const absDelta = Math.abs(delta);
   for (const [unit, span] of RELATIVE_UNITS) {
-    if (absDelta < span) {
+    if (Math.abs(delta) < span) {
       return formatter.format(Math.round(delta), unit);
     }
     delta /= span;

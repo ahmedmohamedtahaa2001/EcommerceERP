@@ -453,7 +453,7 @@ function LinesSection({
                             touched && lineErrors?.unitPrice
                               ? t(
                                   lineErrors.unitPrice === "required"
-                                    ? "variantForm.price"
+                                    ? "newOrder.priceRequired"
                                     : "variantForm.priceInvalid",
                                 )
                               : null

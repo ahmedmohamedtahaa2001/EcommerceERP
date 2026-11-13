@@ -92,6 +92,9 @@ export const ar: Record<string, string> = {
   "orderStatus.shipped": "تم الشحن",
   "orderStatus.delivered": "تم التسليم",
   "orderStatus.cancelled": "ملغي",
+  "orderStatus.out_for_delivery": "خرج للتسليم",
+  "orderStatus.returned_to_sender": "مرتجع للمرسل",
+  "orderStatus.closed": "مغلق",
   "orderStatus.returned": "مرتجع",
   "orderStatus.unknown": "حالة غير معروفة",
 

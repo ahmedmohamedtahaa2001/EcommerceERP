@@ -87,6 +87,8 @@ export function OrderDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["exceptions"] });
       const orderNumber = orderQuery.data?.order.orderNumber ?? id;
       if (result.status === "validated") {
+        // Success needs no further reading; on hold keeps the dialog open to show why.
+        setValidateOpen(false);
         toast.showToast(
           "success",
           t("orders.toast.validated", { orderNumber }),

@@ -91,6 +91,9 @@ export const en: Record<string, string> = {
   "orderStatus.shipped": "Shipped",
   "orderStatus.delivered": "Delivered",
   "orderStatus.cancelled": "Cancelled",
+  "orderStatus.out_for_delivery": "Out for delivery",
+  "orderStatus.returned_to_sender": "Returned to sender",
+  "orderStatus.closed": "Closed",
   "orderStatus.returned": "Returned",
   "orderStatus.unknown": "Unknown status",
 
