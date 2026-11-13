@@ -367,6 +367,44 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/integrations/bosta",
+    summary:
+      "Read the Bosta link: whether a key is saved, sync status, and the webhook path and secret",
+    tag: "Settings",
+    scope: "settings:read",
+  },
+  {
+    method: "put",
+    path: "/v1/integrations/bosta",
+    summary:
+      "Link or update the Bosta account (the key is checked with Bosta first)",
+    tag: "Settings",
+    scope: "settings:write",
+  },
+  {
+    method: "delete",
+    path: "/v1/integrations/bosta",
+    summary: "Unlink the Bosta account",
+    tag: "Settings",
+    scope: "settings:write",
+  },
+  {
+    method: "post",
+    path: "/v1/integrations/bosta/sync",
+    summary:
+      "Fetch recent Bosta deliveries now, link them to orders and apply status changes",
+    tag: "Shipments",
+    scope: "orders:write",
+  },
+  {
+    method: "post",
+    path: "/v1/orders/:id/bosta-tracking",
+    summary: "Attach a Bosta tracking number to an order and fetch its status",
+    tag: "Shipments",
+    scope: "orders:write",
+  },
+  {
+    method: "get",
     path: "/v1/integrations/shopify",
     summary:
       "Read the linked Shopify store (the secret is never returned) and the webhook path",
@@ -795,6 +833,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/webhooks/carriers/:carrier/:tenantId",
     summary:
       "Carrier status webhook for one business, signed with the carrier's secret",
+    tag: "Webhooks",
+    public: true,
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/bosta/:tenantId",
+    summary:
+      "Bosta status-change webhook for one business, authorized with the business's webhook secret",
     tag: "Webhooks",
     public: true,
   },

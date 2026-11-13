@@ -77,6 +77,7 @@ import { BulkService } from "./bulk/service";
 import { UserAdminService } from "./users/service";
 import { CompanyService } from "./company/service";
 import { ShopifyService } from "./integrations/shopify/service";
+import { BostaService } from "./integrations/bosta/service";
 import { OrderLifecycleService } from "./orders/lifecycle-service";
 import { PgProcessedEventStore } from "./events/pg-processed-event-store";
 import { BOSTA_STATUS_MAP } from "./shipments/normalize";
@@ -281,7 +282,13 @@ export function buildFullApp(
   });
   const connectors = new ConnectorHealthService({ pool, clock: systemClock });
 
-  return buildApp({
+  const bosta = new BostaService(
+    pool,
+    new PgShipmentStore(pool),
+    new OrderLifecycleService({ store: orderStore, stock: reservations }),
+  );
+
+  const app = buildApp({
     ...options,
     auth,
     apiKeys,
@@ -295,6 +302,7 @@ export function buildFullApp(
     userAdmin: new UserAdminService(pool, argon2Hasher, systemClock),
     company: new CompanyService(pool),
     shopify: new ShopifyService(pool, orders),
+    bosta,
     orderLifecycle: new OrderLifecycleService({
       store: orderStore,
       stock: reservations,
@@ -339,4 +347,50 @@ export function buildFullApp(
     notifications,
     connectors,
   });
+
+  startBostaSync(app, bosta);
+  return app;
+}
+
+/**
+ * Brings every linked business's Bosta deliveries up to date on a timer
+ * (BOSTA_SYNC_MINUTES, default 10; 0 turns it off). Webhooks give the fast
+ * path; this catches anything a webhook missed. Not started under tests.
+ */
+function startBostaSync(
+  app: ReturnType<typeof buildApp>,
+  bosta: BostaService,
+): void {
+  const minutes = Number(process.env.BOSTA_SYNC_MINUTES ?? 10);
+  if (
+    process.env.NODE_ENV === "test" ||
+    !Number.isFinite(minutes) ||
+    minutes <= 0
+  )
+    return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      for (const tenantId of await bosta.connectedTenants()) {
+        try {
+          const summary = await bosta.sync(tenantId);
+          app.log.info({ tenantId, ...summary }, "bosta sync finished");
+        } catch (error) {
+          app.log.warn({ tenantId, err: error }, "bosta sync failed");
+        }
+      }
+    } catch (error) {
+      app.log.warn({ err: error }, "bosta sync could not list businesses");
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), minutes * 60_000);
+  timer.unref();
+  app.addHook("onReady", async () => {
+    setTimeout(() => void tick(), 5_000).unref();
+  });
+  app.addHook("onClose", async () => clearInterval(timer));
 }

@@ -47,6 +47,8 @@ import { registerUserRoutes } from "./users/routes";
 import { registerCompanyRoutes } from "./company/routes";
 import type { CompanyService } from "./company/service";
 import { registerShopifyRoutes } from "./integrations/shopify/routes";
+import { registerBostaRoutes } from "./integrations/bosta/routes";
+import type { BostaService } from "./integrations/bosta/service";
 import type { ShopifyService } from "./integrations/shopify/service";
 import type { OrderLifecycleService } from "./orders/lifecycle-service";
 import type { UserAdminService } from "./users/service";
@@ -136,6 +138,7 @@ export interface BuildAppOptions {
   userAdmin?: UserAdminService;
   company?: CompanyService;
   shopify?: ShopifyService;
+  bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
   carrierEvents?: ProcessedEvents;
   carrierStatusMappings?: Record<string, StatusMapping>;
@@ -424,6 +427,16 @@ ${Object.entries(buildOpenApiDocument().paths)
       }
       registerShopifyRoutes(app, {
         service: options.shopify,
+        requestAuth,
+        audit: options.audit,
+      });
+    }
+    if (options.bosta) {
+      if (!options.audit) {
+        throw new Error("Bosta changes must be audited.");
+      }
+      registerBostaRoutes(app, {
+        service: options.bosta,
         requestAuth,
         audit: options.audit,
       });

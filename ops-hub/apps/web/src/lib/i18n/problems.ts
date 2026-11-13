@@ -192,6 +192,36 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "طلب Shopify غير موجود.",
     "Shopify order not found.",
   ],
+  [
+    "bosta-unauthorized",
+    "رفضت Bosta مفتاح الـ API. تأكد من نسخه كاملًا من لوحة Bosta.",
+    "Bosta rejected the API key. Check it was copied in full from Bosta's dashboard.",
+  ],
+  [
+    "bosta-not-found",
+    "لا توجد شحنة في Bosta بهذا الرقم.",
+    "Bosta has no delivery with that tracking number.",
+  ],
+  [
+    "bosta-unavailable",
+    "تعذر الوصول إلى Bosta الآن. حاول مرة أخرى بعد قليل.",
+    "Bosta can't be reached right now. Try again shortly.",
+  ],
+  [
+    "bosta-not-connected",
+    "لا يوجد حساب Bosta مربوط.",
+    "No Bosta account is connected.",
+  ],
+  [
+    "bosta-tracking-linked-elsewhere",
+    "رقم التتبع هذا مربوط بطلب آخر.",
+    "That tracking number is already attached to another order.",
+  ],
+  [
+    "bosta-invalid-tracking",
+    "رقم تتبع Bosta أرقام فقط، مثل 5141234567.",
+    "A Bosta tracking number is digits only, e.g. 5141234567.",
+  ],
   ["variant-not-found", "المنتج غير موجود.", "Product variant not found."],
 ];
 

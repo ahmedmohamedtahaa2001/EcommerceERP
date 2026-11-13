@@ -21,6 +21,7 @@ import { dict as analyticsDict } from "../../pages/analytics/i18n";
 import { dict as customersDict } from "../../pages/customers/i18n";
 import { dict as problemsDict } from "./problems";
 import { dict as integrationsDict } from "../../pages/integrations/i18n";
+import { dict as bostaDict } from "../../pages/integrations/bosta-i18n";
 
 const DOMAIN_DICTS = [
   dashboardDict,
@@ -38,6 +39,7 @@ const DOMAIN_DICTS = [
   customersDict,
   problemsDict,
   integrationsDict,
+  bostaDict,
 ] as const;
 
 /**

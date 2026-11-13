@@ -1,0 +1,475 @@
+import { randomUUID } from "node:crypto";
+
+import { systemClock } from "@ops-hub/shared";
+import Redis from "ioredis";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PgVariantStore } from "../src/catalog/pg-store";
+import {
+  BostaApiError,
+  BostaClient,
+  type BostaDelivery,
+} from "../src/integrations/bosta/client";
+import {
+  BostaInvalidTrackingError,
+  BostaService,
+  BostaSettingsError,
+  BostaTrackingTakenError,
+} from "../src/integrations/bosta/service";
+import {
+  BOSTA_STATES,
+  orderTargetFor,
+  pathTo,
+} from "../src/integrations/bosta/status";
+import { PgExceptionStore } from "../src/orders/pg-exception-store";
+import { PgOrderStore } from "../src/orders/pg-store";
+import { OrderLifecycleService } from "../src/orders/lifecycle-service";
+import { OrderService } from "../src/orders/service";
+import { OrderValidationService } from "../src/orders/validation-service";
+import { PgShipmentStore } from "../src/shipments/pg-store";
+import {
+  PgReservationBalanceReader,
+  PgReservationStore,
+} from "../src/stock/pg-reservation-store";
+import { PgStockStore } from "../src/stock/pg-store";
+import { RedisLock } from "../src/stock/redis-lock";
+import { ReservationService } from "../src/stock/reservation-service";
+import { StockService } from "../src/stock/service";
+
+describe("Bosta status mapping", () => {
+  it("maps Bosta's real state codes", () => {
+    expect(BOSTA_STATES[10]).toBe("label_created");
+    expect(BOSTA_STATES[21]).toBe("carrier_accepted");
+    expect(BOSTA_STATES[41]).toBe("out_for_delivery");
+    expect(BOSTA_STATES[45]).toBe("delivered");
+    expect(BOSTA_STATES[46]).toBe("returned_to_sender");
+    expect(BOSTA_STATES[104]).toBeUndefined();
+    expect(orderTargetFor("in_transit")).toBe("shipped");
+    expect(orderTargetFor("delivery_exception")).toBeNull();
+  });
+
+  it("walks an order through its normal steps, never skipping validation", () => {
+    expect(pathTo("validated", "shipped")).toEqual([
+      "confirmed",
+      "allocated",
+      "label_created",
+      "shipped",
+    ]);
+    expect(pathTo("shipped", "delivered")).toEqual([
+      "out_for_delivery",
+      "delivered",
+    ]);
+    expect(pathTo("delivered", "delivered")).toEqual([]);
+    expect(pathTo("pending", "shipped")).toEqual([]);
+    expect(pathTo("cancelled", "delivered")).toEqual([]);
+    expect(pathTo("delivered", "shipped")).toEqual([]);
+  });
+});
+
+describe("Bosta client", () => {
+  function fakeFetch(status: number, body: unknown) {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const impl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    return { impl, calls };
+  }
+
+  it("sends the key as-is and reads Bosta's delivery shape", async () => {
+    const { impl, calls } = fakeFetch(200, {
+      success: true,
+      data: {
+        _id: "abc",
+        trackingNumber: 5141234567,
+        state: { code: 45, value: "Delivered" },
+        businessReference: "store:#1001",
+        updatedAt: "2026-11-13T10:00:00Z",
+        timeline: [
+          { code: 10, value: "new", date: "2026-11-12T10:00:00Z", done: true },
+        ],
+      },
+    });
+    const delivery = await new BostaClient(
+      "KEY",
+      "https://bosta.test",
+      impl,
+    ).getDelivery("5141234567");
+    expect(calls[0]!.url).toBe(
+      "https://bosta.test/api/v2/deliveries/business/5141234567",
+    );
+    expect(
+      (calls[0]!.init.headers as Record<string, string>).Authorization,
+    ).toBe("KEY");
+    expect(delivery).toMatchObject({
+      trackingNumber: "5141234567",
+      stateCode: 45,
+      businessReference: "store:#1001",
+    });
+  });
+
+  it("explains a rejected key and an unknown tracking number", async () => {
+    const unauthorized = fakeFetch(401, {
+      success: false,
+      message: "Invalid authorization token or API key.",
+    });
+    await expect(
+      new BostaClient(
+        "bad",
+        "https://bosta.test",
+        unauthorized.impl,
+      ).getDelivery("1"),
+    ).rejects.toMatchObject({ code: "bosta-unauthorized" });
+    const missing = fakeFetch(400, {
+      success: false,
+      message: "Delivery not found.",
+      errorCode: 1066,
+    });
+    await expect(
+      new BostaClient("k", "https://bosta.test", missing.impl).getDelivery("1"),
+    ).rejects.toBeInstanceOf(BostaApiError);
+  });
+});
+
+const databaseUrl =
+  process.env.DATABASE_URL ??
+  "postgres://ops_hub:ops_hub@localhost:5432/ops_hub";
+const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
+const runDbTests = process.env.RUN_DB_TESTS === "1";
+const tenantId = "00000000-0000-4000-8000-00000000c601";
+const otherTenantId = "00000000-0000-4000-8000-00000000c602";
+
+describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const client = new Client({ connectionString: databaseUrl });
+  let redis: Redis;
+  let service: BostaService;
+  let orders: OrderService;
+  let validation: OrderValidationService;
+  let locationId: string;
+  let variantId: string;
+  const sku = "BOSTA-TEST-SKU";
+
+  /** Bosta, as the test controls it. */
+  const bosta = new Map<string, BostaDelivery>();
+  const fakeClient = {
+    async getDelivery(tn: string) {
+      const d = bosta.get(tn);
+      if (!d)
+        throw new BostaApiError(
+          "bosta-not-found",
+          "Bosta has no delivery with that tracking number.",
+        );
+      return d;
+    },
+    async searchDeliveries(page: number) {
+      return page === 1 ? [...bosta.values()] : [];
+    },
+  };
+
+  function delivery(
+    tn: string,
+    stateCode: number,
+    ref: string | null,
+  ): BostaDelivery {
+    return {
+      id: `bosta-${tn}`,
+      trackingNumber: tn,
+      stateCode,
+      stateValue: `state ${stateCode}`,
+      businessReference: ref,
+      updatedAt: new Date(),
+      timeline: [],
+    };
+  }
+
+  async function newValidatedOrder(phone: string) {
+    const created = await orders.createOrder(tenantId, randomUUID(), {
+      customer: { phone, fullName: "Bosta Test" },
+      address: { line1: "1 St", governorate: "Cairo" },
+      lines: [{ sku, quantity: 2, unitPriceMinor: 1000, currency: "EGP" }],
+      payment: { method: "cod" },
+    });
+    const id = created.result.order.id;
+    await validation.validate(tenantId, id, locationId, null);
+    return { id, number: created.result.order.orderNumber };
+  }
+
+  async function orderStatus(id: string) {
+    return (await client.query("select status from orders where id = $1", [id]))
+      .rows[0].status;
+  }
+  async function onHand() {
+    return (
+      await client.query(
+        "select quantity from stock_balances where tenant_id=$1 and variant_id=$2 and bucket='on_hand'",
+        [tenantId, variantId],
+      )
+    ).rows[0].quantity;
+  }
+
+  async function cleanup() {
+    for (const t of [tenantId, otherTenantId]) {
+      for (const table of [
+        "bosta_connections",
+        "shipment_events",
+        "shipments",
+        "shopify_order_imports",
+        "exceptions",
+        "stock_reservations",
+        "stock_movements",
+        "stock_balances",
+        "order_events",
+        "order_lines",
+        "payments",
+        "orders",
+        "order_number_counters",
+        "addresses",
+        "customers",
+        "locations",
+        "variants",
+        "products",
+      ]) {
+        await client.query(`delete from ${table} where tenant_id = $1`, [t]);
+      }
+    }
+  }
+
+  beforeAll(async () => {
+    await client.connect();
+    redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
+    await cleanup();
+    for (const [id, slug] of [
+      [tenantId, "bosta-test"],
+      [otherTenantId, "bosta-other"],
+    ]) {
+      await client.query("delete from tenants where id = $1", [id]);
+      await client.query(
+        "insert into tenants (id, slug, name) values ($1, $2, $2)",
+        [id, slug],
+      );
+    }
+    const productId = randomUUID();
+    variantId = randomUUID();
+    locationId = randomUUID();
+    await client.query(
+      `insert into products (id, tenant_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'منتج', 'Product')`,
+      [productId, tenantId],
+    );
+    await client.query(
+      `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+      [variantId, tenantId, productId, sku],
+    );
+    await client.query(
+      `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', 'WH')`,
+      [locationId, tenantId],
+    );
+    await client.query(
+      `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity) values ($1, $2, $3, 'on_hand', 100)`,
+      [tenantId, variantId, locationId],
+    );
+
+    const orderStore = new PgOrderStore(pool);
+    const stock = new StockService({
+      store: new PgStockStore(pool),
+      clock: systemClock,
+    });
+    const reservations = new ReservationService({
+      store: new PgReservationStore(pool),
+      balances: new PgReservationBalanceReader(pool),
+      movements: stock,
+      lock: new RedisLock(redis),
+      clock: systemClock,
+    });
+    orders = new OrderService({
+      store: orderStore,
+      variants: new PgVariantStore(pool),
+    });
+    validation = new OrderValidationService({
+      store: orderStore,
+      exceptions: new PgExceptionStore(pool),
+      variants: new PgVariantStore(pool),
+      reservations,
+      clock: systemClock,
+    });
+    service = new BostaService(
+      pool,
+      new PgShipmentStore(pool),
+      new OrderLifecycleService({ store: orderStore, stock: reservations }),
+      () => fakeClient,
+    );
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await client.query("delete from tenants where id in ($1, $2)", [
+      tenantId,
+      otherTenantId,
+    ]);
+    redis.disconnect();
+    await client.end();
+    await pool.end();
+  });
+
+  it("needs a key to connect, checks it with Bosta, and only shows the secret to admins", async () => {
+    await expect(service.saveConnection(tenantId, {})).rejects.toBeInstanceOf(
+      BostaSettingsError,
+    );
+    await service.saveConnection(tenantId, { apiKey: "real-key" });
+    const admin = await service.getConnection(tenantId, true);
+    expect(admin).toMatchObject({ active: true, hasApiKey: true });
+    expect(admin!.webhookSecret).toMatch(/^[0-9a-f]{48}$/);
+    expect(
+      (await service.getConnection(tenantId, false))!.webhookSecret,
+    ).toBeNull();
+    expect(JSON.stringify(admin)).not.toContain("real-key");
+    expect(await service.connectedTenants()).toContain(tenantId);
+  });
+
+  it("links a delivery to its order by the order number and moves the order along, deducting stock on ship", async () => {
+    const order = await newValidatedOrder("01011111111");
+    const before = await onHand();
+    bosta.set("5000000001", delivery("5000000001", 21, order.number));
+
+    const summary = await service.sync(tenantId);
+    expect(summary).toMatchObject({ linked: 1, updated: 1 });
+    expect(await orderStatus(order.id)).toBe("shipped");
+    expect(await onHand()).toBe(before - 2);
+
+    bosta.set("5000000001", delivery("5000000001", 45, order.number));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("delivered");
+
+    const again = await service.sync(tenantId);
+    expect(again.updated).toBe(0);
+    const events = await client.query(
+      "select carrier_status from shipment_events where tenant_id=$1 order by occurred_at",
+      [tenantId],
+    );
+    expect(events.rows.map((r) => r.carrier_status)).toEqual(["21", "45"]);
+  });
+
+  it("links a delivery made by Bosta's Shopify app through the imported Shopify order", async () => {
+    const order = await newValidatedOrder("01022222222");
+    await client.query(
+      `insert into shopify_order_imports (tenant_id, shopify_order_id, shopify_order_name, status, order_id, payload)
+       values ($1, '777', '#1777', 'imported', $2, '{}')`,
+      [tenantId, order.id],
+    );
+    bosta.set("5000000002", delivery("5000000002", 41, "my-store:#1777"));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("out_for_delivery");
+  });
+
+  it("counts deliveries that match no order without touching anything", async () => {
+    bosta.set("5000000003", delivery("5000000003", 10, "someone-else:#9"));
+    const summary = await service.sync(tenantId);
+    expect(summary.unmatched).toBeGreaterThanOrEqual(1);
+  });
+
+  it("attaches a tracking number by hand, and refuses one already on another order", async () => {
+    const order = await newValidatedOrder("01033333333");
+    bosta.set("5000000004", {
+      ...delivery("5000000004", 24, null),
+      timeline: [
+        {
+          code: 10,
+          value: "new",
+          date: new Date("2026-11-10T09:00:00Z"),
+          done: true,
+        },
+        {
+          code: 21,
+          value: "picked_up",
+          date: new Date("2026-11-11T09:00:00Z"),
+          done: true,
+        },
+        {
+          code: 24,
+          value: "received_at_warehouse",
+          date: new Date("2026-11-12T09:00:00Z"),
+          done: true,
+        },
+        { code: 45, value: "delivered", date: null, done: false },
+      ],
+    });
+    const shipment = await service.trackOrder(tenantId, order.id, "5000000004");
+    const history = await client.query(
+      "select carrier_status from shipment_events where shipment_id = $1 order by occurred_at",
+      [shipment.id],
+    );
+    expect(history.rows.map((r) => r.carrier_status)).toEqual([
+      "10",
+      "21",
+      "24",
+    ]);
+    expect(shipment).toMatchObject({
+      carrier: "bosta",
+      trackingNumber: "5000000004",
+      status: "arrived_hub",
+    });
+    expect(await orderStatus(order.id)).toBe("shipped");
+
+    const other = await newValidatedOrder("01044444444");
+    await expect(
+      service.trackOrder(tenantId, other.id, "5000000004"),
+    ).rejects.toBeInstanceOf(BostaTrackingTakenError);
+    await expect(
+      service.trackOrder(tenantId, other.id, "abc"),
+    ).rejects.toBeInstanceOf(BostaInvalidTrackingError);
+  });
+
+  it("accepts a webhook only with the business's secret and applies it", async () => {
+    const order = await newValidatedOrder("01055555555");
+    const { webhookSecret } = (await service.getConnection(tenantId, true))!;
+    bosta.delete("5000000005");
+    const body = {
+      _id: "x5",
+      trackingNumber: 5000000005,
+      state: 21,
+      timeStamp: Date.now(),
+      businessReference: order.number,
+    };
+
+    expect(await service.receiveWebhook(tenantId, "wrong", body)).toBe(
+      "unauthorized",
+    );
+    expect(
+      await service.receiveWebhook(otherTenantId, webhookSecret!, body),
+    ).toBe("not-connected");
+    expect(
+      await service.receiveWebhook(tenantId, webhookSecret!, { state: 21 }),
+    ).toBe("invalid");
+    expect(await service.receiveWebhook(tenantId, webhookSecret!, body)).toBe(
+      "applied",
+    );
+    expect(await orderStatus(order.id)).toBe("shipped");
+    expect(
+      await service.receiveWebhook(tenantId, webhookSecret!, {
+        ...body,
+        trackingNumber: 1,
+        businessReference: "nope",
+      }),
+    ).toBe("unmatched");
+  });
+
+  it("leaves an order that was never validated where it is, but still records the delivery", async () => {
+    const created = await orders.createOrder(tenantId, randomUUID(), {
+      customer: { phone: "01066666666" },
+      address: { line1: "1 St", governorate: "Cairo" },
+      lines: [{ sku, quantity: 1, unitPriceMinor: 1000, currency: "EGP" }],
+      payment: { method: "cod" },
+    });
+    bosta.set(
+      "5000000006",
+      delivery("5000000006", 45, created.result.order.orderNumber),
+    );
+    await service.sync(tenantId);
+    expect(await orderStatus(created.result.order.id)).toBe("pending");
+    const shipment = await client.query(
+      "select status from shipments where tracking_number = '5000000006'",
+    );
+    expect(shipment.rows[0].status).toBe("delivered");
+  });
+});

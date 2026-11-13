@@ -176,6 +176,20 @@
       "when": 1794570200384,
       "tag": "0024_romantic_machine_man",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794571877478,
+      "tag": "0025_worthless_skullbuster",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794571973841,
+      "tag": "0026_bosta_connected_tenants",
+      "breakpoints": true
     }
   ]
 }

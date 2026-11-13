@@ -7,6 +7,8 @@
 
 import type { CarrierStatus } from "@ops-hub/integrations";
 
+import { BOSTA_STATES } from "../integrations/bosta/status";
+
 export type StatusMapping = Record<string, CarrierStatus>;
 
 export interface NormalizeResult {
@@ -26,16 +28,7 @@ export function normalizeStatus(
   return { raw: rawCode, status, unmapped: false };
 }
 
-/** Default Bosta mapping (placeholder — verify against real docs). */
-export const BOSTA_STATUS_MAP: StatusMapping = {
-  "1": "label_created",
-  "2": "handed_to_carrier",
-  "3": "carrier_accepted",
-  "4": "in_transit",
-  "5": "arrived_hub",
-  "6": "out_for_delivery",
-  "7": "delivered",
-  "8": "delivery_exception",
-  "9": "returned_to_sender",
-  "10": "lost_claim_required",
-};
+/** Bosta's real state codes (see integrations/bosta/status.ts), keyed as text. */
+export const BOSTA_STATUS_MAP: StatusMapping = Object.fromEntries(
+  Object.entries(BOSTA_STATES).map(([code, status]) => [code, status]),
+);

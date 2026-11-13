@@ -26,6 +26,7 @@ import {
 } from "../../components/ui";
 import { formatDate } from "../../lib/format";
 import { OrderDetailsCard } from "./OrderDetailsCard";
+import { OrderShippingCard } from "./OrderShippingCard";
 import { ValidateOrderDialog } from "./ValidateOrderDialog";
 
 export function OrderDetailPage() {
@@ -194,8 +195,9 @@ export function OrderDetailPage() {
         />
       ) : detail ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+          <div className="flex flex-col gap-4 lg:col-span-2">
             <OrderDetailsCard detail={detail} />
+            <OrderShippingCard orderId={id} />
           </div>
           <Card className="p-6">
             <h2 className="text-subtitle2 font-bold text-ink-900">

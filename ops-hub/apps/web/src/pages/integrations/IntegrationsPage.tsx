@@ -14,6 +14,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { BostaCard } from "./BostaCard";
 import {
   Button,
   Card,
@@ -343,6 +344,7 @@ export function IntegrationsPage() {
         description={t("integrations.description")}
       />
       <ShopifyConnectionCard />
+      <BostaCard />
       {canSeeOrders ? <ShopifyImports /> : null}
     </div>
   );
