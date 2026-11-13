@@ -1080,7 +1080,67 @@ Open decisions outside this section: `genz-portal/` (a nested git repo, currentl
 
 ---
 
+## 18. Single source of truth: Shopify ↔ ERP ↔ Bosta
+
+Goal (decided 2026-11-13): the ERP is the master record for orders, stock and order status. Shopify is the sales channel and Bosta is the courier. Each sends its data to the ERP and receives from it only what it needs, so all three always show the same thing.
+
+| System  | Owns                                               | Sends to the ERP                     | Receives from the ERP                         |
+| ------- | -------------------------------------------------- | ------------------------------------ | --------------------------------------------- |
+| Shopify | The storefront and the product catalogue (for now) | Orders, customers, products and SKUs | Stock levels, fulfilment and tracking numbers |
+| ERP     | Orders, stock, order status                        | —                                    | —                                             |
+| Bosta   | Deliveries                                         | Delivery status                      | (later) new deliveries                        |
+
+Rules every task in this section follows:
+
+1. **One link chain per order**: Shopify order ID ↔ ERP order ↔ Bosta tracking number. Bosta deliveries made by Bosta's Shopify app carry `businessReference = <store>:#<Shopify order name>`, which is how they are matched.
+2. **SKUs are the shared key for products.** They must be identical in Shopify and the ERP.
+3. **Webhooks for speed, scheduled reconciliation for correctness.** Every import is idempotent and safe to run again. A missed webhook is caught by the next sync.
+4. **One owner per field.** Stock is edited only in the ERP and pushed to Shopify. Nobody edits stock in Shopify.
+5. **Credentials live in the database per business**, are entered on the Integrations screen, are never returned by the API, and never appear in git, logs or chat.
+
+Done so far:
+
+- [x] **I-01** Shopify order webhook: one store per business, HMAC verified over the exact body, `orders/create` only, each order created once, failures logged with the reason and retryable. Commit e0b43b99.
+- [x] **I-02** Bosta tracking: per-business key (checked with Bosta before saving), real v2 API and state codes, deliveries linked to orders by reference or by hand, order moved through its normal steps, sync every 10 minutes plus "sync now", webhook authorized by a generated secret. Live-verified on the client's account. Commit 37e6c7d4.
+
+Next, in order:
+
+- [ ] **I-03** Shopify Admin API connection. **Blocked on the client**: needs the store address and a Client ID + Client secret from an app created in the Shopify Dev Dashboard and installed on the store. Since 2026-01-01 Shopify no longer allows new legacy custom apps with a fixed `shpat_` token; Dev Dashboard apps exchange the client credentials for a token that expires after about 24 hours. Verify this against Shopify's official documentation when connecting.
+  - Scopes, read-only to start: `read_orders`, `read_all_orders` (orders older than 60 days), `read_products`, `read_customers`, `read_inventory`, `read_locations`.
+  - The ERP fetches and renews the token itself and caches it until shortly before expiry. An existing legacy `shpat_` token is accepted too.
+  - The Shopify card on the Integrations screen gains Client ID and secret fields, a "test connection" button and the granted scopes.
+  - Acceptance: a wrong secret is refused with a translated message; the token is renewed without anyone noticing; the secret is never returned by the API.
+- [ ] **I-04** Product and SKU import from Shopify. Pull products and variants (title, SKU, barcode, price, currency, weight) through the GraphQL Admin API into the catalogue, matched by SKU, created when missing and updated when changed. A variant without a SKU is listed as a problem rather than skipped silently.
+  - Acceptance: running it twice changes nothing the second time; a report shows created, updated and problem counts.
+- [ ] **I-05** Order backfill from Shopify. Import past orders (date range chosen on screen, default 90 days) through the same mapping and import log as the webhook (I-01), paged and resumable.
+  - Acceptance: orders already received by webhook are not duplicated; the existing Bosta deliveries then link to them on the next Bosta sync (I-02), which is the check that the chain works end to end.
+- [ ] **I-06** Order reconciliation. A scheduled sync (every 10 minutes, like Bosta) fetches Shopify orders created or updated since the last run and imports any the webhook missed. It also applies cancellations made in Shopify to ERP orders that have not shipped yet, using the normal lifecycle (stock released). Shopify edits to a shipped order raise an exception for a person rather than changing the order.
+- [ ] **I-07** Decide which orders move automatically. Today an order only follows Bosta once it has been validated in the ERP, because validation reserves stock. For Shopify orders that Bosta's app ships directly, decide (a human decision) between: (a) auto-validate Shopify orders on import against a default warehouse; (b) keep manual validation. Record the decision here before building.
+- [ ] **I-08** Stock push to Shopify. After every stock change in the ERP, send the available quantity per SKU to Shopify's matching inventory item and location. Debounced, retried with backoff, and reconciled nightly. Needs `write_inventory` added to the app scopes. The outbound client in `integrations/shopify/outbound.ts` exists but is unwired and uses REST; port it to GraphQL.
+  - Acceptance: an adjustment, a transfer and a shipped order each update Shopify within a minute; Shopify's quantity never goes below zero because of a race.
+- [ ] **I-09** Fulfilment and tracking push to Shopify. When a Bosta delivery is linked or picked up, mark the Shopify order fulfilled with the Bosta tracking number and tracking URL, once. Needs the fulfilment-order write scope.
+- [ ] **I-10** Integration health screen. One view per business showing for Shopify and Bosta: connected or not, last successful sync, last error, counts of unmatched or failed items, with links to fix them. Alerts on the bell when a sync has failed three times in a row.
+- [ ] **I-11** ERP → n8n events. Outbound webhook subscriptions exist but nothing ever sends events to them. Emit order created, cancelled, shipped, delivered and on-hold, and stock-low events, signed, with retries, and deliver them through the existing `webhook_deliveries` table. This is the base for M-12 (n8n automations).
+- [ ] **I-12** (later) Create Bosta deliveries from the ERP. The client creates deliveries through Bosta's Shopify app and dashboard today, so this is not needed now. If wanted: `POST /api/v2/deliveries` with the order's address and COD, idempotent per order, and only after a person confirms each delivery. Verify every field against Bosta's documentation first.
+- [ ] **I-13** (later) Bosta COD settlement import, matched to orders, feeding the COD reconciliation already built in Phase 2.
+
+Known defect to fix before adding another courier:
+
+- [ ] **I-14** The generic carrier webhook (`/v1/webhooks/carriers/:carrier/:tenantId`, `ShipmentService.applyCarrierStatus`) moves an order straight to `shipped` without going through the lifecycle, so reserved stock is not deducted. Bosta no longer uses it. Route it through the same lifecycle path the Bosta service uses (`integrations/bosta/status.ts` `pathTo`) and add a test.
+
+Go-live blockers (human actions, not code):
+
+- [ ] **G-01** Deploy the ERP on a public HTTPS address. Shopify and Bosta webhooks cannot reach `localhost`.
+- [ ] **G-02** Rotate the secrets that were committed in `.env.local` (Supabase service-role key, database URL, `JWT_SECRET`, `API_SECRET`).
+- [ ] **G-03** Generate a new Bosta API key in Bosta's dashboard and paste it on the Integrations screen. The current key was shared in a chat transcript.
+- [ ] **G-04** In Bosta's dashboard (Settings → API Integration → Set Up Your Webhook), set the webhook URL, the key name `Authorization` and the value shown on the Integrations screen.
+- [ ] **G-05** Make every product SKU in Shopify identical to the ERP's SKUs before importing (I-04 reports the gaps).
+- [ ] **G-06** Publish the work to GitHub. Local `main` still contains the old commits with secrets, so it must not be pushed as it is. Either continue on the cleaned `ops-hub-main` branch (rebase the new commits onto it) or rewrite local history the same way, after the secrets in G-02 are rotated.
+
+---
+
 ## 16. Changelog of this roadmap
 
 - v1.0 — initial roadmap created from `ecommerce-ops-system-architecture.md`.
 - v1.1 — added Section 17 (merge of the root Next app into ops-hub, with a deletion gate).
+- v1.2 — added Section 18 (single source of truth across Shopify, the ERP and Bosta: next tasks I-03 to I-14 and go-live blockers G-01 to G-06).
