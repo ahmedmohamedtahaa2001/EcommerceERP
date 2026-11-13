@@ -1,0 +1,113 @@
+export const dict = {
+  ar: {
+    "integrations.title": "الربط مع الأنظمة",
+    "integrations.description":
+      "اربط متجرك والأنظمة الخارجية حتى تصل الطلبات تلقائيًا.",
+
+    "shopify.status.notConnected": "غير مربوط",
+    "shopify.status.connected": "مربوط",
+    "shopify.status.paused": "متوقف مؤقتًا",
+    "shopify.intro":
+      "عند ربط متجر Shopify يصل كل طلب جديد إلى هنا تلقائيًا ويُسجَّل كطلب بقناة Shopify.",
+    "shopify.step1":
+      "تأكد أن لكل منتج في Shopify نفس الـ SKU المسجل هنا، وإلا لن يُستورد الطلب.",
+    "shopify.step2":
+      "في لوحة Shopify افتح: الإعدادات ← الإشعارات ← Webhooks ← إنشاء Webhook.",
+    "shopify.step3":
+      "اختر الحدث «Order creation» والصيغة JSON، والصق هذا العنوان:",
+    "shopify.step4":
+      "بعد الحفظ، انسخ «مفتاح التوقيع» الظاهر أسفل قائمة الـ Webhooks في Shopify.",
+    "shopify.step5": "أدخل عنوان المتجر ومفتاح التوقيع هنا ثم اضغط ربط المتجر.",
+    "shopify.copy": "نسخ",
+    "shopify.copied": "تم نسخ العنوان",
+    "shopify.copyFailed": "تعذر النسخ، انسخ العنوان يدويًا",
+    "shopify.shopDomain": "عنوان المتجر",
+    "shopify.secret": "مفتاح التوقيع (Webhook signing secret)",
+    "shopify.secretKept": "محفوظ — اتركه فارغًا للإبقاء عليه",
+    "shopify.secretHint":
+      "يُستخدم للتأكد أن كل طلب مرسل فعلًا من متجرك. لا يُعرض مرة أخرى بعد الحفظ.",
+    "shopify.active": "استقبال الطلبات من Shopify",
+    "shopify.connect": "ربط المتجر",
+    "shopify.saved": "تم حفظ ربط Shopify",
+    "shopify.saveFailed": "تعذر حفظ ربط Shopify",
+    "shopify.disconnect": "إلغاء الربط",
+    "shopify.disconnectTitle": "إلغاء ربط Shopify؟",
+    "shopify.disconnectBody":
+      "لن تُستقبل طلبات Shopify الجديدة حتى تربط المتجر مرة أخرى. الطلبات المستوردة سابقًا تبقى كما هي.",
+    "shopify.disconnected": "تم إلغاء ربط Shopify",
+
+    "shopify.imports.title": "طلبات Shopify المستلمة",
+    "shopify.imports.onlyFailed": "التي لم تُستورد فقط",
+    "shopify.imports.emptyTitle": "لم يصل أي طلب من Shopify بعد",
+    "shopify.imports.emptyHint":
+      "بعد الربط، يظهر هنا كل طلب جديد من متجرك ونتيجة استيراده.",
+    "shopify.imports.col.order": "طلب Shopify",
+    "shopify.imports.col.received": "وقت الاستلام",
+    "shopify.imports.col.result": "النتيجة",
+    "shopify.imports.col.action": "إجراء",
+    "shopify.imports.imported": "تم الاستيراد",
+    "shopify.imports.failed": "لم يُستورد",
+    "shopify.imports.unknownProblem": "مشكلة غير معروفة في بيانات الطلب",
+    "shopify.imports.openOrder": "فتح الطلب",
+    "shopify.imports.retry": "إعادة المحاولة",
+    "shopify.imports.retryOk": "تم استيراد الطلب",
+    "shopify.imports.retryStillFailing":
+      "ما زال الطلب لا يمكن استيراده، راجع السبب",
+  },
+  en: {
+    "integrations.title": "Integrations",
+    "integrations.description":
+      "Link your store and outside systems so orders arrive on their own.",
+
+    "shopify.status.notConnected": "Not connected",
+    "shopify.status.connected": "Connected",
+    "shopify.status.paused": "Paused",
+    "shopify.intro":
+      "Once your Shopify store is linked, every new order arrives here automatically as a Shopify order.",
+    "shopify.step1":
+      "Make sure every product in Shopify has the same SKU as here, or its orders can't be imported.",
+    "shopify.step2":
+      "In Shopify admin open Settings → Notifications → Webhooks → Create webhook.",
+    "shopify.step3":
+      'Choose the event "Order creation", format JSON, and paste this URL:',
+    "shopify.step4":
+      "After saving, copy the signing secret shown under the webhook list in Shopify.",
+    "shopify.step5":
+      "Enter the store address and the signing secret here, then select Connect store.",
+    "shopify.copy": "Copy",
+    "shopify.copied": "URL copied",
+    "shopify.copyFailed": "Couldn't copy; copy the URL by hand",
+    "shopify.shopDomain": "Store address",
+    "shopify.secret": "Webhook signing secret",
+    "shopify.secretKept": "Saved — leave empty to keep it",
+    "shopify.secretHint":
+      "Used to check every order really comes from your store. It isn't shown again after saving.",
+    "shopify.active": "Receive orders from Shopify",
+    "shopify.connect": "Connect store",
+    "shopify.saved": "Shopify link saved",
+    "shopify.saveFailed": "Couldn't save the Shopify link",
+    "shopify.disconnect": "Disconnect",
+    "shopify.disconnectTitle": "Disconnect Shopify?",
+    "shopify.disconnectBody":
+      "New Shopify orders won't be received until you link the store again. Orders already imported stay as they are.",
+    "shopify.disconnected": "Shopify disconnected",
+
+    "shopify.imports.title": "Orders received from Shopify",
+    "shopify.imports.onlyFailed": "Only those not imported",
+    "shopify.imports.emptyTitle": "No Shopify orders yet",
+    "shopify.imports.emptyHint":
+      "Once linked, every new order from your store shows here with its result.",
+    "shopify.imports.col.order": "Shopify order",
+    "shopify.imports.col.received": "Received",
+    "shopify.imports.col.result": "Result",
+    "shopify.imports.col.action": "Action",
+    "shopify.imports.imported": "Imported",
+    "shopify.imports.failed": "Not imported",
+    "shopify.imports.unknownProblem": "Unknown problem with the order data",
+    "shopify.imports.openOrder": "Open order",
+    "shopify.imports.retry": "Retry",
+    "shopify.imports.retryOk": "Order imported",
+    "shopify.imports.retryStillFailing":
+      "The order still can't be imported; check the reason",
+  },
+} as const;

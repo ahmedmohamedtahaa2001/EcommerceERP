@@ -183,6 +183,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "settings:read",
       },
       {
+        labelKey: "nav.integrations",
+        to: "/integrations",
+        icon: "swap",
+        permission: "settings:read",
+      },
+      {
         labelKey: "nav.agents",
         to: "/agents",
         icon: "bot",

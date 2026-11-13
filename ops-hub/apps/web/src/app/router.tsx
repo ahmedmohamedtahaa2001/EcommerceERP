@@ -117,6 +117,10 @@ const lazyImports = {
     import("../pages/admin/SettingsPage").then((m) => ({
       Component: m.SettingsPage,
     })),
+  IntegrationsPage: () =>
+    import("../pages/integrations/IntegrationsPage").then((m) => ({
+      Component: m.IntegrationsPage,
+    })),
   AgentsPage: () =>
     import("../pages/admin/AgentsPage").then((m) => ({
       Component: m.AgentsPage,
@@ -174,6 +178,7 @@ export const router = createBrowserRouter([
       { path: "api-keys", lazy: lazyImports.ApiKeysPage },
       { path: "settings", lazy: lazyImports.SettingsPage },
       { path: "agents", lazy: lazyImports.AgentsPage },
+      { path: "integrations", lazy: lazyImports.IntegrationsPage },
       { path: "*", lazy: lazyImports.NotFoundPage },
     ],
   },

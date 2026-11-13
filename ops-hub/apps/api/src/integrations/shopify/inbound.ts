@@ -1,72 +1,169 @@
 import crypto from "node:crypto";
 
-export interface ShopifyOrderPayload {
-  id: number | string;
-  name?: string;
-  email?: string;
-  phone?: string;
-  line_items?: { sku: string; quantity: number; price: string }[];
-  shipping_address?: {
-    address1?: string;
-    city?: string;
-    province?: string;
-  };
-  financial_status?: string;
-  currency?: string;
+import type { CreateOrderRequest } from "@ops-hub/contracts";
+import { DomainError } from "@ops-hub/shared";
+
+interface ShopifyAddress {
+  name?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  address1?: string | null;
+  address2?: string | null;
+  city?: string | null;
+  province?: string | null;
+  phone?: string | null;
 }
 
+/** The parts of Shopify's `orders/create` webhook body that Ops Hub reads. */
+export interface ShopifyOrderPayload {
+  id: number | string;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  currency?: string | null;
+  financial_status?: string | null;
+  line_items?: Array<{
+    sku?: string | null;
+    title?: string | null;
+    quantity: number;
+    price: string;
+  }>;
+  shipping_address?: ShopifyAddress | null;
+  billing_address?: ShopifyAddress | null;
+  customer?: {
+    first_name?: string | null;
+    last_name?: string | null;
+    phone?: string | null;
+    default_address?: ShopifyAddress | null;
+  } | null;
+}
+
+/** A Shopify order that can't become an Ops Hub order as it stands. */
+export class ShopifyMappingError extends DomainError {
+  readonly statusCode = 422;
+}
+
+/**
+ * Checks `X-Shopify-Hmac-Sha256`: base64 HMAC-SHA256 of the exact request
+ * body with the store's webhook signing secret. A missing signature fails.
+ */
 export function verifyShopifyHmac(
   secret: string,
   rawBody: string,
   signature: string | undefined,
 ): boolean {
-  if (!signature) return false;
+  if (!signature || !secret) return false;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(rawBody, "utf8")
-    .digest("base64");
+    .digest();
+  let given: Buffer;
   try {
-    return crypto.timingSafeEqual(
-      Buffer.from(expected),
-      Buffer.from(signature),
-    );
+    given = Buffer.from(signature, "base64");
   } catch {
     return false;
   }
+  return (
+    given.length === expected.length && crypto.timingSafeEqual(given, expected)
+  );
 }
 
-export function mapShopifyOrder(payload: ShopifyOrderPayload): {
-  externalOrderId: string;
-  channel: string;
-  customer: { phone: string; fullName?: string };
-  address: { line1: string; governorate: string };
-  lines: {
-    sku: string;
-    quantity: number;
-    unitPriceMinor: number;
-    currency: string;
-  }[];
-  payment: { method: "cod" | "prepaid" };
-} {
-  const phone = payload.phone ?? "";
-  const line1 = payload.shipping_address?.address1 ?? "n/a";
-  const gov = payload.shipping_address?.province ?? "Cairo";
-  const currency = payload.currency ?? "EGP";
-  const customer: { phone: string; fullName?: string } = { phone };
-  if (payload.email) customer.fullName = payload.email;
-  return {
-    externalOrderId: String(payload.id),
-    channel: "shopify",
-    customer,
-    address: { line1, governorate: gov },
-    lines: (payload.line_items ?? []).map((li) => ({
-      sku: li.sku,
-      quantity: li.quantity,
-      unitPriceMinor: Math.round(parseFloat(li.price || "0") * 100),
+/** "149.5" → 14950, without floating point. */
+export function decimalToMinor(value: string): number {
+  const match = /^(\d+)(?:\.(\d{1,2})\d*)?$/.exec(value.trim());
+  if (!match) {
+    throw new ShopifyMappingError(
+      "shopify-invalid-price",
+      `Line price "${value}" is not a valid amount.`,
+    );
+  }
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+function clean(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function fullName(
+  address: ShopifyAddress | null | undefined,
+): string | undefined {
+  if (!address) return undefined;
+  return (
+    clean(address.name) ??
+    clean([address.first_name, address.last_name].filter(Boolean).join(" "))
+  );
+}
+
+/** Turns a Shopify order into an Ops Hub order request, or explains why it can't. */
+export function mapShopifyOrder(
+  payload: ShopifyOrderPayload,
+): CreateOrderRequest {
+  const shipping =
+    payload.shipping_address ?? payload.customer?.default_address ?? null;
+  const phone =
+    clean(shipping?.phone) ??
+    clean(payload.phone) ??
+    clean(payload.customer?.phone) ??
+    clean(payload.billing_address?.phone);
+  if (!phone) {
+    throw new ShopifyMappingError(
+      "shopify-missing-phone",
+      "The order has no phone number; Ops Hub needs one to deliver.",
+    );
+  }
+
+  const line1 = clean(shipping?.address1);
+  const governorate = clean(shipping?.province) ?? clean(shipping?.city);
+  if (!shipping || !line1 || !governorate) {
+    throw new ShopifyMappingError(
+      "shopify-missing-address",
+      "The order has no complete shipping address (street and governorate).",
+    );
+  }
+
+  const items = payload.line_items ?? [];
+  if (items.length === 0) {
+    throw new ShopifyMappingError(
+      "shopify-no-items",
+      "The order has no items.",
+    );
+  }
+  const currency = clean(payload.currency)?.toUpperCase() ?? "EGP";
+  const lines = items.map((item) => {
+    const sku = clean(item.sku);
+    if (!sku) {
+      throw new ShopifyMappingError(
+        "shopify-line-without-sku",
+        `"${item.title ?? "An item"}" has no SKU in Shopify; add the same SKU used in Ops Hub.`,
+      );
+    }
+    return {
+      sku,
+      quantity: item.quantity,
+      unitPriceMinor: decimalToMinor(item.price),
       currency,
-    })),
+    };
+  });
+
+  const name =
+    fullName(shipping) ?? fullName(payload.customer as ShopifyAddress);
+  const line2 = clean(shipping.address2);
+  const city = clean(shipping.city);
+
+  return {
+    customer: name ? { phone, fullName: name } : { phone },
+    address: {
+      line1,
+      ...(line2 ? { line2 } : {}),
+      ...(city ? { city } : {}),
+      governorate,
+    },
+    lines,
     payment: {
       method: payload.financial_status === "paid" ? "prepaid" : "cod",
     },
+    channel: "shopify",
+    externalOrderId: String(payload.id),
   };
 }

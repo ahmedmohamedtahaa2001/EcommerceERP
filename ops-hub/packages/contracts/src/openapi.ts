@@ -367,6 +367,42 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/integrations/shopify",
+    summary:
+      "Read the linked Shopify store (the secret is never returned) and the webhook path",
+    tag: "Settings",
+    scope: "settings:read",
+  },
+  {
+    method: "put",
+    path: "/v1/integrations/shopify",
+    summary: "Link or update the Shopify store",
+    tag: "Settings",
+    scope: "settings:write",
+  },
+  {
+    method: "delete",
+    path: "/v1/integrations/shopify",
+    summary: "Unlink the Shopify store",
+    tag: "Settings",
+    scope: "settings:write",
+  },
+  {
+    method: "get",
+    path: "/v1/integrations/shopify/imports",
+    summary: "Shopify orders received and whether each was imported",
+    tag: "Orders",
+    scope: "orders:read",
+  },
+  {
+    method: "post",
+    path: "/v1/integrations/shopify/imports/:id/retry",
+    summary: "Try a failed Shopify order again",
+    tag: "Orders",
+    scope: "orders:write",
+  },
+  {
+    method: "get",
     path: "/v1/settings/company",
     summary: "Read the business profile: name, timezone, currency, country",
     tag: "Settings",
@@ -764,8 +800,9 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "post",
-    path: "/v1/webhooks/shopify/orders",
-    summary: "Shopify order webhook",
+    path: "/v1/webhooks/shopify/:tenantId/orders",
+    summary:
+      "Shopify orders/create webhook for one business, signed with the store's webhook secret",
     tag: "Webhooks",
     public: true,
   },

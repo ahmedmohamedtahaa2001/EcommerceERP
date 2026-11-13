@@ -1,0 +1,357 @@
+import { withTenant } from "@ops-hub/db";
+import { DomainError } from "@ops-hub/shared";
+import type { Pool } from "pg";
+
+import type { OrderService } from "../../orders/service";
+import {
+  mapShopifyOrder,
+  verifyShopifyHmac,
+  type ShopifyOrderPayload,
+} from "./inbound";
+
+export class ShopifySettingsError extends DomainError {
+  readonly statusCode = 422;
+  constructor(message: string) {
+    super("invalid-request", message);
+  }
+}
+
+export class ShopifyNotConnectedError extends DomainError {
+  readonly statusCode = 404;
+  constructor() {
+    super("shopify-not-connected", "No Shopify store is connected.");
+  }
+}
+
+export class ShopifyImportNotFoundError extends DomainError {
+  readonly statusCode = 404;
+  constructor() {
+    super("shopify-import-not-found", "Shopify order import not found.");
+  }
+}
+
+/** The connection as shown to people: the secret is never returned. */
+export interface ShopifyConnectionView {
+  shopDomain: string;
+  active: boolean;
+  hasWebhookSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShopifyOrderImport {
+  id: string;
+  shopifyOrderId: string;
+  shopifyOrderName: string | null;
+  status: "imported" | "failed";
+  errorCode: string | null;
+  errorDetail: string | null;
+  orderId: string | null;
+  attempts: number;
+  receivedAt: string;
+  updatedAt: string;
+}
+
+export type WebhookOutcome =
+  | { kind: "not-connected" }
+  | { kind: "bad-signature" }
+  | { kind: "ignored"; topic: string }
+  | { kind: "processed"; import: ShopifyOrderImport };
+
+const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
+
+/** "https://My-Store.myshopify.com/admin" → "my-store.myshopify.com". */
+export function normalizeShopDomain(input: string): string {
+  const host = input
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .split("/")[0]!;
+  if (!SHOP_DOMAIN.test(host)) {
+    throw new ShopifySettingsError(
+      "Enter the store's myshopify.com address, e.g. my-store.myshopify.com.",
+    );
+  }
+  return host;
+}
+
+interface ImportRow {
+  id: string;
+  shopify_order_id: string;
+  shopify_order_name: string | null;
+  status: "imported" | "failed";
+  error_code: string | null;
+  error_detail: string | null;
+  order_id: string | null;
+  attempts: number;
+  received_at: Date;
+  updated_at: Date;
+}
+
+function toImport(row: ImportRow): ShopifyOrderImport {
+  return {
+    id: row.id,
+    shopifyOrderId: row.shopify_order_id,
+    shopifyOrderName: row.shopify_order_name,
+    status: row.status,
+    errorCode: row.error_code,
+    errorDetail: row.error_detail,
+    orderId: row.order_id,
+    attempts: row.attempts,
+    receivedAt: row.received_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+const IMPORT_COLUMNS = `id, shopify_order_id, shopify_order_name, status, error_code,
+  error_detail, order_id, attempts, received_at, updated_at`;
+
+export class ShopifyService {
+  constructor(
+    private readonly pool: Pool,
+    private readonly orders: OrderService,
+  ) {}
+
+  async getConnection(tenantId: string): Promise<ShopifyConnectionView | null> {
+    return withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        shop_domain: string;
+        active: boolean;
+        webhook_secret: string;
+        created_at: Date;
+        updated_at: Date;
+      }>(
+        `select shop_domain, active, webhook_secret, created_at, updated_at
+           from shopify_connections where tenant_id = $1`,
+        [tenantId],
+      );
+      const row = r.rows[0];
+      if (!row) return null;
+      return {
+        shopDomain: row.shop_domain,
+        active: row.active,
+        hasWebhookSecret: row.webhook_secret !== "",
+        createdAt: row.created_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+      };
+    });
+  }
+
+  /** Creates or updates the link. The secret may be left out to keep the saved one. */
+  async saveConnection(
+    tenantId: string,
+    input: { shopDomain?: unknown; webhookSecret?: unknown; active?: unknown },
+  ): Promise<ShopifyConnectionView> {
+    if (typeof input.shopDomain !== "string") {
+      throw new ShopifySettingsError("shopDomain is required.");
+    }
+    const shopDomain = normalizeShopDomain(input.shopDomain);
+    const secret =
+      typeof input.webhookSecret === "string" ? input.webhookSecret.trim() : "";
+    if (input.active !== undefined && typeof input.active !== "boolean") {
+      throw new ShopifySettingsError("active must be true or false.");
+    }
+    const active = input.active ?? true;
+
+    await withTenant(this.pool, tenantId, async (client) => {
+      const existing = await client.query(
+        `select 1 from shopify_connections where tenant_id = $1`,
+        [tenantId],
+      );
+      if (existing.rowCount === 0) {
+        if (secret === "") {
+          throw new ShopifySettingsError(
+            "The webhook signing secret is required to connect a store.",
+          );
+        }
+        await client.query(
+          `insert into shopify_connections (tenant_id, shop_domain, webhook_secret, active)
+           values ($1, $2, $3, $4)`,
+          [tenantId, shopDomain, secret, active],
+        );
+      } else {
+        await client.query(
+          `update shopify_connections
+              set shop_domain = $2,
+                  webhook_secret = case when $3 = '' then webhook_secret else $3 end,
+                  active = $4,
+                  updated_at = now()
+            where tenant_id = $1`,
+          [tenantId, shopDomain, secret, active],
+        );
+      }
+    });
+    return (await this.getConnection(tenantId))!;
+  }
+
+  async deleteConnection(tenantId: string): Promise<boolean> {
+    return withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query(
+        `delete from shopify_connections where tenant_id = $1`,
+        [tenantId],
+      );
+      return (r.rowCount ?? 0) > 0;
+    });
+  }
+
+  /**
+   * Handles one webhook call. The signature is checked against the exact
+   * body Shopify sent, and the sending store must be the connected one.
+   */
+  async receiveWebhook(
+    tenantId: string,
+    headers: { hmac?: string; shopDomain?: string; topic?: string },
+    rawBody: string,
+  ): Promise<WebhookOutcome> {
+    const connection = await withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        shop_domain: string;
+        webhook_secret: string;
+      }>(
+        `select shop_domain, webhook_secret from shopify_connections
+          where tenant_id = $1 and active`,
+        [tenantId],
+      );
+      return r.rows[0] ?? null;
+    });
+    if (!connection) return { kind: "not-connected" };
+
+    if (
+      !verifyShopifyHmac(connection.webhook_secret, rawBody, headers.hmac) ||
+      headers.shopDomain?.toLowerCase() !== connection.shop_domain
+    ) {
+      return { kind: "bad-signature" };
+    }
+    if (headers.topic !== "orders/create") {
+      return { kind: "ignored", topic: headers.topic ?? "" };
+    }
+
+    let payload: ShopifyOrderPayload;
+    try {
+      payload = JSON.parse(rawBody) as ShopifyOrderPayload;
+    } catch {
+      throw new ShopifySettingsError("The webhook body is not valid JSON.");
+    }
+    if (payload.id === undefined || payload.id === null) {
+      throw new ShopifySettingsError("The order has no id.");
+    }
+    return {
+      kind: "processed",
+      import: await this.importOrder(tenantId, payload),
+    };
+  }
+
+  /**
+   * Records the order and tries to create it. Shopify may deliver the same
+   * order more than once; an already-imported order is returned unchanged.
+   * A business problem (unknown SKU, missing phone) is saved as `failed`
+   * rather than thrown, so the store isn't asked to resend forever.
+   */
+  private async importOrder(
+    tenantId: string,
+    payload: ShopifyOrderPayload,
+    retry = false,
+  ): Promise<ShopifyOrderImport> {
+    const shopifyOrderId = String(payload.id);
+    const existing = await withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<ImportRow>(
+        `insert into shopify_order_imports
+           (tenant_id, shopify_order_id, shopify_order_name, status, payload)
+         values ($1, $2, $3, 'failed', $4)
+         on conflict (tenant_id, shopify_order_id) do update
+           set updated_at = shopify_order_imports.updated_at
+         returning ${IMPORT_COLUMNS}`,
+        [
+          tenantId,
+          shopifyOrderId,
+          payload.name ?? null,
+          JSON.stringify(payload),
+        ],
+      );
+      return r.rows[0]!;
+    });
+    if (existing.status === "imported") return toImport(existing);
+
+    let outcome: {
+      status: "imported" | "failed";
+      orderId: string | null;
+      code: string | null;
+      detail: string | null;
+    };
+    try {
+      const request = mapShopifyOrder(payload);
+      const created = await this.orders.createOrder(
+        tenantId,
+        `shopify-${shopifyOrderId}`,
+        request,
+      );
+      outcome = {
+        status: "imported",
+        orderId: created.result.order.id,
+        code: null,
+        detail: null,
+      };
+    } catch (error) {
+      if (!(error instanceof DomainError)) throw error;
+      outcome = {
+        status: "failed",
+        orderId: null,
+        code: error.code,
+        detail: error.message,
+      };
+    }
+
+    return withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<ImportRow>(
+        `update shopify_order_imports
+            set status = $3, order_id = $4, error_code = $5, error_detail = $6,
+                attempts = attempts + $7, updated_at = now()
+          where tenant_id = $1 and id = $2
+          returning ${IMPORT_COLUMNS}`,
+        [
+          tenantId,
+          existing.id,
+          outcome.status,
+          outcome.orderId,
+          outcome.code,
+          outcome.detail,
+          retry ? 1 : 0,
+        ],
+      );
+      return toImport(r.rows[0]!);
+    });
+  }
+
+  async listImports(
+    tenantId: string,
+    filter: { status?: string } = {},
+  ): Promise<ShopifyOrderImport[]> {
+    return withTenant(this.pool, tenantId, async (client) => {
+      const params: unknown[] = [tenantId];
+      let where = "tenant_id = $1";
+      if (filter.status === "imported" || filter.status === "failed") {
+        params.push(filter.status);
+        where += ` and status = $2`;
+      }
+      const r = await client.query<ImportRow>(
+        `select ${IMPORT_COLUMNS} from shopify_order_imports
+          where ${where} order by received_at desc limit 200`,
+        params,
+      );
+      return r.rows.map(toImport);
+    });
+  }
+
+  /** Tries a failed import again, e.g. after the missing SKU was added. */
+  async retryImport(tenantId: string, id: string): Promise<ShopifyOrderImport> {
+    const payload = await withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ payload: ShopifyOrderPayload }>(
+        `select payload from shopify_order_imports where tenant_id = $1 and id = $2`,
+        [tenantId, id],
+      );
+      return r.rows[0]?.payload ?? null;
+    });
+    if (!payload) throw new ShopifyImportNotFoundError();
+    return this.importOrder(tenantId, payload, true);
+  }
+}

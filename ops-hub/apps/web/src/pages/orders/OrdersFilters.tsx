@@ -90,4 +90,11 @@ export function OrdersFilters({
   );
 }
 
-const CHANNELS = ["manual", "web", "mobile_app", "whatsapp", "retail"] as const;
+const CHANNELS = [
+  "manual",
+  "shopify",
+  "web",
+  "mobile_app",
+  "whatsapp",
+  "retail",
+] as const;

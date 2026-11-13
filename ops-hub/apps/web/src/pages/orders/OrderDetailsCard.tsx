@@ -88,7 +88,11 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
           {order.channel === "" ? (
             <span className="text-ink-400">—</span>
           ) : (
-            order.channel
+            (() => {
+              const key = `orders.channel.${order.channel}`;
+              const label = t(key);
+              return label === key ? order.channel : label;
+            })()
           )}
         </Field>
         <Field label={t("orders.detail.payment")}>

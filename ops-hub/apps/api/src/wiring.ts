@@ -76,6 +76,7 @@ import { ExportService } from "./exports/service";
 import { BulkService } from "./bulk/service";
 import { UserAdminService } from "./users/service";
 import { CompanyService } from "./company/service";
+import { ShopifyService } from "./integrations/shopify/service";
 import { OrderLifecycleService } from "./orders/lifecycle-service";
 import { PgProcessedEventStore } from "./events/pg-processed-event-store";
 import { BOSTA_STATUS_MAP } from "./shipments/normalize";
@@ -293,6 +294,7 @@ export function buildFullApp(
     bulk: new BulkService(pool),
     userAdmin: new UserAdminService(pool, argon2Hasher, systemClock),
     company: new CompanyService(pool),
+    shopify: new ShopifyService(pool, orders),
     orderLifecycle: new OrderLifecycleService({
       store: orderStore,
       stock: reservations,

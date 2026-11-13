@@ -158,8 +158,39 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ],
   [
     "unknown-sku",
-    "يوجد SKU غير معروف في البيانات.",
-    "The data contains an unknown SKU.",
+    "يوجد SKU غير مسجل في المنتجات.",
+    "A SKU isn't registered in the products.",
+  ],
+  [
+    "shopify-missing-phone",
+    "الطلب بدون رقم هاتف، ولا يمكن توصيله بدونه.",
+    "The order has no phone number, which delivery needs.",
+  ],
+  [
+    "shopify-missing-address",
+    "الطلب بدون عنوان شحن كامل (الشارع والمحافظة).",
+    "The order has no complete shipping address (street and governorate).",
+  ],
+  ["shopify-no-items", "الطلب لا يحتوي على منتجات.", "The order has no items."],
+  [
+    "shopify-line-without-sku",
+    "منتج في الطلب ليس له SKU في Shopify. أضف نفس الـ SKU المسجل هنا.",
+    "An item has no SKU in Shopify. Add the same SKU used here.",
+  ],
+  [
+    "shopify-invalid-price",
+    "سعر أحد المنتجات غير صالح.",
+    "An item's price isn't valid.",
+  ],
+  [
+    "shopify-not-connected",
+    "لا يوجد متجر Shopify مربوط.",
+    "No Shopify store is connected.",
+  ],
+  [
+    "shopify-import-not-found",
+    "طلب Shopify غير موجود.",
+    "Shopify order not found.",
   ],
   ["variant-not-found", "المنتج غير موجود.", "Product variant not found."],
 ];

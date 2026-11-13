@@ -46,6 +46,8 @@ import { registerBulkRoutes } from "./bulk/routes";
 import { registerUserRoutes } from "./users/routes";
 import { registerCompanyRoutes } from "./company/routes";
 import type { CompanyService } from "./company/service";
+import { registerShopifyRoutes } from "./integrations/shopify/routes";
+import type { ShopifyService } from "./integrations/shopify/service";
 import type { OrderLifecycleService } from "./orders/lifecycle-service";
 import type { UserAdminService } from "./users/service";
 import type { BulkService } from "./bulk/service";
@@ -133,6 +135,7 @@ export interface BuildAppOptions {
   bulk?: BulkService;
   userAdmin?: UserAdminService;
   company?: CompanyService;
+  shopify?: ShopifyService;
   orderLifecycle?: OrderLifecycleService;
   carrierEvents?: ProcessedEvents;
   carrierStatusMappings?: Record<string, StatusMapping>;
@@ -411,6 +414,16 @@ ${Object.entries(buildOpenApiDocument().paths)
       }
       registerCompanyRoutes(app, {
         service: options.company,
+        requestAuth,
+        audit: options.audit,
+      });
+    }
+    if (options.shopify) {
+      if (!options.audit) {
+        throw new Error("Shopify connection changes must be audited.");
+      }
+      registerShopifyRoutes(app, {
+        service: options.shopify,
         requestAuth,
         audit: options.audit,
       });
