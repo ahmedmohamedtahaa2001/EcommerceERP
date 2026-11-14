@@ -1,5 +1,6 @@
 import type { ShipmentServiceDeps, ShipmentRecord } from "./types";
 import { normalizeStatus, type StatusMapping } from "./normalize";
+import { orderTargetFor, pathTo } from "../integrations/bosta/status";
 
 export class ShipmentService {
   constructor(private readonly deps: ShipmentServiceDeps) {}
@@ -137,12 +138,30 @@ export class ShipmentService {
         tenantId,
         shipment.orderId,
       );
-      if (order) {
-        await this.deps.orderStore.updateStatus(
-          tenantId,
-          shipment.orderId,
-          "shipped",
-        );
+      const current = order?.order.status;
+      const target = orderTargetFor("carrier_accepted");
+      if (current && target) {
+        if (this.deps.lifecycle) {
+          // Roadmap I-14: the same path the Bosta service takes, so reserved
+          // stock is handled as if a person moved the order themselves. An
+          // order still pending (never validated) gets no automatic steps.
+          for (const step of pathTo(current as never, target)) {
+            await this.deps.lifecycle.transition(
+              tenantId,
+              shipment.orderId,
+              step,
+              null,
+              `Carrier: ${rawStatus}`,
+            );
+          }
+        } else {
+          // Legacy direct update for callers wired without a lifecycle.
+          await this.deps.orderStore.updateStatus(
+            tenantId,
+            shipment.orderId,
+            target,
+          );
+        }
       }
     }
 

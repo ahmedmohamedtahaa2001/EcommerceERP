@@ -203,10 +203,16 @@ export function buildFullApp(
     }),
   };
 
+  const orderLifecycle = new OrderLifecycleService({
+    store: orderStore,
+    stock: reservations,
+  });
+
   const shipments = new ShipmentService({
     store: new PgShipmentStore(pool),
     carrier: bostaAdapter,
     clock: systemClock,
+    lifecycle: orderLifecycle,
   });
 
   const outboundWebhooks = new OutboundWebhookService(pool);
@@ -285,7 +291,7 @@ export function buildFullApp(
   const bosta = new BostaService(
     pool,
     new PgShipmentStore(pool),
-    new OrderLifecycleService({ store: orderStore, stock: reservations }),
+    orderLifecycle,
   );
 
   const app = buildApp({
@@ -303,10 +309,7 @@ export function buildFullApp(
     company: new CompanyService(pool),
     shopify: new ShopifyService(pool, orders),
     bosta,
-    orderLifecycle: new OrderLifecycleService({
-      store: orderStore,
-      stock: reservations,
-    }),
+    orderLifecycle,
     carrierEvents: new PgProcessedEventStore(pool),
     carrierStatusMappings: { bosta: BOSTA_STATUS_MAP },
     catalogImport,

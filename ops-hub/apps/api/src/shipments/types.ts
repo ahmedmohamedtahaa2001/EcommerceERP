@@ -88,6 +88,16 @@ export interface ShipmentServiceDeps {
   store: ShipmentStore;
   carrier: import("@ops-hub/integrations").ShippingCarrier;
   clock: { now(): Date };
+  /**
+   * The order lifecycle. When present, an order is moved through it (so
+   * reserved stock is released or fulfilled as if a person did it);
+   * `orderStore.updateStatus` is then only a fallback for callers wired
+   * without one.
+   */
+  lifecycle?: Pick<
+    import("../orders/lifecycle-service").OrderLifecycleService,
+    "transition"
+  >;
   orderStore?: {
     getById(
       tenantId: string,
