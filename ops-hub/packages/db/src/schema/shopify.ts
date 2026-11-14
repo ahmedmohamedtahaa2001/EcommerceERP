@@ -26,6 +26,24 @@ export const shopifyConnections = pgTable(
     /** Shopify's webhook signing secret; used to verify every incoming order. */
     webhookSecret: text("webhook_secret").notNull(),
     active: boolean("active").notNull().default(true),
+    /**
+     * Admin API link. Null = not configured (webhook-only connection).
+     * `dev_dashboard` uses client credentials; `legacy_token` a pasted
+     * custom-app `shpat_` token.
+     */
+    authType: text("auth_type"),
+    clientId: text("client_id"),
+    /** Dev Dashboard client secret. Never returned by the API. */
+    clientSecret: text("client_secret"),
+    /** Legacy custom-app token (`shpat_…`). Never returned by the API. */
+    adminToken: text("admin_token"),
+    /** Cached access token from the last successful grant. Never returned by the API. */
+    token: text("token"),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    /** The scopes Shopify reported the token carries. */
+    tokenScopes: text("token_scopes"),
+    lastTestAt: timestamp("last_test_at", { withTimezone: true }),
+    lastTestError: text("last_test_error"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
