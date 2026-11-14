@@ -94,3 +94,42 @@ export const shopifyOrderImports = pgTable(
     index("shopify_order_imports_status_idx").on(table.tenantId, table.status),
   ],
 );
+
+/**
+ * One row per "import products from Shopify" run. The report (counts and
+ * problems) is kept here so the console can show the result of the last run
+ * and later tasks can see the history; the run itself never holds secrets.
+ */
+export const shopifyProductSyncs = pgTable(
+  "shopify_product_syncs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** `running` | `success` | `failed`. */
+    status: text("status").notNull(),
+    /** Shopify products seen by the fetch. */
+    fetched: integer("fetched").notNull().default(0),
+    createdProducts: integer("created_products").notNull().default(0),
+    updatedProducts: integer("updated_products").notNull().default(0),
+    createdVariants: integer("created_variants").notNull().default(0),
+    updatedVariants: integer("updated_variants").notNull().default(0),
+    /** Non-fatal per-item problems: `{ code, shopifyVariantId?, detail? }`. */
+    problems: jsonb("problems").$type<unknown[]>().notNull().default([]),
+    /** Run-level failure message; empty on success. */
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("shopify_product_syncs_tenant_idx").on(
+      table.tenantId,
+      table.startedAt,
+    ),
+  ],
+);
