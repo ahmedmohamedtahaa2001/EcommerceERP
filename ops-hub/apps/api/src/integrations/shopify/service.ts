@@ -4,6 +4,12 @@ import type { Pool } from "pg";
 
 import type { OrderService } from "../../orders/service";
 import {
+  fetchShopName,
+  LEGACY_TOKEN_PATTERN,
+  requestClientCredentialsToken,
+  verifyLegacyToken,
+} from "./admin-auth";
+import {
   mapShopifyOrder,
   verifyShopifyHmac,
   type ShopifyOrderPayload,
@@ -30,11 +36,19 @@ export class ShopifyImportNotFoundError extends DomainError {
   }
 }
 
-/** The connection as shown to people: the secret is never returned. */
+/** The connection as shown to people: no secret, client id or token is ever returned. */
 export interface ShopifyConnectionView {
   shopDomain: string;
   active: boolean;
   hasWebhookSecret: boolean;
+  /** `dev_dashboard` | `legacy_token` | null (null = webhook-only connection). */
+  authType: "dev_dashboard" | "legacy_token" | null;
+  hasClientCredentials: boolean;
+  hasAdminToken: boolean;
+  /** The scopes Shopify reported the token carries. */
+  scopes: string | null;
+  lastTestAt: string | null;
+  lastTestError: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -106,10 +120,72 @@ function toImport(row: ImportRow): ShopifyOrderImport {
 const IMPORT_COLUMNS = `id, shopify_order_id, shopify_order_name, status, error_code,
   error_detail, order_id, attempts, received_at, updated_at`;
 
+/** The Admin API part of a save request, after validation. */
+interface AdminAuthInput {
+  authType: "dev_dashboard" | "legacy_token";
+  clientId: string | null;
+  /** Empty string = keep the stored one (null = none stored yet). */
+  clientSecret: string | null;
+  legacyToken: string | null;
+}
+
+/** What gets written to the admin-auth columns after a successful verification. */
+interface AdminAuthFields {
+  authType: "dev_dashboard" | "legacy_token";
+  clientId: string | null;
+  clientSecret: string | null;
+  adminToken: string | null;
+  token: string | null;
+  tokenExpiresAt: Date | null;
+  tokenScopes: string | null;
+  lastTestAt: Date;
+  lastTestError: string | null;
+}
+
+function validateAdminAuthInput(input: {
+  shopDomain?: unknown;
+  webhookSecret?: unknown;
+  active?: unknown;
+  adminAuth?: unknown;
+}): AdminAuthInput | null {
+  if (input.adminAuth === undefined) return null;
+  if (typeof input.adminAuth !== "object" || input.adminAuth === null) {
+    throw new ShopifySettingsError("adminAuth must be an object.");
+  }
+  const raw = input.adminAuth as Record<string, unknown>;
+  if (raw.authType !== "dev_dashboard" && raw.authType !== "legacy_token") {
+    throw new ShopifySettingsError(
+      'adminAuth.authType must be "dev_dashboard" or "legacy_token".',
+    );
+  }
+  const clientId =
+    typeof raw.clientId === "string" ? raw.clientId.trim() : null;
+  const clientSecret =
+    typeof raw.clientSecret === "string" ? raw.clientSecret.trim() : null;
+  const legacyToken =
+    typeof raw.legacyToken === "string" ? raw.legacyToken.trim() : null;
+  if (raw.authType === "dev_dashboard") {
+    if (!clientId) {
+      throw new ShopifySettingsError("The Shopify client ID is required.");
+    }
+    if (legacyToken !== null) {
+      throw new ShopifySettingsError(
+        "A legacy token cannot be set on a Dev Dashboard connection.",
+      );
+    }
+  } else if (clientId !== null || clientSecret !== null) {
+    throw new ShopifySettingsError(
+      "Client credentials cannot be set on a legacy-token connection.",
+    );
+  }
+  return { authType: raw.authType, clientId, clientSecret, legacyToken };
+}
+
 export class ShopifyService {
   constructor(
     private readonly pool: Pool,
     private readonly orders: OrderService,
+    private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
   async getConnection(tenantId: string): Promise<ShopifyConnectionView | null> {
@@ -118,10 +194,19 @@ export class ShopifyService {
         shop_domain: string;
         active: boolean;
         webhook_secret: string;
+        auth_type: string | null;
+        client_id: string | null;
+        client_secret: string | null;
+        admin_token: string | null;
+        token_scopes: string | null;
+        last_test_at: Date | null;
+        last_test_error: string | null;
         created_at: Date;
         updated_at: Date;
       }>(
-        `select shop_domain, active, webhook_secret, created_at, updated_at
+        `select shop_domain, active, webhook_secret, auth_type, client_id,
+                client_secret, admin_token, token_scopes, last_test_at,
+                last_test_error, created_at, updated_at
            from shopify_connections where tenant_id = $1`,
         [tenantId],
       );
@@ -131,16 +216,29 @@ export class ShopifyService {
         shopDomain: row.shop_domain,
         active: row.active,
         hasWebhookSecret: row.webhook_secret !== "",
+        authType: (row.auth_type as ShopifyConnectionView["authType"]) ?? null,
+        hasClientCredentials:
+          row.client_id !== null && row.client_secret !== null,
+        hasAdminToken: row.admin_token !== null,
+        scopes: row.token_scopes,
+        lastTestAt: row.last_test_at?.toISOString() ?? null,
+        lastTestError: row.last_test_error,
         createdAt: row.created_at.toISOString(),
         updatedAt: row.updated_at.toISOString(),
       };
     });
   }
 
-  /** Creates or updates the link. The secret may be left out to keep the saved one. */
+  /** Creates or updates the link. A secret left out keeps the saved one. Admin API credentials are verified with Shopify before anything is saved. */
   async saveConnection(
     tenantId: string,
-    input: { shopDomain?: unknown; webhookSecret?: unknown; active?: unknown },
+    input: {
+      shopDomain?: unknown;
+      webhookSecret?: unknown;
+      active?: unknown;
+      adminAuth?: unknown;
+    },
+    fetchImpl: typeof fetch = this.fetchImpl,
   ): Promise<ShopifyConnectionView> {
     if (typeof input.shopDomain !== "string") {
       throw new ShopifySettingsError("shopDomain is required.");
@@ -152,36 +250,299 @@ export class ShopifyService {
       throw new ShopifySettingsError("active must be true or false.");
     }
     const active = input.active ?? true;
+    const adminInput = validateAdminAuthInput(input);
 
-    await withTenant(this.pool, tenantId, async (client) => {
-      const existing = await client.query(
-        `select 1 from shopify_connections where tenant_id = $1`,
+    // The stored admin-auth state resolves "keep what I have" and tells the
+    // verification which credentials to use.
+    const stored = await withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        auth_type: string | null;
+        client_id: string | null;
+        client_secret: string | null;
+        admin_token: string | null;
+      }>(
+        `select auth_type, client_id, client_secret, admin_token
+           from shopify_connections where tenant_id = $1`,
         [tenantId],
       );
-      if (existing.rowCount === 0) {
-        if (secret === "") {
-          throw new ShopifySettingsError(
-            "The webhook signing secret is required to connect a store.",
+      return r.rows[0] ?? null;
+    });
+
+    let adminFields: AdminAuthFields | null = null;
+    if (adminInput) {
+      adminFields = await this.verifyAdminAuth(
+        shopDomain,
+        stored,
+        adminInput,
+        fetchImpl,
+      );
+    }
+
+    await withTenant(this.pool, tenantId, async (client) => {
+      if (adminFields) {
+        // All admin columns are written explicitly, so switching between
+        // connection types clears the other type's leftovers.
+        if (stored) {
+          await client.query(
+            `update shopify_connections
+                set shop_domain = $2,
+                    webhook_secret = case when $3 = '' then webhook_secret else $3 end,
+                    active = $4,
+                    auth_type = $5, client_id = $6, client_secret = $7,
+                    admin_token = $8, token = $9, token_expires_at = $10,
+                    token_scopes = $11, last_test_at = $12, last_test_error = $13,
+                    updated_at = now()
+              where tenant_id = $1`,
+            [
+              tenantId,
+              shopDomain,
+              secret,
+              active,
+              adminFields.authType,
+              adminFields.clientId,
+              adminFields.clientSecret,
+              adminFields.adminToken,
+              adminFields.token,
+              adminFields.tokenExpiresAt,
+              adminFields.tokenScopes,
+              adminFields.lastTestAt,
+              adminFields.lastTestError,
+            ],
+          );
+        } else {
+          await client.query(
+            `insert into shopify_connections
+               (tenant_id, shop_domain, webhook_secret, active,
+                auth_type, client_id, client_secret, admin_token,
+                token, token_expires_at, token_scopes, last_test_at, last_test_error)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+            [
+              tenantId,
+              shopDomain,
+              secret,
+              active,
+              adminFields.authType,
+              adminFields.clientId,
+              adminFields.clientSecret,
+              adminFields.adminToken,
+              adminFields.token,
+              adminFields.tokenExpiresAt,
+              adminFields.tokenScopes,
+              adminFields.lastTestAt,
+              adminFields.lastTestError,
+            ],
           );
         }
-        await client.query(
-          `insert into shopify_connections (tenant_id, shop_domain, webhook_secret, active)
-           values ($1, $2, $3, $4)`,
-          [tenantId, shopDomain, secret, active],
-        );
       } else {
-        await client.query(
-          `update shopify_connections
-              set shop_domain = $2,
-                  webhook_secret = case when $3 = '' then webhook_secret else $3 end,
-                  active = $4,
-                  updated_at = now()
-            where tenant_id = $1`,
-          [tenantId, shopDomain, secret, active],
+        const existing = await client.query(
+          `select 1 from shopify_connections where tenant_id = $1`,
+          [tenantId],
         );
+        if (existing.rowCount === 0) {
+          if (secret === "") {
+            throw new ShopifySettingsError(
+              "The webhook signing secret is required to connect a store.",
+            );
+          }
+          await client.query(
+            `insert into shopify_connections (tenant_id, shop_domain, webhook_secret, active)
+             values ($1, $2, $3, $4)`,
+            [tenantId, shopDomain, secret, active],
+          );
+        } else {
+          await client.query(
+            `update shopify_connections
+                set shop_domain = $2,
+                    webhook_secret = case when $3 = '' then webhook_secret else $3 end,
+                    active = $4,
+                    updated_at = now()
+              where tenant_id = $1`,
+            [tenantId, shopDomain, secret, active],
+          );
+        }
       }
     });
     return (await this.getConnection(tenantId))!;
+  }
+
+  /** Verifies the requested Admin API credentials with Shopify, live, before save. */
+  private async verifyAdminAuth(
+    shopDomain: string,
+    stored: {
+      auth_type: string | null;
+      client_id: string | null;
+      client_secret: string | null;
+      admin_token: string | null;
+    } | null,
+    adminInput: AdminAuthInput,
+    fetchImpl: typeof fetch,
+  ): Promise<AdminAuthFields> {
+    const now = new Date();
+    try {
+      if (adminInput.authType === "dev_dashboard") {
+        const clientId = adminInput.clientId ?? stored?.client_id ?? null;
+        const clientSecret =
+          adminInput.clientSecret && adminInput.clientSecret !== ""
+            ? adminInput.clientSecret
+            : (stored?.client_secret ?? null);
+        if (!clientId || !clientSecret) {
+          throw new ShopifySettingsError(
+            "The client ID and client secret are required to connect a Dev Dashboard app.",
+          );
+        }
+        const granted = await requestClientCredentialsToken(
+          { shop: shopDomain, clientId, clientSecret },
+          fetchImpl,
+        );
+        return {
+          authType: "dev_dashboard",
+          clientId,
+          clientSecret,
+          adminToken: null,
+          token: granted.accessToken,
+          tokenExpiresAt: new Date(now.getTime() + granted.expiresIn * 1000),
+          tokenScopes: granted.scopes,
+          lastTestAt: now,
+          lastTestError: null,
+        };
+      }
+      const token =
+        adminInput.legacyToken && adminInput.legacyToken !== ""
+          ? adminInput.legacyToken
+          : (stored?.admin_token ?? "");
+      if (!token || !LEGACY_TOKEN_PATTERN.test(token)) {
+        throw new ShopifySettingsError(
+          "A legacy token looks like shpat_ followed by 32 characters.",
+        );
+      }
+      await verifyLegacyToken({ shop: shopDomain, token }, fetchImpl);
+      return {
+        authType: "legacy_token",
+        clientId: null,
+        clientSecret: null,
+        adminToken: token,
+        token: null,
+        tokenExpiresAt: null,
+        tokenScopes: null,
+        lastTestAt: now,
+        lastTestError: null,
+      };
+    } catch (error) {
+      if (error instanceof ShopifySettingsError) throw error;
+      // Nothing is saved: the person is told Shopify refused these credentials.
+      throw new ShopifySettingsError(
+        error instanceof DomainError
+          ? error.message
+          : "Shopify could not be reached; try again in a moment.",
+      );
+    }
+  }
+
+  /**
+   * Re-checks the saved Admin API connection against Shopify and records the
+   * result. Returns the shop name and the scopes the token carries; a
+   * failure is recorded in `last_test_error` and raised to the caller.
+   */
+  async testConnection(
+    tenantId: string,
+    fetchImpl: typeof fetch = this.fetchImpl,
+  ): Promise<{ ok: true; shopName: string; scopes: string | null }> {
+    const row = await withTenant(this.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        shop_domain: string;
+        auth_type: string | null;
+        client_id: string | null;
+        client_secret: string | null;
+        admin_token: string | null;
+      }>(
+        `select shop_domain, auth_type, client_id, client_secret, admin_token
+           from shopify_connections where tenant_id = $1 and active`,
+        [tenantId],
+      );
+      return r.rows[0] ?? null;
+    });
+    if (!row || row.auth_type === null) {
+      throw new ShopifySettingsError(
+        "The Shopify Admin API is not configured for this store.",
+      );
+    }
+    const now = new Date();
+    const recordFailure = async (message: string) => {
+      await withTenant(this.pool, tenantId, async (client) => {
+        await client.query(
+          `update shopify_connections
+              set last_test_at = $2, last_test_error = $3, updated_at = now()
+            where tenant_id = $1`,
+          [tenantId, now, message],
+        );
+      });
+    };
+    try {
+      let shopName: string;
+      let scopes: string | null;
+      if (row.auth_type === "legacy_token") {
+        if (!row.admin_token) {
+          throw new ShopifySettingsError(
+            "The stored legacy token is missing; reconnect the store.",
+          );
+        }
+        shopName = await verifyLegacyToken(
+          { shop: row.shop_domain, token: row.admin_token },
+          fetchImpl,
+        );
+        scopes = null;
+      } else {
+        if (!row.client_id || !row.client_secret) {
+          throw new ShopifySettingsError(
+            "The stored Dev Dashboard credentials are incomplete; reconnect the store.",
+          );
+        }
+        const granted = await requestClientCredentialsToken(
+          {
+            shop: row.shop_domain,
+            clientId: row.client_id,
+            clientSecret: row.client_secret,
+          },
+          fetchImpl,
+        );
+        shopName = await fetchShopName(
+          row.shop_domain,
+          granted.accessToken,
+          fetchImpl,
+        );
+        scopes = granted.scopes;
+        await withTenant(this.pool, tenantId, async (client) => {
+          await client.query(
+            `update shopify_connections
+                set token = $2, token_expires_at = $3, token_scopes = $4,
+                    updated_at = now()
+              where tenant_id = $1`,
+            [
+              tenantId,
+              granted.accessToken,
+              new Date(now.getTime() + granted.expiresIn * 1000),
+              granted.scopes,
+            ],
+          );
+        });
+      }
+      await withTenant(this.pool, tenantId, async (client) => {
+        await client.query(
+          `update shopify_connections
+              set last_test_at = $2, last_test_error = null, updated_at = now()
+            where tenant_id = $1`,
+          [tenantId, now],
+        );
+      });
+      return { ok: true, shopName, scopes };
+    } catch (error) {
+      const message =
+        error instanceof DomainError
+          ? error.message
+          : "Shopify could not be reached; try again in a moment.";
+      await recordFailure(message);
+      throw error;
+    }
   }
 
   async deleteConnection(tenantId: string): Promise<boolean> {
