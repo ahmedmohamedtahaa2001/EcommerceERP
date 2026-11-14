@@ -414,7 +414,16 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "put",
     path: "/v1/integrations/shopify",
-    summary: "Link or update the Shopify store",
+    summary:
+      "Link or update the Shopify store, including Admin API credentials (verified with Shopify before saving)",
+    tag: "Settings",
+    scope: "settings:write",
+  },
+  {
+    method: "post",
+    path: "/v1/integrations/shopify/test-connection",
+    summary:
+      "Re-check the saved Shopify Admin API connection and record the result",
     tag: "Settings",
     scope: "settings:write",
   },

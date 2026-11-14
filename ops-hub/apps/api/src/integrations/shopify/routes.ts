@@ -114,6 +114,7 @@ export function registerShopifyRoutes(
           shopDomain?: unknown;
           webhookSecret?: unknown;
           active?: unknown;
+          adminAuth?: unknown;
         },
       );
       await recordAudit(request, audit, {
@@ -124,6 +125,22 @@ export function registerShopifyRoutes(
         after,
       });
       return { connection: after };
+    },
+  );
+
+  app.post(
+    "/v1/integrations/shopify/test-connection",
+    { preHandler: requirePermission(requestAuth, "settings:write") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const result = await service.testConnection(tenantId);
+      await recordAudit(request, audit, {
+        action: "shopify.admin_connection_tested",
+        objectType: "shopify_connection",
+        objectId: tenantId,
+        after: result,
+      });
+      return result;
     },
   );
 

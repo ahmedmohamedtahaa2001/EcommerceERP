@@ -8,6 +8,7 @@ import {
   listShopifyImports,
   retryShopifyImport,
   saveShopifyConnection,
+  testShopifyConnection,
   type ShopifyOrderImport,
 } from "../../lib/api/shopify";
 import { problemMessage } from "../../lib/api/problem-message";
@@ -24,6 +25,7 @@ import {
   ErrorState,
   Input,
   PageHeader,
+  Select,
   Skeleton,
   Table,
   Tag,
@@ -56,6 +58,44 @@ export function importProblem(
   return sku ? `${base} (SKU: ${sku})` : base;
 }
 
+/** The Admin API part of the connection form, in the select's own words. */
+export interface AdminAuthState {
+  /** Empty = not configured; the Admin API part of the save is then omitted. */
+  authType: "" | "dev_dashboard" | "legacy_token";
+  clientId: string;
+  clientSecret: string;
+  legacyToken: string;
+}
+
+/**
+ * The `adminAuth` part of the save body. An empty secret/token is left out so
+ * the stored one is kept — the same keep-what-I-have rule as the webhook
+ * secret. Returns nothing when the Admin API is not configured.
+ */
+export function buildAdminAuth(
+  state: AdminAuthState,
+):
+  | { authType: "dev_dashboard"; clientId: string; clientSecret?: string }
+  | { authType: "legacy_token"; legacyToken: string }
+  | undefined {
+  if (state.authType === "dev_dashboard") {
+    return {
+      authType: "dev_dashboard",
+      clientId: state.clientId.trim(),
+      ...(state.clientSecret.trim()
+        ? { clientSecret: state.clientSecret.trim() }
+        : {}),
+    };
+  }
+  if (state.authType === "legacy_token") {
+    return {
+      authType: "legacy_token",
+      legacyToken: state.legacyToken.trim(),
+    };
+  }
+  return undefined;
+}
+
 function ShopifyConnectionCard() {
   const t = useT();
   const toast = useToast();
@@ -69,31 +109,65 @@ function ShopifyConnectionCard() {
   const [secret, setSecret] = useState("");
   const [active, setActive] = useState(true);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [adminAuth, setAdminAuth] = useState<AdminAuthState>({
+    authType: "",
+    clientId: "",
+    clientSecret: "",
+    legacyToken: "",
+  });
 
   const connection = query.data?.connection ?? null;
   useEffect(() => {
     if (connection) {
       setShopDomain(connection.shopDomain);
       setActive(connection.active);
+      setAdminAuth((current) => ({
+        ...current,
+        authType: connection.authType ?? "",
+        ...(connection.authType === "dev_dashboard"
+          ? {
+              clientId: connection.hasClientCredentials ? current.clientId : "",
+            }
+          : {}),
+      }));
     }
   }, [connection]);
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["shopify-connection"] });
+  const adminBody = buildAdminAuth(adminAuth);
   const save = useMutation({
     mutationFn: () =>
       saveShopifyConnection({
         shopDomain,
         active,
         ...(secret.trim() ? { webhookSecret: secret.trim() } : {}),
+        ...(adminBody ? { adminAuth: adminBody } : {}),
       }),
     onSuccess: async () => {
       setSecret("");
+      setAdminAuth((current) => ({
+        ...current,
+        clientSecret: "",
+        legacyToken: "",
+      }));
       toast.showToast("success", t("shopify.saved"));
       await refresh();
     },
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("shopify.saveFailed"))),
+  });
+  const testConnection = useMutation({
+    mutationFn: testShopifyConnection,
+    onSuccess: async (result) => {
+      toast.showToast(
+        "success",
+        `${t("shopify.admin.testOk")} — ${result.shopName}`,
+      );
+      await refresh();
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("state.error"))),
   });
   const disconnect = useMutation({
     mutationFn: disconnectShopify,
@@ -191,6 +265,128 @@ function ShopifyConnectionCard() {
           disabled={!canWrite}
         />
       ) : null}
+
+      <div className="mt-1 flex flex-col gap-3 border-t border-ink-200 pt-4">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-body1 font-bold text-ink-900">
+            {t("shopify.admin.title")}
+          </h3>
+          <p className="text-body2 text-ink-600">{t("shopify.admin.intro")}</p>
+        </div>
+        <Select
+          label={t("shopify.admin.authType")}
+          value={adminAuth.authType}
+          onChange={(event) =>
+            setAdminAuth((current) => ({
+              ...current,
+              authType: event.target.value as AdminAuthState["authType"],
+            }))
+          }
+          disabled={!canWrite}
+          options={[
+            { value: "", label: t("shopify.admin.authType.notConfigured") },
+            {
+              value: "dev_dashboard",
+              label: t("shopify.admin.authType.devDashboard"),
+            },
+            {
+              value: "legacy_token",
+              label: t("shopify.admin.authType.legacyToken"),
+            },
+          ]}
+        />
+        {adminAuth.authType === "dev_dashboard" ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label={t("shopify.admin.clientId")}
+              value={adminAuth.clientId}
+              onChange={(event) =>
+                setAdminAuth((current) => ({
+                  ...current,
+                  clientId: event.target.value,
+                }))
+              }
+              dir="ltr"
+              autoComplete="off"
+              disabled={!canWrite}
+            />
+            <Input
+              label={t("shopify.admin.clientSecret")}
+              type="password"
+              autoComplete="off"
+              value={adminAuth.clientSecret}
+              onChange={(event) =>
+                setAdminAuth((current) => ({
+                  ...current,
+                  clientSecret: event.target.value,
+                }))
+              }
+              placeholder={
+                connection?.hasClientCredentials
+                  ? t("shopify.admin.clientSecretKept")
+                  : ""
+              }
+              dir="ltr"
+              disabled={!canWrite}
+            />
+          </div>
+        ) : null}
+        {adminAuth.authType === "legacy_token" ? (
+          <Input
+            label={t("shopify.admin.legacyToken")}
+            type="password"
+            autoComplete="off"
+            value={adminAuth.legacyToken}
+            onChange={(event) =>
+              setAdminAuth((current) => ({
+                ...current,
+                legacyToken: event.target.value,
+              }))
+            }
+            placeholder={
+              connection?.hasAdminToken
+                ? t("shopify.admin.legacyTokenKept")
+                : ""
+            }
+            dir="ltr"
+            disabled={!canWrite}
+          />
+        ) : null}
+        {connection !== null &&
+        (connection.scopes !== null ||
+          connection.lastTestAt !== null ||
+          connection.lastTestError !== null) ? (
+          <div className="flex flex-col gap-1 text-body2 text-ink-700">
+            {connection.scopes !== null ? (
+              <span dir="ltr">
+                {t("shopify.admin.scopes")}: {connection.scopes}
+              </span>
+            ) : null}
+            {connection.lastTestError !== null ? (
+              <Tag tone="alert">
+                {t("shopify.admin.lastTestFailed")}: {connection.lastTestError}
+              </Tag>
+            ) : connection.lastTestAt !== null ? (
+              <span>
+                {t("shopify.admin.lastTest")}:{" "}
+                {formatRelative(connection.lastTestAt)}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {canWrite && adminAuth.authType !== "" ? (
+          <div className="flex justify-end">
+            <Button
+              variant="outlined"
+              size="sm"
+              loading={testConnection.isPending}
+              onClick={() => testConnection.mutate()}
+            >
+              {t("shopify.admin.test")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       {canWrite ? (
         <div className="flex flex-wrap justify-end gap-2">

@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { OrderService } from "../src/orders/service";
+import { buildApp } from "../src/app";
+import { AuthService } from "../src/auth/service";
 import {
   LEGACY_TOKEN_PATTERN,
   ShopifyAdminAuthError,
@@ -13,6 +14,18 @@ import {
   ShopifyService,
   ShopifySettingsError,
 } from "../src/integrations/shopify/service";
+import { OrderService } from "../src/orders/service";
+import {
+  FakeAuditWriter,
+  FakeClock,
+  FakeDirectory,
+  FakeHasher,
+  FakeSessions,
+  SESSION_TTL_SECONDS,
+  ownerUser,
+  viewerUser,
+  TENANT_A,
+} from "./fakes";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -260,6 +273,165 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     );
     expect(row.rows[0]!.last_test_at).not.toBeNull();
     expect(row.rows[0]!.last_test_error).toBeTruthy();
+  });
+});
+
+describe.skipIf(!runDbTests)("Shopify Admin API routes", () => {
+  let client: Client;
+  let pool: Pool;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  const audit = new FakeAuditWriter();
+  const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
+  /** Flipped by the failure test: Shopify refuses every credential request. */
+  let refuseCredentials = false;
+
+  const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+    fetchCalls.push({ url: String(url), init: init ?? {} });
+    if (refuseCredentials) {
+      return new Response(
+        JSON.stringify({
+          error: "invalid_client",
+          error_description: "Client secret was incorrect.",
+        }),
+        { status: 400 },
+      );
+    }
+    if (String(url).includes("/graphql.json")) {
+      return new Response(
+        JSON.stringify({ data: { shop: { name: "Admin Store" } } }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        access_token: "at_route",
+        scope: "read_orders",
+        expires_in: 86399,
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  async function login(user: typeof ownerUser | typeof viewerUser) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/auth/login",
+      payload: { email: user.email, password: "correct-horse" },
+    });
+    return response.json<{ token: string }>().token;
+  }
+
+  beforeAll(async () => {
+    client = new Client({ connectionString: databaseUrl });
+    pool = new Pool({ connectionString: databaseUrl });
+    await client.connect();
+    await client.query("delete from tenants where id = $1", [TENANT_A]);
+    await client.query(
+      "insert into tenants (id, slug, name) values ($1, $2, $2)",
+      [TENANT_A, "admin-routes"],
+    );
+    await client.query(
+      `insert into shopify_connections
+         (tenant_id, shop_domain, webhook_secret, auth_type, client_id, client_secret)
+       values ($1, $2, 'shpss_x', 'dev_dashboard', 'cid', 'cs')`,
+      [TENANT_A, SHOP],
+    );
+    const clock = new FakeClock();
+    const service = new ShopifyService(pool, {} as OrderService, fetchImpl);
+    app = buildApp({
+      logger: false,
+      shopify: service,
+      audit,
+      auth: new AuthService({
+        users: new FakeDirectory([ownerUser, viewerUser]),
+        passwords: new FakeHasher(),
+        sessions: new FakeSessions(clock),
+        limiter: {
+          blockedFor: async () => 0,
+          recordFailure: async () => {},
+          reset: async () => {},
+        },
+        clock,
+        sessionTtlSeconds: SESSION_TTL_SECONDS,
+      }),
+    });
+  });
+
+  afterAll(async () => {
+    await client.query("delete from shopify_connections where tenant_id = $1", [
+      TENANT_A,
+    ]);
+    await client.query("delete from tenants where id = $1", [TENANT_A]);
+    await client.end();
+    await pool.end();
+    await app.close();
+  });
+
+  it("lets a viewer read the connection but not test it", async () => {
+    const viewer = await login(viewerUser);
+    const forbidden = await app.inject({
+      method: "POST",
+      url: "/v1/integrations/shopify/test-connection",
+      headers: { authorization: `Bearer ${viewer}` },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const ok = await app.inject({
+      method: "GET",
+      url: "/v1/integrations/shopify",
+      headers: { authorization: `Bearer ${viewer}` },
+    });
+    expect(ok.statusCode).toBe(200);
+    const body = ok.json<{ connection: Record<string, unknown> }>();
+    expect(body.connection!.authType).toBe("dev_dashboard");
+    expect(body.connection!.hasClientCredentials).toBe(true);
+    // No credential, token or client id ever reaches the response.
+    expect(JSON.stringify(body)).not.toContain("cs");
+    expect(JSON.stringify(body)).not.toContain("at_route");
+  });
+
+  it("tests the connection and writes an audit entry", async () => {
+    const owner = await login(ownerUser);
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/integrations/shopify/test-connection",
+      headers: { authorization: `Bearer ${owner}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      ok: true,
+      shopName: "Admin Store",
+      scopes: "read_orders",
+    });
+    expect(
+      audit.entries.some((e) => e.action === "shopify.admin_connection_tested"),
+    ).toBe(true);
+  });
+
+  it("maps a refused connection to a problem detail and records the failure", async () => {
+    refuseCredentials = true;
+    const owner = await login(ownerUser);
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/integrations/shopify/test-connection",
+      headers: { authorization: `Bearer ${owner}` },
+    });
+    expect(response.statusCode).toBe(422);
+    const problem = response.json<{
+      title: string;
+      status: number;
+      detail: string;
+    }>();
+    expect(problem.status).toBe(422);
+    expect(problem.detail).toContain("Shopify refused these credentials");
+    const row = await client.query(
+      "select last_test_at, last_test_error from shopify_connections where tenant_id = $1",
+      [TENANT_A],
+    );
+    expect(row.rows[0]!.last_test_at).not.toBeNull();
+    expect(row.rows[0]!.last_test_error).toContain(
+      "Shopify refused these credentials",
+    );
   });
 });
 

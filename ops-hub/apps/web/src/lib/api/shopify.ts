@@ -4,6 +4,14 @@ export interface ShopifyConnection {
   shopDomain: string;
   active: boolean;
   hasWebhookSecret: boolean;
+  /** `dev_dashboard` | `legacy_token` | null (null = Admin API not configured). */
+  authType: "dev_dashboard" | "legacy_token" | null;
+  hasClientCredentials: boolean;
+  hasAdminToken: boolean;
+  /** The scopes Shopify reported the token carries. */
+  scopes: string | null;
+  lastTestAt: string | null;
+  lastTestError: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,8 +42,25 @@ export function saveShopifyConnection(body: {
   shopDomain: string;
   webhookSecret?: string;
   active?: boolean;
+  adminAuth?:
+    | { authType: "dev_dashboard"; clientId: string; clientSecret?: string }
+    | { authType: "legacy_token"; legacyToken: string };
 }): Promise<{ connection: ShopifyConnection }> {
   return apiFetch("/v1/integrations/shopify", { method: "PUT", body });
+}
+
+/**
+ * `POST /v1/integrations/shopify/test-connection`: re-checks the saved Admin
+ * API link with Shopify and records the result.
+ */
+export function testShopifyConnection(): Promise<{
+  ok: true;
+  shopName: string;
+  scopes: string | null;
+}> {
+  return apiFetch("/v1/integrations/shopify/test-connection", {
+    method: "POST",
+  });
 }
 
 export function disconnectShopify(): Promise<void> {
