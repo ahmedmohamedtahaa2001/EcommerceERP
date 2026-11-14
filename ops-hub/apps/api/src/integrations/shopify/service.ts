@@ -281,7 +281,9 @@ export class ShopifyService {
     await withTenant(this.pool, tenantId, async (client) => {
       if (adminFields) {
         // All admin columns are written explicitly, so switching between
-        // connection types clears the other type's leftovers.
+        // connection types clears the other type's leftovers. A fresh
+        // connection still needs the webhook secret: it is what receives
+        // orders, Admin API or not.
         if (stored) {
           await client.query(
             `update shopify_connections
@@ -310,6 +312,11 @@ export class ShopifyService {
             ],
           );
         } else {
+          if (secret === "") {
+            throw new ShopifySettingsError(
+              "The webhook signing secret is required to connect a store.",
+            );
+          }
           await client.query(
             `insert into shopify_connections
                (tenant_id, shop_domain, webhook_secret, active,

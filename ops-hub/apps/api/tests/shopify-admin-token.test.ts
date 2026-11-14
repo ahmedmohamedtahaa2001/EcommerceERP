@@ -32,7 +32,7 @@ const databaseUrl =
   "postgres://ops_hub:ops_hub@localhost:5432/ops_hub";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 
-const tenantId = "00000000-0000-4000-8000-00000000c601";
+const tenantId = "00000000-0000-4000-8000-00000000c701";
 const SHOP = "admin-store.myshopify.com";
 
 interface FetchCall {
@@ -112,6 +112,36 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
       [tenantId, SHOP],
     );
   }
+
+  it("still requires a webhook secret when a fresh store connects with only Admin API credentials", async () => {
+    // No row yet: the webhook secret is what receives orders, so a
+    // connection cannot start without one, Admin API or not.
+    await client.query("delete from shopify_connections where tenant_id = $1", [
+      tenantId,
+    ]);
+    const { impl } = fetchSequence([goodGrant]);
+
+    await expect(
+      service.saveConnection(
+        tenantId,
+        {
+          shopDomain: SHOP,
+          adminAuth: {
+            authType: "dev_dashboard",
+            clientId: "cid",
+            clientSecret: "good",
+          },
+        },
+        impl,
+      ),
+    ).rejects.toBeInstanceOf(ShopifySettingsError);
+
+    const row = await client.query(
+      "select count(*)::int as n from shopify_connections where tenant_id = $1",
+      [tenantId],
+    );
+    expect(row.rows[0]!.n).toBe(0);
+  });
 
   it("refuses dev dashboard credentials Shopify rejects and saves nothing", async () => {
     await seedWebhookOnlyConnection();
