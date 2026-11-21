@@ -38,6 +38,7 @@ export function registerNotificationRoutes(
         to: String(body.to ?? ""),
         vars: (body.vars as Record<string, string>) ?? {},
         ...(body.channel ? { channel: body.channel as "email" } : {}),
+        ...(typeof body.locale === "string" ? { locale: body.locale } : {}),
       });
       if (audit) {
         await recordAudit(request, audit, {

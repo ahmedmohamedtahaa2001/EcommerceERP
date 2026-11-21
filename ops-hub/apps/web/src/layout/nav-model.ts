@@ -51,6 +51,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "orders:read",
       },
       {
+        labelKey: "nav.alerts",
+        to: "/alerts",
+        icon: "alert",
+        permission: "orders:read",
+      },
+      {
         labelKey: "nav.toShip",
         to: "/shipping",
         icon: "package",

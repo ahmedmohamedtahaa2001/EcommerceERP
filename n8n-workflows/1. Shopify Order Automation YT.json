@@ -6,7 +6,7 @@
         "authentication": "oAuth2",
         "topic": "orders/create"
       },
-      "id": "99f0f5b8-264c-4b9d-907d-2fd6c00c45fd",
+      "id": "01dada94-408b-4dcd-afed-6288df17d6ce",
       "name": "New Shopify Order",
       "type": "n8n-nodes-base.shopifyTrigger",
       "typeVersion": 1,
@@ -27,55 +27,61 @@
         "assignments": {
           "assignments": [
             {
-              "id": "7d0a947b-625a-4010-a4da-7a4246cc8b99",
+              "id": "76b006bd-cc90-4665-a31b-a8dd7c9fb245",
               "name": "shopify_order_id",
               "value": "={{ String($json.id) }}",
               "type": "string"
             },
             {
-              "id": "580dc133-3d94-4a7b-8fa4-d9e1769ae32c",
+              "id": "2fdd8bb2-6890-40bc-a22a-550c02479773",
               "name": "order_name",
               "value": "={{ $json.name }}",
               "type": "string"
             },
             {
-              "id": "7dceb21f-634e-4e30-ae85-eeb318b7eb96",
+              "id": "3821f845-7b98-4fc1-923a-ae526a44ecbb",
               "name": "customer_name",
               "value": "={{ $json.customer?.first_name || $json.shipping_address?.first_name || $json.billing_address?.first_name || '' }}",
               "type": "string"
             },
             {
-              "id": "df92fb14-ddfe-4cb5-a57f-6bef373d4da8",
+              "id": "71c57b79-d552-4df5-b9e2-2fb0ec635d0d",
               "name": "customer_phone",
               "value": "={{ $json.shipping_address?.phone || $json.phone || $json.customer?.phone || $json.billing_address?.phone || '' }}",
               "type": "string"
             },
             {
-              "id": "e35d29d2-273e-4de6-991d-8bd011c8fd75",
+              "id": "1affa8d1-22a8-4bec-9f4d-2f819ee4a812",
+              "name": "customer_locale",
+              "value": "={{ $json.customer_locale || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "587de9a8-0b7e-47c4-b3ac-2fe8cf9b705d",
               "name": "total_text",
               "value": "={{ $json.currency }} {{ $json.total_price }}",
               "type": "string"
             },
             {
-              "id": "80971868-6302-44a0-89bd-3c0aafb241ca",
+              "id": "ad211620-d7a7-46c3-affb-02c60928e895",
               "name": "financial_status",
               "value": "={{ $json.financial_status }}",
               "type": "string"
             },
             {
-              "id": "c5d77a4c-fe95-496d-b302-ae16e5dbae96",
+              "id": "060e1c9c-4c17-405f-a2b0-c244c3169d57",
               "name": "payment_gateway",
               "value": "={{ ($json.payment_gateway_names || []).join(', ') }}",
               "type": "string"
             },
             {
-              "id": "8d4f3fb7-744e-4026-bff3-31cfcbcd14c4",
+              "id": "bcbe560b-c360-4202-a256-7a6a95ba51f5",
               "name": "is_cod",
               "value": "={{ ($json.payment_gateway_names || []).some(g => /cash on delivery|\\bcod\\b/i.test(g)) }}",
               "type": "boolean"
             },
             {
-              "id": "394d6f1b-ee6b-4716-9818-bd751fefa0f4",
+              "id": "055cb9f3-e7f9-4432-94cd-cde9e8d4ae7c",
               "name": "line_items",
               "value": "={{ ($json.line_items || []).map(li => ({ sku: li.sku, name: li.name, quantity: li.quantity })) }}",
               "type": "array"
@@ -84,7 +90,7 @@
         },
         "options": {}
       },
-      "id": "98b8df91-73c0-4851-84e3-2964efef95b4",
+      "id": "80e82ba7-beb8-4c6e-ac4d-e87981b12e92",
       "name": "Normalize Order",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -98,7 +104,7 @@
       "parameters": {
         "amount": 45
       },
-      "id": "9a26fd96-113e-453e-b808-6e10a608551f",
+      "id": "2e50138f-6cea-4c1a-9ec1-17de3b8fa515",
       "name": "Wait for Ops Hub Import",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
@@ -106,7 +112,7 @@
         -660,
         300
       ],
-      "webhookId": "c02ed61d-565c-4585-a1b1-fc4e540b0132",
+      "webhookId": "fcefdb81-a79f-4aeb-b46b-d79957edc30d",
       "notes": "Shopify sends the same order to Ops Hub's own webhook at the same moment; give the import time to finish."
     },
     {
@@ -130,7 +136,7 @@
           ]
         }
       },
-      "id": "2efd1509-fc6d-46f0-9043-ecaea60b9ab1",
+      "id": "26124fbe-b125-4987-bafd-5f062c727003",
       "name": "Find Ops Hub Order",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -161,7 +167,7 @@
           },
           "conditions": [
             {
-              "id": "a6e4986a-4fb8-4ce0-9320-4e87aa945ed2",
+              "id": "ebd6387f-4bcb-4343-9148-83340d8919b2",
               "leftValue": "={{ ($json.orders || []).length }}",
               "rightValue": 0,
               "operator": {
@@ -174,7 +180,7 @@
         },
         "options": {}
       },
-      "id": "3eda9694-9f5f-492d-b3f8-03e833108aaa",
+      "id": "f29859d5-a41b-4aea-be4d-a61e38bc4ff9",
       "name": "Order in Ops Hub?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
@@ -194,7 +200,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ kind: 'SHOPIFY_IMPORT_MISSING', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Shopify order ${$('Normalize Order').item.json.order_name} is not in Ops Hub 45s after it was placed. Check Settings → Shopify → Imports (missing SKU or connection problem).` }) }}"
       },
-      "id": "9424ce57-4526-4c3b-b1d1-c94c99fb5bc6",
+      "id": "a15f8602-2a52-44e5-ace8-78ef23d2f09c",
       "name": "Alert: Order Not Imported",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -228,7 +234,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "a0a73631-c7a3-4d66-86e4-a7115da84008",
+                    "id": "5118c77f-2f30-4441-8126-e0e2d5b4f340",
                     "leftValue": "={{ $('Normalize Order').item.json.financial_status }}",
                     "rightValue": "paid",
                     "operator": {
@@ -252,7 +258,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "feabadee-b1ef-4e6a-bcf4-2ce664798111",
+                    "id": "c7866076-ce35-4a8e-aad1-83d8f835601e",
                     "leftValue": "={{ $('Normalize Order').item.json.is_cod }}",
                     "rightValue": "",
                     "operator": {
@@ -262,7 +268,7 @@
                     }
                   },
                   {
-                    "id": "8b14dcd4-ac73-498c-b47a-1bf812b26c58",
+                    "id": "2bbfc6d5-7fdd-4551-b858-fb444d0a10af",
                     "leftValue": "={{ $('Normalize Order').item.json.financial_status }}",
                     "rightValue": "pending",
                     "operator": {
@@ -283,7 +289,7 @@
           "renameFallbackOutput": "Payment needs attention"
         }
       },
-      "id": "ac91d85c-6499-446f-9dbb-6123103024f5",
+      "id": "f4c06e21-4453-4b58-b94d-8ce960a7cb3a",
       "name": "Route by Payment",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -303,7 +309,7 @@
           },
           "conditions": [
             {
-              "id": "f27d5541-06e8-4ac8-ac15-e01ac717121b",
+              "id": "49f5c3aa-2a85-48e0-8a6d-ab7d386e901f",
               "leftValue": "={{ $('Normalize Order').item.json.customer_phone }}",
               "rightValue": "",
               "operator": {
@@ -317,7 +323,7 @@
         },
         "options": {}
       },
-      "id": "21efcb51-bbac-4a3b-adcd-9e798aa1146e",
+      "id": "3e6fd4ac-47db-4305-ae76-e9c8a55a814b",
       "name": "Has Phone (Paid)?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
@@ -337,7 +343,7 @@
           },
           "conditions": [
             {
-              "id": "2d74f530-e71c-4709-9fae-a9ab30e1f839",
+              "id": "f2cd61a9-9211-42d4-82b0-de8a1b016251",
               "leftValue": "={{ $('Normalize Order').item.json.customer_phone }}",
               "rightValue": "",
               "operator": {
@@ -351,7 +357,7 @@
         },
         "options": {}
       },
-      "id": "2e561229-685a-49ca-ae85-96359e7c57f1",
+      "id": "25527fad-cf92-4ad3-8443-00c55b8e3287",
       "name": "Has Phone (COD)?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
@@ -369,9 +375,9 @@
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'confirmed', channel: 'whatsapp', to: $('Normalize Order').item.json.customer_phone, vars: { orderNumber: $('Normalize Order').item.json.order_name } }) }}"
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'confirmed', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { orderNumber: $('Normalize Order').item.json.order_name } }) }}"
       },
-      "id": "014d190a-0a41-4f8a-87c2-7731437ddec1",
+      "id": "5b2f4e98-ce2a-46e1-9c9b-7a9bfec9955d",
       "name": "WhatsApp: Order Confirmed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -400,9 +406,9 @@
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'received', channel: 'whatsapp', to: $('Normalize Order').item.json.customer_phone, vars: { name: $('Normalize Order').item.json.customer_name, orderNumber: $('Normalize Order').item.json.order_name, total: $('Normalize Order').item.json.total_text } }) }}"
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'received', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { name: $('Normalize Order').item.json.customer_name, orderNumber: $('Normalize Order').item.json.order_name, total: $('Normalize Order').item.json.total_text } }) }}"
       },
-      "id": "121fa3fa-6039-42a5-8409-401eb0b041dc",
+      "id": "fb165c1e-fb8d-4fb8-a00e-945dc5db81cd",
       "name": "WhatsApp: Order Received",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -433,7 +439,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ kind: 'CUSTOMER_PHONE_MISSING', severity: 'warning', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Order ${$('Normalize Order').item.json.order_name} has no phone number, so no WhatsApp was sent. Contact the customer another way.` }) }}"
       },
-      "id": "73e2f2ee-b7f2-4f64-9ef6-d697fb18115d",
+      "id": "0d1044fc-66a6-4f18-bfbc-efc0ee1d96d6",
       "name": "Alert: No Customer Phone",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -464,7 +470,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ kind: 'NEW_ORDER', severity: 'info', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `New order ${$('Normalize Order').item.json.order_name} (${$('Normalize Order').item.json.is_cod ? 'COD' : 'paid'}) – ${$('Normalize Order').item.json.total_text} – ${$('Normalize Order').item.json.line_items.length} item(s).` }) }}"
       },
-      "id": "d8941cf6-0995-4b8e-9554-550d9cccfc99",
+      "id": "be5bb14f-8c3f-4d9b-9fde-1fd81a8f1b14",
       "name": "Alert: New Order",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -495,7 +501,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ kind: 'PAYMENT_ISSUE', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Order ${$('Normalize Order').item.json.order_name}: payment status \"${$('Normalize Order').item.json.financial_status}\" (${$('Normalize Order').item.json.payment_gateway || 'no gateway'}), ${$('Normalize Order').item.json.total_text}. Do not ship until payment is confirmed.` }) }}"
       },
-      "id": "7b70b3b5-6be3-4de2-9b1e-8674cb5a91f9",
+      "id": "235bb2cb-2a17-41f4-9da9-11e7f38bb878",
       "name": "Alert: Payment Issue",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -520,7 +526,7 @@
         "fieldToSplitOut": "line_items",
         "options": {}
       },
-      "id": "5fcad497-2ec6-43a5-a6fb-27d6547b052c",
+      "id": "5647005b-a4b1-4400-9574-33fbd48b1580",
       "name": "Split Line Items",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
@@ -540,7 +546,7 @@
           },
           "conditions": [
             {
-              "id": "0817f9a1-398e-472d-bd1b-5fbfef52def4",
+              "id": "88210bcf-f55f-49e2-afb2-e091da3ac60a",
               "leftValue": "={{ $json.sku }}",
               "rightValue": "",
               "operator": {
@@ -554,7 +560,7 @@
         },
         "options": {}
       },
-      "id": "d4dada57-1e2d-447e-b0e9-4edf6105be3e",
+      "id": "f2a7789b-0ab4-464c-b044-6ebda6775762",
       "name": "Has SKU?",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
@@ -580,7 +586,7 @@
           ]
         }
       },
-      "id": "775cbea0-7f74-465f-9ecf-a18af1cac147",
+      "id": "e1c567cd-c273-470c-9cb8-6571078410bc",
       "name": "Check Ops Hub Stock",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -611,7 +617,7 @@
           },
           "conditions": [
             {
-              "id": "0f2a390a-6916-4816-88da-57fb0ee34d69",
+              "id": "ccc75da9-57a0-4861-8ce9-40b83a346167",
               "leftValue": "={{ $json.total?.availableToPromise }}",
               "rightValue": "={{ Number($env.LOW_STOCK_THRESHOLD || 5) }}",
               "operator": {
@@ -624,7 +630,7 @@
         },
         "options": {}
       },
-      "id": "298fedc5-c81a-40d6-9df5-eb0689a42aae",
+      "id": "f9503ab9-cbbe-4f07-aa4a-d9125eb51f97",
       "name": "Is Stock Low?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
@@ -644,7 +650,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ kind: 'LOW_STOCK', severity: 'warning', source: 'n8n', dedupeKey: $json.sku, message: `Low stock: ${$json.sku} (${$('Has SKU?').item.json.name}) – ${$json.total.availableToPromise} available to promise (on hand ${$json.total.onHand}, reserved ${$json.total.reserved}). Check Reorder suggestions.` }) }}"
       },
-      "id": "c12c0467-c446-4f13-a6b8-bd63721b1932",
+      "id": "d95e329a-f0a3-4e94-98ac-afaef1b7d3db",
       "name": "Alert: Low Stock",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -670,7 +676,7 @@
         "height": 420,
         "content": "## Operix – Shopify order notifications\nOps Hub imports the order itself (signed Shopify webhook). This workflow **never creates orders**. It messages the customer on **WhatsApp** and the team through **Ops Hub alerts**.\n\n1. Wait 45s → find the order in Ops Hub (`externalOrderId`). Not there → critical alert.\n2. Paid → WhatsApp `confirmed`. COD → WhatsApp `received` (the 1/2 confirmation request is sent from Ops Hub's Confirmations queue after validation).\n3. Paid/COD → `NEW_ORDER` alert, plus a per-SKU stock check → `LOW_STOCK` alert.\n4. Any other payment state → `PAYMENT_ISSUE` alert.\n\nEnv: `OPS_HUB_URL`, `LOW_STOCK_THRESHOLD` (default 5).\nCredential: Header Auth `x-api-key` = Ops Hub API key with orders:read, orders:write, inventory:read.\nDocs: `ops-hub/docs/automation/shopify-order-notifications.md`"
       },
-      "id": "eba51237-8a3b-4a0b-9228-12a59f12f8af",
+      "id": "3a10bfa4-ed0b-425f-a3b4-d27da422acd7",
       "name": "Workflow notes",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,

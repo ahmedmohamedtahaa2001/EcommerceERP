@@ -27,12 +27,14 @@ import { dict as financeDict } from "../../pages/finance/i18n";
 import { dict as connectionsDict } from "../../pages/connections/i18n";
 import { dict as shippingDict } from "../../pages/shipping/i18n";
 import { dict as libraryDict } from "../../pages/report-library/i18n";
+import { dict as alertsDict } from "../../pages/alerts/i18n";
 
 const DOMAIN_DICTS = [
   financeDict,
   connectionsDict,
   shippingDict,
   libraryDict,
+  alertsDict,
   dashboardDict,
   ordersDict,
   productsDict,

@@ -38,10 +38,11 @@ This workflow uses only Ops Hub. There's no Slack, Gmail, Google Sheets or separ
 | `POST /v1/alerts` raises a team alert (kind, severity info/warning/critical, message, dedupeKey, source). `GET /v1/alerts` lists open alerts (`?view=all` for all). `POST /v1/alerts/:id/acknowledge` acknowledges one. All are audited. | `apps/api/src/crm/service.ts`, `apps/api/src/kpis/routes.ts`, `packages/contracts/src/openapi.ts` |
 | Migration that adds `alerts.dedupe_key`, `alerts.source` and indexes | `supabase/migrations/20261121000200_alert_dedupe_key.sql` |
 | `/v1/notifications` WhatsApp **really sends now**. The stub is replaced by the org's messenger (WhatsApp Cloud, then Twilio SMS, simulated if neither is connected). A failed send no longer counts as "already sent", so a retry goes through. | `apps/api/src/notifications/service.ts`, `apps/api/src/wiring.ts` |
-| New `received` template (Arabic + English) | `apps/api/src/notifications/templates.ts` |
+| New `received` template (Arabic + English); optional `locale` per message | `apps/api/src/notifications/{templates,service,routes}.ts` |
+| **Alerts page** in the web app (Operations → Alerts) | `apps/web/src/pages/alerts/*`, `apps/web/src/lib/api/alerts.ts`, router, nav, i18n |
 | `GET /v1/orders?externalOrderId=` filter | `apps/api/src/orders/{routes,service,pg-store}.ts` |
 
-Tests: `apps/api/tests/alerts.test.ts` (new) and `apps/api/tests/notifications.test.ts` (retry after failure).
+Tests: `apps/api/tests/alerts.test.ts` (new) and `apps/api/tests/notifications.test.ts` (retry after failure, per-message language).
 
 ## Setup
 
@@ -51,10 +52,16 @@ Tests: `apps/api/tests/alerts.test.ts` (new) and `apps/api/tests/notifications.t
 4. **n8n env:** `OPS_HUB_URL`, and `LOW_STOCK_THRESHOLD` (optional). Re-select the Shopify credential on the trigger.
 5. **Test** with one paid and one COD order on a dev store. Check the WhatsApp messages and `GET /v1/alerts`. Then activate.
 
-## Gaps
+## Where the team sees alerts
 
-- **No alerts screen in the web app yet.** Alerts are stored and available at `GET /v1/alerts`, but the team needs a page (or a dashboard widget) to see and acknowledge them.
-- **Fixed locale:** WhatsApp messages use the tenant locale, which is currently fixed to Arabic.
+Ops Hub web app → **Operations → Alerts** (`/alerts`, needs `orders:read`).
+- Open alerts are shown newest first, colour-coded by severity, and the list refreshes every 30 s.
+- Anyone with `orders:write` can **Acknowledge** one alert or all of them.
+- The **All** tab keeps the history.
+
+## Message language
+
+Each WhatsApp message uses the customer's Shopify `customer_locale`: Arabic for `ar`, English for `en`/`en-US`. Any other locale falls back to the tenant default (Arabic). `/v1/notifications` takes an optional `locale` for this.
 
 ## Business value
 

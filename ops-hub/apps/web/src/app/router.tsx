@@ -33,6 +33,10 @@ const lazyImports = {
     import("../pages/finance/CostsPage").then((m) => ({
       Component: m.CostsPage,
     })),
+  AlertsPage: () =>
+    import("../pages/alerts/AlertsPage").then((m) => ({
+      Component: m.AlertsPage,
+    })),
   ConfirmationsPage: () =>
     import("../pages/confirmations/ConfirmationsPage").then((m) => ({
       Component: m.ConfirmationsPage,
@@ -201,6 +205,7 @@ export const router = createBrowserRouter([
       { path: "returns", lazy: lazyImports.ReturnsPage },
       { path: "delivery", lazy: lazyImports.DeliveryPage },
       { path: "confirmations", lazy: lazyImports.ConfirmationsPage },
+      { path: "alerts", lazy: lazyImports.AlertsPage },
       { path: "shipping", lazy: lazyImports.ToShipPage },
       { path: "reports/library", lazy: lazyImports.ReportLibraryPage },
       { path: "finance/money", lazy: lazyImports.MoneyPage },

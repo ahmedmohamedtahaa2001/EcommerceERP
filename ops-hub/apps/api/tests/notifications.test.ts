@@ -119,6 +119,32 @@ describe.skipIf(!runDbTests)(
       expect(flaky.sent[0]).toContain("#1001");
     });
 
+    it("writes the message in the requested language", async () => {
+      const sender = new WhatsAppStubSender();
+      const service = new NotificationService({
+        pool,
+        clock: { now: () => new Date() },
+        senders: [sender],
+      });
+      await service.notify(tenantId, {
+        orderId: randomUUID(),
+        templateKey: "confirmed",
+        to: "+201012345678",
+        vars: { orderNumber: "#2002" },
+        channel: "whatsapp",
+        locale: "en-US",
+      });
+      await service.notify(tenantId, {
+        orderId: randomUUID(),
+        templateKey: "confirmed",
+        to: "+201012345678",
+        vars: { orderNumber: "#2003" },
+        channel: "whatsapp",
+      });
+      expect(sender.sent[0]!.body).toBe("Your order #2002 is confirmed");
+      expect(sender.sent[1]!.body).toContain("تم تأكيد طلبك #2003");
+    });
+
     it("rejects an unknown template", async () => {
       const service = new NotificationService({
         pool,

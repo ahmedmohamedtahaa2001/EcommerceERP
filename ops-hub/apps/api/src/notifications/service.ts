@@ -158,6 +158,8 @@ export class NotificationService {
       to: string;
       vars: Record<string, string>;
       channel?: "email" | "whatsapp";
+      /** Message language; e.g. Shopify's customer_locale ("ar", "en-US"). */
+      locale?: string;
     },
   ): Promise<{ sent: boolean; reason?: string }> {
     const template = NOTIFICATION_TEMPLATES.find(
@@ -168,7 +170,11 @@ export class NotificationService {
         `Unknown notification template "${input.templateKey}".`,
       );
     }
-    const locale = this.deps.locale ?? "ar";
+    const requested = input.locale?.toLowerCase().slice(0, 2);
+    const locale =
+      requested === "ar" || requested === "en"
+        ? requested
+        : (this.deps.locale ?? "ar");
     const body = renderTemplate(
       locale === "ar" ? template.ar : template.en,
       input.vars,
