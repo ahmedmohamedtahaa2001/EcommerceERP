@@ -86,6 +86,8 @@ export interface OrderDetail {
   address: Address | null;
   /** Statuses this order may move to next, from the server's state machine. */
   nextStatuses?: string[];
+  /** Whether a return can start (the goods have left the warehouse). */
+  canStartReturn?: boolean;
 }
 
 export interface OrderEvent {
@@ -112,6 +114,7 @@ export interface OrderValidationResult {
     | "ADDRESS_INCOMPLETE"
     | "INVALID_PHONE"
     | "PRODUCT_NOT_FOUND"
+    | "PRODUCT_NOT_ACTIVE"
     | "INSUFFICIENT_STOCK"
     | "PAYMENT_METHOD_NOT_ALLOWED"
     | null;

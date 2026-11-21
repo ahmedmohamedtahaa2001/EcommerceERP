@@ -1,0 +1,61 @@
+import { PERMISSIONS, type Permission } from "@ops-hub/domain";
+
+/**
+ * Maps each ops-hub route permission to the Supabase permission keys
+ * (`public.permissions`) that satisfy it. Holding any listed key passes the
+ * route guard. The guard is coarse on purpose: RLS and the RPCs in
+ * `supabase/migrations/` check the precise key (for example `orders:cancel`
+ * or `inventory:approve`) and are the final gate.
+ *
+ * An empty list means membership alone is enough.
+ */
+export const DB_PERMISSIONS_FOR: Readonly<Record<Permission, readonly string[]>> = {
+  "products:read": ["catalog:read"],
+  "products:write": ["catalog:create", "catalog:update", "catalog:import"],
+  "orders:read": ["orders:read"],
+  "orders:write": ["orders:create", "orders:update", "orders:cancel"],
+  "inventory:read": ["inventory:read", "warehouses:read"],
+  "inventory:write": [
+    "inventory:adjust",
+    "inventory:receive",
+    "inventory:putaway",
+    "inventory:count",
+    "inventory:transfer",
+    "inventory:receive_transfer",
+    "warehouses:manage",
+  ],
+  "shipments:read": ["shipments:read"],
+  "shipments:write": ["shipments:manage"],
+  "refunds:read": ["payments:read"],
+  "refunds:approve": ["refunds:approve"],
+  "customers:read": ["customers:read"],
+  "customers:write": ["customers:update"],
+  "reports:read": ["reports:read"],
+  "audit:read": ["audit:read"],
+  "users:read": ["users:read"],
+  "users:write": ["users:manage"],
+  "api_keys:read": ["settings:manage"],
+  "api_keys:write": ["settings:manage"],
+  "settings:read": [],
+  "settings:write": ["settings:manage"],
+  // Costs and real profit: owner and finance only (Bosla: "a CS seat never sees your costs").
+  "finance:read": ["reports:finance"],
+  "finance:write": ["reports:finance"],
+};
+
+/** True when a holder of `dbKeys` passes the guard for `permission`. */
+export function satisfies(
+  dbKeys: readonly string[],
+  permission: Permission,
+): boolean {
+  const accepted = DB_PERMISSIONS_FOR[permission];
+  if (accepted.length === 0) {
+    return true;
+  }
+  return accepted.some((key) => dbKeys.includes(key));
+}
+
+/** The ops-hub permission list for `/v1/auth/me`, which the web app uses for navigation. */
+export function legacyPermissionsFrom(dbKeys: readonly string[]): Permission[] {
+  return PERMISSIONS.filter((p) => satisfies(dbKeys, p));
+}

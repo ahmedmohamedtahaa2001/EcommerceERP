@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
+    "@node-rs/bcrypt": "1.10.7",
     "@ops-hub/contracts": "workspace:*",
     "@ops-hub/db": "workspace:*",
     "@ops-hub/domain": "workspace:*",
@@ -21,11 +22,13 @@
     "@ops-hub/shared": "workspace:*",
     "fastify": "^5.2.0",
     "ioredis": "^5.11.1",
+    "nodemailer": "6.9.16",
     "pg": "^8.23.1",
     "pg-boss": "^10.4.2",
     "xlsx": "0.18.5"
   },
   "devDependencies": {
+    "@types/nodemailer": "6.4.17",
     "@types/pg": "^8.23.1",
     "tsx": "^4.19.0"
   }

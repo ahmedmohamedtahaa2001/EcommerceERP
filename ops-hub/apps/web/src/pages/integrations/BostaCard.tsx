@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  listBostaDeliveries,
   disconnectBosta,
   getBostaConnection,
   saveBostaConnection,
@@ -88,12 +89,18 @@ export function BostaCard() {
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("bosta.saveFailed"))),
   });
+  const deliveries = useQuery({
+    queryKey: ["bosta-deliveries"],
+    queryFn: () => listBostaDeliveries(1),
+    enabled: connection !== null && connection.active,
+  });
   const sync = useMutation({
     mutationFn: syncBosta,
     onSuccess: async (summary) => {
       toast.showToast("success", t("bosta.syncDone", { ...summary }));
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
+      await queryClient.invalidateQueries({ queryKey: ["bosta-deliveries"] });
     },
     onError: async (error) => {
       toast.showToast("error", problemMessage(error, t("bosta.syncFailed")));
@@ -230,6 +237,52 @@ export function BostaCard() {
             </div>
           </div>
         </>
+      ) : null}
+
+      {connection?.active ? (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-body1 font-semibold text-ink-900">{t("bosta.deliveries.title")}</h3>
+          {deliveries.isError ? (
+            <p className="text-caption text-danger">{t("bosta.deliveries.error")}</p>
+          ) : deliveries.isLoading ? (
+            <Skeleton className="h-24" />
+          ) : (deliveries.data?.deliveries.length ?? 0) === 0 ? (
+            <p className="text-caption text-ink-500">{t("bosta.deliveries.empty")}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-body2" aria-label={t("bosta.deliveries.title")}>
+                <thead>
+                  <tr className="text-start text-ink-500">
+                    <th className="p-2 text-start">{t("bosta.deliveries.tracking")}</th>
+                    <th className="p-2 text-start">{t("bosta.deliveries.state")}</th>
+                    <th className="p-2 text-start">{t("bosta.deliveries.reference")}</th>
+                    <th className="p-2 text-start">{t("bosta.deliveries.order")}</th>
+                    <th className="p-2 text-start">{t("bosta.deliveries.updated")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deliveries.data!.deliveries.map((row) => (
+                    <tr key={row.trackingNumber} className="border-t border-ink-100">
+                      <td className="p-2 font-mono" dir="ltr">{row.trackingNumber}</td>
+                      <td className="p-2">{row.stateValue}</td>
+                      <td className="p-2 font-mono" dir="ltr">{row.businessReference ?? "—"}</td>
+                      <td className="p-2">
+                        {row.orderId ? (
+                          <a className="text-primary hover:underline" href={`/orders/${row.orderId}`}>
+                            {row.orderId.slice(0, 8)}
+                          </a>
+                        ) : (
+                          <span className="text-ink-400">{t("bosta.deliveries.notInErp")}</span>
+                        )}
+                      </td>
+                      <td className="p-2 text-ink-600">{row.updatedAt ? formatRelative(row.updatedAt) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       ) : null}
 
       <ConfirmDialog

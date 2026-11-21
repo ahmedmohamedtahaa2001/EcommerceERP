@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 import { normalizePhone } from "@ops-hub/shared";
 
 export type TicketPriority = "critical" | "high" | "normal" | "low";
@@ -128,10 +128,10 @@ export class InboxService {
       now.getTime() + SLA_HOURS[priority] * 3600 * 1000,
     );
 
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `insert into tickets
-           (id, tenant_id, customer_id, order_id, shipment_id, type, priority, status, sla_due_at)
+           (id, organization_id, customer_id, order_id, shipment_id, type, priority, status, sla_due_at)
          values ($1,$2,$3,$4,$5,$6,$7,'open',$8) returning *`,
         [
           id,
@@ -146,7 +146,7 @@ export class InboxService {
       );
       if (input.body) {
         await client.query(
-          `insert into ticket_messages (tenant_id, ticket_id, channel, direction, body, internal)
+          `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
            values ($1,$2,$3,'inbound',$4,false)`,
           [tenantId, id, input.channel ?? "internal", input.body],
         );
@@ -165,8 +165,8 @@ export class InboxService {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<TicketRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -204,10 +204,10 @@ export class InboxService {
     ticketId: string,
     ownerId: string,
   ): Promise<TicketRecord> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `update tickets set owner_id=$3, status='assigned'
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, ticketId, ownerId],
       );
       if (!r.rows[0]) throw new InboxError("Ticket not found.", 404);
@@ -219,10 +219,10 @@ export class InboxService {
     tenantId: string,
     ticketId: string,
   ): Promise<TicketRecord> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `update tickets set status='resolved', resolved_at=now()
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, ticketId],
       );
       if (!r.rows[0]) throw new InboxError("Ticket not found.", 404);
@@ -238,14 +238,14 @@ export class InboxService {
   ): Promise<{ id: string; sent: boolean }> {
     const internal = input.internal ?? true;
     let customerId: string | null = null;
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       const ticket = await client.query<{ customer_id: string | null }>(
-        `select customer_id from tickets where tenant_id=$1 and id=$2`,
+        `select customer_id from tickets where organization_id=$1 and id=$2`,
         [tenantId, ticketId],
       );
       customerId = ticket.rows[0]?.customer_id ?? null;
       await client.query(
-        `insert into ticket_messages (tenant_id, ticket_id, channel, direction, body, internal)
+        `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
          values ($1,$2,$3,'outbound',$4,$5)`,
         [tenantId, ticketId, input.channel ?? "internal", input.body, internal],
       );
@@ -274,9 +274,9 @@ export class InboxService {
       createdAt: Date;
     }[]
   > {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from ticket_messages where tenant_id=$1 and ticket_id=$2
+        `select * from ticket_messages where organization_id=$1 and ticket_id=$2
           order by created_at asc`,
         [tenantId, ticketId],
       );
@@ -292,10 +292,10 @@ export class InboxService {
 
   /** Escalates tickets that are past their SLA. */
   async sweepOverdue(tenantId: string): Promise<{ escalated: number }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query(
         `update tickets set priority='critical', escalated=true
-          where tenant_id=$1 and status not in ('resolved','closed')
+          where organization_id=$1 and status not in ('resolved','closed')
             and sla_due_at < now() and not escalated
           returning id`,
         [tenantId],
@@ -320,9 +320,9 @@ export class InboxService {
     maxAttachmentBytes: number;
   }> {
     const id = randomUUID();
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `insert into channels (id, tenant_id, type, name, max_attachment_bytes)
+        `insert into channels (id, organization_id, type, name, max_attachment_bytes)
          values ($1,$2,$3,$4,$5) returning *`,
         [
           id,
@@ -359,12 +359,12 @@ export class InboxService {
     let customerId: string | null = null;
     try {
       const phone = normalizePhone(input.phone);
-      customerId = await withTenant(
+      customerId = await withOrg(
         this.deps.pool,
         tenantId,
         async (client) => {
           const r = await client.query<{ id: string }>(
-            `select id from customers where tenant_id=$1 and phone=$2`,
+            `select id from customers where organization_id=$1 and phone=$2`,
             [tenantId, phone],
           );
           return r.rows[0]?.id ?? null;
@@ -374,12 +374,12 @@ export class InboxService {
       customerId = null;
     }
 
-    const channel = await withTenant(
+    const channel = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<{ max_attachment_bytes: number }>(
-          `select max_attachment_bytes from channels where tenant_id=$1 and id=$2`,
+          `select max_attachment_bytes from channels where organization_id=$1 and id=$2`,
           [tenantId, input.channelId],
         );
         return r.rows[0];
@@ -399,21 +399,21 @@ export class InboxService {
     const intent = detectWismoIntent(input.body) ? "wismo" : "general";
     const type = intent === "wismo" ? "wismo" : "general";
 
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const conversation = await client.query<{ id: string }>(
         `select id from conversations
-          where tenant_id=$1 and customer_id=$2 and channel_id=$3
+          where organization_id=$1 and customer_id=$2 and channel_id=$3
           order by last_message_at desc limit 1`,
         [tenantId, customerId ?? "", input.channelId],
       );
       if (conversation.rows[0]) {
         await client.query(
-          `update conversations set last_message_at=now() where tenant_id=$1 and id=$2`,
+          `update conversations set last_message_at=now() where organization_id=$1 and id=$2`,
           [tenantId, conversation.rows[0].id],
         );
       } else if (customerId) {
         await client.query(
-          `insert into conversations (tenant_id, customer_id, channel_id)
+          `insert into conversations (organization_id, customer_id, channel_id)
            values ($1,$2,$3)`,
           [tenantId, customerId, input.channelId],
         );
@@ -421,13 +421,13 @@ export class InboxService {
 
       const open = await client.query<{ id: string }>(
         `select id from tickets
-          where tenant_id=$1 and customer_id=$2 and status not in ('resolved','closed')
+          where organization_id=$1 and customer_id=$2 and status not in ('resolved','closed')
           order by created_at desc limit 1`,
         [tenantId, customerId ?? ""],
       );
       if (open.rows[0]) {
         await client.query(
-          `insert into ticket_messages (tenant_id, ticket_id, channel, direction, body, internal)
+          `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
            values ($1,$2,'inbox','inbound',$3,false)`,
           [tenantId, open.rows[0].id, input.body],
         );
@@ -458,9 +458,9 @@ export class InboxService {
     },
   ): Promise<{ id: string; key: string; variables: string[] }> {
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into macros (id, tenant_id, key, name, ar, en, variables)
+        `insert into macros (id, organization_id, key, name, ar, en, variables)
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
@@ -483,12 +483,12 @@ export class InboxService {
     locale: "ar" | "en",
     vars: Record<string, string>,
   ): Promise<string> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         ar: string;
         en: string;
         variables: string[];
-      }>(`select ar, en, variables from macros where tenant_id=$1 and key=$2`, [
+      }>(`select ar, en, variables from macros where organization_id=$1 and key=$2`, [
         tenantId,
         key,
       ]);
@@ -508,7 +508,7 @@ export class InboxService {
   private toTicket(row: Record<string, unknown>): TicketRecord {
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       customerId: (row.customer_id as string | null) ?? null,
       orderId: (row.order_id as string | null) ?? null,
       shipmentId: (row.shipment_id as string | null) ?? null,

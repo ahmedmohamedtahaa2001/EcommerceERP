@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 import type { KpiService, KpiValue } from "../kpis/service";
 
@@ -59,14 +59,14 @@ export class CrmService {
     openRefunds: number;
     codOutcomes: { collected: number; failed: number };
   }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const profile = await client.query<{
         tags: string[];
         notes: string | null;
         merged_into_id: string | null;
       }>(
         `select tags, notes, merged_into_id from customer_profiles
-          where tenant_id=$1 and customer_id=$2`,
+          where organization_id=$1 and customer_id=$2`,
         [tenantId, customerId],
       );
       const row = profile.rows[0];
@@ -78,19 +78,19 @@ export class CrmService {
         `select count(*)::text as count,
                 coalesce(sum(p.amount_minor),0)::text as spent,
                 max(o.created_at) as last
-           from orders o join payments p on p.order_id=o.id and p.tenant_id=o.tenant_id
-          where o.tenant_id=$1 and o.customer_id=$2`,
+           from orders o join payments p on p.order_id=o.id and p.organization_id=o.organization_id
+          where o.organization_id=$1 and o.customer_id=$2`,
         [tenantId, customerId],
       );
       const o = orders.rows[0]!;
       const tickets = await client.query<{ count: string }>(
         `select count(*)::text as count from tickets
-          where tenant_id=$1 and customer_id=$2 and status not in ('resolved','closed')`,
+          where organization_id=$1 and customer_id=$2 and status not in ('resolved','closed')`,
         [tenantId, customerId],
       );
       const refunds = await client.query<{ count: string }>(
         `select count(*)::text as count from refunds
-          where tenant_id=$1 and order_id in (select id from orders where customer_id=$2)
+          where organization_id=$1 and order_id in (select id from orders where customer_id=$2)
             and status <> 'released'`,
         [tenantId, customerId],
       );
@@ -98,7 +98,7 @@ export class CrmService {
         `select count(*) filter (where p.status='collected')::text as collected,
                 count(*) filter (where p.status='failed')::text as failed
            from payments p join orders o2 on o2.id=p.order_id
-          where p.tenant_id=$1 and o2.customer_id=$2 and p.method='cod'`,
+          where p.organization_id=$1 and o2.customer_id=$2 and p.method='cod'`,
         [tenantId, customerId],
       );
       return {
@@ -127,28 +127,28 @@ export class CrmService {
     if (input.sourceCustomerId === input.targetCustomerId) {
       throw new CrmError("A profile cannot be merged into itself.");
     }
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const target = await client.query<{ id: string }>(
-        `select id from customer_profiles where tenant_id=$1 and customer_id=$2`,
+        `select id from customer_profiles where organization_id=$1 and customer_id=$2`,
         [tenantId, input.targetCustomerId],
       );
       if (!target.rows[0]) {
         await client.query(
-          `insert into customer_profiles (tenant_id, customer_id) values ($1,$2)`,
+          `insert into customer_profiles (organization_id, customer_id) values ($1,$2)`,
           [tenantId, input.targetCustomerId],
         );
       }
       await client.query(
         `update customer_profiles set merged_into_id=$3, updated_at=now()
-          where tenant_id=$1 and customer_id=$2`,
+          where organization_id=$1 and customer_id=$2`,
         [tenantId, input.sourceCustomerId, input.targetCustomerId],
       );
       await client.query(
-        `update orders set customer_id=$3 where tenant_id=$1 and customer_id=$2`,
+        `update orders set customer_id=$3 where organization_id=$1 and customer_id=$2`,
         [tenantId, input.sourceCustomerId, input.targetCustomerId],
       );
       const r = await client.query(
-        `update customer_profiles set merged_into_id=$3 where tenant_id=$1 and customer_id=$2`,
+        `update customer_profiles set merged_into_id=$3 where organization_id=$1 and customer_id=$2`,
         [tenantId, input.sourceCustomerId, input.targetCustomerId],
       );
       return { merged: r.rowCount ?? 0 };
@@ -168,10 +168,10 @@ export class CrmService {
     },
   ): Promise<{ id: string; granted: boolean }> {
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `insert into consents
-           (id, tenant_id, customer_id, channel, purpose, granted, source)
+           (id, organization_id, customer_id, channel, purpose, granted, source)
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
@@ -192,10 +192,10 @@ export class CrmService {
     tenantId: string,
     input: { customerId: string; channel: string; purpose: string },
   ): Promise<boolean> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{ count: string }>(
         `select count(*)::text as count from consents
-          where tenant_id=$1 and customer_id=$2 and channel=$3 and purpose=$4 and granted`,
+          where organization_id=$1 and customer_id=$2 and channel=$3 and purpose=$4 and granted`,
         [tenantId, input.customerId, input.channel, input.purpose],
       );
       return Number(r.rows[0]?.count ?? 0) > 0;
@@ -213,9 +213,9 @@ export class CrmService {
     },
   ): Promise<{ id: string; key: string }> {
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into segments (id, tenant_id, key, name, definition)
+        `insert into segments (id, organization_id, key, name, definition)
          values ($1,$2,$3,$4,$5)`,
         [
           id,
@@ -234,9 +234,9 @@ export class CrmService {
     tenantId: string,
     segmentKey: string,
   ): Promise<{ segmentKey: string; members: number }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const segment = await client.query<{ id: string }>(
-        `select id from segments where tenant_id=$1 and key=$2`,
+        `select id from segments where organization_id=$1 and key=$2`,
         [tenantId, segmentKey],
       );
       const row = segment.rows[0];
@@ -247,15 +247,19 @@ export class CrmService {
         orders: string;
         last: Date | null;
         open_tickets: string;
+        returned_orders: string;
       }>(
         `select c.id as customer_id,
                 count(distinct o.id)::text as orders,
                 max(o.created_at) as last,
                 (select count(*) from tickets t
-                  where t.tenant_id=c.tenant_id and t.customer_id=c.id
-                    and t.status not in ('resolved','closed'))::text as open_tickets
-           from customers c left join orders o on o.customer_id=c.id and o.tenant_id=c.tenant_id
-          where c.tenant_id=$1 group by c.id`,
+                  where t.organization_id=c.organization_id and t.customer_id=c.id
+                    and t.status not in ('resolved','closed'))::text as open_tickets,
+                (select count(*) from orders r
+                  where r.organization_id=c.organization_id and r.customer_id=c.id
+                    and r.status='returned')::text as returned_orders
+           from customers c left join orders o on o.customer_id=c.id and o.organization_id=c.organization_id
+          where c.organization_id=$1 group by c.id`,
         [tenantId],
       );
 
@@ -288,15 +292,9 @@ export class CrmService {
           case "open_issue":
             keep = openTickets > 0;
             break;
-          case "high_rto_risk": {
-            const rto = await client.query<{ count: string }>(
-              `select count(*) filter (where o.status='returned')::text as count
-                 from orders o where o.tenant_id=$1 and o.customer_id=$2`,
-              [tenantId, customer.customer_id],
-            );
-            keep = Number(rto.rows[0]?.count ?? 0) > 0;
+          case "high_rto_risk":
+            keep = Number(customer.returned_orders) > 0;
             break;
-          }
           default:
             keep = false;
         }
@@ -304,14 +302,15 @@ export class CrmService {
       }
 
       await client.query(
-        `delete from segment_members where tenant_id=$1 and segment_id=$2`,
+        `delete from segment_members where organization_id=$1 and segment_id=$2`,
         [tenantId, row.id],
       );
-      for (const customerId of matched) {
+      // One statement for all members, not one round trip per member.
+      if (matched.length > 0) {
         await client.query(
-          `insert into segment_members (tenant_id, segment_id, customer_id)
-           values ($1,$2,$3)`,
-          [tenantId, row.id, customerId],
+          `insert into segment_members (organization_id, segment_id, customer_id)
+           select $1, $2, unnest($3::uuid[])`,
+          [tenantId, row.id, matched],
         );
       }
       return { segmentKey, members: matched.length };
@@ -322,11 +321,11 @@ export class CrmService {
     tenantId: string,
     segmentKey: string,
   ): Promise<{ customerId: string; addedAt: Date }[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{ customer_id: string; added_at: Date }>(
         `select sm.customer_id, sm.added_at from segment_members sm
-           join segments s on s.id=sm.segment_id and s.tenant_id=sm.tenant_id
-          where sm.tenant_id=$1 and s.key=$2`,
+           join segments s on s.id=sm.segment_id and s.organization_id=sm.organization_id
+          where sm.organization_id=$1 and s.key=$2`,
         [tenantId, segmentKey],
       );
       return r.rows.map((row) => ({
@@ -349,10 +348,10 @@ export class CrmService {
     },
   ): Promise<{ id: string; key: string }> {
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `insert into automations
-           (id, tenant_id, key, name, trigger_event, conditions, actions)
+           (id, organization_id, key, name, trigger_event, conditions, actions)
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
@@ -387,7 +386,7 @@ export class CrmService {
     let ran = 0;
     let suppressed = 0;
 
-    const automations = await withTenant(
+    const automations = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -398,7 +397,7 @@ export class CrmService {
           actions: Record<string, unknown>[];
         }>(
           `select id, key, conditions, actions from automations
-          where tenant_id=$1 and trigger_event=$2 and enabled`,
+          where organization_id=$1 and trigger_event=$2 and enabled`,
           [tenantId, event.type],
         );
         return r.rows;
@@ -438,13 +437,13 @@ export class CrmService {
 
       if (options.frequencyCapPerWeek) {
         const since = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-        const runs = await withTenant(
+        const runs = await withOrg(
           this.deps.pool,
           tenantId,
           async (client) => {
             const r = await client.query<{ count: string }>(
               `select count(*)::text as count from automation_runs
-              where tenant_id=$1 and automation_id=$2 and ran_at >= $3`,
+              where organization_id=$1 and automation_id=$2 and ran_at >= $3`,
               [tenantId, automation.id, since],
             );
             return Number(r.rows[0]?.count ?? 0);
@@ -457,9 +456,9 @@ export class CrmService {
         }
       }
 
-      await withTenant(this.deps.pool, tenantId, async (client) => {
+      await withOrg(this.deps.pool, tenantId, async (client) => {
         await client.query(
-          `insert into automation_runs (tenant_id, automation_id, status, result)
+          `insert into automation_runs (organization_id, automation_id, status, result)
            values ($1,$2,'ok',$3)`,
           [tenantId, automation.id, JSON.stringify({ event: event.type })],
         );
@@ -476,11 +475,11 @@ export class CrmService {
   ): Promise<string | null> {
     const customerId = event.payload.customerId;
     const orderId = event.payload.orderId;
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       if (conditions.requireNoOpenTicket) {
         const r = await client.query<{ count: string }>(
           `select count(*)::text as count from tickets
-            where tenant_id=$1 and status not in ('resolved','closed')
+            where organization_id=$1 and status not in ('resolved','closed')
               and (customer_id=$2 or order_id=$3)`,
           [tenantId, customerId ?? null, orderId ?? null],
         );
@@ -489,7 +488,7 @@ export class CrmService {
       if (conditions.requireNoOpenRefund) {
         const r = await client.query<{ count: string }>(
           `select count(*)::text as count from refunds
-            where tenant_id=$1 and status <> 'released' and order_id=$2`,
+            where organization_id=$1 and status <> 'released' and order_id=$2`,
           [tenantId, orderId ?? null],
         );
         if (Number(r.rows[0]?.count ?? 0) > 0) return "open refund";
@@ -497,7 +496,7 @@ export class CrmService {
       if (conditions.requireNoDeliveryException) {
         const r = await client.query<{ count: string }>(
           `select count(*)::text as count from shipments
-            where tenant_id=$1 and status in ('delivery_exception','returned_to_sender')
+            where organization_id=$1 and status in ('delivery_exception','returned_to_sender')
               and order_id=$2`,
           [tenantId, orderId ?? null],
         );
@@ -573,13 +572,13 @@ export class CrmService {
 
     for (const check of checks) {
       if (check.value <= check.limit) continue;
-      const existing = await withTenant(
+      const existing = await withOrg(
         this.deps.pool,
         tenantId,
         async (client) => {
           const r = await client.query<{ count: string }>(
             `select count(*)::text as count from alerts
-            where tenant_id=$1 and kind=$2 and triggered_at > now() - interval '24 hours'`,
+            where organization_id=$1 and kind=$2 and triggered_at > now() - interval '24 hours'`,
             [tenantId, check.kind],
           );
           return Number(r.rows[0]?.count ?? 0);
@@ -587,9 +586,9 @@ export class CrmService {
       );
       if (existing > 0) continue;
 
-      await withTenant(this.deps.pool, tenantId, async (client) => {
+      await withOrg(this.deps.pool, tenantId, async (client) => {
         await client.query(
-          `insert into alerts (tenant_id, kind, severity, message)
+          `insert into alerts (organization_id, kind, severity, message)
            values ($1,$2,'warning',$3)`,
           [tenantId, check.kind, check.message],
         );
@@ -605,4 +604,136 @@ export class CrmService {
     }
     return { fired };
   }
+
+  // ---- Team alerts (posted by automations such as n8n) ---------------------
+
+  /**
+   * Raises a team alert. A `dedupeKey` makes repeats of the same kind within
+   * 24 hours a no-op (e.g. one low-stock alert per SKU per day), so retries
+   * and repeated orders don't spam the team.
+   */
+  async createAlert(
+    tenantId: string,
+    input: {
+      kind: unknown;
+      severity?: unknown;
+      message: unknown;
+      dedupeKey?: unknown;
+      source?: unknown;
+    },
+  ): Promise<{ created: boolean; alert: AlertRecord | null }> {
+    const kind = typeof input.kind === "string" ? input.kind.trim().toUpperCase() : "";
+    if (!/^[A-Z0-9_]{2,64}$/.test(kind)) {
+      throw new CrmError("kind must be 2-64 letters, digits or underscores.");
+    }
+    const severity = input.severity ?? "warning";
+    if (!ALERT_SEVERITIES.includes(severity as AlertSeverity)) {
+      throw new CrmError(`severity must be one of: ${ALERT_SEVERITIES.join(", ")}.`);
+    }
+    const message = typeof input.message === "string" ? input.message.trim() : "";
+    if (message === "" || message.length > 2000) {
+      throw new CrmError("message is required (at most 2000 characters).");
+    }
+    const dedupeKey =
+      typeof input.dedupeKey === "string" && input.dedupeKey.trim() !== ""
+        ? input.dedupeKey.trim().slice(0, 200)
+        : null;
+    const source =
+      typeof input.source === "string" && input.source.trim() !== ""
+        ? input.source.trim().slice(0, 64)
+        : "api";
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      if (dedupeKey) {
+        const dup = await client.query(
+          `select 1 from alerts
+            where organization_id = $1 and kind = $2 and dedupe_key = $3
+              and triggered_at > now() - interval '24 hours' limit 1`,
+          [tenantId, kind, dedupeKey],
+        );
+        if ((dup.rowCount ?? 0) > 0) return { created: false, alert: null };
+      }
+      const r = await client.query<AlertRow>(
+        `insert into alerts (organization_id, kind, severity, message, dedupe_key, source)
+         values ($1,$2,$3,$4,$5,$6)
+         returning ${ALERT_COLUMNS}`,
+        [tenantId, kind, severity, message, dedupeKey, source],
+      );
+      return { created: true, alert: toAlert(r.rows[0]!) };
+    });
+  }
+
+  /** Open (unacknowledged) alerts, newest first; or all of them. */
+  async listAlerts(
+    tenantId: string,
+    filter: { open?: boolean; limit?: number } = {},
+  ): Promise<AlertRecord[]> {
+    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<AlertRow>(
+        `select ${ALERT_COLUMNS}
+           from alerts
+          where organization_id = $1 ${filter.open ? "and acknowledged_at is null" : ""}
+          order by triggered_at desc
+          limit ${limit}`,
+        [tenantId],
+      );
+      return r.rows.map(toAlert);
+    });
+  }
+
+  async acknowledgeAlert(tenantId: string, alertId: string): Promise<AlertRecord> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<AlertRow>(
+        `update alerts set acknowledged_at = coalesce(acknowledged_at, now())
+          where organization_id = $1 and id::text = $2
+          returning ${ALERT_COLUMNS}`,
+        [tenantId, alertId],
+      );
+      if (!r.rows[0]) throw new CrmError("Alert not found.", 404);
+      return toAlert(r.rows[0]);
+    });
+  }
+}
+
+const ALERT_COLUMNS =
+  "id, kind, severity, message, source, dedupe_key, triggered_at, acknowledged_at";
+
+export const ALERT_SEVERITIES = ["info", "warning", "critical"] as const;
+export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
+
+export interface AlertRecord {
+  id: string;
+  kind: string;
+  severity: string;
+  message: string;
+  source: string;
+  dedupeKey: string | null;
+  triggeredAt: string;
+  acknowledgedAt: string | null;
+}
+
+interface AlertRow {
+  id: string;
+  kind: string;
+  severity: string;
+  message: string;
+  source: string;
+  dedupe_key: string | null;
+  triggered_at: Date | string;
+  acknowledged_at: Date | string | null;
+}
+
+const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+
+function toAlert(row: AlertRow): AlertRecord {
+  return {
+    id: row.id,
+    kind: row.kind,
+    severity: row.severity,
+    message: row.message,
+    source: row.source,
+    dedupeKey: row.dedupe_key,
+    triggeredAt: iso(row.triggered_at),
+    acknowledgedAt: row.acknowledged_at ? iso(row.acknowledged_at) : null,
+  };
 }

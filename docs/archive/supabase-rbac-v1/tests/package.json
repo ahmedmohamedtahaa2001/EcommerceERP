@@ -1,0 +1,12 @@
+{
+  "name": "operix-supabase-rbac-tests",
+  "private": true,
+  "type": "module",
+  "description": "Rollback-only RBAC tests against the Supabase project. Each run opens a transaction, simulates users via request.jwt.claims, and rolls back.",
+  "scripts": {
+    "test": "node rbac-isolation.test.mjs && node rbac-escalation.test.mjs && node rbac-hardening.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

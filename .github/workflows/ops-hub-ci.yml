@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "ops-hub/**"
+      - "supabase/**"
       - ".github/workflows/ops-hub-ci.yml"
   pull_request:
     paths:
       - "ops-hub/**"
+      - "supabase/**"
       - ".github/workflows/ops-hub-ci.yml"
   workflow_dispatch:
 
@@ -70,10 +72,13 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Apply migrations to the service database
-        run: pnpm db:migrate
+      - name: Apply the Operix schema (supabase/migrations) to the service database
+        run: pnpm db:migrate:operix
 
-      - name: Migrations dry-run (schema must match committed migrations)
+      - name: Operix migrations are idempotent
+        run: pnpm db:migrate:operix | tail -1 | grep -q "0 applied"
+
+      - name: Legacy Drizzle files stay consistent (schema must match committed migrations)
         run: |
           pnpm db:generate
           if [ -n "$(git status --porcelain -- packages/db)" ]; then

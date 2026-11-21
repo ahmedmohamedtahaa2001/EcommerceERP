@@ -1,8 +1,9 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
 import Redis from "ioredis";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -28,7 +29,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000000801";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 let redis: Redis;
 let service: ReservationService;
@@ -37,13 +38,13 @@ let stock: StockService;
 async function createVariant(sku: string): Promise<string> {
   const productId = randomUUID();
   await client.query(
-    `insert into products (id, tenant_id, kind, name_ar, name_en)
+    `insert into products (id, organization_id, kind, name_ar, name_en)
      values ($1, $2, 'simple', 'منتج', 'Product')`,
     [productId, tenantA],
   );
   const variantId = randomUUID();
   await client.query(
-    `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+    `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
     [variantId, tenantA, productId, sku],
   );
   return variantId;
@@ -52,7 +53,7 @@ async function createVariant(sku: string): Promise<string> {
 async function createLocation(name: string): Promise<string> {
   const locationId = randomUUID();
   await client.query(
-    `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', $3)`,
+    `insert into locations (id, organization_id, type, name) values ($1, $2, 'warehouse', $3)`,
     [locationId, tenantA, name],
   );
   return locationId;
@@ -72,39 +73,39 @@ describe.skipIf(!runDbTests)("Reservations against Postgres and Redis", () => {
       clock: systemClock,
     });
 
-    await client.query("delete from stock_reservations where tenant_id = $1", [
+    await client.query("delete from stock_reservations where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from stock_movements where tenant_id = $1", [
+    await client.query("delete from stock_movements where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from stock_balances where tenant_id = $1", [
+    await client.query("delete from stock_balances where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from locations where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from locations where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'resv-a', 'Reservation Tenant A')",
+      "insert into organizations (id, slug, name) values ($1, 'resv-a', 'Reservation Tenant A')",
       [tenantA],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from stock_reservations where tenant_id = $1", [
+    await client.query("delete from stock_reservations where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from stock_movements where tenant_id = $1", [
+    await client.query("delete from stock_movements where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from stock_balances where tenant_id = $1", [
+    await client.query("delete from stock_balances where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from locations where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from locations where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.end();
     await pool.end();
     redis.disconnect();
@@ -117,7 +118,7 @@ describe.skipIf(!runDbTests)("Reservations against Postgres and Redis", () => {
   ) {
     const result = await client.query<{ quantity: number }>(
       `select quantity from stock_balances
-        where tenant_id = $1 and variant_id = $2 and location_id = $3 and bucket = $4`,
+        where organization_id = $1 and variant_id = $2 and location_id = $3 and bucket = $4`,
       [tenantA, variantId, locationId, bucket],
     );
     return result.rows[0]?.quantity ?? 0;

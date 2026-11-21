@@ -12,10 +12,11 @@ export class ShopifyAdminAuthError extends DomainError {
 }
 
 /**
- * A legacy custom-app access token: `shpat_` followed by 32 hex characters.
+ * A pasted Admin API access token: `shpat_` (custom app) or `shpua_` (user
+ * token, accepted for testing) followed by 32 hex characters.
  * Checked locally before anything is sent anywhere.
  */
-export const LEGACY_TOKEN_PATTERN = /^shpat_[0-9a-f]{32}$/;
+export const LEGACY_TOKEN_PATTERN = /^shp(?:at|ua)_[0-9a-f]{32}$/;
 
 /**
  * The GraphQL Admin API version Ops Hub calls. The `shop { name }` probe

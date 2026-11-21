@@ -3,6 +3,7 @@ import { apiFetch } from "./client";
 export type MemberRole =
   | "owner"
   | "manager"
+  | "warehouse_supervisor"
   | "sales_agent"
   | "warehouse"
   | "finance"
@@ -17,6 +18,10 @@ export interface TeamMember {
   role: MemberRole;
   active: boolean;
   createdAt: string;
+  /** The role sees every location (owner, warehouse supervisor). */
+  allLocations: boolean;
+  /** Locations this member may work at; ignored when `allLocations`. */
+  locationIds: string[];
 }
 
 /** `GET /v1/users` → 200. */
@@ -42,5 +47,16 @@ export function updateMember(
   return apiFetch<TeamMember>(`/v1/users/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body,
+  });
+}
+
+/** `PUT /v1/users/:id/locations` → 200: replace the member's locations. */
+export function setMemberLocations(
+  id: string,
+  locationIds: string[],
+): Promise<TeamMember> {
+  return apiFetch<TeamMember>(`/v1/users/${id}/locations`, {
+    method: "PUT",
+    body: { locationIds },
   });
 }

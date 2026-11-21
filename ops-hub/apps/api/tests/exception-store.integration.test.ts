@@ -1,6 +1,7 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgExceptionStore } from "../src/orders/pg-exception-store";
@@ -14,22 +15,22 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000001401";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 let store: PgExceptionStore;
 let orderId: string;
 let userId: string;
 
 async function cleanup() {
-  await client.query("delete from exceptions where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_lines where tenant_id = $1", [tenantA]);
-  await client.query("delete from payments where tenant_id = $1", [tenantA]);
-  await client.query("delete from orders where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_number_counters where tenant_id = $1", [
+  await client.query("delete from exceptions where organization_id = $1", [tenantA]);
+  await client.query("delete from order_lines where organization_id = $1", [tenantA]);
+  await client.query("delete from payments where organization_id = $1", [tenantA]);
+  await client.query("delete from orders where organization_id = $1", [tenantA]);
+  await client.query("delete from order_number_counters where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from memberships where tenant_id = $1", [tenantA]);
-  await client.query("delete from customers where tenant_id = $1", [tenantA]);
+  await client.query("delete from memberships where organization_id = $1", [tenantA]);
+  await client.query("delete from customers where organization_id = $1", [tenantA]);
   await client.query("delete from users where email = $1", [
     "exc-store-owner@example.com",
   ]);
@@ -39,19 +40,19 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
     await cleanup();
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'exc-store-a', 'Exception Store A')",
+      "insert into organizations (id, slug, name) values ($1, 'exc-store-a', 'Exception Store A')",
       [tenantA],
     );
     const customerId = randomUUID();
     await client.query(
-      `insert into customers (id, tenant_id, phone) values ($1, $2, '+201000000000')`,
+      `insert into customers (id, organization_id, phone) values ($1, $2, '+201000000000')`,
       [customerId, tenantA],
     );
     orderId = randomUUID();
     await client.query(
-      `insert into orders (id, tenant_id, order_number, customer_id, status, currency)
+      `insert into orders (id, organization_id, order_number, customer_id, status, currency)
        values ($1, $2, 'OP-90001', $3, 'pending', 'EGP')`,
       [orderId, tenantA, customerId],
     );
@@ -65,7 +66,7 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
 
   afterAll(async () => {
     await cleanup();
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.end();
     await pool.end();
   });
@@ -73,7 +74,7 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
   it("rejects an insert with no due_at at the database level", async () => {
     await expect(
       client.query(
-        `insert into exceptions (tenant_id, order_id, reason_code) values ($1, $2, 'ADDRESS_INCOMPLETE')`,
+        `insert into exceptions (organization_id, order_id, reason_code) values ($1, $2, 'ADDRESS_INCOMPLETE')`,
         [tenantA, orderId],
       ),
     ).rejects.toThrow(/null value in column "due_at"/);
@@ -144,7 +145,7 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
 
     const outboxRow = await client.query<{ event_type: string }>(
       `select event_type from outbox_events
-        where tenant_id = $1 and event_type = 'exception.overdue'
+        where organization_id = $1 and event_type = 'exception.overdue'
           and payload->>'id' = $2`,
       [tenantA, overdueOne.id],
     );

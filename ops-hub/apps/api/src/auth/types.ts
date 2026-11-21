@@ -11,6 +11,11 @@ export interface AuthUser {
   fullName: string | null;
   tenantId: string | null;
   role: Role | null;
+  /**
+   * Supabase backend only: the user's database permission keys from
+   * `role_permissions`. When set, route guards use these instead of `role`.
+   */
+  permissions?: readonly string[];
 }
 
 export interface UserRecord extends AuthUser {

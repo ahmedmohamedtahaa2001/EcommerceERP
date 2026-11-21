@@ -1,5 +1,5 @@
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export type CodStatus =
   "pending_collection" | "collected" | "failed" | "returned";
@@ -13,14 +13,14 @@ export class CodService {
     status: CodStatus,
     collectedAmountMinor?: number,
   ): Promise<void> {
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       await client.query(
-        `update payments set status=$3, updated_at=now() where tenant_id=$1 and id=$2`,
+        `update payments set status=$3, updated_at=now() where organization_id=$1 and id=$2`,
         [tenantId, paymentId, status],
       );
       if (collectedAmountMinor !== undefined) {
         await client.query(
-          `update payments set amount_minor=$3 where tenant_id=$1 and id=$2`,
+          `update payments set amount_minor=$3 where organization_id=$1 and id=$2`,
           [tenantId, paymentId, collectedAmountMinor],
         );
       }
@@ -31,9 +31,9 @@ export class CodService {
     tenantId: string,
     paymentId: string,
   ): Promise<CodStatus | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{ status: string }>(
-        `select status from payments where tenant_id=$1 and id=$2`,
+        `select status from payments where organization_id=$1 and id=$2`,
         [tenantId, paymentId],
       );
       return (r.rows[0]?.status as CodStatus) ?? null;

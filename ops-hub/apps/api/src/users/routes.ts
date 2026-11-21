@@ -83,4 +83,28 @@ export function registerUserRoutes(
       return after;
     },
   );
+
+  app.put(
+    "/v1/users/:id/locations",
+    { preHandler: requirePermission(requestAuth, "users:write") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const body = asObject(request.body);
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const { before, after } = await service.setLocations(
+        tenantId,
+        actor.id,
+        id,
+        body.locationIds,
+      );
+      await recordAudit(request, audit, {
+        action: "user.locations_changed",
+        objectType: "membership",
+        objectId: id,
+        before: { locationIds: before.locationIds },
+        after: { locationIds: after.locationIds },
+      });
+      return after;
+    },
+  );
 }

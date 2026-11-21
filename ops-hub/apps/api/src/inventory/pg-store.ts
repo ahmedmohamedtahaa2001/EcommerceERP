@@ -1,6 +1,6 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause, type KeysetFilter } from "../platform/service";
 import { utilizationPercent } from "./utilization";
-import { withTenant } from "@ops-hub/db";
 import type { Pool } from "pg";
 
 import type {
@@ -15,7 +15,7 @@ import type {
 
 interface LocationRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   type: string;
   name: string;
   code: string | null;
@@ -30,7 +30,7 @@ interface LocationRow {
 interface BinRow {
   used: number;
   id: string;
-  tenant_id: string;
+  organization_id: string;
   location_id: string;
   zone: string | null;
   code: string;
@@ -42,7 +42,7 @@ interface BinRow {
 function toLocation(row: LocationRow): LocationView {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     type: row.type as LocationType,
     name: row.name,
     code: row.code,
@@ -59,14 +59,14 @@ function toLocation(row: LocationRow): LocationView {
 /** Units on hand at each location, computed alongside the location row. */
 const USED_UNITS_SQL = `(select coalesce(sum(sb.quantity), 0)::int
      from stock_balances sb
-    where sb.tenant_id = locations.tenant_id
+    where sb.organization_id = locations.organization_id
       and sb.location_id = locations.id
       and sb.bucket = 'on_hand') as used_units`;
 
 function toBin(row: BinRow): BinRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     locationId: row.location_id,
     zone: row.zone,
     code: row.code,
@@ -80,10 +80,10 @@ export class PgLocationStore implements LocationStore {
   constructor(private readonly pool: Pool) {}
 
   async create(record: LocationRecord): Promise<void> {
-    await withTenant(this.pool, record.tenantId, (client) =>
+    await withOrg(this.pool, record.tenantId, (client) =>
       client.query(
         `insert into locations
-           (id, tenant_id, type, name, code, governorate_code, address, capacity,
+           (id, organization_id, type, name, code, governorate_code, address, capacity,
             created_at, updated_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
@@ -103,10 +103,10 @@ export class PgLocationStore implements LocationStore {
   }
 
   async getById(tenantId: string, id: string): Promise<LocationView | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<LocationRow>(
         `select locations.*, ${USED_UNITS_SQL} from locations
-          where tenant_id = $1 and id = $2`,
+          where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -118,8 +118,8 @@ export class PgLocationStore implements LocationStore {
     tenantId: string,
     filter: KeysetFilter = {},
   ): Promise<LocationView[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       const limitClause = keysetClause(filter, conditions, params);
       const result = await client.query<LocationRow>(
@@ -137,10 +137,10 @@ export class PgLocationStore implements LocationStore {
     id: string,
     capacity: number | null,
   ): Promise<LocationView | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<LocationRow>(
         `update locations set capacity = $3, updated_at = now()
-          where tenant_id = $1 and id = $2
+          where organization_id = $1 and id = $2
           returning locations.*, ${USED_UNITS_SQL}`,
         [tenantId, id, capacity],
       );
@@ -150,9 +150,9 @@ export class PgLocationStore implements LocationStore {
   }
 
   async delete(tenantId: string, id: string): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query(
-        `delete from locations where tenant_id = $1 and id = $2`,
+        `delete from locations where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       return result.rowCount === 1;
@@ -164,10 +164,10 @@ export class PgBinStore implements BinStore {
   constructor(private readonly pool: Pool) {}
 
   async create(record: BinRecord): Promise<void> {
-    await withTenant(this.pool, record.tenantId, (client) =>
+    await withOrg(this.pool, record.tenantId, (client) =>
       client.query(
         `insert into bins
-           (id, tenant_id, location_id, zone, code, capacity, created_at, updated_at)
+           (id, organization_id, location_id, zone, code, capacity, created_at, updated_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           record.id,
@@ -184,9 +184,9 @@ export class PgBinStore implements BinStore {
   }
 
   async getById(tenantId: string, id: string): Promise<BinRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<BinRow>(
-        `select * from bins where tenant_id = $1 and id = $2`,
+        `select * from bins where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -198,13 +198,13 @@ export class PgBinStore implements BinStore {
     tenantId: string,
     locationId: string,
   ): Promise<BinListItem[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<BinRow>(
         `select b.*,
                 coalesce((select sum(s.quantity) from bin_stock s
                            where s.bin_id = b.id), 0)::int as used
            from bins b
-          where b.tenant_id = $1 and b.location_id = $2
+          where b.organization_id = $1 and b.location_id = $2
           order by b.created_at asc, b.id asc`,
         [tenantId, locationId],
       );

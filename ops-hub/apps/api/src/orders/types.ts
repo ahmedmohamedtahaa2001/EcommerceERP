@@ -156,6 +156,16 @@ export interface ExceptionStore {
     metadata?: Record<string, unknown>,
   ): Promise<ExceptionRecord>;
   getById(tenantId: string, id: string): Promise<ExceptionRecord | null>;
+  /**
+   * Closes this order's still-open exceptions with one of `reasonCodes`
+   * (used when a later validation succeeds). Returns how many were closed.
+   */
+  resolveOpenForOrder(
+    tenantId: string,
+    orderId: string,
+    reasonCodes: readonly string[],
+    resolution: string,
+  ): Promise<number>;
   list(
     tenantId: string,
     filter: {
@@ -178,7 +188,15 @@ export interface ExceptionStore {
 }
 
 export interface VariantLookup {
-  getBySku(tenantId: string, sku: string): Promise<{ id: string } | null>;
+  getBySku(
+    tenantId: string,
+    sku: string,
+  ): Promise<{ id: string; productId: string } | null>;
+}
+
+/** Whether a product may be sold: only `active` products can be ordered. */
+export interface ProductStatusLookup {
+  getById(tenantId: string, id: string): Promise<{ status: string } | null>;
 }
 
 export interface DuplicateChecker {

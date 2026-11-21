@@ -1,6 +1,7 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ExportService } from "../src/exports/service";
@@ -13,25 +14,25 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-00000000d001";
 const otherTenantId = "00000000-0000-4000-8000-00000000d002";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const exports = new ExportService(pool, {
   now: () => new Date("2026-11-12T12:00:00Z"),
 });
 
 async function resetTenant(id: string, slug: string) {
-  await client.query("delete from payments where tenant_id = $1", [id]);
-  await client.query("delete from order_lines where tenant_id = $1", [id]);
-  await client.query("delete from orders where tenant_id = $1", [id]);
-  await client.query("delete from stock_balances where tenant_id = $1", [id]);
-  await client.query("delete from variants where tenant_id = $1", [id]);
-  await client.query("delete from products where tenant_id = $1", [id]);
-  await client.query("delete from addresses where tenant_id = $1", [id]);
-  await client.query("delete from customers where tenant_id = $1", [id]);
-  await client.query("delete from locations where tenant_id = $1", [id]);
-  await client.query("delete from tenants where id = $1", [id]);
+  await client.query("delete from payments where organization_id = $1", [id]);
+  await client.query("delete from order_lines where organization_id = $1", [id]);
+  await client.query("delete from orders where organization_id = $1", [id]);
+  await client.query("delete from stock_balances where organization_id = $1", [id]);
+  await client.query("delete from variants where organization_id = $1", [id]);
+  await client.query("delete from products where organization_id = $1", [id]);
+  await client.query("delete from addresses where organization_id = $1", [id]);
+  await client.query("delete from customers where organization_id = $1", [id]);
+  await client.query("delete from locations where organization_id = $1", [id]);
+  await client.query("delete from organizations where id = $1", [id]);
   await client.query(
-    "insert into tenants (id, slug, name) values ($1, $2, 'Export Test')",
+    "insert into organizations (id, slug, name) values ($1, $2, 'Export Test')",
     [id, slug],
   );
 }
@@ -48,7 +49,7 @@ describe.skipIf(!runDbTests)("CSV exports against Postgres", () => {
 
     const productId = randomUUID();
     await client.query(
-      `insert into products (id, tenant_id, kind, name_ar, name_en, category, brand, tags, is_hazardous, status)
+      `insert into products (id, organization_id, kind, name_ar, name_en, category, brand, tags, is_hazardous, status)
        values ($1, $2, 'simple', 'قطن', $3, 'Apparel', 'Acme', $4::jsonb, false, 'active')`,
       [
         productId,
@@ -59,41 +60,41 @@ describe.skipIf(!runDbTests)("CSV exports against Postgres", () => {
     );
     const variantId = randomUUID();
     await client.query(
-      `insert into variants (id, tenant_id, product_id, sku, barcode, price_minor, currency, weight_grams)
+      `insert into variants (id, organization_id, product_id, sku, barcode, price_minor, currency, weight_grams)
        values ($1, $2, $3, 'EXP-1', '6291041500213', 14900, 'EGP', 250)`,
       [variantId, tenantId, productId],
     );
 
     const locationId = randomUUID();
     await client.query(
-      `insert into locations (id, tenant_id, type, name, code) values ($1, $2, 'warehouse', 'Export WH', 'EXP-WH')`,
+      `insert into locations (id, organization_id, type, name, code) values ($1, $2, 'warehouse', 'Export WH', 'EXP-WH')`,
       [locationId, tenantId],
     );
     await client.query(
-      `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity)
+      `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity)
        values ($1, $2, $3, 'on_hand', 7)`,
       [tenantId, variantId, locationId],
     );
 
     const customerId = randomUUID();
     await client.query(
-      `insert into customers (id, tenant_id, phone, full_name, email)
+      `insert into customers (id, organization_id, phone, full_name, email)
        values ($1, $2, '+201000000111', '=evil()', 'buyer@example.com')`,
       [customerId, tenantId],
     );
     const orderId = randomUUID();
     await client.query(
-      `insert into orders (id, tenant_id, order_number, customer_id, status, currency, channel, total_minor, subtotal_minor)
+      `insert into orders (id, organization_id, order_number, customer_id, status, currency, channel, total_minor, subtotal_minor)
        values ($1, $2, 'OP-EXPORT-1', $3, 'pending', 'EGP', 'manual', 14900, 14900)`,
       [orderId, tenantId, customerId],
     );
     await client.query(
-      `insert into order_lines (id, tenant_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)
+      `insert into order_lines (id, organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)
        values ($1, $2, $3, $4, 'EXP-1', 1, 14900, 'EGP')`,
       [randomUUID(), tenantId, orderId, variantId],
     );
     await client.query(
-      `insert into payments (id, tenant_id, order_id, method, amount_minor, currency, status)
+      `insert into payments (id, organization_id, order_id, method, amount_minor, currency, status)
        values ($1, $2, $3, 'cod', 14900, 'EGP', 'pending')`,
       [randomUUID(), tenantId, orderId],
     );

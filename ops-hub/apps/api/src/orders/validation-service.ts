@@ -9,6 +9,7 @@ import type {
   ExceptionStore,
   OrderStore,
   OrderWithDetails,
+  ProductStatusLookup,
   VariantLookup,
 } from "./types";
 
@@ -18,6 +19,7 @@ export type ValidationReasonCode =
   | "ADDRESS_INCOMPLETE"
   | "INVALID_PHONE"
   | "PRODUCT_NOT_FOUND"
+  | "PRODUCT_NOT_ACTIVE"
   | "INSUFFICIENT_STOCK"
   | "PAYMENT_METHOD_NOT_ALLOWED";
 
@@ -29,12 +31,26 @@ export interface ValidationResult {
 
 const ALLOWED_PAYMENT_METHODS = new Set(["cod", "prepaid"]);
 
+/** Every reason this service can hold an order for: a later successful
+ * validation closes any of these still open on the order. */
+const VALIDATION_REASON_CODES: readonly ValidationReasonCode[] = [
+  "ADDRESS_INCOMPLETE",
+  "INVALID_PHONE",
+  "PRODUCT_NOT_FOUND",
+  "PRODUCT_NOT_ACTIVE",
+  "INSUFFICIENT_STOCK",
+  "PAYMENT_METHOD_NOT_ALLOWED",
+];
+
 export interface OrderValidationDeps {
   store: OrderStore;
   exceptions: ExceptionStore;
   variants: VariantLookup;
+  products: ProductStatusLookup;
   reservations: ReservationService;
   clock: { now(): Date };
+  /** Runs after an order is validated (e.g. opens its COD confirmation task). */
+  onValidated?: (tenantId: string, order: OrderWithDetails) => Promise<void>;
 }
 
 /**
@@ -64,6 +80,15 @@ export class OrderValidationService {
     if (!reasonCode) {
       transition(currentState, "validated");
       await this.deps.store.updateStatus(tenantId, orderId, "validated");
+      // A held order that now passes: its earlier validation problems are
+      // fixed, so they must not stay open in the queue and on the dashboard.
+      await this.deps.exceptions.resolveOpenForOrder(
+        tenantId,
+        orderId,
+        VALIDATION_REASON_CODES,
+        "auto: order validated",
+      );
+      await this.deps.onValidated?.(tenantId, order);
       return { status: "validated", reasonCode: null, exceptionId: null };
     }
 
@@ -96,11 +121,16 @@ export class OrderValidationService {
       return "INVALID_PHONE";
     }
 
-    // 3. Every line's product must still exist.
+    // 3. Every line's product must still exist, and be on sale (draft and
+    // archived products can't be ordered).
     for (const line of order.lines) {
       const variant = await this.deps.variants.getBySku(tenantId, line.sku);
       if (!variant) {
         return "PRODUCT_NOT_FOUND";
+      }
+      const product = await this.deps.products.getById(tenantId, variant.productId);
+      if (!product || product.status !== "active") {
+        return "PRODUCT_NOT_ACTIVE";
       }
     }
 

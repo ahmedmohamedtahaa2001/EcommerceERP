@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool, PoolClient } from "pg";
 
 import {
@@ -50,7 +50,7 @@ export class PutawayService {
       throw new PutawayValidationError("variantId is required.");
     }
 
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const bin = await lockBin(client, tenantId, binId);
       const onHand = await lockOnHand(
         client,
@@ -78,9 +78,9 @@ export class PutawayService {
       }
 
       const updated = await client.query<{ quantity: number }>(
-        `insert into bin_stock (tenant_id, bin_id, variant_id, quantity)
+        `insert into bin_stock (organization_id, bin_id, variant_id, quantity)
          values ($1, $2, $3, $4)
-         on conflict (tenant_id, bin_id, variant_id)
+         on conflict (organization_id, bin_id, variant_id)
          do update set quantity = bin_stock.quantity + $4, updated_at = now()
          returning quantity`,
         [tenantId, binId, input.variantId, input.quantity],
@@ -96,9 +96,9 @@ export class PutawayService {
   }
 
   async contents(tenantId: string, binId: string): Promise<BinContentsItem[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const exists = await client.query(
-        `select 1 from bins where tenant_id = $1 and id = $2`,
+        `select 1 from bins where organization_id = $1 and id = $2`,
         [tenantId, binId],
       );
       if (exists.rowCount === 0) {
@@ -112,7 +112,7 @@ export class PutawayService {
         `select s.variant_id, v.sku, s.quantity
            from bin_stock s
            join variants v on v.id = s.variant_id
-          where s.tenant_id = $1 and s.bin_id = $2 and s.quantity > 0
+          where s.organization_id = $1 and s.bin_id = $2 and s.quantity > 0
           order by v.sku asc`,
         [tenantId, binId],
       );
@@ -132,7 +132,7 @@ async function lockBin(
 ): Promise<BinRow> {
   const result = await client.query<BinRow>(
     `select location_id, capacity from bins
-      where tenant_id = $1 and id = $2
+      where organization_id = $1 and id = $2
       for update`,
     [tenantId, binId],
   );
@@ -149,7 +149,7 @@ async function lockOnHand(
 ): Promise<number> {
   const result = await client.query<{ quantity: number }>(
     `select quantity from stock_balances
-      where tenant_id = $1 and variant_id = $2 and location_id = $3
+      where organization_id = $1 and variant_id = $2 and location_id = $3
         and bucket = 'on_hand'
       for update`,
     [tenantId, variantId, locationId],
@@ -167,7 +167,7 @@ async function sumAssignedAtLocation(
     `select coalesce(sum(s.quantity), 0)::int as total
        from bin_stock s
        join bins b on b.id = s.bin_id
-      where s.tenant_id = $1 and s.variant_id = $2 and b.location_id = $3`,
+      where s.organization_id = $1 and s.variant_id = $2 and b.location_id = $3`,
     [tenantId, variantId, locationId],
   );
   return result.rows[0]!.total;
@@ -180,7 +180,7 @@ async function sumBinUsed(
 ): Promise<number> {
   const result = await client.query<{ total: number }>(
     `select coalesce(sum(quantity), 0)::int as total
-       from bin_stock where tenant_id = $1 and bin_id = $2`,
+       from bin_stock where organization_id = $1 and bin_id = $2`,
     [tenantId, binId],
   );
   return result.rows[0]!.total;

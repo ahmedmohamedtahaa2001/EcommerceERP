@@ -13,3 +13,5 @@ export * from "./shipments";
 export * from "./webhook-subscriptions";
 export * from "./shopify";
 export * from "./bosta";
+export * from "./leads";
+export * from "./warehouse";

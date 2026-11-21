@@ -43,7 +43,7 @@ export async function paginate<
   cursor: Cursor | null;
 }): Promise<ListPage<T>> {
   const sortColumn = input.sortColumn ?? "created_at";
-  const conditions = ["tenant_id = $1"];
+  const conditions = ["organization_id = $1"];
   const params: unknown[] = [input.tenantId];
   for (const condition of input.conditions ?? []) {
     params.push(...(input.params ?? []));

@@ -5,6 +5,10 @@
  */
 export const dict = {
   ar: {
+    "dashboard.kpi.openExceptionsAlt": "عدد المشكلات المفتوحة",
+    "dashboard.kpi.onHoldOrdersAlt": "عدد الطلبات المعلّقة",
+    "dashboard.kpi.lowStockAlt": "عدد الأصناف منخفضة المخزون",
+    "dashboard.kpi.ordersTodayAlt": "عدد طلبات اليوم",
     "dashboard.kpi.onHoldHint": "طلبات تنتظر قرارًا",
     "dashboard.kpi.lowStockHint": "أصناف وصلت لنقطة إعادة الطلب",
     "dashboard.kpi.ordersTodayHint": "طلبات أُنشئت اليوم",
@@ -31,6 +35,10 @@ export const dict = {
     "dashboard.quick.goToExceptions": "الانتقال إلى المشكلات",
   },
   en: {
+    "dashboard.kpi.openExceptionsAlt": "Number of open problems",
+    "dashboard.kpi.onHoldOrdersAlt": "Number of orders on hold",
+    "dashboard.kpi.lowStockAlt": "Number of low-stock items",
+    "dashboard.kpi.ordersTodayAlt": "Number of orders today",
     "dashboard.kpi.onHoldHint": "Orders waiting for a decision",
     "dashboard.kpi.lowStockHint": "SKUs at their reorder point",
     "dashboard.kpi.ordersTodayHint": "Orders created today",

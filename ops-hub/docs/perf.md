@@ -78,3 +78,63 @@ a real bottleneck.
 - No sustained/soak run (hours) was done — this is a point-in-time check at
   the target rate, matching X-02's "before P1 pilot" scope. A longer soak
   should be run before P3, per the roadmap's own reopened note.
+
+
+---
+
+# Performance budget and Phase 5 results
+
+Budgets are fixed before measuring. Measure with `scripts/perf/load.mjs`; it exits 1 when a budget is missed, so it can gate a release.
+
+| Path | p95 budget | Source |
+| --- | --- | --- |
+| `GET /v1/orders` (and status-filtered) | 200 ms | Phase 5 |
+| `GET /v1/customers`, `GET /v1/products` | 200 ms | Phase 5 |
+| `POST /v1/orders` | 300 ms | X-02 (above) |
+| Carrier and Shopify webhooks | 100 ms | X-02 (above) |
+
+## Data volume used
+
+A scratch database (`ops_hub_perf`, not the dev database) with one tenant: 200,000 orders, 200,000 order lines, 50,000 customers, 50 products, 50 variants. Generated with SQL in the scratch area; not committed.
+
+## Problems found and fixed
+
+1. **Order list sorted every tenant order on each page.** The list orders by `created_at desc, id desc` but no index matched that order. First page: 370 ms (external disk sort). Fix: indexes `orders_tenant_created_idx` and `orders_tenant_status_created_idx` (migration 0035). First page: about 1 ms.
+2. **Per-row item count scanned all of `order_lines`.** The subquery filtered on `order_id` only, so the `(tenant_id, order_id)` index was unusable and each of the 50 rows did a sequential scan. Fix: the subquery filters on `tenant_id` too. Measured as part of item 1.
+3. **Customer, shipment, stock, return, receipt, ticket, PO, COD, DLQ, webhook and lead lists** all sort by `created_at desc, id desc` with no matching index. Fix: `(tenant_id, created_at desc, id desc)` index on each (migration 0036). Customer list at 50k rows: 4.6 ms, linear in table size without the index.
+4. **Segment refresh was an N+1.** Rules that check returns ran one query per customer, and members were inserted one round trip each. Fix: returned-order count computed in the main query; one bulk insert. Covered by `apps/api/tests/segment-refresh.test.ts`.
+
+## Measured results
+
+Load script run against the API on the scratch database, same host, Postgres and Redis in Docker.
+
+| Scenario | Rate | Before (no order indexes) p95 | After p95 | Budget |
+| --- | --- | --- | --- | --- |
+| list orders | 10/s | 139 ms | 15 ms (run at 20/s) | 200 ms |
+| list orders (status) | 20/s | 30 ms | 14 ms | 200 ms |
+| list customers | 20/s | - | 18 ms | 200 ms |
+| list products | 20/s | - | 13 ms | 200 ms |
+| create order | 50/min | - | 41 ms | 300 ms |
+
+"Before" was run at 10/s and "after" at 20/s. p95 values are comparable at these rates.
+
+### 30-minute soak (2026-11-17, 13:04–13:34)
+
+Same scratch data, same host, 1800 seconds at roadmap rates (20/s per list endpoint, 50 order creates/min).
+
+| Scenario | Count | Errors | p50 | p95 | p99 | Budget | Pass |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| list products | 35,879 | 0 | 5.8 ms | 8.3 ms | 10.2 ms | 200 ms | yes |
+| list customers | 35,879 | 0 | 9.7 ms | 11.4 ms | 13.8 ms | 200 ms | yes |
+| list orders | 35,879 | 0 | 24.0 ms | 26.0 ms | 29.1 ms | 200 ms | yes |
+| list orders (status) | 35,879 | 0 | 24.7 ms | 26.8 ms | 30.2 ms | 200 ms | yes |
+| create order | 1,500 | 0 | 24.7 ms | 31.0 ms | 38.2 ms | 300 ms | yes |
+
+No degradation was visible over the run. The list p95 values were stable from start to end.
+
+## Known limits
+
+- These are single-process, single-machine numbers. There is no production topology test.
+- `CREATE INDEX` in migrations 0035 and 0036 takes a write lock. On a large production table use `CREATE INDEX CONCURRENTLY`, run outside a transaction, before this migration.
+- Web: the entry chunk is 455 KB raw (139 KB gzip). About 125 KB raw of that is page translation dictionaries in both languages, imported eagerly by `apps/web/src/lib/i18n/index.ts`. Moving them behind route loading needs `t()` to become async, so it is not done.
+- Shopify product sync sends one HTTP request per variant. It is correct, but a large catalog will be slow. Not measured in this phase.

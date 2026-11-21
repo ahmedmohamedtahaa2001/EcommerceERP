@@ -1,4 +1,5 @@
-import { Client, Pool } from "pg";
+import { OperixPool } from "../src/supabase/pool";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CatalogImportService } from "../src/catalog/import-service";
@@ -13,7 +14,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000000401";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CatalogImportService(pool);
 
@@ -24,19 +25,19 @@ function row(index: number, values: Record<string, string>): ImportRow {
 describe.skipIf(!runDbTests)("Catalog bulk import against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'import-a', 'Import Tenant A')",
+      "insert into organizations (id, slug, name) values ($1, 'import-a', 'Import Tenant A')",
       [tenantA],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.end();
     await pool.end();
   });
@@ -61,7 +62,7 @@ describe.skipIf(!runDbTests)("Catalog bulk import against Postgres", () => {
     ]);
 
     const count = await client.query(
-      "select count(*)::int as count from products where tenant_id = $1",
+      "select count(*)::int as count from products where organization_id = $1",
       [tenantA],
     );
     expect(count.rows[0]?.count).toBe(0);
@@ -85,7 +86,7 @@ describe.skipIf(!runDbTests)("Catalog bulk import against Postgres", () => {
     ]);
 
     const created = await client.query(
-      "select sku from variants where tenant_id = $1 and sku in ($2, $3) order by sku",
+      "select sku from variants where organization_id = $1 and sku in ($2, $3) order by sku",
       [tenantA, "IMP-100", "IMP-101"],
     );
     expect(created.rows.map((r) => r.sku)).toEqual(["IMP-100", "IMP-101"]);
@@ -148,7 +149,7 @@ describe.skipIf(!runDbTests)("Catalog bulk import against Postgres", () => {
     expect(elapsedMs).toBeLessThan(10_000);
 
     const count = await client.query(
-      "select count(*)::int as count from variants where tenant_id = $1 and sku like 'PERF-%'",
+      "select count(*)::int as count from variants where organization_id = $1 and sku like 'PERF-%'",
       [tenantA],
     );
     expect(count.rows[0]?.count).toBe(1000);

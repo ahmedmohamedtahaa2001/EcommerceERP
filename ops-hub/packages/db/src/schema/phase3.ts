@@ -117,6 +117,7 @@ export const purchaseOrders = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("purchase_orders_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     uniqueIndex("purchase_orders_tenant_number_key").on(
       table.tenantId,
       table.number,
@@ -311,6 +312,7 @@ export const tickets = pgTable(
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   },
   (table) => [
+    index("tickets_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("tickets_tenant_status_idx").on(table.tenantId, table.status),
     index("tickets_tenant_priority_idx").on(table.tenantId, table.priority),
   ],

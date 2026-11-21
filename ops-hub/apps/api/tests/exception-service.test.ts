@@ -67,6 +67,24 @@ class FakeExceptionStore implements ExceptionStore {
     return record;
   }
 
+  async resolveOpenForOrder(
+    tenantId: string,
+    orderId: string,
+    reasonCodes: readonly string[],
+    resolution: string,
+  ): Promise<number> {
+    let closed = 0;
+    for (const record of this.records.values()) {
+      if (record.tenantId === tenantId && record.orderId === orderId &&
+          record.status === "open" && reasonCodes.includes(record.reasonCode)) {
+        record.status = "resolved";
+        record.resolution = resolution;
+        closed++;
+      }
+    }
+    return closed;
+  }
+
   async resolve(
     tenantId: string,
     id: string,

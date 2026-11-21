@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { createHash } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export type DeductionType =
   "delivery_fee" | "return_fee" | "cod_commission" | "storage" | "other";
@@ -131,12 +131,12 @@ export class SettlementService {
     }
 
     const fileHash = createHash("sha256").update(input.content).digest("hex");
-    const existing = await withTenant(
+    const existing = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<{ id: string }>(
-          `select id from settlement_files where tenant_id=$1 and file_hash=$2`,
+          `select id from settlement_files where organization_id=$1 and file_hash=$2`,
           [tenantId, fileHash],
         );
         return r.rows[0];
@@ -153,12 +153,12 @@ export class SettlementService {
       };
     }
 
-    const fileId = await withTenant(
+    const fileId = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<{ id: string }>(
-          `insert into settlement_files (tenant_id, file_hash, carrier, line_count)
+          `insert into settlement_files (organization_id, file_hash, carrier, line_count)
          values ($1,$2,$3,$4) returning id`,
           [tenantId, fileHash, input.carrier, lines.length],
         );
@@ -166,12 +166,12 @@ export class SettlementService {
         for (const line of lines) {
           const order = await client.query<{ id: string }>(
             `select o.id from shipments s join orders o on o.id = s.order_id
-            where s.tenant_id=$1 and s.tracking_number=$2 limit 1`,
+            where s.organization_id=$1 and s.tracking_number=$2 limit 1`,
             [tenantId, line.trackingNumber],
           );
           await client.query(
             `insert into settlement_lines
-             (tenant_id, file_id, tracking_number, order_id, amount_minor, currency, deduction_type, deduction_minor)
+             (organization_id, file_id, tracking_number, order_id, amount_minor, currency, deduction_type, deduction_minor)
            values ($1,$2,$3,$4,$5,$6,$7,$8)`,
             [
               tenantId,
@@ -184,12 +184,22 @@ export class SettlementService {
               line.deductionMinor ?? 0,
             ],
           );
+          // The courier collected this order's cash: its COD payment is now
+          // collected (this was never recorded before, so collected cash read 0).
+          if (order.rows[0]) {
+            await client.query(
+              `update payments set status = 'collected', collected_at = now()
+                where organization_id = $1 and order_id = $2 and method = 'cod'
+                  and status <> 'collected'`,
+              [tenantId, order.rows[0].id],
+            );
+          }
         }
         return id;
       },
     );
 
-    const summary = await withTenant(
+    const summary = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -201,7 +211,7 @@ export class SettlementService {
           `select count(*) filter (where order_id is not null)::text as matched,
                 count(*) filter (where order_id is null)::text as unmatched,
                 coalesce(sum(deduction_minor),0)::text as deduction
-           from settlement_lines where tenant_id=$1 and file_id=$2`,
+           from settlement_lines where organization_id=$1 and file_id=$2`,
           [tenantId, fileId],
         );
         const row = r.rows[0]!;
@@ -239,25 +249,25 @@ export class SettlementService {
       Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
     );
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const expected = await client.query<{ total: string }>(
         `select coalesce(sum(p.amount_minor),0)::text as total
            from payments p join orders o on o.id=p.order_id
-          where p.tenant_id=$1 and p.method='cod'
+          where p.organization_id=$1 and p.method='cod'
             and o.created_at >= $2 and o.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       const collected = await client.query<{ total: string }>(
         `select coalesce(sum(amount_minor),0)::text as total
            from settlement_lines sl join settlement_files f on f.id=sl.file_id
-          where sl.tenant_id=$1 and sl.order_id is not null
+          where sl.organization_id=$1 and sl.order_id is not null
             and f.imported_at >= $2 and f.imported_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       const unmatched = await client.query<{ total: string }>(
         `select count(*)::text as total
            from settlement_lines sl join settlement_files f on f.id=sl.file_id
-          where sl.tenant_id=$1 and sl.order_id is null
+          where sl.organization_id=$1 and sl.order_id is null
             and f.imported_at >= $2 and f.imported_at < $3`,
         [tenantId, dayStart, dayEnd],
       );

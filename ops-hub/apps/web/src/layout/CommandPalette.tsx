@@ -1,0 +1,153 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+import { useSession } from "../lib/auth/store";
+import { useT } from "../lib/i18n";
+import { NAV_SECTIONS, visibleNavSections } from "./nav-model";
+
+interface Command {
+  id: string;
+  label: string;
+  hint: string;
+  run: () => void;
+}
+
+/** Arabic/English-insensitive match: case, أ/إ/آ → ا, ة → ه, ى → ي. */
+const fold = (s: string) =>
+  s.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").trim();
+
+/**
+ * ⌘K / Ctrl+K command palette (Bosla comparison): jump to any page you're
+ * allowed to see, run a quick action, or search orders by number, name or
+ * phone — from anywhere, without the mouse.
+ */
+export function CommandPalette() {
+  const t = useT();
+  const navigate = useNavigate();
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setActive(0);
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+  }, [open]);
+
+  const commands = useMemo<Command[]>(() => {
+    const go = (to: string) => () => {
+      setOpen(false);
+      void navigate(to);
+    };
+    const pages = visibleNavSections(NAV_SECTIONS, permissions).flatMap((section) =>
+      section.items.map((item) => ({
+        id: `page:${item.to}`,
+        label: t(item.labelKey),
+        hint: t(section.labelKey),
+        run: go(item.to),
+      })),
+    );
+    const actions: Command[] = [];
+    if (permissions.includes("orders:write")) {
+      actions.push({ id: "new-order", label: t("cmd.newOrder"), hint: t("cmd.action"), run: go("/orders/new") });
+    }
+    return [...actions, ...pages];
+  }, [permissions, navigate, t]);
+
+  const term = fold(query);
+  const results = useMemo(() => {
+    const matched = term === "" ? commands : commands.filter((c) => fold(c.label).includes(term) || fold(c.hint).includes(term));
+    if (query.trim() !== "" && permissions.includes("orders:read")) {
+      matched.push({
+        id: "search-orders",
+        label: t("cmd.searchOrders", { q: query.trim() }),
+        hint: t("cmd.search"),
+        run: () => {
+          setOpen(false);
+          void navigate(`/orders?q=${encodeURIComponent(query.trim())}`);
+        },
+      });
+    }
+    return matched.slice(0, 12);
+  }, [commands, term, query, permissions, navigate, t]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-ink-900/40 px-4 pt-[12vh]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+    >
+      <div role="dialog" aria-modal="true" aria-label={t("cmd.title")} className="w-full max-w-lg overflow-hidden rounded-lg bg-surface shadow-lg">
+        <input
+          ref={inputRef}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="cmd-results"
+          aria-activedescendant={results[active] ? `cmd-${active}` : undefined}
+          placeholder={t("cmd.placeholder")}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setOpen(false);
+            else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((i) => Math.min(i + 1, results.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((i) => Math.max(i - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              results[active]?.run();
+            }
+          }}
+          className="h-14 w-full border-b border-ink-200 bg-surface px-4 text-body1 outline-none"
+        />
+        <ul id="cmd-results" role="listbox" className="max-h-80 overflow-y-auto py-1">
+          {results.length === 0 ? (
+            <li className="px-4 py-3 text-body2 text-ink-500">{t("cmd.none")}</li>
+          ) : (
+            results.map((c, i) => (
+              <li
+                key={c.id}
+                id={`cmd-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onMouseEnter={() => setActive(i)}
+                onClick={c.run}
+                className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-body2 ${
+                  i === active ? "bg-primary text-white" : "text-ink-800"
+                }`}
+              >
+                <span>{c.label}</span>
+                <span className={`text-caption ${i === active ? "text-white/80" : "text-ink-500"}`}>{c.hint}</span>
+              </li>
+            ))
+          )}
+        </ul>
+        <div className="border-t border-ink-200 px-4 py-2 text-caption text-ink-500">{t("cmd.footer")}</div>
+      </div>
+    </div>
+  );
+}

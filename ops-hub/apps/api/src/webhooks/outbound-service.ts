@@ -1,6 +1,7 @@
+import { withOrg } from "../supabase/with-org";
+import { fetchWithTimeout } from "../integrations/fetch-timeout";
 import { keysetClause, type KeysetFilter } from "../platform/service";
 import crypto from "node:crypto";
-import { withTenant } from "@ops-hub/db";
 import type { Pool } from "pg";
 
 export interface WebhookSubscription {
@@ -48,7 +49,7 @@ export function signPayload(secret: string, body: string): string {
 function toSubscription(row: Record<string, unknown>): WebhookSubscription {
   return {
     id: String(row.id),
-    tenantId: String(row.tenant_id),
+    tenantId: String(row.organization_id),
     name: String(row.name),
     url: String(row.url),
     events: String(row.events)
@@ -70,9 +71,9 @@ export class OutboundWebhookService {
     input: { name: string; url: string; events: string[]; secret?: string },
   ): Promise<WebhookSubscription> {
     const secret = input.secret ?? crypto.randomBytes(24).toString("hex");
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `insert into webhook_subscriptions (tenant_id, name, url, events, secret)
+        `insert into webhook_subscriptions (organization_id, name, url, events, secret)
          values ($1,$2,$3,$4,$5) returning *`,
         [tenantId, input.name, input.url, input.events.join(","), secret],
       );
@@ -84,8 +85,8 @@ export class OutboundWebhookService {
     tenantId: string,
     filter: KeysetFilter = {},
   ): Promise<WebhookSubscription[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       const limitClause = keysetClause(filter, conditions, params);
       const r = await client.query(
@@ -98,9 +99,9 @@ export class OutboundWebhookService {
   }
 
   async deleteSubscription(tenantId: string, id: string): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `delete from webhook_subscriptions where tenant_id=$1 and id=$2`,
+        `delete from webhook_subscriptions where organization_id=$1 and id=$2`,
         [tenantId, id],
       );
       return (r.rowCount ?? 0) > 0;
@@ -119,11 +120,11 @@ export class OutboundWebhookService {
     );
     if (subs.length === 0) return 0;
     const body = JSON.stringify(payload);
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       for (const sub of subs) {
         await client.query(
           `insert into webhook_deliveries
-             (tenant_id, subscription_id, event_type, event_id, payload, status, next_attempt_at)
+             (organization_id, subscription_id, event_type, event_id, payload, status, next_attempt_at)
            values ($1,$2,$3,$4,$5,'pending', now())`,
           [tenantId, sub.id, eventType, eventId, body],
         );
@@ -141,8 +142,8 @@ export class OutboundWebhookService {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<WebhookDelivery[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.subscriptionId) {
         params.push(filter.subscriptionId);
@@ -184,7 +185,7 @@ export class OutboundWebhookService {
     let error: string | null = null;
 
     try {
-      const res = await fetch(sub.url, {
+      const res = await fetchWithTimeout(sub.url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -241,9 +242,9 @@ export class OutboundWebhookService {
     tenantId: string,
     id: string,
   ): Promise<WebhookDelivery | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `select * from webhook_deliveries where tenant_id=$1 and id=$2`,
+        `select * from webhook_deliveries where organization_id=$1 and id=$2`,
         [tenantId, id],
       );
       return r.rows[0] ? this.toDelivery(r.rows[0]) : null;
@@ -263,12 +264,12 @@ export class OutboundWebhookService {
       deliveredAt: Date | null;
     },
   ): Promise<WebhookDelivery> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
         `update webhook_deliveries
             set attempts=$3, status=$4, response_status=$5, response_body=$6,
                 error=$7, next_attempt_at=$8, delivered_at=$9
-          where tenant_id=$1 and id=$2
+          where organization_id=$1 and id=$2
           returning *`,
         [
           tenantId,
@@ -289,7 +290,7 @@ export class OutboundWebhookService {
   private toDelivery(row: Record<string, unknown>): WebhookDelivery {
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       subscriptionId: String(row.subscription_id),
       eventType: String(row.event_type),
       eventId: String(row.event_id),

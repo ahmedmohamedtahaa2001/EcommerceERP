@@ -15,8 +15,9 @@ import { registerAuthRoutes } from "./auth/routes";
 import { registerCatalogRoutes } from "./catalog/routes";
 import type { CatalogImportService } from "./catalog/import-service";
 import type { CatalogService } from "./catalog/service";
-import type { AuthService } from "./auth/service";
+import type { AuthProvider } from "./auth/service";
 import { CompositeRequestAuthenticator } from "./auth/request-authenticator";
+import { openRequestScope } from "./supabase/request-context";
 import { registerInventoryRoutes } from "./inventory/routes";
 import type { InventoryService } from "./inventory/service";
 import { registerGeoRoutes } from "./geo/routes";
@@ -50,6 +51,8 @@ import { registerShopifyRoutes } from "./integrations/shopify/routes";
 import { registerBostaRoutes } from "./integrations/bosta/routes";
 import type { BostaService } from "./integrations/bosta/service";
 import type { ShopifyService } from "./integrations/shopify/service";
+import type { ShopifyProductSync } from "./integrations/shopify/product-sync";
+import type { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import type { OrderLifecycleService } from "./orders/lifecycle-service";
 import type { UserAdminService } from "./users/service";
 import type { BulkService } from "./bulk/service";
@@ -62,9 +65,10 @@ import type { OutboundWebhookService } from "./webhooks/outbound-service";
 import { registerTrackingRoutes } from "./tracking/routes";
 import { registerReportRoutes } from "./reports/routes";
 import type { ReportsService } from "./reports/service";
-import { registerPhase2Routes, type Phase2Services } from "./phase2/routes";
-import { registerPhase3Routes, type Phase3Services } from "./phase3/routes";
-import { registerPhase4Routes, type Phase4Services } from "./phase4/routes";
+import {
+  registerOperationRoutes,
+  type OperationsServices,
+} from "./operations/register";
 import { registerRateLimit, type RateLimitOptions } from "./platform/service";
 import { registerPagination } from "./platform/list-contract";
 import { registerNotificationRoutes } from "./notifications/routes";
@@ -75,6 +79,8 @@ import type { Pool } from "pg";
 import type { OrderValidationService } from "./orders/validation-service";
 import type { DuplicateDetectionService } from "./orders/duplicate-detection-service";
 import type { OrderService } from "./orders/service";
+import { RequestMetrics } from "./observability/request-metrics";
+import { registerObservabilityRoutes } from "./observability/routes";
 
 export const REDACT_PATHS = [
   "req.headers.authorization",
@@ -111,11 +117,15 @@ function problemType(code: string): string {
 
 export interface BuildAppOptions {
   logger?: FastifyServerOptions["logger"];
+  /** Module analysis and system performance (observability). */
+  observability?: {
+    analytics: import("./observability/module-analytics").ModuleAnalyticsService;
+  };
   /** Observability hook: called for every registered route. Used by the
    * OpenAPI coverage check to assert that no route is missing from the
    * published spec. */
   onRoute?: (route: { method: string; url: string }) => void;
-  auth?: AuthService;
+  auth?: AuthProvider;
   apiKeys?: ApiKeyService;
   audit?: AuditWriter;
   auditReader?: AuditReader;
@@ -138,6 +148,8 @@ export interface BuildAppOptions {
   userAdmin?: UserAdminService;
   company?: CompanyService;
   shopify?: ShopifyService;
+  productSync?: ShopifyProductSync;
+  orderBackfill?: ShopifyOrderBackfill;
   bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
   carrierEvents?: ProcessedEvents;
@@ -154,9 +166,8 @@ export interface BuildAppOptions {
   /** Per-principal rate limiting. */
   rateLimit?: RateLimitOptions;
   reports?: ReportsService;
-  phase2?: Phase2Services;
-  phase3?: Phase3Services;
-  phase4?: Phase4Services;
+  /** Operations domains (receiving, returns, purchasing, CRM, playbooks, ...). */
+  operations?: OperationsServices;
   notifications?: NotificationService;
   connectors?: ConnectorHealthService;
 }
@@ -181,8 +192,25 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     },
   });
 
+  // Per-request scope for the signed-in user. On the Supabase backend,
+  // `withOrg` reads it to run queries as that user under RLS. It must be a
+  // callback-style hook so everything after it runs inside the scope.
+  app.addHook("onRequest", (_request, _reply, done) => openRequestScope(done));
+
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
+  });
+
+  const requestMetrics = new RequestMetrics();
+  const startedAt = new Date();
+  app.addHook("onResponse", async (request, reply) => {
+    const route =
+      (request.routeOptions?.url as string | undefined) ?? "unmatched";
+    requestMetrics.record(
+      `${request.method} ${route}`,
+      reply.statusCode,
+      reply.elapsedTime,
+    );
   });
 
   if (options.onRoute) {
@@ -276,6 +304,15 @@ ${Object.entries(buildOpenApiDocument().paths)
 </html>`;
   });
 
+  if (options.observability && (options.auth || options.apiKeys)) {
+    registerObservabilityRoutes(app, {
+      metrics: requestMetrics,
+      analytics: options.observability.analytics,
+      requestAuth: new CompositeRequestAuthenticator(options.auth, options.apiKeys),
+      startedAt,
+    });
+  }
+
   if (options.auth || options.apiKeys || options.audit) {
     const requestAuth = new CompositeRequestAuthenticator(
       options.auth,
@@ -319,12 +356,19 @@ ${Object.entries(buildOpenApiDocument().paths)
           "catalog routes mutate state and require an audit writer.",
         );
       }
+      const productSync = options.productSync;
       registerCatalogRoutes(app, {
         service: options.catalog,
         requestAuth,
         audit: options.audit,
         ...(options.catalogImport
           ? { importService: options.catalogImport }
+          : {}),
+        ...(productSync
+          ? {
+              onCatalogChange: (tenantId: string, productId: string) =>
+                productSync.pushProduct(tenantId, productId),
+            }
           : {}),
       });
     }
@@ -429,6 +473,8 @@ ${Object.entries(buildOpenApiDocument().paths)
         service: options.shopify,
         requestAuth,
         audit: options.audit,
+        ...(options.productSync ? { productSync: options.productSync } : {}),
+        ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
       });
     }
     if (options.bosta) {
@@ -527,28 +573,19 @@ ${Object.entries(buildOpenApiDocument().paths)
         requestAuth,
       });
     }
-    if (options.phase2) {
+    if (options.operations) {
       if (!options.audit) {
         throw new Error(
-          "phase 2 routes mutate state and require an audit writer.",
+          "operations routes mutate state and require an audit writer.",
         );
       }
-      registerPhase2Routes(app, {
-        services: options.phase2,
+      registerOperationRoutes(app, {
+        services: options.operations,
         requestAuth,
         audit: options.audit,
-      });
-    }
-    if (options.phase3) {
-      if (!options.audit) {
-        throw new Error(
-          "phase 3 routes mutate state and require an audit writer.",
-        );
-      }
-      registerPhase3Routes(app, {
-        services: options.phase3,
-        requestAuth,
-        audit: options.audit,
+        ...(options.sandboxTenantId !== undefined
+          ? { sandboxTenantId: options.sandboxTenantId }
+          : {}),
       });
     }
     if (options.notifications) {
@@ -568,21 +605,6 @@ ${Object.entries(buildOpenApiDocument().paths)
         service: options.connectors,
         requestAuth,
         audit: options.audit,
-      });
-    }
-    if (options.phase4) {
-      if (!options.audit) {
-        throw new Error(
-          "phase 4 routes mutate state and require an audit writer.",
-        );
-      }
-      registerPhase4Routes(app, {
-        services: options.phase4,
-        requestAuth,
-        audit: options.audit,
-        ...(options.sandboxTenantId !== undefined
-          ? { sandboxTenantId: options.sandboxTenantId }
-          : {}),
       });
     }
     if (options.outboundWebhooks) {
@@ -614,6 +636,23 @@ ${Object.entries(buildOpenApiDocument().paths)
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    // The database refused the operation: row-level security, a missing
+    // privilege or an RBAC guard (Postgres 42501). It is the final permission
+    // check, so it answers 403; its own message is not echoed.
+    if ((error as { code?: unknown }).code === "42501" && error.statusCode === undefined) {
+      reply
+        .status(403)
+        .type("application/problem+json")
+        .send({
+          type: problemType("forbidden"),
+          title: "Forbidden",
+          status: 403,
+          detail: "Your role or location assignment does not allow this.",
+          instance: request.url,
+          requestId: request.id,
+        });
+      return;
+    }
     const status = error.statusCode ?? 500;
     const exposed = status < 500;
     const retryAfterSeconds = (error as { retryAfterSeconds?: unknown })

@@ -8,6 +8,8 @@ import {
 } from "../../auth/context";
 import { recordAudit } from "../../audit/record";
 import type { AuditWriter } from "../../audit/types";
+import type { ShopifyProductSync } from "./product-sync";
+import type { ShopifyOrderBackfill } from "./order-backfill";
 import {
   ShopifyImportNotFoundError,
   ShopifyNotConnectedError,
@@ -28,9 +30,11 @@ export function registerShopifyRoutes(
     service: ShopifyService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
+    productSync?: ShopifyProductSync;
+    orderBackfill?: ShopifyOrderBackfill;
   },
 ): void {
-  const { service, requestAuth, audit } = options;
+  const { service, requestAuth, audit, productSync, orderBackfill } = options;
 
   /**
    * Shopify `orders/create` webhook. Public, but every call must carry a
@@ -191,6 +195,88 @@ export function registerShopifyRoutes(
         after: result,
       });
       return result;
+    },
+  );
+
+  /** Full two-way product sync with the connected store. */
+  app.post(
+    "/v1/integrations/shopify/product-sync",
+    { preHandler: requirePermission(requestAuth, "products:write") },
+    async (request, reply) => {
+      if (!productSync) {
+        reply.status(503);
+        return { error: "product sync is not configured" };
+      }
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const report = await productSync.runFullSync(tenantId);
+      await recordAudit(request, audit, {
+        action: "shopify.product_sync_run",
+        objectType: "shopify_product_sync",
+        objectId: report.runId,
+        after: { status: report.status, fetched: report.fetched, error: report.error },
+      });
+      return report;
+    },
+  );
+
+  /** Pushes one ERP product to Shopify now (used by automations on each change). */
+  app.post(
+    "/v1/integrations/shopify/products/:id/push",
+    { preHandler: requirePermission(requestAuth, "products:write") },
+    async (request, reply) => {
+      if (!productSync) {
+        reply.status(503);
+        return { error: "product sync is not configured" };
+      }
+      const { id } = request.params as { id: string };
+      if (!UUID_PATTERN.test(id)) {
+        reply.status(404);
+        return { error: "unknown product" };
+      }
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const report = await productSync.pushProduct(tenantId, id);
+      await recordAudit(request, audit, {
+        action: "shopify.product_pushed",
+        objectType: "product",
+        objectId: id,
+        after: report,
+      });
+      if (report === null) {
+        reply.status(409);
+        return { error: "the Shopify store is not connected" };
+      }
+      return report;
+    },
+  );
+
+  /** Imports the store's existing orders into the ERP (safe to rerun). */
+  app.post(
+    "/v1/integrations/shopify/orders/backfill",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request, reply) => {
+      if (!orderBackfill) {
+        reply.status(503);
+        return { error: "order import is not configured" };
+      }
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const report = await orderBackfill.run(tenantId);
+      await recordAudit(request, audit, {
+        action: "shopify.orders_backfilled",
+        objectType: "shopify_connection",
+        objectId: tenantId,
+        after: report,
+      });
+      return report;
+    },
+  );
+
+  app.get(
+    "/v1/integrations/shopify/product-syncs",
+    { preHandler: requirePermission(requestAuth, "products:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      if (!productSync) return { runs: [] };
+      return { runs: await productSync.listRuns(tenantId) };
     },
   );
 }

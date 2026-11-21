@@ -1,13 +1,17 @@
+"use client";
+
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
+  Breadcrumbs,
   Card,
   EmptyState,
   ErrorState,
   Input,
   PageHeader,
   Skeleton,
+  StatCard,
   Table,
   TD,
   TH,
@@ -34,14 +38,23 @@ export function ReportsPage() {
     enabled: day !== "",
   });
   const currency = company.data?.defaultCurrency ?? "EGP";
+  const statusRows = Object.entries(report.data?.ordersByStatus ?? {});
+  const kpiRows = kpis.data?.kpis ?? [];
 
   return (
-    <div className="mx-auto flex w-full max-w-content flex-col gap-4">
+    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Breadcrumbs
+        items={[
+          { label: t("breadcrumbs.home"), to: "/" },
+          { label: t("breadcrumbs.reports") },
+        ]}
+      />
+
       <PageHeader
         title={t("reports.title")}
         description={t("reports.description")}
         actions={
-          <div className="w-44">
+          <div className="w-full sm:w-56">
             <Input
               label={t("reports.day")}
               type="date"
@@ -53,110 +66,122 @@ export function ReportsPage() {
         }
       />
 
-      {report.isLoading ? (
-        <Skeleton className="h-32" />
-      ) : report.isError ? (
-        <ErrorState
-          error={report.error}
-          onRetry={() => void report.refetch()}
-        />
-      ) : report.data ? (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-          <Stat
-            label={t("reports.ordersCreated")}
-            value={String(report.data.ordersCreated)}
-          />
-          <Stat
-            label={t("reports.shipments")}
-            value={String(report.data.shipments)}
-          />
-          <Stat
-            label={t("reports.openExceptions")}
-            value={String(report.data.openExceptions)}
-          />
-          <Stat
-            label={t("reports.codExpected")}
-            value={formatKpi(report.data.codExpectedMinor, "minor", currency)}
-          />
-          <Stat
-            label={t("reports.codCollected")}
-            value={formatKpi(report.data.codCollectedMinor, "minor", currency)}
-          />
-        </div>
-      ) : null}
+      {/* Daily summary */}
+      <Card className="p-4 sm:p-6">
+        <h2 className="mb-4 text-subtitle2 font-bold text-ink-900">
+          {t("reports.dailySummary")}
+        </h2>
 
-      {report.data && Object.keys(report.data.ordersByStatus).length > 0 ? (
-        <Card>
-          <h2 className="text-subtitle1 font-bold text-ink-900">
+        {report.isError ? (
+          <ErrorState
+            error={report.error}
+            onRetry={() => void report.refetch()}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <StatCard
+              label={t("reports.ordersCreated")}
+              value={report.data?.ordersCreated ?? "—"}
+              loading={report.isLoading}
+            />
+            <StatCard
+              label={t("reports.shipments")}
+              value={report.data?.shipments ?? "—"}
+              loading={report.isLoading}
+            />
+            <StatCard
+              label={t("reports.openExceptions")}
+              value={report.data?.openExceptions ?? "—"}
+              loading={report.isLoading}
+            />
+            <StatCard
+              label={t("reports.codExpected")}
+              value={
+                report.data
+                  ? formatKpi(report.data.codExpectedMinor, "minor", currency)
+                  : "—"
+              }
+              loading={report.isLoading}
+            />
+            <StatCard
+              label={t("reports.codCollected")}
+              value={
+                report.data
+                  ? formatKpi(report.data.codCollectedMinor, "minor", currency)
+                  : "—"
+              }
+              loading={report.isLoading}
+            />
+          </div>
+        )}
+      </Card>
+
+      {/* Orders by status */}
+      {statusRows.length > 0 ? (
+        <Card className="p-4 sm:p-6">
+          <h2 className="mb-4 text-subtitle2 font-bold text-ink-900">
             {t("reports.byStatus")}
           </h2>
-          <div className="mt-3">
-            <Table ariaLabel={t("reports.byStatus")} zebra>
-              <THead>
-                <tr>
-                  <TH>{t("reports.status")}</TH>
-                  <TH>{t("reports.count")}</TH>
-                </tr>
-              </THead>
-              <tbody>
-                {Object.entries(report.data.ordersByStatus).map(
-                  ([status, count]) => (
-                    <TR key={status}>
-                      <TD>{t(`orderStatus.${status}`)}</TD>
-                      <TD>{count}</TD>
-                    </TR>
-                  ),
-                )}
-              </tbody>
-            </Table>
-          </div>
+          <Table ariaLabel={t("reports.byStatus")} zebra>
+            <THead>
+              <tr>
+                <TH>{t("reports.status")}</TH>
+                <TH>{t("reports.count")}</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {statusRows.map(([status, count]) => (
+                <TR key={status}>
+                  <TD>{t(`orderStatus.${status}`)}</TD>
+                  <TD className="font-semibold tabular-nums" dir="ltr">
+                    {count}
+                  </TD>
+                </TR>
+              ))}
+            </tbody>
+          </Table>
         </Card>
       ) : null}
 
-      <section aria-labelledby="kpi-title" className="flex flex-col gap-2">
-        <h2 id="kpi-title" className="text-subtitle1 font-bold text-ink-900">
+      {/* Key indicators */}
+      <section
+        aria-labelledby="kpi-title"
+        className="rounded-lg bg-surface p-4 shadow-sm sm:p-6"
+      >
+        <h2 id="kpi-title" className="mb-4 text-subtitle2 font-bold text-ink-900">
           {t("reports.kpis")}
         </h2>
-        {kpis.isLoading ? (
-          <Skeleton className="h-40" />
-        ) : kpis.isError ? (
+
+        {kpis.isError ? (
           <ErrorState error={kpis.error} onRetry={() => void kpis.refetch()} />
-        ) : (kpis.data?.kpis ?? []).length === 0 ? (
-          <EmptyState title={t("reports.kpis.empty")} />
+        ) : kpis.isLoading ? (
+          <Skeleton className="h-40 rounded-lg" />
+        ) : kpiRows.length === 0 ? (
+          <EmptyState
+            title={t("reports.kpis.empty")}
+            description={t("reports.kpis.emptyHint")}
+          />
         ) : (
-          <div className="rounded-lg bg-surface shadow-sm">
-            <Table ariaLabel={t("reports.kpis")} zebra>
-              <THead>
-                <tr>
-                  <TH>{t("reports.kpi.col.name")}</TH>
-                  <TH>{t("reports.kpi.col.value")}</TH>
-                </tr>
-              </THead>
-              <tbody>
-                {(kpis.data?.kpis ?? []).map((kpi) => (
-                  <TR key={kpi.metric}>
-                    <TD>{t(`kpi.${kpi.metric}`)}</TD>
-                    <TD className="font-semibold" dir="ltr">
-                      {formatKpi(kpi.value, kpi.unit, currency)}
-                    </TD>
-                  </TR>
-                ))}
-              </tbody>
-            </Table>
-          </div>
+          <Table ariaLabel={t("reports.kpis")} zebra>
+            <THead>
+              <tr>
+                <TH>{t("reports.kpi.col.name")}</TH>
+                <TH>{t("reports.kpi.col.value")}</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {kpiRows.map((kpi) => (
+                <TR key={kpi.metric}>
+                  <TD>{t(`kpi.${kpi.metric}`)}</TD>
+                  <TD className="font-semibold tabular-nums" dir="ltr">
+                    {formatKpi(kpi.value, kpi.unit, currency)}
+                  </TD>
+                </TR>
+              ))}
+            </tbody>
+          </Table>
         )}
       </section>
     </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <Card>
-      <p className="text-caption text-ink-600">{label}</p>
-      <p className="mt-1 text-subtitle1 font-bold text-ink-900" dir="ltr">
-        {value}
-      </p>
-    </Card>
   );
 }

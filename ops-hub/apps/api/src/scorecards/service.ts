@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export class ScorecardError extends Error {
   readonly statusCode: number;
@@ -58,7 +58,7 @@ export class ScorecardService {
     supplierId: string,
     period: { start: Date; end: Date },
   ): Promise<SupplierScorecard> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const pos = await client.query<{
         total: string;
         on_time: string;
@@ -73,7 +73,7 @@ export class ScorecardService {
                 count(*)::text as ordered,
                 coalesce(avg(extract(epoch from (po.acknowledged_at - po.sent_at))/3600),0)::text as ack_hours
            from purchase_orders po
-          where po.tenant_id=$1 and po.supplier_id=$2
+          where po.organization_id=$1 and po.supplier_id=$2
             and po.created_at >= $3 and po.created_at < $4`,
         [tenantId, supplierId, period.start, period.end],
       );
@@ -89,8 +89,8 @@ export class ScorecardService {
                 coalesce(sum(pl.received_qty),0)::text as received,
                 coalesce(sum(pl.quantity * pl.unit_cost_minor),0)::text as cost,
                 coalesce(sum(pl.received_qty * pl.unit_cost_minor),0)::text as value
-           from po_lines pl join purchase_orders po on po.id=pl.po_id and po.tenant_id=pl.tenant_id
-          where pl.tenant_id=$1 and po.supplier_id=$2
+           from po_lines pl join purchase_orders po on po.id=pl.po_id and po.organization_id=pl.organization_id
+          where pl.organization_id=$1 and po.supplier_id=$2
             and po.created_at >= $3 and po.created_at < $4`,
         [tenantId, supplierId, period.start, period.end],
       );
@@ -99,8 +99,8 @@ export class ScorecardService {
       const damage = await client.query<{ damaged: string; total: string }>(
         `select coalesce(sum(rl.damaged_qty),0)::text as damaged,
                 coalesce(sum(rl.received_qty),0)::text as total
-           from receipt_lines rl join receipts r on r.id=rl.receipt_id and r.tenant_id=rl.tenant_id
-          where rl.tenant_id=$1 and r.po_id is not null
+           from receipt_lines rl join receipts r on r.id=rl.receipt_id and r.organization_id=rl.organization_id
+          where rl.organization_id=$1 and r.po_id is not null
             and r.created_at >= $2 and r.created_at < $3`,
         [tenantId, period.start, period.end],
       );
@@ -108,7 +108,7 @@ export class ScorecardService {
 
       const claims = await client.query<{ count: string }>(
         `select count(*)::text as count from claims
-          where tenant_id=$1 and status <> 'closed'`,
+          where organization_id=$1 and status <> 'closed'`,
         [tenantId],
       );
 
@@ -140,7 +140,7 @@ export class ScorecardService {
 
       await client.query(
         `insert into supplier_scorecards
-           (tenant_id, supplier_id, period_start, period_end, ack_time_hours,
+           (organization_id, supplier_id, period_start, period_end, ack_time_hours,
             otif_rate, fill_rate, damage_rate, cost_variance_minor, claim_count)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
@@ -181,7 +181,7 @@ export class ScorecardService {
   > {
     const overhead =
       input.freightMinor + input.dutiesMinor + input.surchargesMinor;
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const lines = await client.query<{
         id: string;
         variant_id: string;
@@ -190,7 +190,7 @@ export class ScorecardService {
         unit_cost_minor: number;
       }>(
         `select id, variant_id, quantity, received_qty, unit_cost_minor
-           from po_lines where tenant_id=$1 and po_id=$2`,
+           from po_lines where organization_id=$1 and po_id=$2`,
         [tenantId, input.poId],
       );
       if (lines.rows.length === 0) {
@@ -240,7 +240,7 @@ export class ScorecardService {
       for (const allocation of allocations) {
         await client.query(
           `insert into landed_costs
-             (tenant_id, po_id, po_line_id, variant_id, allocation_basis, allocated_cost_minor)
+             (organization_id, po_id, po_line_id, variant_id, allocation_basis, allocated_cost_minor)
            values ($1,$2,$3,$4,$5,$6)`,
           [
             tenantId,
@@ -266,7 +266,7 @@ export class ScorecardService {
       period: { start: Date; end: Date };
     },
   ): Promise<CarrierScorecard> {
-    const scorecard = await withTenant(
+    const scorecard = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -282,10 +282,10 @@ export class ScorecardService {
                 count(*) filter (where sh.status='delivered')::text as first_attempt,
                 count(*) filter (where sh.status in ('delivery_exception','returned_to_sender'))::text as exceptions,
                 coalesce(sum((select sl.amount_minor from settlement_lines sl
-                               where sl.tenant_id=sh.tenant_id and sl.order_id=sh.order_id
+                               where sl.organization_id=sh.organization_id and sl.order_id=sh.order_id
                                limit 1)),0)::text as cost
            from shipments sh
-          where sh.tenant_id=$1 and sh.carrier=$2
+          where sh.organization_id=$1 and sh.carrier=$2
             and sh.created_at >= $3 and sh.created_at < $4`,
           [tenantId, input.carrier, input.period.start, input.period.end],
         );
@@ -314,7 +314,7 @@ export class ScorecardService {
         };
         await client.query(
           `insert into carrier_scorecards
-           (tenant_id, carrier, governorate_code, service, period_start, period_end,
+           (organization_id, carrier, governorate_code, service, period_start, period_end,
             on_time_rate, first_attempt_rate, exception_rate, cost_per_shipment_minor, claims)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [
@@ -358,10 +358,10 @@ export class ScorecardService {
     },
   ): Promise<{ id: string; status: string }> {
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `insert into claims
-           (id, tenant_id, carrier, shipment_id, type, status, description, evidence)
+           (id, organization_id, carrier, shipment_id, type, status, description, evidence)
          values ($1,$2,$3,$4,$5,'open',$6,$7)`,
         [
           id,
@@ -382,11 +382,11 @@ export class ScorecardService {
     claimId: string,
     input: { waived?: boolean; evidence?: string[] },
   ): Promise<{ id: string; status: string }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const current = await client.query<{
         evidence: string[];
         waived: boolean;
-      }>(`select evidence, waived from claims where tenant_id=$1 and id=$2`, [
+      }>(`select evidence, waived from claims where organization_id=$1 and id=$2`, [
         tenantId,
         claimId,
       ]);
@@ -400,7 +400,7 @@ export class ScorecardService {
       }
       await client.query(
         `update claims set status='closed', evidence=$3, waived=$4, closed_at=now()
-          where tenant_id=$1 and id=$2`,
+          where organization_id=$1 and id=$2`,
         [
           tenantId,
           claimId,

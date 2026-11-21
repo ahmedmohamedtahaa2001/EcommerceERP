@@ -81,3 +81,31 @@ export function retryShopifyImport(id: string): Promise<ShopifyOrderImport> {
     { method: "POST" },
   );
 }
+
+export interface ShopifyProductSyncRun {
+  runId: string;
+  kind: "full" | "push";
+  status: "success" | "failed";
+  fetched: number;
+  createdProducts: number;
+  updatedProducts: number;
+  createdVariants: number;
+  updatedVariants: number;
+  pushed: number;
+  archived: number;
+  problems: Array<{ code: string; detail?: string; sku?: string }>;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string;
+}
+
+/** Runs a full two-way product sync with the connected store. */
+export function syncShopifyProducts(): Promise<ShopifyProductSyncRun> {
+  return apiFetch("/v1/integrations/shopify/product-sync", { method: "POST" });
+}
+
+export function listShopifyProductSyncs(): Promise<{
+  runs: ShopifyProductSyncRun[];
+}> {
+  return apiFetch("/v1/integrations/shopify/product-syncs");
+}

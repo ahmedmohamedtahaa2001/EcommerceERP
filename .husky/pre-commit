@@ -1,1 +1,2 @@
-npx --no-install lint-staged
+# Lint and typecheck the ops-hub monorepo before each commit.
+cd ops-hub && pnpm lint && pnpm typecheck

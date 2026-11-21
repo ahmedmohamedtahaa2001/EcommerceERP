@@ -1,7 +1,9 @@
-import { Client, Pool } from "pg";
+import { OperixPool } from "../src/supabase/pool";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgAuditReader, PgAuditWriter } from "../src/audit/pg";
+import { addTestMember, asUser } from "./helpers/act-as";
 import type { AuditEntryRecord } from "../src/audit/types";
 
 const databaseUrl =
@@ -16,7 +18,7 @@ const tenantB = "00000000-0000-4000-8000-000000000202";
 const objectId = "00000000-0000-4000-8000-000000000c01";
 
 const client = new Client({ connectionString: databaseUrl });
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const auditWriter = new PgAuditWriter(pool);
 const auditReader = new PgAuditReader(pool);
 
@@ -25,26 +27,26 @@ describe.skipIf(!runDbTests)("audit_log against Postgres", () => {
 
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from audit_log where tenant_id in ($1, $2)", [
+    await client.query("delete from audit_log where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'aud-a', 'Tenant A'), ($2, 'aud-b', 'Tenant B')",
+      "insert into organizations (id, slug, name) values ($1, 'aud-a', 'Tenant A'), ($2, 'aud-b', 'Tenant B')",
       [tenantA, tenantB],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from audit_log where tenant_id in ($1, $2)", [
+    await client.query("delete from audit_log where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
@@ -91,28 +93,22 @@ describe.skipIf(!runDbTests)("audit_log against Postgres", () => {
   });
 
   it("fails closed for the app role without tenant scope", async () => {
-    await client.query("begin");
-    await client.query("set local role ops_hub_app");
-    const result = await client.query<{ count: number }>(
-      "select count(*)::int as count from audit_log",
+    const result = await asUser(client, null, () =>
+      client.query<{ count: number }>("select count(*)::int as count from audit_log"),
     );
-    await client.query("commit");
 
     expect(result.rows[0]?.count).toBe(0);
   });
 
   it("rejects updates to the append-only log for the app role", async () => {
     expect(written).toBeDefined();
-    await client.query("begin");
-    await client.query("set local role ops_hub_app");
-    await client.query("select set_config('app.tenant_id', $1, true)", [
-      tenantA,
-    ]);
+    const owner = await addTestMember(client, tenantA, "owner");
     await expect(
-      client.query("update audit_log set action = 'tampered' where id = $1", [
-        written!.id,
-      ]),
-    ).rejects.toThrow();
-    await client.query("rollback");
+      asUser(client, owner, () =>
+        client.query("update audit_log set action = 'tampered' where id = $1", [
+          written!.id,
+        ]),
+      ),
+    ).rejects.toThrow(/permission denied/);
   });
 });

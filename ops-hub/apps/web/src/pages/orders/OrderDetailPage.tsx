@@ -28,6 +28,7 @@ import { formatDate } from "../../lib/format";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { ValidateOrderDialog } from "./ValidateOrderDialog";
+import { StartReturnDialog } from "./StartReturnDialog";
 
 export function OrderDetailPage() {
   const t = useT();
@@ -38,6 +39,7 @@ export function OrderDetailPage() {
   const id = orderId ?? "";
 
   const [validateOpen, setValidateOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelNote, setCancelNote] = useState("");
   const [validationResult, setValidationResult] =
@@ -136,6 +138,11 @@ export function OrderDetailPage() {
         actions={
           detail ? (
             <div className="flex flex-wrap items-center gap-2">
+              {detail.canStartReturn ? (
+                <Button variant="outlined" onClick={() => setReturnOpen(true)}>
+                  {t("returns.startAction")}
+                </Button>
+              ) : null}
               {(detail.nextStatuses ?? []).includes("validated") ? (
                 <Button
                   onClick={() => {
@@ -148,7 +155,12 @@ export function OrderDetailPage() {
               ) : null}
               {(detail.nextStatuses ?? [])
                 .filter(
-                  (status) => status !== "validated" && status !== "cancelled",
+                  (status) =>
+                    status !== "validated" &&
+                    status !== "cancelled" &&
+                    // A label exists only once the courier shipment is linked
+                    // (Shipping panel below), which moves the order itself.
+                    status !== "label_created",
                 )
                 .map((status) => (
                   <Button
@@ -251,6 +263,14 @@ export function OrderDetailPage() {
         confirmLabel={t("orders.moveTo.cancelled")}
         loading={transitionMutation.isPending}
       />
+      {detail ? (
+        <StartReturnDialog
+          open={returnOpen}
+          onClose={() => setReturnOpen(false)}
+          orderId={id}
+          lines={detail.lines}
+        />
+      ) : null}
       <ValidateOrderDialog
         open={validateOpen}
         onClose={() => setValidateOpen(false)}

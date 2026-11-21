@@ -19,6 +19,8 @@ export const PERMISSIONS = [
   "api_keys:write",
   "settings:read",
   "settings:write",
+  "finance:read",
+  "finance:write",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -26,6 +28,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const ROLES = [
   "owner",
   "manager",
+  "warehouse_supervisor",
   "sales_agent",
   "warehouse",
   "finance",
@@ -54,6 +57,17 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "users:read",
     "settings:read",
   ],
+  // Sees every location (with owner); runs all stock operations and approvals.
+  warehouse_supervisor: [
+    "products:read",
+    "orders:read",
+    "inventory:read",
+    "inventory:write",
+    "shipments:read",
+    "shipments:write",
+    "reports:read",
+    "settings:read",
+  ],
   sales_agent: [
     "products:read",
     "orders:read",
@@ -74,6 +88,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "settings:read",
   ],
   finance: [
+    "finance:read",
+    "finance:write",
     "orders:read",
     "refunds:read",
     "refunds:approve",

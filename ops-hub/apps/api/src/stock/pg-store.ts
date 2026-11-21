@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause } from "../platform/service";
 import { randomUUID } from "node:crypto";
 
-import { withTenant } from "@ops-hub/db";
 import type { Pool, PoolClient } from "pg";
 
 import { InsufficientStockError } from "./errors";
@@ -17,7 +17,7 @@ import type {
 
 interface MovementRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   variant_id: string;
   location_id: string | null;
   bucket: string;
@@ -31,7 +31,7 @@ interface MovementRow {
 
 interface BalanceRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   variant_id: string;
   location_id: string;
   bucket: string;
@@ -42,7 +42,7 @@ interface BalanceRow {
 function toMovement(row: MovementRow): StockMovementRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     variantId: row.variant_id,
     locationId: row.location_id,
     bucket: row.bucket as StockBucket,
@@ -58,7 +58,7 @@ function toMovement(row: MovementRow): StockMovementRecord {
 function toBalance(row: BalanceRow): StockBalanceRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     variantId: row.variant_id,
     locationId: row.location_id,
     bucket: row.bucket as StockBucket,
@@ -73,7 +73,7 @@ async function writeMovement(
 ): Promise<MovementWithBalance> {
   const movementResult = await client.query<MovementRow>(
     `insert into stock_movements
-       (id, tenant_id, variant_id, location_id, bucket, delta, reason,
+       (id, organization_id, variant_id, location_id, bucket, delta, reason,
         reference, actor_type, actor_id, created_at)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      returning *`,
@@ -97,7 +97,7 @@ async function writeMovement(
   // transaction as the movement that caused it.
   const balanceResult = await client.query<BalanceRow>(
     `insert into stock_balances
-       (id, tenant_id, variant_id, location_id, bucket, quantity, updated_at)
+       (id, organization_id, variant_id, location_id, bucket, quantity, updated_at)
      values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (variant_id, location_id, bucket)
      do update set
@@ -132,16 +132,16 @@ export class PgStockStore implements StockStore {
   async recordMovement(
     record: StockMovementRecord,
   ): Promise<MovementWithBalance> {
-    return withTenant(this.pool, record.tenantId, (client) =>
+    return withOrg(this.pool, record.tenantId, (client) =>
       writeMovement(client, record),
     );
   }
 
   async transfer(input: StockTransferInput): Promise<StockTransferResult> {
-    return withTenant(this.pool, input.tenantId, async (client) => {
+    return withOrg(this.pool, input.tenantId, async (client) => {
       const locked = await client.query<{ bucket: string; quantity: number }>(
         `select bucket, quantity from stock_balances
-          where tenant_id = $1 and variant_id = $2 and location_id = $3
+          where organization_id = $1 and variant_id = $2 and location_id = $3
             and bucket in ('on_hand', 'reserved', 'quarantined', 'damaged')
           for update`,
         [input.tenantId, input.variantId, input.fromLocationId],
@@ -195,8 +195,8 @@ export class PgStockStore implements StockStore {
       cursor?: { createdAt: string; id: string } | null;
     },
   ): Promise<StockMovementRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.variantId !== undefined) {
         params.push(filter.variantId);
@@ -246,8 +246,8 @@ export class PgStockStore implements StockStore {
       cursor?: { createdAt: string; id: string } | null;
     },
   ): Promise<StockBalanceRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.variantId !== undefined) {
         params.push(filter.variantId);

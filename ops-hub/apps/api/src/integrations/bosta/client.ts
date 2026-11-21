@@ -68,8 +68,23 @@ function toDelivery(raw: RawDelivery): BostaDelivery {
 
 /**
  * Bosta API v2 (https://docs.bosta.co). The API key goes in the
- * `Authorization` header as-is, without "Bearer". Only read calls are used.
+ * `Authorization` header as-is, without "Bearer".
  */
+export interface BostaCreateDelivery {
+  businessReference: string;
+  receiverFirstName: string;
+  receiverLastName: string;
+  receiverPhone: string;
+  city: string;
+  firstLine: string;
+  secondLine?: string;
+  districtName?: string;
+  codAmount: number;
+  itemsCount: number;
+  description: string;
+  notes?: string;
+}
+
 export class BostaClient {
   constructor(
     private readonly apiKey: string,
@@ -132,6 +147,58 @@ export class BostaClient {
       `/api/v2/deliveries/business/${encodeURIComponent(trackingNumber.trim())}`,
     );
     return toDelivery(data);
+  }
+
+  /**
+   * Creates a delivery (type 10 = Deliver). Address fields follow Bosta's
+   * "format a Bosta address" guide: city name + firstLine (> 5 characters).
+   * The response shape isn't in Bosta's readable docs, so both `_id` and
+   * `trackingNumber` are read defensively.
+   */
+  async createDelivery(input: BostaCreateDelivery): Promise<{ id: string; trackingNumber: string }> {
+    const data = await this.call<Record<string, unknown>>("POST", "/api/v2/deliveries?apiVersion=1", {
+      type: 10,
+      specs: {
+        packageType: "Parcel",
+        size: "SMALL",
+        packageDetails: { itemsCount: input.itemsCount, description: input.description.slice(0, 200) },
+      },
+      cod: input.codAmount,
+      dropOffAddress: {
+        city: input.city,
+        firstLine: input.firstLine,
+        ...(input.secondLine ? { secondLine: input.secondLine } : {}),
+        ...(input.districtName ? { districtName: input.districtName } : {}),
+      },
+      receiver: {
+        firstName: input.receiverFirstName,
+        lastName: input.receiverLastName || "-",
+        phone: input.receiverPhone,
+      },
+      businessReference: input.businessReference,
+      ...(input.notes ? { notes: input.notes.slice(0, 500) } : {}),
+      allowToOpenPackage: false,
+    });
+    const trackingNumber = data.trackingNumber ?? (data.delivery as Record<string, unknown> | undefined)?.trackingNumber;
+    const id = data._id ?? (data.delivery as Record<string, unknown> | undefined)?._id;
+    if (trackingNumber === undefined || id === undefined) {
+      throw new BostaApiError("bosta-unavailable", "Bosta created the delivery but returned no tracking number.");
+    }
+    return { id: String(id), trackingNumber: String(trackingNumber) };
+  }
+
+  /** Airway bills for up to 50 deliveries as one PDF (Bosta emails larger batches). */
+  async massAwb(trackingNumbers: string[], lang: "ar" | "en" = "ar"): Promise<Buffer> {
+    const data = await this.call<unknown>("POST", "/api/v2/deliveries/mass-awb", {
+      trackingNumbers: trackingNumbers.join(","),
+      requestedAwbType: "A6",
+      lang,
+    });
+    const base64 = typeof data === "string" ? data : (data as { data?: string; awb?: string } | null)?.data ?? (data as { awb?: string } | null)?.awb;
+    if (typeof base64 !== "string" || base64.length === 0) {
+      throw new BostaApiError("bosta-unavailable", "Bosta returned no label file.");
+    }
+    return Buffer.from(base64, "base64");
   }
 
   /** The business's deliveries, newest first. */

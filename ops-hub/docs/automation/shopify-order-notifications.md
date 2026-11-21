@@ -1,0 +1,65 @@
+# Shopify Order Notifications (n8n)
+
+**File:** `n8n-workflows/1. Shopify Order Automation YT.json` (workflow name: *Operix – Shopify Order Notifications*)
+**Trigger:** Shopify `orders/create`
+**Status:** inactive draft. Import it into n8n, set it up, test it, then activate.
+
+This workflow uses only Ops Hub. There's no Slack, Gmail, Google Sheets or separate database:
+- **Customers** get **WhatsApp**, sent by Ops Hub through the business's WhatsApp Cloud connection (SMS fallback).
+- **The team** gets **Ops Hub alerts** (`/v1/alerts`).
+
+## What it does
+
+| # | Step | Result |
+|---|------|--------|
+| 1 | Waits 45 s, then finds the order in Ops Hub (`GET /v1/orders?externalOrderId=<shopify id>`) | Every message is linked to the real ERP order |
+| 2 | Order not in Ops Hub | **Critical alert** `SHOPIFY_IMPORT_MISSING` so someone fixes the import (usually a missing SKU) |
+| 3 | **Paid online** | WhatsApp `confirmed`: "تم تأكيد طلبك #1001" |
+| 4 | **Cash on delivery** (pending + COD gateway) | WhatsApp `received`: "استلمنا طلبك #1001 بقيمة EGP 500. هنتواصل معاك قريب لتأكيده قبل الشحن." |
+| 5 | Paid or COD | **Info alert** `NEW_ORDER` for the team |
+| 6 | Paid or COD, for each SKU | Checks Ops Hub available-to-promise. **Warning alert** `LOW_STOCK` when it's ≤ `LOW_STOCK_THRESHOLD` (default 5) |
+| 7 | No phone on the order | **Warning alert** `CUSTOMER_PHONE_MISSING` |
+| 8 | Any other payment state (pending card, authorized, voided…) | **Critical alert** `PAYMENT_ISSUE`: "do not ship until payment is confirmed" |
+
+**No duplicates:**
+- Ops Hub sends at most one WhatsApp per order and template.
+- Alerts carry a `dedupeKey` (Shopify order id, or SKU for low stock). A repeat within 24 h is ignored.
+- Retries and Shopify re-sends don't spam customers or the team.
+
+## What it does not do
+
+- **It doesn't create orders.** Ops Hub imports each order from its own signed Shopify webhook (`/v1/webhooks/shopify/{tenantId}/orders`).
+- **It doesn't validate orders or reserve stock.** Validation needs a warehouse and is an ops decision. The COD **"reply 1 to confirm / 2 to cancel"** WhatsApp is still sent from Ops Hub's **Confirmations** queue after validation (`/v1/confirmations/...`). The `received` message only tells the customer to expect that.
+
+## Ops Hub changes that came with this workflow
+
+| Change | Files |
+|---|---|
+| `POST /v1/alerts` raises a team alert (kind, severity info/warning/critical, message, dedupeKey, source). `GET /v1/alerts` lists open alerts (`?view=all` for all). `POST /v1/alerts/:id/acknowledge` acknowledges one. All are audited. | `apps/api/src/crm/service.ts`, `apps/api/src/kpis/routes.ts`, `packages/contracts/src/openapi.ts` |
+| Migration that adds `alerts.dedupe_key`, `alerts.source` and indexes | `supabase/migrations/20261121000200_alert_dedupe_key.sql` |
+| `/v1/notifications` WhatsApp **really sends now**. The stub is replaced by the org's messenger (WhatsApp Cloud, then Twilio SMS, simulated if neither is connected). A failed send no longer counts as "already sent", so a retry goes through. | `apps/api/src/notifications/service.ts`, `apps/api/src/wiring.ts` |
+| New `received` template (Arabic + English) | `apps/api/src/notifications/templates.ts` |
+| `GET /v1/orders?externalOrderId=` filter | `apps/api/src/orders/{routes,service,pg-store}.ts` |
+
+Tests: `apps/api/tests/alerts.test.ts` (new) and `apps/api/tests/notifications.test.ts` (retry after failure).
+
+## Setup
+
+1. **Migrate:** `pnpm db:migrate:operix`.
+2. **Ops Hub API key** with `orders:read`, `orders:write` and `inventory:read`. In n8n, create a **Header Auth** credential named *Ops Hub API key (x-api-key)*: header `x-api-key`, value is the key.
+3. **WhatsApp:** connect WhatsApp Cloud (optionally Twilio SMS) in Ops Hub Settings → Connections. Until you do, messages are only *simulated*.
+4. **n8n env:** `OPS_HUB_URL`, and `LOW_STOCK_THRESHOLD` (optional). Re-select the Shopify credential on the trigger.
+5. **Test** with one paid and one COD order on a dev store. Check the WhatsApp messages and `GET /v1/alerts`. Then activate.
+
+## Gaps
+
+- **No alerts screen in the web app yet.** Alerts are stored and available at `GET /v1/alerts`, but the team needs a page (or a dashboard widget) to see and acknowledge them.
+- **Fixed locale:** WhatsApp messages use the tenant locale, which is currently fixed to Arabic.
+
+## Business value
+
+- **Fewer COD refusals.** The customer hears from the store on WhatsApp seconds after ordering and knows a confirmation is coming.
+- **Imports don't fail silently.** An order that didn't reach Ops Hub raises a critical alert instead of being found days later.
+- **No shipping unpaid orders.** Payment problems are flagged before fulfilment.
+- **Restocking before you sell out.** Low-stock alerts use reserved-aware ERP numbers, and Low Stock → PO Draft picks up from there.
+- **One system.** Customer messages, team alerts and the audit trail all live in Ops Hub, under RBAC.

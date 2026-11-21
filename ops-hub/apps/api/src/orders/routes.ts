@@ -1,4 +1,4 @@
-import { nextStates, type OrderState } from "@ops-hub/domain";
+import { canStartReturn, nextStates, type OrderState } from "@ops-hub/domain";
 import type { OrderLifecycleService } from "./lifecycle-service";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
@@ -106,6 +106,7 @@ export function registerOrderRoutes(
         status?: string;
         phone?: string;
         orderNumber?: string;
+        externalOrderId?: string;
         limit?: string;
         offset?: string;
       };
@@ -115,6 +116,9 @@ export function registerOrderRoutes(
         ...(query.phone !== undefined ? { phone: query.phone } : {}),
         ...(query.orderNumber !== undefined
           ? { orderNumber: query.orderNumber }
+          : {}),
+        ...(query.externalOrderId !== undefined
+          ? { externalOrderId: query.externalOrderId }
           : {}),
         limit: limit + 1,
         cursor,
@@ -134,6 +138,7 @@ export function registerOrderRoutes(
       return {
         ...detail,
         nextStatuses: nextStates(detail.order.status as OrderState),
+        canStartReturn: canStartReturn(detail.order.status),
       };
     },
   );

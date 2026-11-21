@@ -1,5 +1,5 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause } from "../platform/service";
-import { withTenant } from "@ops-hub/db";
 import type { Pool } from "pg";
 
 import type {
@@ -13,7 +13,7 @@ import type {
 
 interface AuditRow {
   id: number;
-  tenant_id: string;
+  organization_id: string;
   actor_type: string;
   actor_id: string | null;
   action: string;
@@ -31,7 +31,7 @@ function jsonb(value: unknown): string | null {
 function toRecord(row: AuditRow): AuditEntryRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     actorType: row.actor_type as AuditActorType,
     actorId: row.actor_id,
     action: row.action,
@@ -47,10 +47,10 @@ export class PgAuditWriter implements AuditWriter {
   constructor(private readonly pool: Pool) {}
 
   async record(entry: AuditEntryInput): Promise<void> {
-    await withTenant(this.pool, entry.tenantId, (client) =>
+    await withOrg(this.pool, entry.tenantId, (client) =>
       client.query(
         `insert into audit_log
-           (tenant_id, actor_type, actor_id, action, object_type, object_id, before, after)
+           (organization_id, actor_type, actor_id, action, object_type, object_id, before, after)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
         [
           entry.tenantId,
@@ -71,7 +71,7 @@ export class PgAuditReader implements AuditReader {
   constructor(private readonly pool: Pool) {}
 
   async list(tenantId: string, query: AuditQuery): Promise<AuditEntryRecord[]> {
-    const filters = ["tenant_id = $1"];
+    const filters = ["organization_id = $1"];
     const params: unknown[] = [tenantId];
 
     if (query.objectType !== undefined) {
@@ -90,9 +90,9 @@ export class PgAuditReader implements AuditReader {
       "bigint",
     );
 
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<AuditRow>(
-        `select id, tenant_id, actor_type, actor_id, action,
+        `select id, organization_id, actor_type, actor_id, action,
                 object_type, object_id, before, after, created_at
            from audit_log
           where ${filters.join(" and ")}

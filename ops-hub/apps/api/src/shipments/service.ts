@@ -133,6 +133,15 @@ export class ShipmentService {
       shipment.trackingNumber,
     );
 
+    if (norm.status === "delivery_exception" && this.deps.onDeliveryException) {
+      await this.deps.onDeliveryException(
+        tenantId,
+        { id: shipmentId, orderId: shipment.orderId },
+        rawStatus,
+        occurredAt,
+      );
+    }
+
     if (norm.status === "carrier_accepted" && this.deps.orderStore) {
       const order = await this.deps.orderStore.getById(
         tenantId,

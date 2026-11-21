@@ -30,12 +30,12 @@ export function registerTrackingRoutes(
     try {
       const r = await client.query<{
         id: string;
-        tenant_id: string;
+        organization_id: string;
         status: string;
         order_number: string;
         customer_phone: string;
       }>(
-        `select o.id, o.tenant_id, o.status, o.order_number, c.phone as customer_phone
+        `select o.id, o.organization_id, o.status, o.order_number, c.phone as customer_phone
          from orders o join customers c on c.id = o.customer_id
          where o.order_number = $1`,
         [orderRef],

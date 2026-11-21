@@ -1,3 +1,4 @@
+import { CommandPalette } from "./CommandPalette";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
@@ -49,6 +50,7 @@ export function AppShell() {
       <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onToggleSidebar={toggleSidebar} />
+        <CommandPalette />
         <main className="mx-auto w-full max-w-content flex-1 px-4 py-6 lg:px-8">
           {crumbs.length > 0 ? (
             <Breadcrumbs items={crumbs} className="mb-4" />

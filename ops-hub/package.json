@@ -2,7 +2,7 @@
   "name": "ops-hub",
   "version": "0.0.0",
   "private": true,
-  "description": "Ops Hub — multi-tenant e-commerce operations platform",
+  "description": "Ops Hub \u2014 multi-tenant e-commerce operations platform",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "engines": {
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "RUN_DB_TESTS=1 vitest run",
@@ -22,7 +22,8 @@
     "db:migrate": "pnpm --filter @ops-hub/db migrate",
     "db:reset": "pnpm --filter @ops-hub/db reset",
     "db:seed": "tsx packages/db/src/seed.ts",
-    "db:seed:password": "tsx apps/api/src/seed-password.ts"
+    "db:seed:password": "tsx apps/api/src/seed-password.ts",
+    "db:migrate:operix": "pnpm --filter @ops-hub/api exec tsx src/supabase/migrate.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

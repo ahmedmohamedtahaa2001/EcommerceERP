@@ -1,5 +1,5 @@
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export interface KpiValue {
   metric: string;
@@ -28,7 +28,7 @@ export class KpiService {
     );
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
 
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const values: KpiValue[] = [];
       const push = (
         metric: string,
@@ -41,15 +41,15 @@ export class KpiService {
       // ---- Orders -----------------------------------------------------------
       const orders = await client.query<{ count: string }>(
         `select count(*)::text as count from orders
-          where tenant_id=$1 and created_at >= $2 and created_at < $3`,
+          where organization_id=$1 and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       push("orders_created", Number(orders.rows[0]?.count ?? 0), "count");
 
       const cycle = await client.query<{ hours: string }>(
         `select coalesce(avg(extract(epoch from (coalesce(s.updated_at, now()) - o.created_at))/3600),0)::text as hours
-           from orders o left join shipments s on s.order_id=o.id and s.tenant_id=o.tenant_id
-          where o.tenant_id=$1 and o.created_at >= $2 and o.created_at < $3`,
+           from orders o left join shipments s on s.order_id=o.id and s.organization_id=o.organization_id
+          where o.organization_id=$1 and o.created_at >= $2 and o.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       push(
@@ -60,7 +60,7 @@ export class KpiService {
 
       const confirmed = await client.query<{ count: string }>(
         `select count(*)::text as count from orders
-          where tenant_id=$1 and status in ('validated','confirmed','allocated','shipped','delivered')
+          where organization_id=$1 and status in ('validated','confirmed','allocated','shipped','delivered')
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -69,7 +69,7 @@ export class KpiService {
       // ---- Inventory --------------------------------------------------------
       const oversold = await client.query<{ count: string }>(
         `select count(*)::text as count from stock_balances
-          where tenant_id=$1 and bucket='on_hand' and quantity < 0`,
+          where organization_id=$1 and bucket='on_hand' and quantity < 0`,
         [tenantId],
       );
       push("oversold_skus", Number(oversold.rows[0]?.count ?? 0), "count");
@@ -79,10 +79,10 @@ export class KpiService {
         movements: string;
       }>(
         `select coalesce(sum(abs(coalesce((select sum(sb.quantity) from stock_balances sb
-                where sb.tenant_id=m.tenant_id and sb.variant_id=m.variant_id
+                where sb.organization_id=m.organization_id and sb.variant_id=m.variant_id
                   and sb.location_id=m.location_id and sb.bucket='on_hand'),0))),0)::text as variance,
                 count(*)::text as movements
-           from stock_movements m where m.tenant_id=$1`,
+           from stock_movements m where m.organization_id=$1`,
         [tenantId],
       );
       const variance = Number(accuracy.rows[0]?.variance ?? 0);
@@ -99,7 +99,7 @@ export class KpiService {
       const dock = await client.query<{ hours: string }>(
         `select coalesce(avg(extract(epoch from (r.released_at - r.received_at))/3600),0)::text as hours
            from receipts r
-          where r.tenant_id=$1 and r.released_at is not null
+          where r.organization_id=$1 and r.released_at is not null
             and r.received_at >= $2 and r.received_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -112,7 +112,7 @@ export class KpiService {
       // ---- Shipping ---------------------------------------------------------
       const delivered = await client.query<{ count: string }>(
         `select count(*)::text as count from shipments
-          where tenant_id=$1 and status='delivered'
+          where organization_id=$1 and status='delivered'
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -124,14 +124,14 @@ export class KpiService {
 
       const shipped = await client.query<{ count: string }>(
         `select count(*)::text as count from shipments
-          where tenant_id=$1 and status in ('shipped','in_transit','delivered')
+          where organization_id=$1 and status in ('shipped','in_transit','delivered')
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       const shippedCount = Number(shipped.rows[0]?.count ?? 0);
       const onTime = await client.query<{ count: string }>(
         `select count(*)::text as count from shipments
-          where tenant_id=$1 and status='delivered'
+          where organization_id=$1 and status='delivered'
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -146,14 +146,14 @@ export class KpiService {
 
       const gaps = await client.query<{ count: string }>(
         `select count(*)::text as count from exceptions
-          where tenant_id=$1 and reason_code='SCAN_GAP' and status='open'`,
+          where organization_id=$1 and reason_code='SCAN_GAP' and status='open'`,
         [tenantId],
       );
       push("scan_gap_open", Number(gaps.rows[0]?.count ?? 0), "count");
 
       const wismo = await client.query<{ count: string }>(
         `select count(*)::text as count from tickets
-          where tenant_id=$1 and type='wismo' and created_at >= $2 and created_at < $3`,
+          where organization_id=$1 and type='wismo' and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
       push("wismo_tickets", Number(wismo.rows[0]?.count ?? 0), "count");
@@ -163,7 +163,7 @@ export class KpiService {
         `select coalesce(sum(p.amount_minor),0)::text as expected,
                 coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
            from payments p join orders o on o.id=p.order_id
-          where p.tenant_id=$1 and p.method='cod'
+          where p.organization_id=$1 and p.method='cod'
             and o.created_at >= $2 and o.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -181,7 +181,7 @@ export class KpiService {
         `select count(*)::text as total,
                 coalesce(sum(sl.amount_minor),0)::text as amount
            from settlement_lines sl join settlement_files f on f.id=sl.file_id
-          where sl.tenant_id=$1 and sl.order_id is null
+          where sl.organization_id=$1 and sl.order_id is null
             and f.imported_at >= $2 and f.imported_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -199,8 +199,8 @@ export class KpiService {
       // ---- Support ----------------------------------------------------------
       const firstResponse = await client.query<{ hours: string }>(
         `select coalesce(avg(extract(epoch from (m.created_at - t.created_at))/3600),0)::text as hours
-           from ticket_messages m join tickets t on t.id=m.ticket_id and t.tenant_id=m.tenant_id
-          where m.tenant_id=$1 and m.direction='inbound'
+           from ticket_messages m join tickets t on t.id=m.ticket_id and t.organization_id=m.organization_id
+          where m.organization_id=$1 and m.direction='inbound'
             and t.created_at >= $2 and t.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -213,7 +213,7 @@ export class KpiService {
       const resolution = await client.query<{ hours: string }>(
         `select coalesce(avg(extract(epoch from (t.resolved_at - t.created_at))/3600),0)::text as hours
            from tickets t
-          where t.tenant_id=$1 and t.resolved_at is not null
+          where t.organization_id=$1 and t.resolved_at is not null
             and t.created_at >= $2 and t.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -231,8 +231,8 @@ export class KpiService {
         `select count(*)::text as customers,
                 count(*) filter (where orders > 1)::text as repeated
            from (select c.id, count(o.id) as orders
-                   from customers c left join orders o on o.customer_id=c.id and o.tenant_id=c.tenant_id
-                  where c.tenant_id=$1 group by c.id) t`,
+                   from customers c left join orders o on o.customer_id=c.id and o.organization_id=c.organization_id
+                  where c.organization_id=$1 group by c.id) t`,
         [tenantId],
       );
       const customers = Number(repeat.rows[0]?.customers ?? 0);
@@ -248,7 +248,7 @@ export class KpiService {
 
       const unsubscribe = await client.query<{ count: string }>(
         `select count(*)::text as count from consents
-          where tenant_id=$1 and purpose='marketing' and not granted`,
+          where organization_id=$1 and purpose='marketing' and not granted`,
         [tenantId],
       );
       push(
@@ -260,7 +260,7 @@ export class KpiService {
       // ---- Exceptions -------------------------------------------------------
       const exceptions = await client.query<{ count: string }>(
         `select count(*)::text as count from exceptions
-          where tenant_id=$1 and status='open'`,
+          where organization_id=$1 and status='open'`,
         [tenantId],
       );
       push("open_exceptions", Number(exceptions.rows[0]?.count ?? 0), "count");

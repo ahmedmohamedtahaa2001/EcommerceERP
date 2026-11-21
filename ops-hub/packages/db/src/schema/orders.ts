@@ -31,6 +31,7 @@ export const customers = pgTable(
     email: text("email"),
   },
   (table) => [
+    index("customers_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     uniqueIndex("customers_tenant_phone_key").on(table.tenantId, table.phone),
     uniqueIndex("customers_tenant_email_key")
       .on(table.tenantId, sql`lower(${table.email})`)
@@ -125,6 +126,18 @@ export const orders = pgTable(
     ),
     index("orders_tenant_customer_idx").on(table.tenantId, table.customerId),
     index("orders_tenant_status_idx").on(table.tenantId, table.status),
+    // Order list: newest first, keyset-paginated by (created_at, id).
+    index("orders_tenant_created_idx").on(
+      table.tenantId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("orders_tenant_status_created_idx").on(
+      table.tenantId,
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
 

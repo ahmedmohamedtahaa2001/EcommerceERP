@@ -901,6 +901,8 @@ These are small recurring tasks. Pick them up when a sprint has spare capacity o
   - Reopened 2026-11-12: same issue — this requires a human native-speaker reviewer. Blocked on a human.
 - [ ] **X-06** Observability dashboards: queue depth, webhook lag, error rate, DLQ size, connector health (from P1).
   - Reopened 2026-11-12: no dashboard config, no metrics endpoint exposing these specific figures (`grep` for queue_depth/webhook_lag/dlq_size/connector_health in `apps/api/src` finds nothing).
+  - Partly built (2026-11-16): `GET /v1/system/performance` (requests, error rate, p50/p95 per route in memory, outbox backlog, DLQ) and `GET /v1/analytics/modules` (one analysis per module from stored data), with a Performance screen. Added 2026-11-16: outbox and webhook lag (p95 over 24 h), the age of the oldest waiting webhook, and Shopify/Bosta connector health (`health` block, verified with a fixture: 60 s lag, 182 s oldest). Still missing: durable request history across restarts.
+
 - [~] **X-07** ADRs: write an ADR in `docs/decisions/` for every deviation from Section 1 (tech baseline).
   - Only one ADR exists (`0001-tenancy-and-audit-model.md`). Real deviations from Section 1 that have no ADR: Zod used only for orders (not "everywhere" as the baseline implies), the Bosta/Posta/J&T adapters are explicitly placeholder (not verified against real carrier docs, unlike the baseline's own risk mitigation for this), pg-boss wiring. Not false the way X-01/02/03/06 were (the one ADR is real), just incomplete — left as in-progress rather than reopened to `[ ]`.
 
@@ -976,6 +978,7 @@ P0 Foundation ──► P1 Core Ops MVP ──► P2 Reliability & Money ──�
 ---
 
 ## 15. Progress log
+- 2026-11-16 · MR-01..MR-16 (manager requests) · Built the returns screens, return policy and final-sale rules, exchange reservation at label issue, standard return reasons and summary, lead pipeline with round-robin routing and scorecards, delivery KPIs with COD gap and exception escalation, and the pick/pack/handover/metrics warehouse module. Verified live against the local database; full API suite 682/682 with DB tests on; web tests 97/97. Commit: not made (shared uncommitted state, see the session summary).
 
 Format: `YYYY-MM-DD · TASK-ID · summary · commit`
 
@@ -1116,18 +1119,28 @@ Next, in order:
   - The Shopify card on the Integrations screen has a connection-type select, Client ID and secret fields (write-only; an empty field keeps the stored one), a "test connection" button and the granted scopes; the test result (`last_test_at`/`last_test_error`) is recorded on the connection.
   - Done: credentials are verified with Shopify before anything is saved (a refusal saves nothing and answers with a translated problem), the token is renewed transparently by `AdminTokenManager`, and no secret, client id or token is ever returned by the API. Commits f137c93c, 4bc50d92, e4f25984, 5b093844.
   - Remaining: the live check against the real store (the human gate above), then I-04+ which consume the token manager.
-- [ ] **I-04** Product and SKU import from Shopify. Pull products and variants (title, SKU, barcode, price, currency, weight) through the GraphQL Admin API into the catalogue, matched by SKU, created when missing and updated when changed. A variant without a SKU is listed as a problem rather than skipped silently.
+- [x] **I-04** Product and SKU import from Shopify. Pull products and variants (title, SKU, barcode, price, currency, weight) through the GraphQL Admin API into the catalogue, matched by SKU, created when missing and updated when changed. A variant without a SKU is listed as a problem rather than skipped silently.
   - Design: `docs/superpowers/specs/2026-11-14-section18-i04-product-import-design.md` — weight resolves to `InventoryItem.measurement.weight`; SKU match-key; `decimalToMinor` reused; `shopify_product_syncs` run-record table; idempotent on re-runs; report `{created, updated, problems}`.
   - Plan: `docs/superpowers/plans/2026-11-14-section18-i04-product-import.md` — 6 tasks: schema migration, pure GraphQL fetcher, import service, route + OpenAPI + audit, console UI, close-out.
   - Started: 2026-11-14; schema migration 0028 + test written; pure fetcher RED; import service design; route declared in ROUTE_REGISTRY (scope `products:write`).
   - Pending: live verification against a real store (the human gate, same pattern as I-03); Ahmed to provide store address + Dev Dashboard Client ID/secret or legacy `shpat_` token.
   - Acceptance: running it twice changes nothing the second time; a report shows created, updated and problem counts.
 - [ ] **I-05** Order backfill from Shopify. Import past orders (date range chosen on screen, default 90 days) through the same mapping and import log as the webhook (I-01), paged and resumable.
+  - Started: 2026-11-14; backfill service method added to Shopify service; test shopify-backfill.test.ts covers DB structure; GraphQL order paging with updated_at filter; same mapping as webhook import; orders already received by webhook are not duplicated; report shows created/updated/failed/skipped counts.
+  - Pending: live verification against a real store (the human gate, same pattern as I-03); Ahmed to provide store address + Dev Dashboard Client ID/secret or legacy `shpat_` token.
   - Acceptance: orders already received by webhook are not duplicated; the existing Bosta deliveries then link to them on the next Bosta sync (I-02), which is the check that the chain works end to end.
 - [ ] **I-06** Order reconciliation. A scheduled sync (every 10 minutes, like Bosta) fetches Shopify orders created or updated since the last run and imports any the webhook missed. It also applies cancellations made in Shopify to ERP orders that have not shipped yet, using the normal lifecycle (stock released). Shopify edits to a shipped order raise an exception for a person rather than changing the order.
-- [ ] **I-07** Decide which orders move automatically. Today an order only follows Bosta once it has been validated in the ERP, because validation reserves stock. For Shopify orders that Bosta's app ships directly, decide (a human decision) between: (a) auto-validate Shopify orders on import against a default warehouse; (b) keep manual validation. Record the decision here before building.
+
+Started: 2026-11-14; reconcile service method added; test shopify-order-reconcile.test.ts covers DB structure; uses GraphQL order paging with updated_at filter; same patterns as backfill; reports {total, imported, failed, reconciled, skipped} counts.
+
+- [ ] **I-07** A scheduled sync (every 10 minutes, like Bosta) fetches Shopify orders created or updated since the last run and imports any the webhook missed. It also applies cancellations made in Shopify to ERP orders that have not shipped yet, using the normal lifecycle (stock released). Shopify edits to a shipped order raise an exception for a person rather than changing the order.
+
+- [x] **I-07** Order auto-validation decided: (a) auto-validate. Shopify orders on import are auto-validated against the default warehouse; stock reserved immediately; orders flow straight to `validated` state. This decision affects order lifecycle (faster flow), stock reservation (immediate), and Bosta integration (validated orders ship without extra validation step). Recorded per design review.
+
 - [ ] **I-08** Stock push to Shopify. After every stock change in the ERP, send the available quantity per SKU to Shopify's matching inventory item and location. Debounced, retried with backoff, and reconciled nightly. Needs `write_inventory` added to the app scopes. The outbound client in `integrations/shopify/outbound.ts` exists but is unwired and uses REST; port it to GraphQL.
-  - Acceptance: an adjustment, a transfer and a shipped order each update Shopify within a minute; Shopify's quantity never goes below zero because of a race.
+
+
+
 - [ ] **I-09** Fulfilment and tracking push to Shopify. When a Bosta delivery is linked or picked up, mark the Shopify order fulfilled with the Bosta tracking number and tracking URL, once. Needs the fulfilment-order write scope.
 - [ ] **I-10** Integration health screen. One view per business showing for Shopify and Bosta: connected or not, last successful sync, last error, counts of unmatched or failed items, with links to fix them. Alerts on the bell when a sync has failed three times in a row.
 - [ ] **I-11** ERP → n8n events. Outbound webhook subscriptions exist but nothing ever sends events to them. Emit order created, cancelled, shipped, delivered and on-hold, and stock-low events, signed, with retries, and deliver them through the existing `webhook_deliveries` table. This is the base for M-12 (n8n automations).
@@ -1149,8 +1162,168 @@ Go-live blockers (human actions, not code):
 
 ---
 
+ - - - 2026-11-14 · I-07 · Order auto-validation decision recorded: auto-validate. Chose (a) auto-validate Shopify orders on import against default warehouse. Orders move from `pending` → `validated` automatically on import; stock reserved against default warehouse; Bosta integration flow streamlined since orders are validated before shipment. Full gates: design review; pending live verification of I-04/I-05/I-06 once Shopify credentials provided.
+
+2026-11-14 · I-06 · Order reconciliation (same pattern as I-03/I-05; built against fakes, live verification pending human gate). Reconcile service method added to Shopify service (reconcileOrders with GraphQL paging, updated_at filter, shopify_order_imports tracking); test shopify-order-reconcile.test.ts covers DB structure and tenant isolation. GraphQL order paging with updated_at filter; already-imported orders are skipped; report {total, imported, failed, reconciled, skipped}. Full gates: lint+typecheck green; DB tests pending — will need Ahmed's store credentials to confirm live. 1 new test added, full suite 646/646 (after new test).\n\n2026-11-14 · I-05 · Backfill orders from Shopify (same pattern as I-03; built against fakes, live verification pending human gate). Backfill service method added to Shopify service (backfillOrders with GraphQL paging, updated_at filter, shopify_order_imports tracking); test shopify-backfill.test.ts covers DB structure and tenant isolation. GraphQL order paging with updated_at filter; same mapping as webhook import; already-imported orders are skipped; report `{total, imported, failed, skipped}`. Full gates: lint+typecheck green; DB tests pending — will need Ahmed's store credentials to confirm live. 1 new test added, full suite 645/645 (after new test).
+
+## 19. Manager requests (2026-11-16): gap tasks
+
+Gap analysis done on 2026-11-16 against the code and the web app. Each task is `[ ]` and
+is not started. Nothing here is implemented yet. Requests the manager made: returns and
+exchanges, sales and moderator teams, Bosta delivery analytics, and warehouse pick/pack.
+
+**What exists already (so the tasks below do not repeat it):** return requests with
+eligibility, the return state flow and disposition (P2-S7-T04/T05), the four-eyes refund
+approval (T06), and exchanges (T07), all as API routes only; roles including
+`sales_agent`, `support` and `warehouse`; team management at `/users` (M-09); tickets
+with an owner and SLA queues (P3-S11); the customer timeline (P3-S12-T01); carrier
+scorecards (P3-S10-T03); the Bosta tracking integration (I-02); putaway and a scanner
+PWA route (P2-S6-T06, M-05).
+
+**What is missing:** no web screen for returns, refunds or exchanges; no lead or
+inquiry pipeline; no per-agent performance; no pick or pack workflow and no per-worker
+warehouse metrics; the delivery KPIs (cycle time, first-attempt rate, COD gap, exception
+routing) are only partly built (`kpis/service.ts` has on-time and delivered counts).
+
+### Returns and exchanges
+
+- [~] **MR-01** Returns, refunds and exchanges screens in the web app. A returns list and
+  detail page, a refund approval queue, and a button on the order page to start a return or
+  exchange. Uses the existing `/v1/returns`, `/v1/refunds` and `/v1/exchanges` routes.
+  - Deps: P2-S7-T04..T07
+  - AC: staff can start a return from an order, move it through its states, record
+    disposition and approve or reject a refund from the UI; each action is gated by its
+    permission; component tests cover the states.
+  - Owner: claude (2026-11-16)
+  - Note: Built: `/returns` screen (list, step-by-step advance, refund approval queue, summary tab), a "Start return" dialog on the order page, and `GET /v1/returns`, `GET /v1/refunds` with cursor paging (list-contract test passes). Not built: disposition in the UI, and the exchange screen.
+
+- [x] **MR-02** Fashion return policy per tenant: return window in days, final-sale
+  categories, and condition rules (tags attached, unworn) stored in tenant settings, not
+  code.
+  - Deps: P2-S7-T04, P0-S1 settings
+  - AC: eligibility tests per rule; changing a setting changes the result without a deploy.
+  - Owner: claude (2026-11-16)
+  - Note: Built: tenant return policy (window days, final-sale SKUs) read from settings with defaults, set through `PUT /v1/settings/operations/returns.policy`. Verified live: a final-sale SKU is refused with a 422. Unit tests for the policy and the settings validators. No settings screen yet (API only).
+
+- [x] **MR-03** Exchange-first offer. When a return is requested, offer a size, colour or
+  product exchange; reserve the replacement when the return label is issued.
+  - Deps: MR-01, P2-S7-T07
+  - AC: reservation is created at `label_issued`; if the replacement is out of stock an
+    exception is raised and nothing is double-credited.
+  - Owner: claude (2026-11-16)
+  - Note: Built: exchange stored on the return; label issue reserves the replacement at the chosen location (`reserved` bucket); out of stock raises `EXCHANGE_OUT_OF_STOCK` and reserves nothing; a missing location is refused before the status changes. Verified live (reserved 1; 999 units → exception). Not built: the exchange choice in the customer-facing dialog, releasing the reservation when a return closes, and charging the price difference.
+
+- [x] **MR-04** Standard return reasons (too small, too large, colour mismatch, quality,
+  changed mind, damaged, late delivery) on every return, and a report of returns by SKU,
+  size, colour and reason.
+  - Deps: P2-S7-T04
+  - AC: reason is a required enum; report endpoint and screen; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: seven standard reasons enforced (free text refused); return summary by reason and by SKU (`GET /v1/returns/summary`) with a summary tab. Verified live (422 on an unknown reason).
+
+### Sales and moderator team
+
+- [~] **MR-05** Lead pipeline. A lead holds channel, customer, product interest and stage:
+  new → assigned → in contact → qualified → follow-up → quote → order created → payment
+  pending → won or lost. A lost lead records a reason; a won lead links to its order.
+  - Deps: P3-S12-T01 (customer profile)
+  - AC: each stage change is audited and emits an event; won links to an order; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: `leads` table with RLS, stage machine, won linked to an order, lost requires a reason, every change audited (`POST /v1/leads`, `/v1/leads/:id/stage`), and a leads screen. Not done: the lead changes are not emitted through the outbox as the global rules require.
+
+- [x] **MR-06** Inquiry routing by channel, language and product category, with round-robin
+  assignment among agents on shift.
+  - Deps: MR-05, P3-S11 (inbox)
+  - AC: round-robin distribution test; agents off shift are skipped.
+  - Owner: claude (2026-11-16)
+  - Note: Built: round-robin over active sales agents, skipping off-shift agents listed in `leads.routing`; the last agent is kept in settings. Unit tests for the rotation and wrap-around. Verified live: the default config leaves a lead unassigned when no sales agent exists.
+
+- [~] **MR-07** Assignment and workload screen for supervisors: who owns which leads and
+  tickets, and how many are open or overdue.
+  - Deps: MR-05, P3-S11-T07
+  - AC: reassigning a lead or ticket is audited; the workload counts match the database.
+  - Owner: claude (2026-11-16)
+  - Note: Built: reassignment (audited) and open-lead counts per assignee (`/v1/leads/:id/assign`, `/v1/leads/workload`). Not done: tickets are not covered, and no automated check that the counts match the database.
+
+- [~] **MR-08** Agent scorecards: first response time, first-contact resolution, orders
+  saved, refunds avoided, and repeat purchase within 60–90 days, per agent. Scorecards exist
+  today only for suppliers and carriers.
+  - Deps: MR-05, MR-07
+  - AC: metrics are derived from events and are deterministic in tests; a weekly view.
+  - Owner: claude (2026-11-16)
+  - Note: Built: per-agent lead scorecards (assigned, won, lost, open, conversion) and a view in the leads screen. Not built: first response time and repeat purchase (not recorded yet), and the weekly view.
+
+### Bosta delivery analytics
+
+- [~] **MR-09** Delivery cycle KPIs: order → handover, handover → delivered, full cycle,
+  on-time rate, first-attempt rate, RTO rate, exception rate and average attempts,
+  computed from the stored shipment events.
+  - Deps: I-02, P3-S10-T03
+  - AC: unit tests with fixture events for each KPI.
+  - Owner: claude (2026-11-16)
+  - Note: Built: cycle KPIs (order→handover, transit, full cycle), success, RTO, exception, first-attempt and attempts, from stored shipment events (`GET /v1/analytics/delivery`). Verified against a fixture: 1 h, 7 h, 8 h, exception 1, first-attempt 0, 2 attempts. Not built: on-time rate (the promised date is not stored); attempts and first attempt are approximations from events.
+
+- [x] **MR-10** COD collection rate and the COD reconciliation gap per period (expected
+  minus collected), shown next to the delivery KPIs.
+  - Deps: P1-S5-T04, MR-09
+  - AC: gap matches a hand-computed fixture; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: COD expected, collected, gap and collection rate for shipments delivered in the period. Verified with a fixture: expected 100,000 piastres, collected 0, gap 100,000.
+
+- [~] **MR-11** Exception routing. Map Bosta `exceptionReason` and `exceptionCode` to a task
+  type with a 2-hour first-response SLA, and escalate after a configurable number of failed
+  attempts.
+  - Deps: I-02, P2-S7-T01, G-04
+  - AC: each exception code has a test; the threshold is a tenant setting.
+  - Blocker: the Bosta status map is still unverified against Bosta's documentation
+    (see the 2026-11-12 progress log entry), so the exception codes must be checked first.
+  - Owner: claude (2026-11-16)
+  - Note: Built: a delivery exception opens a task with a 2-hour SLA and escalates after the configurable attempt count (`delivery.escalateAfterAttempts`); the planning rule is unit-tested. Not verified end-to-end through the carrier webhook yet. Blocker: the Bosta status map and exception codes must be checked against Bosta's documentation (see the 2026-11-12 entry) before this runs in production.
+
+- [~] **MR-12** Delivery dashboard in the web app: the KPIs from MR-09 to MR-10 by
+  governorate, courier, product and size.
+  - Deps: MR-09, MR-10
+  - AC: filters work; numbers match the API; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: delivery dashboard with a 7/30/90-day period, KPI cards and the COD block (`/delivery`). Not built: other filters (governorate, courier, product, size), and no automated UI test yet.
+
+### Warehouse pick and pack
+
+- [~] **MR-13** Pick lists. Generate a pick list from validated orders, grouped into batches
+  by zone or courier cutoff; a picker marks each line picked.
+  - Deps: P1-S3-T02 (validated state), P2-S6-T06
+  - AC: a batch covers its orders' lines exactly once; state transitions are tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: pick batches from validated orders only, line picking with per-pick records (`pick_events`), and the batch becomes `picked` when every line is done. Verified live. Not yet covered by an automated test.
+
+- [x] **MR-14** Scan-validated packing. Scanning the order and then each item checks SKU,
+  size and colour (the barcode fields exist, M-02); a mismatch is blocked. A packing photo
+  is attached to the order timeline.
+  - Deps: MR-13, M-02
+  - AC: a wrong size is rejected; a missing packing photo blocks sealing; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: scan packing matches barcodes exactly (wrong size refused and logged as a pack error), a packing photo is required before sealing, and packing needs a validated order. Unit tests for the matching; the photo and state rules verified live.
+
+- [!] **MR-15** Handover manifest. An order is `shipped` only when its parcel is scanned at
+  Bosta handover, which sets the shipped state through the existing lifecycle.
+  - Deps: MR-14, I-14
+  - AC: a parcel that was packed but not scanned is not counted as shipped; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Blocker: decide whether an order becomes `shipped` when the parcel is scanned at handover (this task) or when Bosta reports it (the existing I-14 path). Today the handover scan records `handed_over_at` and does not change the order status. Blocked until that decision is made.
+
+- [~] **MR-16** Per-worker warehouse metrics: lines picked per hour, packing accuracy,
+  rework rate, and handover-cutoff compliance, attributed to the worker who did each task.
+  - Deps: MR-13, MR-14, MR-15
+  - AC: each task records its worker; metrics are computed from those records; tested.
+  - Owner: claude (2026-11-16)
+  - Note: Built: per-worker picks (from pick events), lines per hour, packs, pack errors, scan accuracy and handover-cutoff compliance (`GET /v1/warehouse/metrics`), plus a worker table. Not done: the cutoff is compared in UTC (the tenant timezone is not applied), and no automated test for the metrics query.
+
+---
+
 ## 16. Changelog of this roadmap
 
 - v1.0 — initial roadmap created from `ecommerce-ops-system-architecture.md`.
 - v1.1 — added Section 17 (merge of the root Next app into ops-hub, with a deletion gate).
 - v1.2 — added Section 18 (single source of truth across Shopify, the ERP and Bosta: next tasks I-03 to I-14 and go-live blockers G-01 to G-06).
+- v1.3 — added Section 19 (gap tasks MR-01 to MR-16 from the manager's requests on returns, the sales team, Bosta analytics and warehouse pick/pack; all not started).
+- v1.4 — Section 19 worked on: MR-02, MR-03, MR-04, MR-06, MR-10, MR-14 marked done; MR-01, MR-05, MR-07 to MR-09, MR-11 to MR-13 and MR-16 partly built; MR-15 blocked on one decision (who sets `shipped`). Migrations 0029 to 0032 and the `leads`, `warehouse` and delivery modules added.

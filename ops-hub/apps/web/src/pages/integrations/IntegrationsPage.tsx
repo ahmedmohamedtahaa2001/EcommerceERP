@@ -6,8 +6,10 @@ import {
   disconnectShopify,
   getShopifyConnection,
   listShopifyImports,
+  listShopifyProductSyncs,
   retryShopifyImport,
   saveShopifyConnection,
+  syncShopifyProducts,
   testShopifyConnection,
   type ShopifyOrderImport,
 } from "../../lib/api/shopify";
@@ -157,6 +159,26 @@ function ShopifyConnectionCard() {
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("shopify.saveFailed"))),
   });
+  const productSyncRuns = useQuery({
+    queryKey: ["shopify-product-syncs"],
+    queryFn: listShopifyProductSyncs,
+    enabled: canWrite && query.data?.connection !== null && query.data?.connection !== undefined,
+  });
+  const syncProducts = useMutation({
+    mutationFn: syncShopifyProducts,
+    onSuccess: async (run) => {
+      toast.showToast(
+        run.status === "success" ? "success" : "error",
+        run.status === "success"
+          ? t("shopify.sync.done")
+          : `${t("shopify.sync.failed")}${run.error ? `: ${run.error}` : ""}`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["shopify-product-syncs"] });
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("state.error"))),
+  });
+  const lastRun = productSyncRuns.data?.runs[0];
   const testConnection = useMutation({
     mutationFn: testShopifyConnection,
     onSuccess: async (result) => {
@@ -384,6 +406,30 @@ function ShopifyConnectionCard() {
             >
               {t("shopify.admin.test")}
             </Button>
+            <Button
+              size="sm"
+              loading={syncProducts.isPending}
+              onClick={() => syncProducts.mutate()}
+            >
+              {t("shopify.sync.button")}
+            </Button>
+          </div>
+        ) : null}
+        {lastRun ? (
+          <div className="text-caption text-ink-600">
+            {t("shopify.sync.lastRun")}: {formatRelative(lastRun.finishedAt)} ·{" "}
+            {lastRun.status === "success"
+              ? t("shopify.sync.summary", {
+                  fetched: lastRun.fetched,
+                  created: lastRun.createdProducts,
+                  updated: lastRun.updatedProducts,
+                  pushed: lastRun.pushed,
+                  archived: lastRun.archived,
+                })
+              : `${t("shopify.sync.failed")}: ${lastRun.error ?? ""}`}
+            {lastRun.problems.length > 0
+              ? ` · ${t("shopify.sync.problems", { count: lastRun.problems.length })}`
+              : ""}
           </div>
         ) : null}
       </div>

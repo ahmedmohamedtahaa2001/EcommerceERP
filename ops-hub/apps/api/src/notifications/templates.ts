@@ -6,6 +6,11 @@ export interface NotificationTemplate {
 
 export const NOTIFICATION_TEMPLATES: NotificationTemplate[] = [
   {
+    key: "received",
+    ar: "أهلاً {name}، استلمنا طلبك {orderNumber} بقيمة {total}. هنتواصل معاك قريب لتأكيده قبل الشحن.",
+    en: "Hi {name}, we received your order {orderNumber} ({total}). We'll contact you shortly to confirm it before shipping.",
+  },
+  {
     key: "confirmed",
     ar: "تم تأكيد طلبك {orderNumber}",
     en: "Your order {orderNumber} is confirmed",

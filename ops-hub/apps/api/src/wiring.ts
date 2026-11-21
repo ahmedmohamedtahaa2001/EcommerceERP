@@ -6,7 +6,10 @@ import type { FastifyInstance } from "fastify";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./api-keys/service";
 import { PgApiKeyStore } from "./api-keys/pg-store";
-import { AuthService } from "./auth/service";
+import { AuthService, type AuthProvider } from "./auth/service";
+import { PgProfileLoader, SupabaseAuthService } from "./supabase/auth";
+import { authProvider, supabaseSettings } from "./supabase/config";
+import { registerSupabaseRoutes } from "./supabase/routes";
 import { PgUserDirectory } from "./auth/pg-directory";
 import { argon2Hasher } from "./auth/passwords";
 import { RedisRateLimiter } from "./auth/redis-rate-limiter";
@@ -23,11 +26,9 @@ import { PgProductStore, PgVariantStore } from "./catalog/pg-store";
 import { CatalogService } from "./catalog/service";
 import { CodService } from "./risk/service";
 import { CrmService } from "./crm/service";
-import {
-  ExchangeService,
-  ReconcilerService,
-  RiskGateService,
-} from "./phase2/extra-services";
+import { ExchangeService } from "./returns/exchange-service";
+import { ReconcilerService } from "./reconciliation/reconciler-service";
+import { RiskGateService } from "./risk/gate-service";
 import { DlqService } from "./dlq/service";
 import { AvailabilityService } from "./availability/service";
 import { PgTenantPolicyReader } from "./availability/pg-tenant-policy";
@@ -47,7 +48,7 @@ import { KpiService } from "./kpis/service";
 import {
   NotificationService,
   SmtpSender,
-  WhatsAppStubSender,
+  MessengerWhatsAppSender,
 } from "./notifications/service";
 import {
   PgReservationBalanceReader,
@@ -59,12 +60,31 @@ import { AdjustmentService } from "./stock/adjustment-service";
 import { ReservationService } from "./stock/reservation-service";
 import { StockService } from "./stock/service";
 import type { OrderEventStore } from "./orders/types";
-import { CycleCountGenerator as CycleCounts } from "./phase2/extra-services";
+import { CycleCountGenerator as CycleCounts } from "./inventory/cycle-count-generator";
 import { PlaybookService } from "./playbooks/service";
 import { SandboxService, SafetyGuard } from "./platform/service";
 import { ReportsService } from "./reports/service";
 import { ReceivingService } from "./receiving/service";
 import { ReturnsService } from "./returns/service";
+import { LeadService } from "./leads/service";
+import { assertCarrierSettings } from "./integrations/carrier-config";
+import {
+  DEFAULT_ESCALATE_AFTER_ATTEMPTS,
+  ESCALATE_AFTER_KEY,
+  routeDeliveryException,
+} from "./delivery-analytics/exception-routing";
+import { DeliveryAnalyticsService } from "./delivery-analytics/service";
+import { FinanceService } from "./finance/service";
+import { DashboardService } from "./dashboard/service";
+import { ConfirmationService } from "./confirmations/service";
+import { OrgMessenger } from "./connections/messaging";
+import { ConnectionService } from "./connections/service";
+import { SecretVault } from "./connections/vault";
+import { encryptLegacyColumns } from "./connections/legacy";
+import { ReportLibraryService } from "./report-library/service";
+import { ChannelImportService } from "./channels/service";
+import { WarehouseService } from "./warehouse/service";
+import { ModuleAnalyticsService } from "./observability/module-analytics";
 import { RoutingService } from "./routing/service";
 import { ScorecardService } from "./scorecards/service";
 import { SettlementService, csvSettlementParser } from "./settlements/service";
@@ -77,6 +97,9 @@ import { BulkService } from "./bulk/service";
 import { UserAdminService } from "./users/service";
 import { CompanyService } from "./company/service";
 import { ShopifyService } from "./integrations/shopify/service";
+import { AdminTokenManager } from "./integrations/shopify/admin-token";
+import { ShopifyProductSync } from "./integrations/shopify/product-sync";
+import { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import { BostaService } from "./integrations/bosta/service";
 import { OrderLifecycleService } from "./orders/lifecycle-service";
 import { PgProcessedEventStore } from "./events/pg-processed-event-store";
@@ -97,18 +120,31 @@ export function buildFullApp(
   redis: Redis,
   options: BuildAppOptions = {},
 ): FastifyInstance {
-  const auth = new AuthService({
-    users: new PgUserDirectory(pool),
-    passwords: argon2Hasher,
-    sessions: new RedisSessionStore(redis),
-    limiter: new RedisRateLimiter(
-      redis,
-      LOGIN_ATTEMPT_LIMIT,
-      LOGIN_WINDOW_SECONDS,
-    ),
-    clock: systemClock,
-    sessionTtlSeconds: SESSION_TTL_SECONDS,
-  });
+  const loginLimiter = new RedisRateLimiter(
+    redis,
+    LOGIN_ATTEMPT_LIMIT,
+    LOGIN_WINDOW_SECONDS,
+  );
+  // Who issues staff tokens: the API itself (any PostgreSQL) or Supabase Auth.
+  const supabaseAuth =
+    authProvider() === "supabase"
+      ? new SupabaseAuthService({
+          settings: supabaseSettings(),
+          profiles: new PgProfileLoader(pool),
+          limiter: loginLimiter,
+          clock: systemClock,
+        })
+      : null;
+  const auth: AuthProvider =
+    supabaseAuth ??
+    new AuthService({
+      users: new PgUserDirectory(pool),
+      passwords: argon2Hasher,
+      sessions: new RedisSessionStore(redis),
+      limiter: loginLimiter,
+      clock: systemClock,
+      sessionTtlSeconds: SESSION_TTL_SECONDS,
+    });
 
   const apiKeys = new ApiKeyService({
     store: new PgApiKeyStore(pool),
@@ -172,10 +208,22 @@ export function buildFullApp(
     duplicateDetection,
     events: eventStore,
   });
+  const shopifyService = new ShopifyService(pool, orders);
+  // Bound once the confirmation service exists (it needs the lifecycle and COD services below).
+  let confirmations: ConfirmationService | null = null;
+  // Credentials center: provider secrets are encrypted with OPERIX_SECRETS_KEY.
+  const connections = new ConnectionService({ pool, vault: SecretVault.fromEnv() });
+  const messenger = new OrgMessenger(connections);
   const orderValidation = new OrderValidationService({
+    onValidated: async (tenantId, order) => {
+      if (order.payment.method === "cod" && confirmations) {
+        await confirmations.openFor(tenantId, order.order.id);
+      }
+    },
     store: orderStore,
     exceptions: exceptionStore,
     variants: variantStore,
+    products: productStore,
     reservations,
     clock: systemClock,
   });
@@ -184,6 +232,7 @@ export function buildFullApp(
     clock: systemClock,
   });
 
+  assertCarrierSettings(process.env);
   const bostaAdapter = new BostaAdapter({
     apiKey: process.env.BOSTA_API_KEY ?? "placeholder",
     baseUrl: process.env.BOSTA_BASE_URL ?? "http://localhost:4010",
@@ -203,16 +252,35 @@ export function buildFullApp(
     }),
   };
 
+  const shipmentStore = new PgShipmentStore(pool);
   const orderLifecycle = new OrderLifecycleService({
     store: orderStore,
     stock: reservations,
+    shipments: {
+      hasShipment: async (tenantId, orderId) =>
+        (await shipmentStore.list(tenantId, { orderId, limit: 1 })).length > 0,
+    },
   });
 
   const shipments = new ShipmentService({
-    store: new PgShipmentStore(pool),
+    store: shipmentStore,
     carrier: bostaAdapter,
     clock: systemClock,
     lifecycle: orderLifecycle,
+    onDeliveryException: async (tenantId, shipment, carrierStatus, now) => {
+      const escalateAfter = await new TenantSettingsService(pool).get<number>(
+        tenantId,
+        ESCALATE_AFTER_KEY,
+        DEFAULT_ESCALATE_AFTER_ATTEMPTS,
+      );
+      await routeDeliveryException(pool, tenantId, {
+        shipmentId: shipment.id,
+        orderId: shipment.orderId,
+        carrierStatus,
+        escalateAfter,
+        now,
+      });
+    },
   });
 
   const outboundWebhooks = new OutboundWebhookService(pool);
@@ -225,6 +293,14 @@ export function buildFullApp(
     clock: systemClock,
   });
   const cod = new CodService({ pool, clock: systemClock });
+  confirmations = new ConfirmationService({
+    pool,
+    cod,
+    lifecycle: orderLifecycle,
+    exceptions: exceptionStore,
+    messenger,
+    clock: systemClock,
+  });
   const returns = new ReturnsService({
     pool,
     stock,
@@ -232,6 +308,7 @@ export function buildFullApp(
     refundApprovalThresholdMinor: Number(
       process.env.REFUND_APPROVAL_THRESHOLD_MINOR ?? 100000,
     ),
+    settings: new TenantSettingsService(pool),
   });
   const settlements = new SettlementService({
     pool,
@@ -245,6 +322,7 @@ export function buildFullApp(
   const dlq = new DlqService({ pool, clock: systemClock });
   const routing = new RoutingService(pool);
   const settings = new TenantSettingsService(pool);
+  const leads = new LeadService(pool, settings);
   const riskGate = new RiskGateService({ pool, cod });
   const exchanges = new ExchangeService({ pool, clock: systemClock });
   const reconciler = new ReconcilerService({ pool, clock: systemClock });
@@ -283,7 +361,7 @@ export function buildFullApp(
         port: Number(process.env.SMTP_PORT ?? 1025),
         from: process.env.SMTP_FROM ?? "ops-hub@localhost",
       }),
-      new WhatsAppStubSender(),
+      new MessengerWhatsAppSender(messenger),
     ],
   });
   const connectors = new ConnectorHealthService({ pool, clock: systemClock });
@@ -296,6 +374,9 @@ export function buildFullApp(
 
   const app = buildApp({
     ...options,
+    observability: options.observability ?? {
+      analytics: new ModuleAnalyticsService(pool),
+    },
     auth,
     apiKeys,
     audit,
@@ -307,7 +388,9 @@ export function buildFullApp(
     bulk: new BulkService(pool),
     userAdmin: new UserAdminService(pool, argon2Hasher, systemClock),
     company: new CompanyService(pool),
-    shopify: new ShopifyService(pool, orders),
+    shopify: shopifyService,
+    productSync: new ShopifyProductSync(pool, new AdminTokenManager(pool)),
+    orderBackfill: new ShopifyOrderBackfill(pool, new AdminTokenManager(pool), shopifyService),
     bosta,
     orderLifecycle,
     carrierEvents: new PgProcessedEventStore(pool),
@@ -332,7 +415,7 @@ export function buildFullApp(
     outboundWebhooks,
     trackingPool: pool,
     reports,
-    phase2: {
+    operations: {
       receiving,
       cod,
       returns,
@@ -344,14 +427,43 @@ export function buildFullApp(
       reconciler,
       cycleCounts,
       settings,
+      sourcing,
+      scorecards,
+      inbox,
+      crm,
+      starterAutomations,
+      leads,
+      deliveryAnalytics: new DeliveryAnalyticsService(pool),
+      finance: new FinanceService(pool),
+      dashboard: new DashboardService(pool),
+      confirmations,
+      connections,
+      reportLibrary: new ReportLibraryService(pool),
+      channels: new ChannelImportService(pool, orders),
+      warehouse: new WarehouseService(pool),
+      playbooks,
+      sandbox,
+      safety,
     },
-    phase3: { sourcing, scorecards, inbox, crm, starterAutomations },
-    phase4: { playbooks, sandbox, safety },
     notifications,
     connectors,
   });
 
+  if (supabaseAuth) {
+    registerSupabaseRoutes(app, { pool, auth: supabaseAuth });
+  }
   startBostaSync(app, bosta);
+  startConfirmationFollowUps(app, confirmations!);
+  if (process.env.NODE_ENV !== "test") {
+    app.addHook("onReady", async () => {
+      try {
+        const changed = await encryptLegacyColumns(pool);
+        if (changed > 0) app.log.info({ changed }, "encrypted stored Shopify/Bosta secrets");
+      } catch (error) {
+        app.log.warn({ err: error }, "could not encrypt stored secrets");
+      }
+    });
+  }
   return app;
 }
 
@@ -395,5 +507,39 @@ function startBostaSync(
   app.addHook("onReady", async () => {
     setTimeout(() => void tick(), 5_000).unref();
   });
+  app.addHook("onClose", async () => clearInterval(timer));
+}
+
+/**
+ * Sends first confirmation requests and follow-ups on a timer
+ * (CONFIRMATION_FOLLOWUP_MINUTES, default 5; 0 turns it off). Only
+ * businesses with WhatsApp or SMS connected are messaged. Not under tests.
+ */
+function startConfirmationFollowUps(
+  app: ReturnType<typeof buildApp>,
+  confirmations: ConfirmationService,
+): void {
+  const minutes = Number(process.env.CONFIRMATION_FOLLOWUP_MINUTES ?? 5);
+  if (process.env.NODE_ENV === "test" || !Number.isFinite(minutes) || minutes <= 0) return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const summary = await confirmations.runFollowUps({
+        gapHours: Number(process.env.CONFIRMATION_FOLLOWUP_HOURS ?? 4),
+        maxSends: Number(process.env.CONFIRMATION_MAX_SENDS ?? 3),
+      });
+      if (summary.sent + summary.escalated + summary.failed > 0) {
+        app.log.info(summary, "confirmation follow-ups");
+      }
+    } catch (error) {
+      app.log.warn({ err: error }, "confirmation follow-ups failed");
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), minutes * 60_000);
+  timer.unref();
   app.addHook("onClose", async () => clearInterval(timer));
 }

@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -19,7 +20,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 
 const tenantId = "00000000-0000-4000-8000-00000000b002";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CustomerService({
   store: new PgCustomerStore(pool),
@@ -29,15 +30,15 @@ const service = new CustomerService({
 describe.skipIf(!runDbTests)("Customers against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from addresses where tenant_id = $1", [
+    await client.query("delete from addresses where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from customers where tenant_id = $1", [
+    await client.query("delete from customers where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'customers-test', 'Customers Test')",
+      "insert into organizations (id, slug, name) values ($1, 'customers-test', 'Customers Test')",
       [tenantId],
     );
   });
@@ -124,7 +125,7 @@ describe.skipIf(!runDbTests)("Customers against Postgres", () => {
   it("returns a customer's saved addresses with their profile", async () => {
     const created = await service.create(tenantId, { phone: "01544444444" });
     await client.query(
-      `insert into addresses (id, tenant_id, customer_id, line1, city, governorate_code, raw_governorate)
+      `insert into addresses (id, organization_id, customer_id, line1, city, governorate_code, raw_governorate)
        values ($1, $2, $3, '5 Corniche Rd', 'Alexandria', 'ALX', 'Alexandria')`,
       [randomUUID(), tenantId, created.id],
     );

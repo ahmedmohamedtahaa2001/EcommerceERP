@@ -63,6 +63,7 @@ export const webhookDeliveries = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("webhook_deliveries_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("webhook_deliveries_tenant_idx").on(table.tenantId),
     index("webhook_deliveries_subscription_idx").on(
       table.tenantId,

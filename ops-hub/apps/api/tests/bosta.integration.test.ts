@@ -1,11 +1,12 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
 import Redis from "ioredis";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgVariantStore } from "../src/catalog/pg-store";
+import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
 import {
   BostaApiError,
   BostaClient,
@@ -141,7 +142,7 @@ const tenantId = "00000000-0000-4000-8000-00000000c601";
 const otherTenantId = "00000000-0000-4000-8000-00000000c602";
 
 describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = new OperixPool({ connectionString: databaseUrl });
   const client = new Client({ connectionString: databaseUrl });
   let redis: Redis;
   let service: BostaService;
@@ -153,6 +154,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
 
   /** Bosta, as the test controls it. */
   const bosta = new Map<string, BostaDelivery>();
+  const created: { businessReference: string; city: string; codAmount: number; receiverPhone: string }[] = [];
   const fakeClient = {
     async getDelivery(tn: string) {
       const d = bosta.get(tn);
@@ -165,6 +167,16 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     },
     async searchDeliveries(page: number) {
       return page === 1 ? [...bosta.values()] : [];
+    },
+    async createDelivery(input: { businessReference: string; city: string; codAmount: number; receiverPhone: string }) {
+      created.push(input);
+      if (input.city !== "Cairo") throw new BostaApiError("bosta-unavailable", "City Not Found");
+      const tn = `77${String(created.length).padStart(6, "0")}`;
+      bosta.set(tn, delivery(tn, 10, input.businessReference));
+      return { id: `bosta-${tn}`, trackingNumber: tn };
+    },
+    async massAwb(trackingNumbers: string[]) {
+      return Buffer.from(`%PDF-fake ${trackingNumbers.join(",")}`);
     },
   };
 
@@ -203,7 +215,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
   async function onHand() {
     return (
       await client.query(
-        "select quantity from stock_balances where tenant_id=$1 and variant_id=$2 and bucket='on_hand'",
+        "select quantity from stock_balances where organization_id=$1 and variant_id=$2 and bucket='on_hand'",
         [tenantId, variantId],
       )
     ).rows[0].quantity;
@@ -231,7 +243,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
         "variants",
         "products",
       ]) {
-        await client.query(`delete from ${table} where tenant_id = $1`, [t]);
+        await client.query(`delete from ${table} where organization_id = $1`, [t]);
       }
     }
   }
@@ -244,9 +256,9 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       [tenantId, "bosta-test"],
       [otherTenantId, "bosta-other"],
     ]) {
-      await client.query("delete from tenants where id = $1", [id]);
+      await client.query("delete from organizations where id = $1", [id]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1, $2, $2)",
+        "insert into organizations (id, slug, name) values ($1, $2, $2)",
         [id, slug],
       );
     }
@@ -254,19 +266,19 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     variantId = randomUUID();
     locationId = randomUUID();
     await client.query(
-      `insert into products (id, tenant_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'منتج', 'Product')`,
+      `insert into products (id, organization_id, kind, name_ar, name_en, status) values ($1, $2, 'simple', 'منتج', 'Product', 'active')`,
       [productId, tenantId],
     );
     await client.query(
-      `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
       [variantId, tenantId, productId, sku],
     );
     await client.query(
-      `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', 'WH')`,
+      `insert into locations (id, organization_id, type, name) values ($1, $2, 'warehouse', 'WH')`,
       [locationId, tenantId],
     );
     await client.query(
-      `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity) values ($1, $2, $3, 'on_hand', 100)`,
+      `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity) values ($1, $2, $3, 'on_hand', 100)`,
       [tenantId, variantId, locationId],
     );
 
@@ -290,6 +302,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       store: orderStore,
       exceptions: new PgExceptionStore(pool),
       variants: new PgVariantStore(pool),
+      products: new PgProductStore(pool),
       reservations,
       clock: systemClock,
     });
@@ -303,7 +316,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
 
   afterAll(async () => {
     await cleanup();
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
@@ -344,7 +357,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     const again = await service.sync(tenantId);
     expect(again.updated).toBe(0);
     const events = await client.query(
-      "select carrier_status from shipment_events where tenant_id=$1 order by occurred_at",
+      "select carrier_status from shipment_events where organization_id=$1 order by occurred_at",
       [tenantId],
     );
     expect(events.rows.map((r) => r.carrier_status)).toEqual(["21", "45"]);
@@ -353,7 +366,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
   it("links a delivery made by Bosta's Shopify app through the imported Shopify order", async () => {
     const order = await newValidatedOrder("01022222222");
     await client.query(
-      `insert into shopify_order_imports (tenant_id, shopify_order_id, shopify_order_name, status, order_id, payload)
+      `insert into shopify_order_imports (organization_id, shopify_order_id, shopify_order_name, status, order_id, payload)
        values ($1, '777', '#1777', 'imported', $2, '{}')`,
       [tenantId, order.id],
     );
@@ -471,5 +484,52 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       "select status from shipments where tracking_number = '5000000006'",
     );
     expect(shipment.rows[0].status).toBe("delivered");
+  });
+
+  it("ships confirmed orders to Bosta in bulk: one delivery each, order moves to label created, labels print", async () => {
+    await service.saveConnection(tenantId, { apiKey: "real-key" });
+    const a = await newValidatedOrder("01012300001");
+    const b = await newValidatedOrder("01012300002");
+    // Confirmation happened (customer said yes).
+    await client.query("update orders set status = 'confirmed' where id = any($1)", [[a.id, b.id]]);
+    const queue = await service.toShip(tenantId);
+    expect(queue.map((r) => r.orderId)).toEqual(expect.arrayContaining([a.id, b.id]));
+
+    const results = await service.createDeliveries(tenantId, [a.id, b.id, randomUUID()], null, (code) =>
+      code === "CAI" ? "Cairo" : null);
+    expect(results.filter((r) => r.ok)).toHaveLength(2);
+    expect(results[2]).toMatchObject({ ok: false });
+    expect(created.at(-1)).toMatchObject({ city: "Cairo", codAmount: 20, businessReference: b.number });
+    expect(await orderStatus(a.id)).toBe("label_created");
+
+    // Running it again doesn't create a second delivery.
+    const again = await service.createDeliveries(tenantId, [a.id], null, () => "Cairo");
+    expect(again[0]).toMatchObject({ ok: true, trackingNumber: results[0]!.trackingNumber });
+    expect(created.filter((c) => c.businessReference === a.number)).toHaveLength(1);
+
+    const pdf = await service.labels(tenantId, [results[0]!.trackingNumber!], "ar");
+    expect(pdf.toString()).toContain(results[0]!.trackingNumber!);
+  });
+
+  it("stores the Bosta key encrypted when the server has a key, and still works", async () => {
+    const previous = process.env.OPERIX_SECRETS_KEY;
+    process.env.OPERIX_SECRETS_KEY = (await import("node:crypto")).randomBytes(32).toString("base64");
+    try {
+      await service.saveConnection(tenantId, { apiKey: "real-key" });
+      const raw = await client.query<{ api_key: string }>(
+        "select api_key from bosta_connections where organization_id = $1", [tenantId]);
+      expect(raw.rows[0]!.api_key.startsWith("enc:v1.")).toBe(true);
+      expect(await service.getConnection(tenantId, true)).toMatchObject({ hasApiKey: true });
+      await expect(service.toShip(tenantId)).resolves.toBeInstanceOf(Array);
+      // A secret saved before encryption is upgraded in place and still opens.
+      await client.query("update bosta_connections set webhook_secret = 'legacy-plain-secret' where organization_id = $1", [tenantId]);
+      const { encryptLegacyColumns } = await import("../src/connections/legacy");
+      expect(await encryptLegacyColumns(pool)).toBeGreaterThan(0);
+      const view = await service.getConnection(tenantId, true);
+      expect(view?.webhookSecret).toBe("legacy-plain-secret");
+    } finally {
+      if (previous === undefined) delete process.env.OPERIX_SECRETS_KEY;
+      else process.env.OPERIX_SECRETS_KEY = previous;
+    }
   });
 });

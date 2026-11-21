@@ -26,6 +26,7 @@ describe("visibleNavSections", () => {
       "users:read",
       "settings:read",
       "settings:write",
+      "finance:read",
     ];
     expect(paths(everything)).toEqual(all);
   });

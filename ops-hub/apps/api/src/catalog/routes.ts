@@ -49,9 +49,21 @@ export function registerCatalogRoutes(
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
     importService?: CatalogImportService;
+    /** Called after each product or variant write; used to push changes to Shopify. */
+    onCatalogChange?: (tenantId: string, productId: string) => Promise<unknown>;
   },
 ): void {
-  const { service, requestAuth, audit, importService } = options;
+  const { service, requestAuth, audit, importService, onCatalogChange } = options;
+
+  /** Mirrors a catalog write to Shopify. A failed push never fails the ERP save; it is logged. */
+  const notifyCatalogChange = async (tenantId: string, productId: string) => {
+    if (!onCatalogChange) return;
+    try {
+      await onCatalogChange(tenantId, productId);
+    } catch (error) {
+      console.warn("catalog change could not be pushed to Shopify", productId, error);
+    }
+  };
 
   app.post(
     "/v1/products",
@@ -84,6 +96,7 @@ export function registerCatalogRoutes(
         after: product,
       });
 
+      await notifyCatalogChange(tenantId, product.id);
       reply.status(201);
       return product;
     },
@@ -148,6 +161,7 @@ export function registerCatalogRoutes(
         after: updated,
       });
 
+      await notifyCatalogChange(tenantId, id);
       return updated;
     },
   );
@@ -185,6 +199,7 @@ export function registerCatalogRoutes(
         after: variant,
       });
 
+      await notifyCatalogChange(tenantId, variant.productId);
       reply.status(201);
       return variant;
     },
@@ -247,6 +262,7 @@ export function registerCatalogRoutes(
         after: updated,
       });
 
+      await notifyCatalogChange(tenantId, updated.productId);
       return updated;
     },
   );

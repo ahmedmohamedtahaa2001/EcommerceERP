@@ -1,11 +1,12 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
 import Redis from "ioredis";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgVariantStore } from "../src/catalog/pg-store";
+import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
 import { PgExceptionStore } from "../src/orders/pg-exception-store";
 import { PgOrderStore } from "../src/orders/pg-store";
 import { OrderService } from "../src/orders/service";
@@ -13,7 +14,9 @@ import { OrderValidationService } from "../src/orders/validation-service";
 import {
   InvalidOrderTransitionError,
   OrderLifecycleService,
+  ShipmentRequiredError,
 } from "../src/orders/lifecycle-service";
+import { PgShipmentStore } from "../src/shipments/pg-store";
 import { OrderValidationError } from "../src/orders/errors";
 import {
   PgReservationBalanceReader,
@@ -34,7 +37,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000001203";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 let redis: Redis;
 let orderService: OrderService;
@@ -44,27 +47,27 @@ let locationId: string;
 let sku: string;
 
 async function cleanup() {
-  await client.query("delete from exceptions where tenant_id = $1", [tenantA]);
-  await client.query("delete from stock_reservations where tenant_id = $1", [
+  await client.query("delete from exceptions where organization_id = $1", [tenantA]);
+  await client.query("delete from stock_reservations where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from stock_movements where tenant_id = $1", [
+  await client.query("delete from stock_movements where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from stock_balances where tenant_id = $1", [
+  await client.query("delete from stock_balances where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from order_lines where tenant_id = $1", [tenantA]);
-  await client.query("delete from payments where tenant_id = $1", [tenantA]);
-  await client.query("delete from orders where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_number_counters where tenant_id = $1", [
+  await client.query("delete from order_lines where organization_id = $1", [tenantA]);
+  await client.query("delete from payments where organization_id = $1", [tenantA]);
+  await client.query("delete from orders where organization_id = $1", [tenantA]);
+  await client.query("delete from order_number_counters where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from addresses where tenant_id = $1", [tenantA]);
-  await client.query("delete from customers where tenant_id = $1", [tenantA]);
-  await client.query("delete from locations where tenant_id = $1", [tenantA]);
-  await client.query("delete from variants where tenant_id = $1", [tenantA]);
-  await client.query("delete from products where tenant_id = $1", [tenantA]);
+  await client.query("delete from addresses where organization_id = $1", [tenantA]);
+  await client.query("delete from customers where organization_id = $1", [tenantA]);
+  await client.query("delete from locations where organization_id = $1", [tenantA]);
+  await client.query("delete from variants where organization_id = $1", [tenantA]);
+  await client.query("delete from products where organization_id = $1", [tenantA]);
 }
 
 describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
@@ -72,31 +75,31 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
     await client.connect();
     redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
     await cleanup();
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'order-lifecycle-a', 'Order Lifecycle A')",
+      "insert into organizations (id, slug, name) values ($1, 'order-lifecycle-a', 'Order Lifecycle A')",
       [tenantA],
     );
 
     const productId = randomUUID();
     await client.query(
-      `insert into products (id, tenant_id, kind, name_ar, name_en)
-       values ($1, $2, 'simple', 'منتج', 'Product')`,
+      `insert into products (id, organization_id, kind, name_ar, name_en, status)
+       values ($1, $2, 'simple', 'منتج', 'Product', 'active')`,
       [productId, tenantA],
     );
     sku = "VALIDATE-" + Date.now();
     await client.query(
-      `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
       [randomUUID(), tenantA, productId, sku],
     );
     locationId = randomUUID();
     await client.query(
-      `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', 'Validation WH')`,
+      `insert into locations (id, organization_id, type, name) values ($1, $2, 'warehouse', 'Validation WH')`,
       [locationId, tenantA],
     );
     await client.query(
-      `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity)
-       values ($1, (select id from variants where tenant_id = $1 and sku = $2), $3, 'on_hand', 20)`,
+      `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity)
+       values ($1, (select id from variants where organization_id = $1 and sku = $2), $3, 'on_hand', 20)`,
       [tenantA, sku, locationId],
     );
 
@@ -118,6 +121,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
       store: orderStore,
       exceptions: new PgExceptionStore(pool),
       variants: new PgVariantStore(pool),
+      products: new PgProductStore(pool),
       reservations,
       clock: systemClock,
     });
@@ -129,7 +133,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
 
   afterAll(async () => {
     await cleanup();
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.end();
     await pool.end();
     redis.disconnect();
@@ -148,7 +152,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
   async function reservedBalance(): Promise<number> {
     const r = await client.query<{ quantity: number }>(
       `select quantity from stock_balances
-          where tenant_id = $1 and location_id = $2 and bucket = 'reserved'`,
+          where organization_id = $1 and location_id = $2 and bucket = 'reserved'`,
       [tenantA, locationId],
     );
     return r.rows[0]?.quantity ?? 0;
@@ -243,7 +247,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
     const onHand = async () =>
       (
         await client.query<{ quantity: number }>(
-          `select quantity from stock_balances where tenant_id = $1 and location_id = $2 and bucket = 'on_hand'`,
+          `select quantity from stock_balances where organization_id = $1 and location_id = $2 and bucket = 'on_hand'`,
           [tenantA, locationId],
         )
       ).rows[0]!.quantity;
@@ -263,5 +267,39 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
     expect(shipped.shippedReservations).toBe(1);
     expect(await onHand()).toBe(onHandBefore - 2);
     expect(await reservedBalance()).toBe(reservedBefore);
+  });
+
+  it("refuses 'label created' until a real shipment exists, as the app is wired", async () => {
+    const shipmentStore = new PgShipmentStore(pool);
+    const guarded = new OrderLifecycleService({
+      store: new PgOrderStore(pool),
+      stock: { releaseForOrder: async () => 0, fulfillForOrder: async () => 0 },
+      shipments: {
+        hasShipment: async (tenantId, orderId) =>
+          (await shipmentStore.list(tenantId, { orderId, limit: 1 })).length > 0,
+      },
+    });
+    const orderId = await createOrder();
+    await validationService.validate(tenantA, orderId, locationId, null);
+    for (const to of ["confirmed", "allocated"]) {
+      await guarded.transition(tenantA, orderId, to, null);
+    }
+    await expect(guarded.transition(tenantA, orderId, "label_created", null)).rejects.toBeInstanceOf(
+      ShipmentRequiredError,
+    );
+    expect(await status(orderId)).toBe("allocated");
+
+    await shipmentStore.create(tenantA, {
+      orderId,
+      sequence: 1,
+      carrier: "bosta",
+      carrierShipmentId: "BOSTA-1",
+      trackingNumber: "5141234567",
+      status: "label_created",
+      serviceLevel: null,
+      labelUrl: null,
+    });
+    await guarded.transition(tenantA, orderId, "label_created", null);
+    expect(await status(orderId)).toBe("label_created");
   });
 });

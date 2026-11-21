@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
 
 import type {
@@ -9,7 +9,7 @@ import type {
 
 interface CustomerRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   phone: string;
   full_name: string | null;
   email: string | null;
@@ -19,7 +19,7 @@ interface CustomerRow {
 
 interface AddressRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   customer_id: string;
   line1: string;
   line2: string | null;
@@ -32,7 +32,7 @@ interface AddressRow {
 function toCustomer(row: CustomerRow): CustomerRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     phone: row.phone,
     fullName: row.full_name,
     email: row.email,
@@ -44,7 +44,7 @@ function toCustomer(row: CustomerRow): CustomerRecord {
 function toAddress(row: AddressRow): CustomerAddressRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     customerId: row.customer_id,
     line1: row.line1,
     line2: row.line2,
@@ -64,10 +64,10 @@ export class PgCustomerStore implements CustomerStore {
   constructor(private readonly pool: Pool) {}
 
   async create(record: CustomerRecord): Promise<void> {
-    await withTenant(this.pool, record.tenantId, (client) =>
+    await withOrg(this.pool, record.tenantId, (client) =>
       client.query(
         `insert into customers
-           (id, tenant_id, phone, full_name, email, created_at, updated_at)
+           (id, organization_id, phone, full_name, email, created_at, updated_at)
          values ($1, $2, $3, $4, $5, $6, $7)`,
         [
           record.id,
@@ -83,9 +83,9 @@ export class PgCustomerStore implements CustomerStore {
   }
 
   async getById(tenantId: string, id: string): Promise<CustomerRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<CustomerRow>(
-        `select * from customers where tenant_id = $1 and id = $2`,
+        `select * from customers where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -99,14 +99,14 @@ export class PgCustomerStore implements CustomerStore {
     fields: Partial<Pick<CustomerRecord, "phone" | "fullName" | "email">>,
     updatedAt: Date,
   ): Promise<CustomerRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<CustomerRow>(
         `update customers set
            phone = coalesce($3, phone),
            full_name = case when $4 then $5 else full_name end,
            email = case when $6 then $7 else email end,
            updated_at = $8
-         where tenant_id = $1 and id = $2
+         where organization_id = $1 and id = $2
          returning *`,
         [
           tenantId,
@@ -132,8 +132,8 @@ export class PgCustomerStore implements CustomerStore {
       cursor?: { createdAt: string; id: string } | null;
     },
   ): Promise<CustomerRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.q) {
         params.push(likePattern(filter.q));
@@ -163,10 +163,10 @@ export class PgCustomerStore implements CustomerStore {
     tenantId: string,
     customerId: string,
   ): Promise<CustomerAddressRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<AddressRow>(
         `select * from addresses
-          where tenant_id = $1 and customer_id = $2
+          where organization_id = $1 and customer_id = $2
           order by created_at desc, id desc`,
         [tenantId, customerId],
       );

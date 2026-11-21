@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { argon2Hasher } from "../src/auth/passwords";
@@ -29,7 +30,7 @@ const otherTenantId = "00000000-0000-4000-8000-00000000f102";
 const OWNER_PASSWORD = "owner-password-123";
 const MANAGER_PASSWORD = "manager-password-123";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const admin = new UserAdminService(pool, argon2Hasher, systemClock);
 
@@ -80,7 +81,7 @@ async function seedOwner(
     [id, email, hash],
   );
   await client.query(
-    `insert into memberships (tenant_id, user_id, role, active) values ($1, $2, $3, true)`,
+    `insert into memberships (organization_id, user_id, role, active) values ($1, $2, $3, true)`,
     [tenantId, id, role],
   );
 }
@@ -91,43 +92,43 @@ describe.skipIf(!runDbTests)("Team management against Postgres", () => {
 
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from memberships where tenant_id in ($1, $2)", [
+    await client.query("delete from memberships where organization_id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
     await client.query(
       "delete from users where email like 'team-%@example.com'",
     );
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'team-test', 'Team Test')",
+      "insert into organizations (id, slug, name) values ($1, 'team-test', 'Team Test')",
       [tenantId],
     );
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'team-other', 'Team Other')",
+      "insert into organizations (id, slug, name) values ($1, 'team-other', 'Team Other')",
       [otherTenantId],
     );
     ownerId = randomUUID();
     await seedOwner(ownerId, "team-owner@example.com", OWNER_PASSWORD);
     const row = await client.query<{ id: string }>(
-      `select id from memberships where tenant_id = $1 and user_id = $2`,
+      `select id from memberships where organization_id = $1 and user_id = $2`,
       [tenantId, ownerId],
     );
     ownerMembership = row.rows[0]!.id;
   });
 
   afterAll(async () => {
-    await client.query("delete from memberships where tenant_id in ($1, $2)", [
+    await client.query("delete from memberships where organization_id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
     await client.query(
       "delete from users where email like 'team-%@example.com'",
     );
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
@@ -192,7 +193,7 @@ describe.skipIf(!runDbTests)("Team management against Postgres", () => {
   it("deactivating a member stops their login and existing sessions at once; reactivating restores them", async () => {
     const memberRow = await client.query<{ id: string }>(
       `select m.id from memberships m join users u on u.id = m.user_id
-        where m.tenant_id = $1 and u.email = 'team-manager@example.com'`,
+        where m.organization_id = $1 and u.email = 'team-manager@example.com'`,
       [tenantId],
     );
     const membershipId = memberRow.rows[0]!.id;

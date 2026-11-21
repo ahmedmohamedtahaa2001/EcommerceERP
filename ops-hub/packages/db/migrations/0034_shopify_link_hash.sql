@@ -1,0 +1,1 @@
+ALTER TABLE "shopify_product_links" ADD COLUMN "shopify_hash" text;

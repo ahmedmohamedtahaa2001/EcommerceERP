@@ -7,6 +7,7 @@ import { Button, PageHeader } from "../../components/ui";
 import { useSession } from "../../lib/auth/store";
 import { DashboardKpis } from "./DashboardKpis";
 import { AttentionPanel } from "./AttentionPanel";
+import { NeedsYouNow, SetupChecklist } from "./NeedsYouNow";
 
 /**
  * Dashboard (`/`, UI_PLAN §7): KPI row, open-exceptions attention panel,
@@ -19,6 +20,8 @@ export function DashboardPage() {
   const { session } = useSession();
   const canCreateOrder =
     session?.user.permissions?.includes("orders:write") ?? false;
+  const canSetup = session?.user.permissions?.includes("settings:write") ?? false;
+  const canReadOrders = session?.user.permissions?.includes("orders:read") ?? false;
 
   const openExceptions = useQuery({
     queryKey: ["exceptions", "open"],
@@ -44,7 +47,11 @@ export function DashboardPage() {
         }
       />
 
+      {canSetup ? <SetupChecklist /> : null}
+      {canReadOrders ? <NeedsYouNow /> : null}
+
       <DashboardKpis
+        withoutQueues={canReadOrders}
         openExceptions={openExceptions.data?.exceptions.length}
         isLoading={openExceptions.isLoading}
       />

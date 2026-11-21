@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
 
 import { PRODUCT_STATUSES } from "../catalog/types";
@@ -47,10 +47,10 @@ export class BulkService {
         `status must be one of: ${PRODUCT_STATUSES.join(", ")}.`,
       );
     }
-    const updated = await withTenant(this.pool, tenantId, async (client) => {
+    const updated = await withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{ id: string }>(
         `update products set status = $3, updated_at = now()
-          where tenant_id = $1 and id = any($2::uuid[])
+          where organization_id = $1 and id = any($2::uuid[])
           returning id`,
         [tenantId, ids, status],
       );
@@ -81,13 +81,13 @@ export class BulkService {
     change: { mode: PriceMode; value: number },
   ): Promise<BulkResult> {
     const checked = requirePriceChange(change);
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const products = await client.query<{ id: string; priced: number }>(
         `select p.id,
                 count(v.id) filter (where v.price_minor is not null)::int as priced
            from products p
-           left join variants v on v.product_id = p.id and v.tenant_id = p.tenant_id
-          where p.tenant_id = $1 and p.id = any($2::uuid[])
+           left join variants v on v.product_id = p.id and v.organization_id = p.organization_id
+          where p.organization_id = $1 and p.id = any($2::uuid[])
           group by p.id`,
         [tenantId, productIds],
       );
@@ -97,10 +97,10 @@ export class BulkService {
         checked.mode === "percent"
           ? `update variants set price_minor = greatest(0, round(price_minor * (1 + $3::numeric / 100)))::int,
                                  updated_at = now()
-              where tenant_id = $1 and product_id = any($2::uuid[]) and price_minor is not null
+              where organization_id = $1 and product_id = any($2::uuid[]) and price_minor is not null
               returning product_id, 1 as count`
           : `update variants set price_minor = $3::int, updated_at = now()
-              where tenant_id = $1 and product_id = any($2::uuid[]) and price_minor is not null
+              where organization_id = $1 and product_id = any($2::uuid[]) and price_minor is not null
               returning product_id, 1 as count`,
         [tenantId, productIds, checked.value],
       );

@@ -124,7 +124,11 @@ describe("LEGACY_TOKEN_PATTERN", () => {
   it("accepts shpat_ plus 32 hex characters", () => {
     expect(LEGACY_TOKEN_PATTERN.test(`shpat_${"a1b2".repeat(8)}`)).toBe(true);
   });
+  it("accepts shpua_ plus 32 hex characters", () => {
+    expect(LEGACY_TOKEN_PATTERN.test(`shpua_${"a1b2".repeat(8)}`)).toBe(true);
+  });
   it("rejects other prefixes, short tokens and non-hex", () => {
+    expect(LEGACY_TOKEN_PATTERN.test(`shpxx_${"a".repeat(32)}`)).toBe(false);
     expect(LEGACY_TOKEN_PATTERN.test(`shpat_${"g".repeat(32)}`)).toBe(false);
     expect(LEGACY_TOKEN_PATTERN.test(`shpat_${"a".repeat(31)}`)).toBe(false);
     expect(LEGACY_TOKEN_PATTERN.test(`https://${SHOP}`)).toBe(false);

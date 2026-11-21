@@ -1,4 +1,5 @@
-import { withTenant } from "@ops-hub/db";
+import { openField, sealField } from "../../connections/vault";
+import { withOrg } from "../../supabase/with-org";
 import { DomainError } from "@ops-hub/shared";
 import type { Pool } from "pg";
 
@@ -189,7 +190,7 @@ export class ShopifyService {
   ) {}
 
   async getConnection(tenantId: string): Promise<ShopifyConnectionView | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         shop_domain: string;
         active: boolean;
@@ -207,7 +208,7 @@ export class ShopifyService {
         `select shop_domain, active, webhook_secret, auth_type, client_id,
                 client_secret, admin_token, token_scopes, last_test_at,
                 last_test_error, created_at, updated_at
-           from shopify_connections where tenant_id = $1`,
+           from shopify_connections where organization_id = $1`,
         [tenantId],
       );
       const row = r.rows[0];
@@ -254,7 +255,7 @@ export class ShopifyService {
 
     // The stored admin-auth state resolves "keep what I have" and tells the
     // verification which credentials to use.
-    const stored = await withTenant(this.pool, tenantId, async (client) => {
+    const stored = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         auth_type: string | null;
         client_id: string | null;
@@ -262,10 +263,13 @@ export class ShopifyService {
         admin_token: string | null;
       }>(
         `select auth_type, client_id, client_secret, admin_token
-           from shopify_connections where tenant_id = $1`,
+           from shopify_connections where organization_id = $1`,
         [tenantId],
       );
-      return r.rows[0] ?? null;
+      const row = r.rows[0];
+      return row
+        ? { ...row, client_secret: openField(row.client_secret), admin_token: openField(row.admin_token) }
+        : null;
     });
 
     let adminFields: AdminAuthFields | null = null;
@@ -278,7 +282,7 @@ export class ShopifyService {
       );
     }
 
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       if (adminFields) {
         // All admin columns are written explicitly, so switching between
         // connection types clears the other type's leftovers. A fresh
@@ -294,17 +298,17 @@ export class ShopifyService {
                     admin_token = $8, token = $9, token_expires_at = $10,
                     token_scopes = $11, last_test_at = $12, last_test_error = $13,
                     updated_at = now()
-              where tenant_id = $1`,
+              where organization_id = $1`,
             [
               tenantId,
               shopDomain,
-              secret,
+              sealField(secret),
               active,
               adminFields.authType,
               adminFields.clientId,
-              adminFields.clientSecret,
-              adminFields.adminToken,
-              adminFields.token,
+              sealField(adminFields.clientSecret),
+              sealField(adminFields.adminToken),
+              sealField(adminFields.token),
               adminFields.tokenExpiresAt,
               adminFields.tokenScopes,
               adminFields.lastTestAt,
@@ -319,20 +323,20 @@ export class ShopifyService {
           }
           await client.query(
             `insert into shopify_connections
-               (tenant_id, shop_domain, webhook_secret, active,
+               (organization_id, shop_domain, webhook_secret, active,
                 auth_type, client_id, client_secret, admin_token,
                 token, token_expires_at, token_scopes, last_test_at, last_test_error)
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
             [
               tenantId,
               shopDomain,
-              secret,
+              sealField(secret),
               active,
               adminFields.authType,
               adminFields.clientId,
-              adminFields.clientSecret,
-              adminFields.adminToken,
-              adminFields.token,
+              sealField(adminFields.clientSecret),
+              sealField(adminFields.adminToken),
+              sealField(adminFields.token),
               adminFields.tokenExpiresAt,
               adminFields.tokenScopes,
               adminFields.lastTestAt,
@@ -342,7 +346,7 @@ export class ShopifyService {
         }
       } else {
         const existing = await client.query(
-          `select 1 from shopify_connections where tenant_id = $1`,
+          `select 1 from shopify_connections where organization_id = $1`,
           [tenantId],
         );
         if (existing.rowCount === 0) {
@@ -352,9 +356,9 @@ export class ShopifyService {
             );
           }
           await client.query(
-            `insert into shopify_connections (tenant_id, shop_domain, webhook_secret, active)
+            `insert into shopify_connections (organization_id, shop_domain, webhook_secret, active)
              values ($1, $2, $3, $4)`,
-            [tenantId, shopDomain, secret, active],
+            [tenantId, shopDomain, sealField(secret), active],
           );
         } else {
           await client.query(
@@ -363,8 +367,8 @@ export class ShopifyService {
                     webhook_secret = case when $3 = '' then webhook_secret else $3 end,
                     active = $4,
                     updated_at = now()
-              where tenant_id = $1`,
-            [tenantId, shopDomain, secret, active],
+              where organization_id = $1`,
+            [tenantId, shopDomain, sealField(secret), active],
           );
         }
       }
@@ -454,7 +458,7 @@ export class ShopifyService {
     tenantId: string,
     fetchImpl: typeof fetch = this.fetchImpl,
   ): Promise<{ ok: true; shopName: string; scopes: string | null }> {
-    const row = await withTenant(this.pool, tenantId, async (client) => {
+    const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         shop_domain: string;
         auth_type: string | null;
@@ -463,10 +467,13 @@ export class ShopifyService {
         admin_token: string | null;
       }>(
         `select shop_domain, auth_type, client_id, client_secret, admin_token
-           from shopify_connections where tenant_id = $1 and active`,
+           from shopify_connections where organization_id = $1 and active`,
         [tenantId],
       );
-      return r.rows[0] ?? null;
+      const found = r.rows[0];
+      return found
+        ? { ...found, client_secret: openField(found.client_secret), admin_token: openField(found.admin_token) }
+        : null;
     });
     if (!row || row.auth_type === null) {
       throw new ShopifySettingsError(
@@ -475,11 +482,11 @@ export class ShopifyService {
     }
     const now = new Date();
     const recordFailure = async (message: string) => {
-      await withTenant(this.pool, tenantId, async (client) => {
+      await withOrg(this.pool, tenantId, async (client) => {
         await client.query(
           `update shopify_connections
               set last_test_at = $2, last_test_error = $3, updated_at = now()
-            where tenant_id = $1`,
+            where organization_id = $1`,
           [tenantId, now, message],
         );
       });
@@ -518,26 +525,26 @@ export class ShopifyService {
           fetchImpl,
         );
         scopes = granted.scopes;
-        await withTenant(this.pool, tenantId, async (client) => {
+        await withOrg(this.pool, tenantId, async (client) => {
           await client.query(
             `update shopify_connections
                 set token = $2, token_expires_at = $3, token_scopes = $4,
                     updated_at = now()
-              where tenant_id = $1`,
+              where organization_id = $1`,
             [
               tenantId,
-              granted.accessToken,
+              sealField(granted.accessToken),
               new Date(now.getTime() + granted.expiresIn * 1000),
               granted.scopes,
             ],
           );
         });
       }
-      await withTenant(this.pool, tenantId, async (client) => {
+      await withOrg(this.pool, tenantId, async (client) => {
         await client.query(
           `update shopify_connections
               set last_test_at = $2, last_test_error = null, updated_at = now()
-            where tenant_id = $1`,
+            where organization_id = $1`,
           [tenantId, now],
         );
       });
@@ -553,9 +560,9 @@ export class ShopifyService {
   }
 
   async deleteConnection(tenantId: string): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `delete from shopify_connections where tenant_id = $1`,
+        `delete from shopify_connections where organization_id = $1`,
         [tenantId],
       );
       return (r.rowCount ?? 0) > 0;
@@ -571,16 +578,17 @@ export class ShopifyService {
     headers: { hmac?: string; shopDomain?: string; topic?: string },
     rawBody: string,
   ): Promise<WebhookOutcome> {
-    const connection = await withTenant(this.pool, tenantId, async (client) => {
+    const connection = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         shop_domain: string;
         webhook_secret: string;
       }>(
         `select shop_domain, webhook_secret from shopify_connections
-          where tenant_id = $1 and active`,
+          where organization_id = $1 and active`,
         [tenantId],
       );
-      return r.rows[0] ?? null;
+      const found = r.rows[0];
+      return found ? { ...found, webhook_secret: openField(found.webhook_secret) } : null;
     });
     if (!connection) return { kind: "not-connected" };
 
@@ -615,18 +623,26 @@ export class ShopifyService {
    * A business problem (unknown SKU, missing phone) is saved as `failed`
    * rather than thrown, so the store isn't asked to resend forever.
    */
+  /** Imports one Shopify order (webhook body shape). Idempotent: an order already imported is returned as-is. */
+  async importPayload(
+    tenantId: string,
+    payload: ShopifyOrderPayload,
+  ): Promise<ShopifyOrderImport> {
+    return this.importOrder(tenantId, payload);
+  }
+
   private async importOrder(
     tenantId: string,
     payload: ShopifyOrderPayload,
     retry = false,
   ): Promise<ShopifyOrderImport> {
     const shopifyOrderId = String(payload.id);
-    const existing = await withTenant(this.pool, tenantId, async (client) => {
+    const existing = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ImportRow>(
         `insert into shopify_order_imports
-           (tenant_id, shopify_order_id, shopify_order_name, status, payload)
+           (organization_id, shopify_order_id, shopify_order_name, status, payload)
          values ($1, $2, $3, 'failed', $4)
-         on conflict (tenant_id, shopify_order_id) do update
+         on conflict (organization_id, shopify_order_id) do update
            set updated_at = shopify_order_imports.updated_at
          returning ${IMPORT_COLUMNS}`,
         [
@@ -669,12 +685,12 @@ export class ShopifyService {
       };
     }
 
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ImportRow>(
         `update shopify_order_imports
             set status = $3, order_id = $4, error_code = $5, error_detail = $6,
                 attempts = attempts + $7, updated_at = now()
-          where tenant_id = $1 and id = $2
+          where organization_id = $1 and id = $2
           returning ${IMPORT_COLUMNS}`,
         [
           tenantId,
@@ -694,9 +710,9 @@ export class ShopifyService {
     tenantId: string,
     filter: { status?: string } = {},
   ): Promise<ShopifyOrderImport[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const params: unknown[] = [tenantId];
-      let where = "tenant_id = $1";
+      let where = "organization_id = $1";
       if (filter.status === "imported" || filter.status === "failed") {
         params.push(filter.status);
         where += ` and status = $2`;
@@ -712,9 +728,9 @@ export class ShopifyService {
 
   /** Tries a failed import again, e.g. after the missing SKU was added. */
   async retryImport(tenantId: string, id: string): Promise<ShopifyOrderImport> {
-    const payload = await withTenant(this.pool, tenantId, async (client) => {
+    const payload = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{ payload: ShopifyOrderPayload }>(
-        `select payload from shopify_order_imports where tenant_id = $1 and id = $2`,
+        `select payload from shopify_order_imports where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       return r.rows[0]?.payload ?? null;

@@ -45,6 +45,48 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "orders:read",
       },
       {
+        labelKey: "nav.confirmations",
+        to: "/confirmations",
+        icon: "clipboard",
+        permission: "orders:read",
+      },
+      {
+        labelKey: "nav.toShip",
+        to: "/shipping",
+        icon: "package",
+        permission: "orders:read",
+      },
+      {
+        labelKey: "nav.performance",
+        to: "/performance",
+        icon: "dashboard",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.leads",
+        to: "/leads",
+        icon: "cart",
+        permission: "orders:read",
+      },
+      {
+        labelKey: "nav.warehouse",
+        to: "/warehouse",
+        icon: "boxes",
+        permission: "inventory:write",
+      },
+      {
+        labelKey: "nav.delivery",
+        to: "/delivery",
+        icon: "cart",
+        permission: "orders:read",
+      },
+      {
+        labelKey: "nav.returns",
+        to: "/returns",
+        icon: "swap",
+        permission: "orders:read",
+      },
+      {
         labelKey: "nav.exceptions",
         to: "/exceptions",
         icon: "alert",
@@ -139,11 +181,34 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    labelKey: "nav.section.money",
+    items: [
+      {
+        labelKey: "nav.money",
+        to: "/finance/money",
+        icon: "chart",
+        permission: "finance:read",
+      },
+      {
+        labelKey: "nav.costs",
+        to: "/finance/costs",
+        icon: "clipboard",
+        permission: "finance:read",
+      },
+    ],
+  },
+  {
     labelKey: "nav.section.analytics",
     items: [
       {
         labelKey: "nav.analytics",
         to: "/analytics",
+        icon: "chart",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.reportLibrary",
+        to: "/reports/library",
         icon: "chart",
         permission: "reports:read",
       },
@@ -187,6 +252,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: "/integrations",
         icon: "swap",
         permission: "settings:read",
+      },
+      {
+        labelKey: "nav.connections",
+        to: "/connections",
+        icon: "key",
+        permission: "settings:write",
       },
       {
         labelKey: "nav.agents",

@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 
 import { keysetClause } from "../platform/service";
 import type { Pool } from "pg";
@@ -11,7 +11,7 @@ import type {
 
 interface ShipmentRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_id: string;
   sequence: number;
   carrier: string;
@@ -27,7 +27,7 @@ interface ShipmentRow {
 function toShipment(row: ShipmentRow): ShipmentRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderId: row.order_id,
     sequence: row.sequence,
     carrier: row.carrier,
@@ -45,9 +45,9 @@ export class PgShipmentStore implements ShipmentStore {
   constructor(private readonly pool: Pool) {}
 
   async getById(tenantId: string, id: string): Promise<ShipmentRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ShipmentRow>(
-        `select * from shipments where tenant_id=$1 and id=$2`,
+        `select * from shipments where organization_id=$1 and id=$2`,
         [tenantId, id],
       );
       return r.rows[0] ? toShipment(r.rows[0]) : null;
@@ -59,9 +59,9 @@ export class PgShipmentStore implements ShipmentStore {
     orderId: string,
     sequence: number,
   ): Promise<ShipmentRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ShipmentRow>(
-        `select * from shipments where tenant_id=$1 and order_id=$2 and sequence=$3`,
+        `select * from shipments where organization_id=$1 and order_id=$2 and sequence=$3`,
         [tenantId, orderId, sequence],
       );
       return r.rows[0] ? toShipment(r.rows[0]) : null;
@@ -77,8 +77,8 @@ export class PgShipmentStore implements ShipmentStore {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<ShipmentRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.orderId) {
         params.push(filter.orderId);
@@ -106,9 +106,9 @@ export class PgShipmentStore implements ShipmentStore {
     tenantId: string,
     trackingNumber: string,
   ): Promise<ShipmentRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ShipmentRow>(
-        `select * from shipments where tenant_id=$1 and tracking_number=$2
+        `select * from shipments where organization_id=$1 and tracking_number=$2
          order by created_at desc limit 1`,
         [tenantId, trackingNumber],
       );
@@ -129,10 +129,10 @@ export class PgShipmentStore implements ShipmentStore {
       labelUrl: string | null;
     },
   ): Promise<ShipmentRecord> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ShipmentRow>(
         `insert into shipments
-           (tenant_id, order_id, sequence, carrier, carrier_shipment_id, tracking_number, status, service_level, label_url)
+           (organization_id, order_id, sequence, carrier, carrier_shipment_id, tracking_number, status, service_level, label_url)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
          returning *`,
         [
@@ -158,13 +158,13 @@ export class PgShipmentStore implements ShipmentStore {
     carrierShipmentId?: string | null,
     trackingNumber?: string | null,
   ): Promise<void> {
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       await client.query(
         `update shipments set status=$3,
             carrier_shipment_id=coalesce($4, carrier_shipment_id),
             tracking_number=coalesce($5, tracking_number),
             updated_at=now()
-          where tenant_id=$1 and id=$2`,
+          where organization_id=$1 and id=$2`,
         [
           tenantId,
           id,
@@ -188,10 +188,10 @@ export class PgShipmentStore implements ShipmentStore {
       raw?: string | null;
     },
   ): Promise<ShipmentEventRecord> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         id: string;
-        tenant_id: string;
+        organization_id: string;
         shipment_id: string;
         carrier_status: string;
         status: string;
@@ -202,7 +202,7 @@ export class PgShipmentStore implements ShipmentStore {
         created_at: Date;
       }>(
         `insert into shipment_events
-           (tenant_id, shipment_id, carrier_status, status, occurred_at, location, description, raw)
+           (organization_id, shipment_id, carrier_status, status, occurred_at, location, description, raw)
          values ($1,$2,$3,$4,$5,$6,$7,$8)
          returning *`,
         [
@@ -219,7 +219,7 @@ export class PgShipmentStore implements ShipmentStore {
       const row = r.rows[0]!;
       return {
         id: row.id,
-        tenantId: row.tenant_id,
+        tenantId: row.organization_id,
         shipmentId: row.shipment_id,
         carrierStatus: row.carrier_status,
         status: row.status,
@@ -236,10 +236,10 @@ export class PgShipmentStore implements ShipmentStore {
     tenantId: string,
     shipmentId: string,
   ): Promise<ShipmentEventRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         id: string;
-        tenant_id: string;
+        organization_id: string;
         shipment_id: string;
         carrier_status: string;
         status: string;
@@ -249,12 +249,12 @@ export class PgShipmentStore implements ShipmentStore {
         raw: string | null;
         created_at: Date;
       }>(
-        `select * from shipment_events where tenant_id=$1 and shipment_id=$2 order by occurred_at asc, id asc`,
+        `select * from shipment_events where organization_id=$1 and shipment_id=$2 order by occurred_at asc, id asc`,
         [tenantId, shipmentId],
       );
       return r.rows.map((row) => ({
         id: row.id,
-        tenantId: row.tenant_id,
+        tenantId: row.organization_id,
         shipmentId: row.shipment_id,
         carrierStatus: row.carrier_status,
         status: row.status,

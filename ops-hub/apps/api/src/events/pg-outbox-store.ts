@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 
 interface OutboxRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   event_type: string;
   payload: unknown;
   created_at: Date;
@@ -15,7 +15,7 @@ interface OutboxRow {
 function toRecord(row: OutboxRow): OutboxEventRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     eventType: row.event_type,
     payload: row.payload,
     createdAt: row.created_at,

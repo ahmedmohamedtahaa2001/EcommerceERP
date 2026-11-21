@@ -25,6 +25,18 @@ export const ORDER_STATES = [
 
 export type OrderState = (typeof ORDER_STATES)[number];
 
+/** States in which the goods have left the warehouse, so a return can start. */
+export const RETURNABLE_STATES: readonly OrderState[] = [
+  "shipped",
+  "out_for_delivery",
+  "delivered",
+  "closed",
+];
+
+export function canStartReturn(state: string): boolean {
+  return (RETURNABLE_STATES as readonly string[]).includes(state);
+}
+
 export class InvalidTransitionError extends Error {
   constructor(from: OrderState, to: OrderState) {
     super(`Invalid order transition: ${from} -> ${to}`);

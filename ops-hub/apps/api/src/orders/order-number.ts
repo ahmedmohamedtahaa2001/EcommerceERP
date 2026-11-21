@@ -18,9 +18,9 @@ export async function allocateOrderNumber(
   tenantId: string,
 ): Promise<string> {
   const result = await client.query(
-    `insert into order_number_counters (tenant_id, next_number)
+    `insert into order_number_counters (organization_id, next_number)
      values ($1, 1)
-     on conflict (tenant_id) do update
+     on conflict (organization_id) do update
        set next_number = order_number_counters.next_number + 1
      returning next_number`,
     [tenantId],

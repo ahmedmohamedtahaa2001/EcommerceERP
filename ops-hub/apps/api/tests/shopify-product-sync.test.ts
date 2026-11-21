@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+
+import { mapShopifyProduct } from "../src/integrations/shopify/product-sync";
+
+const base = {
+  id: "gid://shopify/Product/1",
+  title: "Linen Shirt",
+  descriptionHtml: "<p>Soft &amp; light</p><p>Breathable</p>",
+  vendor: "Je-X",
+  productType: "Shirts",
+  tags: ["summer"],
+  status: "ACTIVE",
+  updatedAt: "2026-11-01T10:00:00Z",
+  images: { nodes: [{ url: "https://cdn.example/1.jpg" }] },
+  variants: {
+    nodes: [
+      {
+        id: "gid://shopify/ProductVariant/10",
+        sku: "LINEN-M",
+        barcode: null,
+        price: "499.00",
+        inventoryItem: { id: "gid://shopify/InventoryItem/10" },
+        selectedOptions: [{ name: "Size", value: "M" }],
+      },
+    ],
+  },
+};
+
+describe("mapShopifyProduct", () => {
+  it("maps status, text, vendor, type and prices in minor units", () => {
+    const problems: unknown[] = [];
+    const mapped = mapShopifyProduct(base, problems as never)!;
+    expect(problems).toEqual([]);
+    expect(mapped.status).toBe("active");
+    expect(mapped.title).toBe("Linen Shirt");
+    expect(mapped.descriptionEn).toBe("Soft & light\nBreathable");
+    expect(mapped.brand).toBe("Je-X");
+    expect(mapped.category).toBe("Shirts");
+    expect(mapped.variants[0]).toMatchObject({ sku: "LINEN-M", priceMinor: 49900, attributes: { Size: "M" } });
+  });
+
+  it("maps DRAFT and ARCHIVED statuses", () => {
+    const problems: unknown[] = [];
+    expect(mapShopifyProduct({ ...base, status: "DRAFT" }, problems as never)!.status).toBe("draft");
+    expect(mapShopifyProduct({ ...base, status: "ARCHIVED" }, problems as never)!.status).toBe("archived");
+  });
+
+  it("ignores the default title option", () => {
+    const problems: unknown[] = [];
+    const node = {
+      ...base,
+      variants: { nodes: [{ ...base.variants.nodes[0]!, sku: "ONE", selectedOptions: [{ name: "Title", value: "Default Title" }] }] },
+    };
+    expect(mapShopifyProduct(node, problems as never)!.variants[0]!.attributes).toEqual({});
+  });
+
+  it("reports variants without a SKU and invalid SKUs instead of importing them", () => {
+    const problems: Array<{ code: string }> = [];
+    const node = {
+      ...base,
+      variants: {
+        nodes: [
+          { ...base.variants.nodes[0]!, sku: "  " },
+          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/11", sku: "bad sku!" },
+          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/12", sku: "OK-1" },
+        ],
+      },
+    };
+    const mapped = mapShopifyProduct(node, problems as never)!;
+    expect(problems.map((p) => p.code)).toEqual(["missing-sku", "invalid-sku"]);
+    expect(mapped.variants.map((v) => v.sku)).toEqual(["OK-1"]);
+  });
+
+  it("skips a product with no usable variant and reports it", () => {
+    const problems: Array<{ code: string }> = [];
+    const node = { ...base, variants: { nodes: [{ ...base.variants.nodes[0]!, sku: null }] } };
+    expect(mapShopifyProduct(node, problems as never)).toBeNull();
+    expect(problems.map((p) => p.code)).toEqual(["missing-sku", "no-valid-variants"]);
+  });
+
+  it("produces the same hash for identical content and a different hash after an edit", () => {
+    const a = mapShopifyProduct(base, [] as never)!;
+    const b = mapShopifyProduct({ ...base, updatedAt: "2030-01-01T00:00:00Z" }, [] as never)!;
+    expect(b.hash).toBe(a.hash);
+    const c = mapShopifyProduct({ ...base, title: "Linen Shirt v2" }, [] as never)!;
+    expect(c.hash).not.toBe(a.hash);
+  });
+});

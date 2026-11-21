@@ -1,11 +1,13 @@
+import { OperixPool } from "../src/supabase/pool";
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { InvalidApiKeyError } from "../src/api-keys/errors";
 import { hashApiKey } from "../src/api-keys/keys";
 import { PgApiKeyStore } from "../src/api-keys/pg-store";
 import { ApiKeyService } from "../src/api-keys/service";
+import { addTestMember, asUser } from "./helpers/act-as";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -17,30 +19,24 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantA = "00000000-0000-4000-8000-000000000101";
 const tenantB = "00000000-0000-4000-8000-000000000102";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const store = new PgApiKeyStore(pool);
 const service = new ApiKeyService({ store, clock: systemClock });
 
+// Acting "as a tenant" now means acting as a real member of the organization:
+// RLS checks the membership of the signed-in user (ops_app + JWT claims).
+const testMembers = new Map<string, string>();
 async function asAppTenant<T>(
   tenantId: string | null,
   work: () => Promise<T>,
 ): Promise<T> {
-  await client.query("begin");
-  await client.query("set local role ops_hub_app");
+  let userId: string | null = null;
   if (tenantId !== null) {
-    await client.query("select set_config('app.tenant_id', $1, true)", [
-      tenantId,
-    ]);
+    userId = testMembers.get(tenantId) ?? (await addTestMember(client, tenantId, "owner"));
+    testMembers.set(tenantId, userId);
   }
-  try {
-    const result = await work();
-    await client.query("commit");
-    return result;
-  } catch (error) {
-    await client.query("rollback");
-    throw error;
-  }
+  return asUser(client, userId, work);
 }
 
 describe.skipIf(!runDbTests)("API key store against Postgres", () => {
@@ -48,23 +44,23 @@ describe.skipIf(!runDbTests)("API key store against Postgres", () => {
 
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from api_keys where tenant_id in ($1, $2)", [
+    await client.query("delete from api_keys where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'ak-a', 'Tenant A'), ($2, 'ak-b', 'Tenant B')",
+      "insert into organizations (id, slug, name) values ($1, 'ak-a', 'Tenant A'), ($2, 'ak-b', 'Tenant B')",
       [tenantA, tenantB],
     );
   });
 
   afterAll(async () => {
     await client.query("reset role");
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
@@ -98,16 +94,16 @@ describe.skipIf(!runDbTests)("API key store against Postgres", () => {
   it("resolves the same tenant's key through the app role without tenant scope", async () => {
     expect(created).toBeDefined();
     const rows = await asAppTenant(null, () =>
-      client.query<{ tenant_id: string }>(
-        "select tenant_id from find_api_key_by_hash($1)",
+      client.query<{ organization_id: string }>(
+        "select organization_id from find_api_key_by_hash($1)",
         [hashApiKey(created!.secret)],
       ),
     );
 
     // The SECURITY DEFINER function bypasses RLS for the global auth lookup
-    // even under ops_hub_app, where a plain select would fail closed.
+    // even under ops_app, where a plain select would fail closed.
     expect(rows.rows).toHaveLength(1);
-    expect(rows.rows[0]?.tenant_id).toBe(tenantA);
+    expect(rows.rows[0]?.organization_id).toBe(tenantA);
   });
 
   it("fails closed on direct row access without tenant scope", async () => {
@@ -130,7 +126,7 @@ describe.skipIf(!runDbTests)("API key store against Postgres", () => {
   it("cannot read another tenant's keys under the app role", async () => {
     const count = await asAppTenant(tenantA, () =>
       client.query<{ count: number }>(
-        "select count(*)::int as count from api_keys where tenant_id = $1",
+        "select count(*)::int as count from api_keys where organization_id = $1",
         [tenantB],
       ),
     );

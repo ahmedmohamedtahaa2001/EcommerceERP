@@ -3,10 +3,11 @@ import type { FastifyRequest } from "fastify";
 import { InvalidApiKeyError } from "../api-keys/errors";
 import { isApiKeySecret } from "../api-keys/keys";
 import type { ApiKeyService } from "../api-keys/service";
+import { bindUser } from "../supabase/request-context";
 import type { Principal, RequestAuthenticator } from "./context";
 import { UnauthorizedError } from "./errors";
 import { bearerToken } from "./http";
-import type { AuthService } from "./service";
+import type { AuthProvider } from "./service";
 
 /**
  * Client IP for allow-list checks. When a reverse proxy is in front of the
@@ -40,7 +41,7 @@ function headerString(value: unknown): string | null {
  */
 export class CompositeRequestAuthenticator implements RequestAuthenticator {
   constructor(
-    private readonly auth?: AuthService,
+    private readonly auth?: AuthProvider,
     private readonly apiKeys?: ApiKeyService,
   ) {}
 
@@ -62,7 +63,10 @@ export class CompositeRequestAuthenticator implements RequestAuthenticator {
     if (!this.auth) {
       throw new UnauthorizedError();
     }
-    return { kind: "user", user: await this.auth.authenticate(token) };
+    const user = await this.auth.authenticate(token);
+    // Lets the Supabase stores run this request's queries as the user.
+    bindUser(user.id);
+    return { kind: "user", user };
   }
 
   private async authenticateApiKey(

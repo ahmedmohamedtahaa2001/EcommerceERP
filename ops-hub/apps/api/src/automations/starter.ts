@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export interface StarterAutomation {
   key: string;
@@ -100,14 +100,14 @@ export class StarterAutomationService {
 
   /** Creates any missing starter automation. Returns how many were added. */
   async install(tenantId: string): Promise<{ created: number }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       let created = 0;
       for (const automation of STARTER_AUTOMATIONS) {
         const r = await client.query(
           `insert into automations
-             (tenant_id, key, name, trigger_event, conditions, actions)
+             (organization_id, key, name, trigger_event, conditions, actions)
            values ($1,$2,$3,$4,$5,$6)
-           on conflict (tenant_id, key) do nothing`,
+           on conflict (organization_id, key) do nothing`,
           [
             tenantId,
             automation.key,
@@ -131,7 +131,7 @@ export class StarterAutomationService {
       enabled: boolean;
     }[]
   > {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         key: string;
         name: string;
@@ -139,7 +139,7 @@ export class StarterAutomationService {
         enabled: boolean;
       }>(
         `select key, name, trigger_event, enabled from automations
-          where tenant_id=$1 order by key asc`,
+          where organization_id=$1 order by key asc`,
         [tenantId],
       );
       return r.rows.map((row) => ({
@@ -157,9 +157,9 @@ export class StarterAutomationService {
     key: string,
     enabled: boolean,
   ): Promise<{ key: string; enabled: boolean }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query(
-        `update automations set enabled=$3 where tenant_id=$1 and key=$2
+        `update automations set enabled=$3 where organization_id=$1 and key=$2
          returning key, enabled`,
         [tenantId, key, enabled],
       );
@@ -192,12 +192,12 @@ export class StarterAutomationService {
         404,
       );
     }
-    const installed = await withTenant(
+    const installed = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<{ id: string; enabled: boolean }>(
-          `select id, enabled from automations where tenant_id=$1 and key=$2`,
+          `select id, enabled from automations where organization_id=$1 and key=$2`,
           [tenantId, key],
         );
         return r.rows[0];
@@ -212,9 +212,9 @@ export class StarterAutomationService {
     if (!installed.enabled) {
       return { key, ran: false, actions: [] };
     }
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into automation_runs (tenant_id, automation_id, status, result)
+        `insert into automation_runs (organization_id, automation_id, status, result)
          values ($1,$2,'ok',$3)`,
         [tenantId, installed.id, JSON.stringify(payload)],
       );

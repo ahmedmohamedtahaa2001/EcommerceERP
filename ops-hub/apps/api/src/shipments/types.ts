@@ -98,6 +98,13 @@ export interface ShipmentServiceDeps {
     import("../orders/lifecycle-service").OrderLifecycleService,
     "transition"
   >;
+  /** Called after a delivery exception is stored (MR-11) to open its task. */
+  onDeliveryException?: (
+    tenantId: string,
+    shipment: { id: string; orderId: string },
+    carrierStatus: string,
+    now: Date,
+  ) => Promise<void>;
   orderStore?: {
     getById(
       tenantId: string,

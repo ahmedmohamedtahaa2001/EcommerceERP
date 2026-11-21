@@ -1,6 +1,6 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
-import { withTenant } from "@ops-hub/db";
 import type { CreateOrderRequest } from "@ops-hub/contracts";
 import type { Pool, PoolClient } from "pg";
 
@@ -18,7 +18,7 @@ import type {
 
 interface OrderRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_number: string;
   customer_id: string;
   address_id: string | null;
@@ -43,7 +43,7 @@ interface OrderListRow extends OrderRow {
 
 interface OrderLineRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_id: string;
   variant_id: string;
   sku: string;
@@ -54,7 +54,7 @@ interface OrderLineRow {
 
 interface PaymentRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_id: string;
   method: string;
   amount_minor: number;
@@ -66,7 +66,7 @@ interface PaymentRow {
 
 interface CustomerRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   phone: string;
   full_name: string | null;
   created_at: Date;
@@ -75,7 +75,7 @@ interface CustomerRow {
 
 interface AddressRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   customer_id: string;
   line1: string;
   line2: string | null;
@@ -100,7 +100,7 @@ function toOrderListItem(row: OrderListRow): OrderListItem {
 function toOrder(row: OrderRow): OrderRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderNumber: row.order_number,
     customerId: row.customer_id,
     addressId: row.address_id,
@@ -118,7 +118,7 @@ function toOrder(row: OrderRow): OrderRecord {
 function toLine(row: OrderLineRow): OrderLineRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderId: row.order_id,
     variantId: row.variant_id,
     sku: row.sku,
@@ -131,7 +131,7 @@ function toLine(row: OrderLineRow): OrderLineRecord {
 function toPayment(row: PaymentRow): PaymentRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderId: row.order_id,
     method: row.method,
     amountMinor: row.amount_minor,
@@ -145,7 +145,7 @@ function toPayment(row: PaymentRow): PaymentRecord {
 function toCustomer(row: CustomerRow): CustomerRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     phone: row.phone,
     fullName: row.full_name,
     createdAt: row.created_at,
@@ -156,7 +156,7 @@ function toCustomer(row: CustomerRow): CustomerRecord {
 function toAddress(row: AddressRow): AddressRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     customerId: row.customer_id,
     line1: row.line1,
     line2: row.line2,
@@ -173,7 +173,7 @@ async function loadDetails(
   orderId: string,
 ): Promise<OrderWithDetails | null> {
   const orderResult = await client.query<OrderRow>(
-    `select * from orders where tenant_id = $1 and id = $2`,
+    `select * from orders where organization_id = $1 and id = $2`,
     [tenantId, orderId],
   );
   const orderRow = orderResult.rows[0];
@@ -181,11 +181,11 @@ async function loadDetails(
     return null;
   }
   const linesResult = await client.query<OrderLineRow>(
-    `select * from order_lines where tenant_id = $1 and order_id = $2 order by id asc`,
+    `select * from order_lines where organization_id = $1 and order_id = $2 order by id asc`,
     [tenantId, orderId],
   );
   const paymentResult = await client.query<PaymentRow>(
-    `select * from payments where tenant_id = $1 and order_id = $2 limit 1`,
+    `select * from payments where organization_id = $1 and order_id = $2 limit 1`,
     [tenantId, orderId],
   );
   const paymentRow = paymentResult.rows[0];
@@ -193,7 +193,7 @@ async function loadDetails(
     throw new Error(`order ${orderId} has no payment row`);
   }
   const customerResult = await client.query<CustomerRow>(
-    `select * from customers where tenant_id = $1 and id = $2`,
+    `select * from customers where organization_id = $1 and id = $2`,
     [tenantId, orderRow.customer_id],
   );
   const customerRow = customerResult.rows[0];
@@ -203,7 +203,7 @@ async function loadDetails(
   let address: AddressRecord | null = null;
   if (orderRow.address_id) {
     const addressResult = await client.query<AddressRow>(
-      `select * from addresses where tenant_id = $1 and id = $2`,
+      `select * from addresses where organization_id = $1 and id = $2`,
       [tenantId, orderRow.address_id],
     );
     const addressRow = addressResult.rows[0];
@@ -225,9 +225,9 @@ export class PgOrderStore implements OrderStore {
     tenantId: string,
     idempotencyKey: string,
   ): Promise<OrderWithDetails | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{ id: string }>(
-        `select id from orders where tenant_id = $1 and idempotency_key = $2`,
+        `select id from orders where organization_id = $1 and idempotency_key = $2`,
         [tenantId, idempotencyKey],
       );
       const row = result.rows[0];
@@ -239,7 +239,7 @@ export class PgOrderStore implements OrderStore {
     tenantId: string,
     id: string,
   ): Promise<OrderWithDetails | null> {
-    return withTenant(this.pool, tenantId, (client) =>
+    return withOrg(this.pool, tenantId, (client) =>
       loadDetails(client, tenantId, id),
     );
   }
@@ -250,12 +250,13 @@ export class PgOrderStore implements OrderStore {
       status?: string;
       phone?: string | null;
       orderNumber?: string;
+      externalOrderId?: string;
       limit: number;
       cursor: { createdAt: string; id: string } | null;
     },
   ): Promise<OrderListItem[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["o.tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["o.organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -264,6 +265,10 @@ export class PgOrderStore implements OrderStore {
       if (filter.orderNumber) {
         params.push(filter.orderNumber);
         conditions.push(`o.order_number = $${params.length}`);
+      }
+      if (filter.externalOrderId) {
+        params.push(filter.externalOrderId);
+        conditions.push(`o.external_order_id = $${params.length}`);
       }
       if (filter.phone) {
         params.push(filter.phone);
@@ -286,7 +291,7 @@ export class PgOrderStore implements OrderStore {
                 c.full_name as customer_name,
                 c.phone as customer_phone,
                 a.raw_governorate as governorate,
-                (select count(*)::int from order_lines l where l.order_id = o.id) as items_count,
+                (select count(*)::int from order_lines l where l.organization_id = o.organization_id and l.order_id = o.id) as items_count,
                 p.method as payment_method
            from orders o
            join customers c on c.id = o.customer_id
@@ -309,12 +314,12 @@ export class PgOrderStore implements OrderStore {
     resolvedVariants: ReadonlyMap<string, { variantId: string }>,
     governorateCode: string | null,
   ): Promise<OrderWithDetails> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       // Upsert the customer by (tenant, phone) — their identity key.
       const customerResult = await client.query<{ id: string }>(
-        `insert into customers (id, tenant_id, phone, full_name)
+        `insert into customers (id, organization_id, phone, full_name)
          values ($1, $2, $3, $4)
-         on conflict (tenant_id, phone) do update
+         on conflict (organization_id, phone) do update
            set full_name = coalesce(excluded.full_name, customers.full_name),
                updated_at = now()
          returning id`,
@@ -329,7 +334,7 @@ export class PgOrderStore implements OrderStore {
 
       const addressResult = await client.query<{ id: string }>(
         `insert into addresses
-           (id, tenant_id, customer_id, line1, line2, city, governorate_code, raw_governorate)
+           (id, organization_id, customer_id, line1, line2, city, governorate_code, raw_governorate)
          values ($1, $2, $3, $4, $5, $6, $7, $8)
          returning id`,
         [
@@ -354,7 +359,7 @@ export class PgOrderStore implements OrderStore {
 
       await client.query(
         `insert into orders
-           (id, tenant_id, order_number, customer_id, address_id, status, currency,
+           (id, organization_id, order_number, customer_id, address_id, status, currency,
             channel, external_order_id, idempotency_key, idempotency_body_hash,
             subtotal_minor, total_minor)
          values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $11)`,
@@ -379,9 +384,12 @@ export class PgOrderStore implements OrderStore {
           throw new Error(`no resolved variant for sku ${line.sku}`);
         }
         await client.query(
+          // unit_cost_minor: the product's cost right now, kept with the line
+          // so later cost changes don't rewrite this order's profit.
           `insert into order_lines
-             (id, tenant_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)
-           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+             (id, organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency,
+              unit_cost_minor)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, current_unit_cost($2, $4))`,
           [
             randomUUID(),
             tenantId,
@@ -396,7 +404,7 @@ export class PgOrderStore implements OrderStore {
       }
 
       await client.query(
-        `insert into payments (id, tenant_id, order_id, method, amount_minor, currency, status)
+        `insert into payments (id, organization_id, order_id, method, amount_minor, currency, status)
          values ($1, $2, $3, $4, $5, $6, 'pending')`,
         [
           randomUUID(),
@@ -409,7 +417,7 @@ export class PgOrderStore implements OrderStore {
       );
 
       await client.query(
-        `insert into order_events (tenant_id, order_id, event_type, from_status, to_status)
+        `insert into order_events (organization_id, order_id, event_type, from_status, to_status)
          values ($1, $2, 'status_changed', null, 'pending')`,
         [tenantId, orderId],
       );
@@ -429,20 +437,20 @@ export class PgOrderStore implements OrderStore {
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
   ): Promise<void> {
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       const current = await client.query<{ status: string }>(
-        `select status from orders where tenant_id = $1 and id = $2`,
+        `select status from orders where organization_id = $1 and id = $2`,
         [tenantId, orderId],
       );
       const fromStatus = current.rows[0]?.status ?? null;
 
       await client.query(
-        `update orders set status = $3, updated_at = now() where tenant_id = $1 and id = $2`,
+        `update orders set status = $3, updated_at = now() where organization_id = $1 and id = $2`,
         [tenantId, orderId, status],
       );
       await client.query(
         `insert into order_events
-           (tenant_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id)
+           (organization_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id)
          values ($1, $2, 'status_changed', $3, $4, $5, $6, $7)`,
         [
           tenantId,
@@ -463,7 +471,7 @@ export class PgOrderStore implements OrderStore {
     excludeOrderId: string,
     createdAfter: Date,
   ): Promise<{ id: string; orderNumber: string; skus: string[] }[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{
         id: string;
         order_number: string;
@@ -472,8 +480,8 @@ export class PgOrderStore implements OrderStore {
         `select o.id, o.order_number,
                 array_agg(ol.sku order by ol.sku) as skus
            from orders o
-           join order_lines ol on ol.order_id = o.id and ol.tenant_id = o.tenant_id
-          where o.tenant_id = $1
+           join order_lines ol on ol.order_id = o.id and ol.organization_id = o.organization_id
+          where o.organization_id = $1
             and o.customer_id = $2
             and o.id != $3
             and o.status != 'cancelled'
@@ -495,10 +503,10 @@ export class PgOrderStore implements OrderStore {
     externalOrderId: string,
     excludeOrderId: string,
   ): Promise<{ id: string; orderNumber: string } | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{ id: string; order_number: string }>(
         `select id, order_number from orders
-          where tenant_id = $1 and channel = $2 and external_order_id = $3 and id != $4
+          where organization_id = $1 and channel = $2 and external_order_id = $3 and id != $4
           limit 1`,
         [tenantId, channel, externalOrderId, excludeOrderId],
       );

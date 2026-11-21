@@ -8,8 +8,9 @@ interface UserRow {
   email: string;
   full_name: string | null;
   password_hash: string | null;
-  tenant_id: string | null;
+  organization_id: string | null;
   role: string | null;
+  permissions: string[];
 }
 
 export class PgUserDirectory implements UserDirectory {
@@ -28,10 +29,14 @@ export class PgUserDirectory implements UserDirectory {
     value: string,
   ): Promise<UserRecord | null> {
     const result = await this.pool.query<UserRow>(
-      `select u.id, u.email, u.full_name, u.password_hash, m.tenant_id, m.role
+      `select u.id, u.email, u.full_name, u.password_hash, m.organization_id, m.role,
+              coalesce((select array_agg(rp.permission_key order by rp.permission_key)
+                          from roles r join role_permissions rp on rp.role_id = r.id
+                         where r.organization_id = m.organization_id and r.name = m.role),
+                       '{}') as permissions
          from users u
          left join lateral (
-           select tenant_id, role
+           select organization_id, role
              from memberships
             where user_id = u.id
               and active
@@ -52,8 +57,10 @@ export class PgUserDirectory implements UserDirectory {
       id: row.id,
       email: row.email,
       fullName: row.full_name,
-      tenantId: row.tenant_id,
+      tenantId: row.organization_id,
       role: isRole(row.role) ? row.role : null,
+      // The role's permissions from the database: route guards use these.
+      ...(row.organization_id !== null ? { permissions: row.permissions } : {}),
       passwordHash: row.password_hash,
     };
   }

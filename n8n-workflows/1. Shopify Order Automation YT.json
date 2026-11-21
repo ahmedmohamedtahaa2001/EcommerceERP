@@ -1,0 +1,883 @@
+{
+  "name": "Operix – Shopify Order Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "topic": "orders/create"
+      },
+      "id": "99f0f5b8-264c-4b9d-907d-2fd6c00c45fd",
+      "name": "New Shopify Order",
+      "type": "n8n-nodes-base.shopifyTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1100,
+        300
+      ],
+      "credentials": {
+        "shopifyOAuth2Api": {
+          "id": "Z3sgJP6VXgfccNgY",
+          "name": "Shopify account"
+        }
+      },
+      "webhookId": "95a25b06-52c0-4c47-8e10-87a060343c57"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7d0a947b-625a-4010-a4da-7a4246cc8b99",
+              "name": "shopify_order_id",
+              "value": "={{ String($json.id) }}",
+              "type": "string"
+            },
+            {
+              "id": "580dc133-3d94-4a7b-8fa4-d9e1769ae32c",
+              "name": "order_name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "7dceb21f-634e-4e30-ae85-eeb318b7eb96",
+              "name": "customer_name",
+              "value": "={{ $json.customer?.first_name || $json.shipping_address?.first_name || $json.billing_address?.first_name || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "df92fb14-ddfe-4cb5-a57f-6bef373d4da8",
+              "name": "customer_phone",
+              "value": "={{ $json.shipping_address?.phone || $json.phone || $json.customer?.phone || $json.billing_address?.phone || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "e35d29d2-273e-4de6-991d-8bd011c8fd75",
+              "name": "total_text",
+              "value": "={{ $json.currency }} {{ $json.total_price }}",
+              "type": "string"
+            },
+            {
+              "id": "80971868-6302-44a0-89bd-3c0aafb241ca",
+              "name": "financial_status",
+              "value": "={{ $json.financial_status }}",
+              "type": "string"
+            },
+            {
+              "id": "c5d77a4c-fe95-496d-b302-ae16e5dbae96",
+              "name": "payment_gateway",
+              "value": "={{ ($json.payment_gateway_names || []).join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "8d4f3fb7-744e-4026-bff3-31cfcbcd14c4",
+              "name": "is_cod",
+              "value": "={{ ($json.payment_gateway_names || []).some(g => /cash on delivery|\\bcod\\b/i.test(g)) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "394d6f1b-ee6b-4716-9818-bd751fefa0f4",
+              "name": "line_items",
+              "value": "={{ ($json.line_items || []).map(li => ({ sku: li.sku, name: li.name, quantity: li.quantity })) }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "98b8df91-73c0-4851-84e3-2964efef95b4",
+      "name": "Normalize Order",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -880,
+        300
+      ],
+      "notes": "Named step: the one shape every later node reads via $('Normalize Order')."
+    },
+    {
+      "parameters": {
+        "amount": 45
+      },
+      "id": "9a26fd96-113e-453e-b808-6e10a608551f",
+      "name": "Wait for Ops Hub Import",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -660,
+        300
+      ],
+      "webhookId": "c02ed61d-565c-4585-a1b1-fc4e540b0132",
+      "notes": "Shopify sends the same order to Ops Hub's own webhook at the same moment; give the import time to finish."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/orders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "externalOrderId",
+              "value": "={{ $('Normalize Order').item.json.shopify_order_id }}"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        }
+      },
+      "id": "2efd1509-fc6d-46f0-9043-ecaea60b9ab1",
+      "name": "Find Ops Hub Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -440,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a6e4986a-4fb8-4ce0-9320-4e87aa945ed2",
+              "leftValue": "={{ ($json.orders || []).length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3eda9694-9f5f-492d-b3f8-03e833108aaa",
+      "name": "Order in Ops Hub?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'SHOPIFY_IMPORT_MISSING', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Shopify order ${$('Normalize Order').item.json.order_name} is not in Ops Hub 45s after it was placed. Check Settings → Shopify → Imports (missing SKU or connection problem).` }) }}"
+      },
+      "id": "9424ce57-4526-4c3b-b1d1-c94c99fb5bc6",
+      "name": "Alert: Order Not Imported",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        620
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "a0a73631-c7a3-4d66-86e4-a7115da84008",
+                    "leftValue": "={{ $('Normalize Order').item.json.financial_status }}",
+                    "rightValue": "paid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Paid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "feabadee-b1ef-4e6a-bcf4-2ce664798111",
+                    "leftValue": "={{ $('Normalize Order').item.json.is_cod }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "8b14dcd4-ac73-498c-b47a-1bf812b26c58",
+                    "leftValue": "={{ $('Normalize Order').item.json.financial_status }}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cash on delivery"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Payment needs attention"
+        }
+      },
+      "id": "ac91d85c-6499-446f-9dbb-6123103024f5",
+      "name": "Route by Payment",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        0,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f27d5541-06e8-4ac8-ac15-e01ac717121b",
+              "leftValue": "={{ $('Normalize Order').item.json.customer_phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "21efcb51-bbac-4a3b-adcd-9e798aa1146e",
+      "name": "Has Phone (Paid)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        240,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2d74f530-e71c-4709-9fae-a9ab30e1f839",
+              "leftValue": "={{ $('Normalize Order').item.json.customer_phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2e561229-685a-49ca-ae85-96359e7c57f1",
+      "name": "Has Phone (COD)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        240,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'confirmed', channel: 'whatsapp', to: $('Normalize Order').item.json.customer_phone, vars: { orderNumber: $('Normalize Order').item.json.order_name } }) }}"
+      },
+      "id": "014d190a-0a41-4f8a-87c2-7731437ddec1",
+      "name": "WhatsApp: Order Confirmed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Ops Hub sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'received', channel: 'whatsapp', to: $('Normalize Order').item.json.customer_phone, vars: { name: $('Normalize Order').item.json.customer_name, orderNumber: $('Normalize Order').item.json.order_name, total: $('Normalize Order').item.json.total_text } }) }}"
+      },
+      "id": "121fa3fa-6039-42a5-8409-401eb0b041dc",
+      "name": "WhatsApp: Order Received",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Ops Hub sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'CUSTOMER_PHONE_MISSING', severity: 'warning', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Order ${$('Normalize Order').item.json.order_name} has no phone number, so no WhatsApp was sent. Contact the customer another way.` }) }}"
+      },
+      "id": "73e2f2ee-b7f2-4f64-9ef6-d697fb18115d",
+      "name": "Alert: No Customer Phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'NEW_ORDER', severity: 'info', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `New order ${$('Normalize Order').item.json.order_name} (${$('Normalize Order').item.json.is_cod ? 'COD' : 'paid'}) – ${$('Normalize Order').item.json.total_text} – ${$('Normalize Order').item.json.line_items.length} item(s).` }) }}"
+      },
+      "id": "d8941cf6-0995-4b8e-9554-550d9cccfc99",
+      "name": "Alert: New Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'PAYMENT_ISSUE', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Order ${$('Normalize Order').item.json.order_name}: payment status \"${$('Normalize Order').item.json.financial_status}\" (${$('Normalize Order').item.json.payment_gateway || 'no gateway'}), ${$('Normalize Order').item.json.total_text}. Do not ship until payment is confirmed.` }) }}"
+      },
+      "id": "7b70b3b5-6be3-4de2-9b1e-8674cb5a91f9",
+      "name": "Alert: Payment Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        520
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "line_items",
+        "options": {}
+      },
+      "id": "5fcad497-2ec6-43a5-a6fb-27d6547b052c",
+      "name": "Split Line Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        240,
+        780
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0817f9a1-398e-472d-bd1b-5fbfef52def4",
+              "leftValue": "={{ $json.sku }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d4dada57-1e2d-447e-b0e9-4edf6105be3e",
+      "name": "Has SKU?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        780
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/inventory/availability",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "sku",
+              "value": "={{ $json.sku }}"
+            }
+          ]
+        }
+      },
+      "id": "775cbea0-7f74-465f-9ecf-a18af1cac147",
+      "name": "Check Ops Hub Stock",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        780
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Uses available-to-promise (on hand − reserved − quarantined − damaged). Needs inventory:read."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0f2a390a-6916-4816-88da-57fb0ee34d69",
+              "leftValue": "={{ $json.total?.availableToPromise }}",
+              "rightValue": "={{ Number($env.LOW_STOCK_THRESHOLD || 5) }}",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "298fedc5-c81a-40d6-9df5-eb0689a42aae",
+      "name": "Is Stock Low?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        900,
+        780
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'LOW_STOCK', severity: 'warning', source: 'n8n', dedupeKey: $json.sku, message: `Low stock: ${$json.sku} (${$('Has SKU?').item.json.name}) – ${$json.total.availableToPromise} available to promise (on hand ${$json.total.onHand}, reserved ${$json.total.reserved}). Check Reorder suggestions.` }) }}"
+      },
+      "id": "c12c0467-c446-4f13-a6b8-bd63721b1932",
+      "name": "Alert: Low Stock",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        760
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Ops Hub API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+    },
+    {
+      "parameters": {
+        "width": 700,
+        "height": 420,
+        "content": "## Operix – Shopify order notifications\nOps Hub imports the order itself (signed Shopify webhook). This workflow **never creates orders**. It messages the customer on **WhatsApp** and the team through **Ops Hub alerts**.\n\n1. Wait 45s → find the order in Ops Hub (`externalOrderId`). Not there → critical alert.\n2. Paid → WhatsApp `confirmed`. COD → WhatsApp `received` (the 1/2 confirmation request is sent from Ops Hub's Confirmations queue after validation).\n3. Paid/COD → `NEW_ORDER` alert, plus a per-SKU stock check → `LOW_STOCK` alert.\n4. Any other payment state → `PAYMENT_ISSUE` alert.\n\nEnv: `OPS_HUB_URL`, `LOW_STOCK_THRESHOLD` (default 5).\nCredential: Header Auth `x-api-key` = Ops Hub API key with orders:read, orders:write, inventory:read.\nDocs: `ops-hub/docs/automation/shopify-order-notifications.md`"
+      },
+      "id": "eba51237-8a3b-4a0b-9228-12a59f12f8af",
+      "name": "Workflow notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -200
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "New Shopify Order": {
+      "main": [
+        [
+          {
+            "node": "Normalize Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Order": {
+      "main": [
+        [
+          {
+            "node": "Wait for Ops Hub Import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Ops Hub Import": {
+      "main": [
+        [
+          {
+            "node": "Find Ops Hub Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Ops Hub Order": {
+      "main": [
+        [
+          {
+            "node": "Order in Ops Hub?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Order in Ops Hub?": {
+      "main": [
+        [
+          {
+            "node": "Route by Payment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: Order Not Imported",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Payment": {
+      "main": [
+        [
+          {
+            "node": "Has Phone (Paid)?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alert: New Order",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Line Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Phone (COD)?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alert: New Order",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Line Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: Payment Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone (Paid)?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: Order Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: No Customer Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone (COD)?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: Order Received",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: No Customer Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Line Items": {
+      "main": [
+        [
+          {
+            "node": "Has SKU?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has SKU?": {
+      "main": [
+        [
+          {
+            "node": "Check Ops Hub Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Ops Hub Stock": {
+      "main": [
+        [
+          {
+            "node": "Is Stock Low?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Stock Low?": {
+      "main": [
+        [
+          {
+            "node": "Alert: Low Stock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "instanceId": "6b8c7b8386dfee61dede8d54e4452887394553b8c476b25642dfc3316cf816f6"
+  },
+  "tags": []
+}

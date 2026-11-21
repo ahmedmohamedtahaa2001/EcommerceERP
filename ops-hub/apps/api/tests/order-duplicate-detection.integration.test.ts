@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgVariantStore } from "../src/catalog/pg-store";
@@ -23,7 +24,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000001301";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 let orderStore: PgOrderStore;
 let exceptionStore: PgExceptionStore;
@@ -33,17 +34,17 @@ let sku: string;
 let sku2: string;
 
 async function cleanup() {
-  await client.query("delete from exceptions where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_lines where tenant_id = $1", [tenantA]);
-  await client.query("delete from payments where tenant_id = $1", [tenantA]);
-  await client.query("delete from orders where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_number_counters where tenant_id = $1", [
+  await client.query("delete from exceptions where organization_id = $1", [tenantA]);
+  await client.query("delete from order_lines where organization_id = $1", [tenantA]);
+  await client.query("delete from payments where organization_id = $1", [tenantA]);
+  await client.query("delete from orders where organization_id = $1", [tenantA]);
+  await client.query("delete from order_number_counters where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from addresses where tenant_id = $1", [tenantA]);
-  await client.query("delete from customers where tenant_id = $1", [tenantA]);
-  await client.query("delete from variants where tenant_id = $1", [tenantA]);
-  await client.query("delete from products where tenant_id = $1", [tenantA]);
+  await client.query("delete from addresses where organization_id = $1", [tenantA]);
+  await client.query("delete from customers where organization_id = $1", [tenantA]);
+  await client.query("delete from variants where organization_id = $1", [tenantA]);
+  await client.query("delete from products where organization_id = $1", [tenantA]);
 }
 
 describe.skipIf(!runDbTests)(
@@ -52,22 +53,22 @@ describe.skipIf(!runDbTests)(
     beforeAll(async () => {
       await client.connect();
       await cleanup();
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1, 'dup-detect-a', 'Dup Detect A')",
+        "insert into organizations (id, slug, name) values ($1, 'dup-detect-a', 'Dup Detect A')",
         [tenantA],
       );
 
       const productId = randomUUID();
       await client.query(
-        `insert into products (id, tenant_id, kind, name_ar, name_en)
+        `insert into products (id, organization_id, kind, name_ar, name_en)
        values ($1, $2, 'simple', 'منتج', 'Product')`,
         [productId, tenantA],
       );
       sku = "DUP-A-" + Date.now();
       sku2 = "DUP-B-" + Date.now();
       await client.query(
-        `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4), ($5, $2, $3, $6)`,
+        `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4), ($5, $2, $3, $6)`,
         [randomUUID(), tenantA, productId, sku, randomUUID(), sku2],
       );
 
@@ -87,7 +88,7 @@ describe.skipIf(!runDbTests)(
 
     afterAll(async () => {
       await cleanup();
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.end();
       await pool.end();
     });
@@ -118,7 +119,7 @@ describe.skipIf(!runDbTests)(
 
       // Both orders exist — never auto-merged.
       const countResult = await client.query<{ count: string }>(
-        "select count(*) from orders where tenant_id = $1 and customer_id = $2",
+        "select count(*) from orders where organization_id = $1 and customer_id = $2",
         [tenantA, first.result.order.customerId],
       );
       expect(Number(countResult.rows[0]?.count)).toBe(2);

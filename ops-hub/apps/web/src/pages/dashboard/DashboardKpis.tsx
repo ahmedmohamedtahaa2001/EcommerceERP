@@ -6,7 +6,7 @@ import { formatNumber } from "../../lib/format";
 import { useQuery } from "@tanstack/react-query";
 
 import { StatCard } from "../../components/ui";
-import { useSession } from "../../lib/auth/store";
+import { useSession } from "../..//lib/auth/store";
 import { listOrders } from "../../lib/api/orders";
 import { listReorderSuggestions } from "../../lib/api/inventory";
 import { getDailyReport } from "../../lib/api/reports";
@@ -80,6 +80,7 @@ function LinkedStat({
   icon,
   value,
   loading,
+  accessibilityLabel,
 }: {
   to: string;
   label: string;
@@ -87,11 +88,13 @@ function LinkedStat({
   icon: ReactNode;
   value: number | undefined;
   loading: boolean;
+  accessibilityLabel: string;
 }) {
   return (
     <Link
       to={to}
-      className="group rounded-lg transition-shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary hover:shadow-md"
+      aria-label={value === undefined ? accessibilityLabel : `${accessibilityLabel}: ${value}`}
+      className="group rounded-lg border border-ink-200 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary hover:shadow-md"
     >
       <StatCard
         label={label}
@@ -108,7 +111,11 @@ function LinkedStat({
 export function DashboardKpis({
   openExceptions,
   isLoading,
-}: DashboardKpisProps) {
+  withoutQueues = false,
+}: DashboardKpisProps & {
+  /** The "needs you now" panel already shows problems and held orders. */
+  withoutQueues?: boolean;
+}) {
   const t = useT();
   const canOrders = useCan("orders:read");
   const canInventory = useCan("inventory:read");
@@ -118,7 +125,7 @@ export function DashboardKpis({
   const onHold = useQuery({
     queryKey: ["orders", "list", "on_hold"],
     queryFn: () => listOrders({ status: "on_hold" }),
-    enabled: canOrders,
+    enabled: canOrders && !withoutQueues,
   });
   const lowStock = useQuery({
     queryKey: ["reorder-suggestions"],
@@ -134,8 +141,10 @@ export function DashboardKpis({
   return (
     <section
       aria-label={t("dashboard.title")}
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${withoutQueues ? "" : "lg:grid-cols-4"}`}
     >
+      {withoutQueues ? null : (
+        <>
       <LinkedStat
         to="/exceptions"
         label={t("dashboard.kpi.openExceptions")}
@@ -143,6 +152,7 @@ export function DashboardKpis({
         icon={<AlertIcon />}
         value={openExceptions}
         loading={isLoading && openExceptions === undefined}
+        accessibilityLabel={t("dashboard.kpi.openExceptionsAlt")}
       />
       <LinkedStat
         to="/orders?status=on_hold"
@@ -151,7 +161,10 @@ export function DashboardKpis({
         icon={<PauseIcon />}
         value={onHold.data?.orders.length}
         loading={onHold.isLoading && canOrders}
+        accessibilityLabel={t("dashboard.kpi.onHoldOrdersAlt")}
       />
+        </>
+      )}
       <LinkedStat
         to="/inventory/availability"
         label={t("dashboard.kpi.lowStock")}
@@ -159,6 +172,7 @@ export function DashboardKpis({
         icon={<BoxIcon />}
         value={lowStock.data?.suggestions.length}
         loading={lowStock.isLoading && canInventory}
+        accessibilityLabel={t("dashboard.kpi.lowStockAlt")}
       />
       <LinkedStat
         to="/reports"
@@ -167,6 +181,7 @@ export function DashboardKpis({
         icon={<PlusIcon />}
         value={daily.data?.ordersCreated}
         loading={daily.isLoading && canReports}
+        accessibilityLabel={t("dashboard.kpi.ordersTodayAlt")}
       />
     </section>
   );

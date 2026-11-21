@@ -1,5 +1,5 @@
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export interface RoutingCandidate {
   locationId: string;
@@ -104,7 +104,7 @@ export class RoutingService {
     decision: RoutingDecision | null;
     candidates: RoutingCandidate[];
   }> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const order = await client.query<{
         quantity: number;
         governorate_code: string | null;
@@ -113,11 +113,11 @@ export class RoutingService {
         `select coalesce(sum(ol.quantity),0)::int as quantity,
                 a.governorate_code,
                 (select count(*) from payments p
-                  where p.tenant_id=o.tenant_id and p.order_id=o.id and p.method='cod') > 0 as cod
+                  where p.organization_id=o.organization_id and p.order_id=o.id and p.method='cod') > 0 as cod
            from orders o
-           join order_lines ol on ol.order_id = o.id and ol.tenant_id = o.tenant_id
+           join order_lines ol on ol.order_id = o.id and ol.organization_id = o.organization_id
            left join addresses a on a.id = o.address_id
-          where o.tenant_id=$1 and o.id=$2
+          where o.organization_id=$1 and o.id=$2
           group by a.governorate_code, o.id`,
         [tenantId, orderId],
       );
@@ -133,7 +133,7 @@ export class RoutingService {
                                  when bucket in ('reserved','quarantined','damaged') then -quantity
                                  else 0 end),0)::text as available
            from stock_balances
-          where tenant_id=$1
+          where organization_id=$1
           group by location_id`,
         [tenantId],
       );
@@ -146,7 +146,7 @@ export class RoutingService {
       }));
 
       const carriers = await client.query<{ carrier: string }>(
-        `select distinct carrier from shipments where tenant_id=$1 order by carrier asc`,
+        `select distinct carrier from shipments where organization_id=$1 order by carrier asc`,
         [tenantId],
       );
 

@@ -1,9 +1,10 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { OutboxDispatcher } from "@ops-hub/events/dispatcher";
 import { withIdempotency } from "@ops-hub/events/idempotent-consumer";
 import PgBoss from "pg-boss";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CatalogService } from "../src/catalog/service";
@@ -25,7 +26,7 @@ const tenantA = "00000000-0000-4000-8000-000000000901";
 // be mistaken for (or interfere with) this run's delivery.
 const queueName = `test-${DOMAIN_EVENTS_QUEUE}-${randomUUID()}`;
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 describe.skipIf(!runDbTests)(
@@ -33,39 +34,39 @@ describe.skipIf(!runDbTests)(
   () => {
     beforeAll(async () => {
       await client.connect();
-      await client.query("delete from outbox_events where tenant_id = $1", [
+      await client.query("delete from outbox_events where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from processed_events where tenant_id = $1", [
+      await client.query("delete from processed_events where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from variants where tenant_id = $1", [
+      await client.query("delete from variants where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from products where tenant_id = $1", [
+      await client.query("delete from products where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1, 'events-a', 'Events Tenant A')",
+        "insert into organizations (id, slug, name) values ($1, 'events-a', 'Events Tenant A')",
         [tenantA],
       );
     });
 
     afterAll(async () => {
-      await client.query("delete from outbox_events where tenant_id = $1", [
+      await client.query("delete from outbox_events where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from processed_events where tenant_id = $1", [
+      await client.query("delete from processed_events where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from variants where tenant_id = $1", [
+      await client.query("delete from variants where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from products where tenant_id = $1", [
+      await client.query("delete from products where organization_id = $1", [
         tenantA,
       ]);
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.end();
       await pool.end();
     });
@@ -86,7 +87,7 @@ describe.skipIf(!runDbTests)(
         event_type: string;
         payload: { id: string };
       }>(
-        `select event_type, payload from outbox_events where tenant_id = $1 and payload->>'id' = $2`,
+        `select event_type, payload from outbox_events where organization_id = $1 and payload->>'id' = $2`,
         [tenantA, product.id],
       );
       expect(rows.rows).toHaveLength(1);

@@ -168,8 +168,8 @@ git push origin main
 3. Select: Your GitHub repo
 4. Add Environment Variables:
    - `NEXT_PUBLIC_SUPABASE_URL` = https://nhalhrwoiyqurndsbujz.supabase.co
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = sb_publishable_FY8bTYe3-RCMgDpxTMbYWg_Mpsf4aRK
-   - `SUPABASE_SERVICE_ROLE_KEY` = sb_secret_cnBTJ8uisPTx5qnCd32UOg_3IOuKtMd
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = <SUPABASE_PUBLISHABLE_KEY>
+   - `SUPABASE_SERVICE_ROLE_KEY` = <SUPABASE_SECRET_KEY>
 5. Click: Deploy
 
 ---
@@ -181,10 +181,10 @@ Supabase URL:
 https://nhalhrwoiyqurndsbujz.supabase.co
 
 Supabase Anon Key:
-sb_publishable_FY8bTYe3-RCMgDpxTMbYWg_Mpsf4aRK
+<SUPABASE_PUBLISHABLE_KEY>
 
 Supabase Service Key:
-sb_secret_cnBTJ8uisPTx5qnCd32UOg_3IOuKtMd
+<SUPABASE_SECRET_KEY>
 
 Test User Email:
 testuser@demo.com

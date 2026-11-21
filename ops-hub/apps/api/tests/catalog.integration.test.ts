@@ -1,5 +1,6 @@
+import { OperixPool } from "../src/supabase/pool";
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -21,7 +22,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantA = "00000000-0000-4000-8000-000000000301";
 const tenantB = "00000000-0000-4000-8000-000000000302";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CatalogService({
   products: new PgProductStore(pool),
@@ -32,34 +33,34 @@ const service = new CatalogService({
 describe.skipIf(!runDbTests)("Catalog service against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from variants where tenant_id in ($1, $2)", [
+    await client.query("delete from variants where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from products where tenant_id in ($1, $2)", [
+    await client.query("delete from products where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'cat-a', 'Tenant A'), ($2, 'cat-b', 'Tenant B')",
+      "insert into organizations (id, slug, name) values ($1, 'cat-a', 'Tenant A'), ($2, 'cat-b', 'Tenant B')",
       [tenantA, tenantB],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from variants where tenant_id in ($1, $2)", [
+    await client.query("delete from variants where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from products where tenant_id in ($1, $2)", [
+    await client.query("delete from products where organization_id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);

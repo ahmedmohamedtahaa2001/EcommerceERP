@@ -1,11 +1,12 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
 import Redis from "ioredis";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgVariantStore } from "../src/catalog/pg-store";
+import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
 import { PgExceptionStore } from "../src/orders/pg-exception-store";
 import { PgOrderStore } from "../src/orders/pg-store";
 import { OrderService } from "../src/orders/service";
@@ -29,7 +30,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000001201";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 let redis: Redis;
 let orderService: OrderService;
@@ -38,27 +39,27 @@ let locationId: string;
 let sku: string;
 
 async function cleanup() {
-  await client.query("delete from exceptions where tenant_id = $1", [tenantA]);
-  await client.query("delete from stock_reservations where tenant_id = $1", [
+  await client.query("delete from exceptions where organization_id = $1", [tenantA]);
+  await client.query("delete from stock_reservations where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from stock_movements where tenant_id = $1", [
+  await client.query("delete from stock_movements where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from stock_balances where tenant_id = $1", [
+  await client.query("delete from stock_balances where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from order_lines where tenant_id = $1", [tenantA]);
-  await client.query("delete from payments where tenant_id = $1", [tenantA]);
-  await client.query("delete from orders where tenant_id = $1", [tenantA]);
-  await client.query("delete from order_number_counters where tenant_id = $1", [
+  await client.query("delete from order_lines where organization_id = $1", [tenantA]);
+  await client.query("delete from payments where organization_id = $1", [tenantA]);
+  await client.query("delete from orders where organization_id = $1", [tenantA]);
+  await client.query("delete from order_number_counters where organization_id = $1", [
     tenantA,
   ]);
-  await client.query("delete from addresses where tenant_id = $1", [tenantA]);
-  await client.query("delete from customers where tenant_id = $1", [tenantA]);
-  await client.query("delete from locations where tenant_id = $1", [tenantA]);
-  await client.query("delete from variants where tenant_id = $1", [tenantA]);
-  await client.query("delete from products where tenant_id = $1", [tenantA]);
+  await client.query("delete from addresses where organization_id = $1", [tenantA]);
+  await client.query("delete from customers where organization_id = $1", [tenantA]);
+  await client.query("delete from locations where organization_id = $1", [tenantA]);
+  await client.query("delete from variants where organization_id = $1", [tenantA]);
+  await client.query("delete from products where organization_id = $1", [tenantA]);
 }
 
 describe.skipIf(!runDbTests)(
@@ -68,31 +69,31 @@ describe.skipIf(!runDbTests)(
       await client.connect();
       redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
       await cleanup();
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1, 'order-validation-a', 'Order Validation A')",
+        "insert into organizations (id, slug, name) values ($1, 'order-validation-a', 'Order Validation A')",
         [tenantA],
       );
 
       const productId = randomUUID();
       await client.query(
-        `insert into products (id, tenant_id, kind, name_ar, name_en)
-       values ($1, $2, 'simple', 'منتج', 'Product')`,
+        `insert into products (id, organization_id, kind, name_ar, name_en, status)
+       values ($1, $2, 'simple', 'منتج', 'Product', 'active')`,
         [productId, tenantA],
       );
       sku = "VALIDATE-" + Date.now();
       await client.query(
-        `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+        `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
         [randomUUID(), tenantA, productId, sku],
       );
       locationId = randomUUID();
       await client.query(
-        `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', 'Validation WH')`,
+        `insert into locations (id, organization_id, type, name) values ($1, $2, 'warehouse', 'Validation WH')`,
         [locationId, tenantA],
       );
       await client.query(
-        `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity)
-       values ($1, (select id from variants where tenant_id = $1 and sku = $2), $3, 'on_hand', 5)`,
+        `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity)
+       values ($1, (select id from variants where organization_id = $1 and sku = $2), $3, 'on_hand', 5)`,
         [tenantA, sku, locationId],
       );
 
@@ -114,6 +115,7 @@ describe.skipIf(!runDbTests)(
         store: orderStore,
         exceptions: new PgExceptionStore(pool),
         variants: new PgVariantStore(pool),
+      products: new PgProductStore(pool),
         reservations,
         clock: systemClock,
       });
@@ -121,7 +123,7 @@ describe.skipIf(!runDbTests)(
 
     afterAll(async () => {
       await cleanup();
-      await client.query("delete from tenants where id = $1", [tenantA]);
+      await client.query("delete from organizations where id = $1", [tenantA]);
       await client.end();
       await pool.end();
       redis.disconnect();
@@ -161,7 +163,7 @@ describe.skipIf(!runDbTests)(
 
       // Stock was actually reserved, not just checked.
       const reservationCount = await client.query<{ count: string }>(
-        "select count(*) from stock_reservations where tenant_id = $1 and status = 'active'",
+        "select count(*) from stock_reservations where organization_id = $1 and status = 'active'",
         [tenantA],
       );
       expect(Number(reservationCount.rows[0]?.count)).toBeGreaterThanOrEqual(1);
@@ -205,7 +207,7 @@ describe.skipIf(!runDbTests)(
 
       const activeReservations = await client.query<{ count: string }>(
         `select count(*) from stock_reservations
-        where tenant_id = $1 and status = 'active'
+        where organization_id = $1 and status = 'active'
           and quantity = 999`,
         [tenantA],
       );
@@ -235,6 +237,32 @@ describe.skipIf(!runDbTests)(
         null,
       );
       expect(second.status).toBe("validated");
+
+      // The hold's problem is closed by the successful validation, not left open.
+      const { rows } = await client.query<{ status: string; resolution: string | null }>(
+        "select status, resolution from exceptions where id = $1",
+        [first.exceptionId],
+      );
+      expect(rows[0]).toEqual({ status: "resolved", resolution: "auto: order validated" });
+    });
+
+    it("PRODUCT_NOT_ACTIVE: a draft or archived product can't be sold", async () => {
+      const draftSku = `DRAFT-${randomUUID().slice(0, 6)}`;
+      const { rows } = await client.query<{ id: string }>(
+        `insert into products (organization_id, name_ar, name_en, status)
+         values ($1, 'مسودة', 'Draft', 'draft') returning id`,
+        [tenantA],
+      );
+      await client.query(
+        "insert into variants (organization_id, product_id, sku) values ($1, $2, $3)",
+        [tenantA, rows[0]!.id, draftSku],
+      );
+      const order = await createOrder({
+        lines: [{ sku: draftSku, quantity: 1, unitPriceMinor: 1000, currency: "EGP" }],
+      });
+      const result = await validationService.validate(tenantA, order.order.id, locationId, null);
+      expect(result.status).toBe("on_hold");
+      expect(result.reasonCode).toBe("PRODUCT_NOT_ACTIVE");
     });
   },
 );

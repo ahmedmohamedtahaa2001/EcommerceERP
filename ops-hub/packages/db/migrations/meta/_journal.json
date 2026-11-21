@@ -197,6 +197,69 @@
       "when": 1794650414881,
       "tag": "0027_rainy_dazzler",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794653171039,
+      "tag": "0028_next_marauders",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1794823994455,
+      "tag": "0029_returns_exchange",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1794824090125,
+      "tag": "0030_leads",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1794824348916,
+      "tag": "0031_warehouse",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1794824384438,
+      "tag": "0032_pick_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1794854062734,
+      "tag": "0033_shopify_product_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1794854307410,
+      "tag": "0034_shopify_link_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1794913073002,
+      "tag": "0035_loose_sage",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1794913120543,
+      "tag": "0036_left_the_call",
+      "breakpoints": true
     }
   ]
 }

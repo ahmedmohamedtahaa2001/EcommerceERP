@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -21,7 +22,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 // clobber each other's fixture tenants.
 const tenantA = "00000000-0000-4000-8000-000000000501";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new InventoryService({
   locations: new PgLocationStore(pool),
@@ -32,13 +33,13 @@ const service = new InventoryService({
 async function createVariant(tenantId: string, sku: string): Promise<string> {
   const productId = randomUUID();
   await client.query(
-    `insert into products (id, tenant_id, kind, name_ar, name_en)
+    `insert into products (id, organization_id, kind, name_ar, name_en)
      values ($1, $2, 'simple', 'منتج', 'Product')`,
     [productId, tenantId],
   );
   const variantId = randomUUID();
   await client.query(
-    `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+    `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
     [variantId, tenantId, productId, sku],
   );
   return variantId;
@@ -47,29 +48,29 @@ async function createVariant(tenantId: string, sku: string): Promise<string> {
 describe.skipIf(!runDbTests)("Inventory service against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from stock_balances where tenant_id = $1", [
+    await client.query("delete from stock_balances where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from bins where tenant_id = $1", [tenantA]);
-    await client.query("delete from locations where tenant_id = $1", [tenantA]);
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from bins where organization_id = $1", [tenantA]);
+    await client.query("delete from locations where organization_id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'inv-a', 'Inventory Tenant A')",
+      "insert into organizations (id, slug, name) values ($1, 'inv-a', 'Inventory Tenant A')",
       [tenantA],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from stock_balances where tenant_id = $1", [
+    await client.query("delete from stock_balances where organization_id = $1", [
       tenantA,
     ]);
-    await client.query("delete from bins where tenant_id = $1", [tenantA]);
-    await client.query("delete from locations where tenant_id = $1", [tenantA]);
-    await client.query("delete from variants where tenant_id = $1", [tenantA]);
-    await client.query("delete from products where tenant_id = $1", [tenantA]);
-    await client.query("delete from tenants where id = $1", [tenantA]);
+    await client.query("delete from bins where organization_id = $1", [tenantA]);
+    await client.query("delete from locations where organization_id = $1", [tenantA]);
+    await client.query("delete from variants where organization_id = $1", [tenantA]);
+    await client.query("delete from products where organization_id = $1", [tenantA]);
+    await client.query("delete from organizations where id = $1", [tenantA]);
     await client.end();
     await pool.end();
   });
@@ -158,7 +159,7 @@ describe.skipIf(!runDbTests)("Inventory service against Postgres", () => {
     );
     const variantId = await createVariant(tenantA, "INV-STOCK-001");
     await client.query(
-      `insert into stock_balances (tenant_id, variant_id, location_id, bucket, quantity)
+      `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity)
        values ($1, $2, $3, 'on_hand', 10)`,
       [tenantA, variantId, location.id],
     );

@@ -1,5 +1,6 @@
+import { OperixPool } from "../src/supabase/pool";
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DuplicateBarcodeError } from "../src/catalog/errors";
@@ -13,7 +14,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 
 const tenantId = "00000000-0000-4000-8000-00000000a002";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CatalogService({
   products: new PgProductStore(pool),
@@ -24,11 +25,11 @@ const service = new CatalogService({
 describe.skipIf(!runDbTests)("Catalog attributes against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from variants where tenant_id = $1", [tenantId]);
-    await client.query("delete from products where tenant_id = $1", [tenantId]);
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from variants where organization_id = $1", [tenantId]);
+    await client.query("delete from products where organization_id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'catalog-attr-test', 'Catalog Attr Test')",
+      "insert into organizations (id, slug, name) values ($1, 'catalog-attr-test', 'Catalog Attr Test')",
       [tenantId],
     );
   });
@@ -119,15 +120,15 @@ describe.skipIf(!runDbTests)("Catalog attributes against Postgres", () => {
 
   it("allows the same barcode in a different tenant", async () => {
     const otherTenant = "00000000-0000-4000-8000-00000000a003";
-    await client.query("delete from variants where tenant_id = $1", [
+    await client.query("delete from variants where organization_id = $1", [
       otherTenant,
     ]);
-    await client.query("delete from products where tenant_id = $1", [
+    await client.query("delete from products where organization_id = $1", [
       otherTenant,
     ]);
-    await client.query("delete from tenants where id = $1", [otherTenant]);
+    await client.query("delete from organizations where id = $1", [otherTenant]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'catalog-attr-other', 'Other')",
+      "insert into organizations (id, slug, name) values ($1, 'catalog-attr-other', 'Other')",
       [otherTenant],
     );
     const product = await service.createProduct(
@@ -139,12 +140,12 @@ describe.skipIf(!runDbTests)("Catalog attributes against Postgres", () => {
       otherTenant,
     );
     expect(variant.barcode).toBe("BC-DUP-1");
-    await client.query("delete from variants where tenant_id = $1", [
+    await client.query("delete from variants where organization_id = $1", [
       otherTenant,
     ]);
-    await client.query("delete from products where tenant_id = $1", [
+    await client.query("delete from products where organization_id = $1", [
       otherTenant,
     ]);
-    await client.query("delete from tenants where id = $1", [otherTenant]);
+    await client.query("delete from organizations where id = $1", [otherTenant]);
   });
 });

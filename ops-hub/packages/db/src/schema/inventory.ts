@@ -134,6 +134,7 @@ export const stockMovements = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("stock_movements_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("stock_movements_tenant_variant_idx").on(
       table.tenantId,
       table.variantId,

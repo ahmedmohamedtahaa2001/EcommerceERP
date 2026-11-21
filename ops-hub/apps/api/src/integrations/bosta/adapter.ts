@@ -12,6 +12,7 @@ import type {
   ShippingCarrier,
   WebhookParseResult,
 } from "@ops-hub/integrations";
+import { fetchWithTimeout } from "../fetch-timeout";
 
 export interface BostaAdapterConfig {
   apiKey: string;
@@ -48,7 +49,7 @@ export class BostaAdapter implements ShippingCarrier {
   }
 
   async quoteRate(req: QuoteRateRequest): Promise<RateQuote[]> {
-    const res = await fetch(`${this.config.baseUrl}/v1/rates`, {
+    const res = await fetchWithTimeout(`${this.config.baseUrl}/v1/rates`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify(req),
@@ -64,7 +65,7 @@ export class BostaAdapter implements ShippingCarrier {
   async createShipment(
     req: CreateShipmentRequest,
   ): Promise<CreateShipmentResult> {
-    const res = await fetch(`${this.config.baseUrl}/v1/shipments`, {
+    const res = await fetchWithTimeout(`${this.config.baseUrl}/v1/shipments`, {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({
@@ -87,7 +88,7 @@ export class BostaAdapter implements ShippingCarrier {
   }
 
   async cancelShipment(req: { carrierShipmentId: string; reason?: string }) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${this.config.baseUrl}/v1/shipments/${encodeURIComponent(req.carrierShipmentId)}/cancel`,
       {
         method: "POST",
@@ -101,7 +102,7 @@ export class BostaAdapter implements ShippingCarrier {
   }
 
   async getLabel(req: GetLabelRequest): Promise<GetLabelResult> {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${this.config.baseUrl}/v1/shipments/${encodeURIComponent(req.carrierShipmentId)}/label`,
       { headers: this.headers() },
     );
@@ -116,7 +117,7 @@ export class BostaAdapter implements ShippingCarrier {
 
   async getStatus(req: GetStatusRequest): Promise<GetStatusResult> {
     const id = req.carrierShipmentId ?? req.trackingNumber ?? "";
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${this.config.baseUrl}/v1/shipments/${encodeURIComponent(id)}`,
       { headers: this.headers() },
     );

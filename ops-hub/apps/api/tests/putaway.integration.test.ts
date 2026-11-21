@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@ops-hub/shared";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgBinStore } from "../src/inventory/pg-store";
@@ -22,7 +23,7 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 
 const tenantId = "00000000-0000-4000-8000-00000000c001";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const putaway = new PutawayService(pool);
 const stock = new StockService({
@@ -38,7 +39,7 @@ async function createBin(
 ) {
   const id = randomUUID();
   await client.query(
-    `insert into bins (id, tenant_id, location_id, code, capacity) values ($1, $2, $3, $4, $5)`,
+    `insert into bins (id, organization_id, location_id, code, capacity) values ($1, $2, $3, $4, $5)`,
     [id, tenantId, locationId, code, capacity],
   );
   return id;
@@ -58,40 +59,40 @@ describe.skipIf(!runDbTests)("Putaway into bins against Postgres", () => {
 
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from bin_stock where tenant_id = $1", [
+    await client.query("delete from bin_stock where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from stock_movements where tenant_id = $1", [
+    await client.query("delete from stock_movements where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from stock_balances where tenant_id = $1", [
+    await client.query("delete from stock_balances where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from bins where tenant_id = $1", [tenantId]);
-    await client.query("delete from locations where tenant_id = $1", [
+    await client.query("delete from bins where organization_id = $1", [tenantId]);
+    await client.query("delete from locations where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from variants where tenant_id = $1", [tenantId]);
-    await client.query("delete from products where tenant_id = $1", [tenantId]);
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from variants where organization_id = $1", [tenantId]);
+    await client.query("delete from products where organization_id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'putaway-test', 'Putaway Test')",
+      "insert into organizations (id, slug, name) values ($1, 'putaway-test', 'Putaway Test')",
       [tenantId],
     );
 
     locationId = randomUUID();
     await client.query(
-      `insert into locations (id, tenant_id, type, name) values ($1, $2, 'warehouse', 'Putaway WH')`,
+      `insert into locations (id, organization_id, type, name) values ($1, $2, 'warehouse', 'Putaway WH')`,
       [locationId, tenantId],
     );
     const productId = randomUUID();
     await client.query(
-      `insert into products (id, tenant_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'منتج', 'Product')`,
+      `insert into products (id, organization_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'منتج', 'Product')`,
       [productId, tenantId],
     );
     variantId = randomUUID();
     await client.query(
-      `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, 'PUT-1')`,
+      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, 'PUT-1')`,
       [variantId, tenantId, productId],
     );
     await stock.recordMovement(

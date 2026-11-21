@@ -1,3 +1,5 @@
+"use client";
+
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -9,9 +11,9 @@ import {
   Skeleton,
   useToast,
 } from "../../components/ui";
-import { problemMessage } from "../../lib/api/problem-message";
+import { problemMessage } from "../..//lib/api/problem-message";
 import { getCompany, updateCompany } from "../../lib/api/company";
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import {
   changedFields,
   COUNTRIES,
@@ -22,6 +24,8 @@ import {
 
 export function SettingsPage() {
   const t = useT();
+  const { locale } = useLocale();
+  const regionNames = new Intl.DisplayNames([locale], { type: "region" });
   const toast = useToast();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["company"], queryFn: getCompany });
@@ -48,7 +52,11 @@ export function SettingsPage() {
   });
 
   if (query.isLoading || draft === null || query.data === undefined) {
-    return <Skeleton className="h-64" />;
+    return (
+      <Card className="p-6">
+        <Skeleton className="h-64" />
+      </Card>
+    );
   }
   const saved = query.data;
   const savedProfile: CompanyProfile = {
@@ -62,37 +70,44 @@ export function SettingsPage() {
   const dirty = Object.keys(patch).length > 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-content flex-col gap-4">
-      <PageHeader
-        title={t("company.title")}
-        description={t("company.description")}
-      />
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-6">
       <Card>
         <form
-          className="flex flex-col gap-4"
+          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (dirty) mutation.mutate(patch);
           }}
         >
-          <Input
-            label={t("company.name")}
-            value={draft.name}
-            onChange={(event) =>
-              setDraft({ ...draft, name: event.target.value })
-            }
-            required
+          <PageHeader
+            title={t("company.title")}
+            description={t("company.description")}
           />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <label className="flex flex-col gap-1 text-body2 text-ink-800">
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label={t("company.name")}
+              value={draft.name}
+              onChange={(event) =>
+                setDraft({ ...draft, name: event.target.value })
+              }
+              required
+              placeholder={t("company.namePlaceholder")}
+            />
+
+            <label className="flex flex-col gap-2 text-body2 text-ink-800">
               {t("company.timezone")}
               <select
                 value={draft.timezone}
                 onChange={(event) =>
                   setDraft({ ...draft, timezone: event.target.value })
                 }
-                className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                aria-label={t("company.timezoneAria")}
               >
+                <option value="" disabled>
+                  {t("company.selectTimezone")}
+                </option>
                 {TIMEZONES.map((zone) => (
                   <option key={zone} value={zone}>
                     {zone}
@@ -100,67 +115,95 @@ export function SettingsPage() {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-body2 text-ink-800">
-              {t("company.currency")}
+
+            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+              {t("company.defaultCurrency")}
               <select
                 value={draft.defaultCurrency}
                 onChange={(event) =>
                   setDraft({ ...draft, defaultCurrency: event.target.value })
                 }
-                className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                aria-label={t("company.currencyAria")}
               >
-                {CURRENCIES.map((code) => (
-                  <option key={code} value={code}>
-                    {code}
+                <option value="" disabled>
+                  {t("company.selectCurrency")}
+                </option>
+                {CURRENCIES.map((currency) => (
+                  <option key={currency} value={currency}>
+                    {currency}
                   </option>
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-body2 text-ink-800">
+
+            <label className="flex flex-col gap-2 text-body2 text-ink-800">
               {t("company.country")}
               <select
                 value={draft.countryCode}
                 onChange={(event) =>
                   setDraft({ ...draft, countryCode: event.target.value })
                 }
-                className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                aria-label={t("company.countryAria")}
               >
+                <option value="" disabled>
+                  {t("company.selectCountry")}
+                </option>
                 {COUNTRIES.map((code) => (
                   <option key={code} value={code}>
-                    {code}
+                    {regionNames.of(code) ?? code}
                   </option>
                 ))}
               </select>
             </label>
           </div>
-          <label className="flex items-start gap-2 text-body2 text-ink-800">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={draft.allowNegativeStock}
-              onChange={(event) =>
-                setDraft({ ...draft, allowNegativeStock: event.target.checked })
-              }
-            />
-            <span>
-              {t("company.negativeStock")}
-              <span className="block text-caption text-ink-600">
-                {t("company.negativeStock.hint")}
-              </span>
-            </span>
-          </label>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-caption text-ink-600">
-              {t("company.slug", { slug: saved.slug })}
-            </p>
-            <Button
-              type="submit"
-              loading={mutation.isPending}
-              disabled={!dirty}
-            >
-              {t("action.save")}
-            </Button>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+              {t("company.allowNegativeStock")}
+              <select
+                value={String(draft.allowNegativeStock)}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    allowNegativeStock:
+                      event.target.value === "true",
+                  })
+                }
+                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                aria-label={t("company.negativeStockAria")}
+              >
+                <option value="true">
+                  {t("company.yes")}
+                </option>
+                <option value="false">
+                  {t("company.no")}
+                </option>
+              </select>
+            </label>
+
+            <div>
+              <Button
+                type="submit"
+                disabled={!dirty}
+                className="w-full py-3 rounded-md bg-primary text-white font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+                aria-label={t("company.saveButtonAria")}
+              >
+                {t("company.save")}
+              </Button>
+            </div>
           </div>
+
+          {/* Error state below form */}
+          {mutation.isError && (
+            <div className="mt-4 p-3 rounded-md bg-error-light text-error font-medium">
+              {problemMessage(
+                mutation.error,
+                t("company.saveFailed"),
+              )}
+            </div>
+          )}
         </form>
       </Card>
     </div>

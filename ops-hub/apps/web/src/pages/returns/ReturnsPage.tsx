@@ -1,0 +1,236 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  approveRefund,
+  getReturnSummary,
+  listRefunds,
+  listReturns,
+  NEXT_RETURN_STATUS,
+  RETURN_STATUSES,
+  transitionReturn,
+} from "../../lib/api/returns";
+import { problemMessage } from "../../lib/api/problem-message";
+import { useT } from "../../lib/i18n";
+import { formatNumber } from "../../lib/format";
+import {
+  Button,
+  Card,
+  EmptyState,
+  PageHeader,
+  Select,
+  Skeleton,
+  Tabs,
+  useToast,
+} from "../../components/ui";
+
+type Tab = "returns" | "refunds" | "summary";
+
+/**
+ * Returns and refunds (MR-01). Staff advance a return through its state
+ * flow and approve pending refunds. The four-eyes rule is enforced by the
+ * server; a refund the same user requested is rejected there.
+ */
+export function ReturnsPage() {
+  const t = useT();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>("returns");
+  const [status, setStatus] = useState("");
+
+  const returnsQuery = useQuery({
+    queryKey: ["returns", status],
+    queryFn: () => listReturns({ ...(status ? { status } : {}) }),
+    enabled: tab === "returns",
+  });
+  const refundsQuery = useQuery({
+    queryKey: ["refunds", status],
+    queryFn: () => listRefunds({ ...(status ? { status } : {}) }),
+    enabled: tab === "refunds",
+  });
+
+  const advance = useMutation({
+    mutationFn: ({ id, next }: { id: string; next: string }) =>
+      transitionReturn(id, next as (typeof RETURN_STATUSES)[number]),
+    onSuccess: () => {
+      toast.showToast("success", t("returns.advanced"));
+      void queryClient.invalidateQueries({ queryKey: ["returns"] });
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("returns.actionFailed"))),
+  });
+
+  const summaryQuery = useQuery({
+    queryKey: ["returns-summary"],
+    queryFn: getReturnSummary,
+    enabled: tab === "summary",
+  });
+
+  const approve = useMutation({
+    mutationFn: (id: string) => approveRefund(id),
+    onSuccess: () => {
+      toast.showToast("success", t("returns.refundApproved"));
+      void queryClient.invalidateQueries({ queryKey: ["refunds"] });
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("returns.actionFailed"))),
+  });
+
+  const statusOptions = [
+    { value: "", label: t("returns.allStatuses") },
+    ...RETURN_STATUSES.map((s) => ({ value: s, label: s })),
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={t("returns.title")}
+        description={t("returns.description")}
+      />
+      <Tabs
+        value={tab}
+        onChange={(id) => setTab(id as Tab)}
+        items={[
+          { id: "returns", label: t("returns.tabReturns") },
+          { id: "refunds", label: t("returns.tabRefunds") },
+          { id: "summary", label: t("returns.tabSummary") },
+        ]}
+      />
+      {tab === "returns" ? (
+        <Select
+          label={t("returns.status")}
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          options={statusOptions}
+        />
+      ) : null}
+
+      {tab === "summary" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card className="p-0">
+            <h2 className="p-4 font-semibold">{t("returns.summaryByReason")}</h2>
+            {(summaryQuery.data?.byReason ?? []).length === 0 ? (
+              <EmptyState title={t("returns.summaryEmpty")} />
+            ) : (
+              <table className="w-full text-start text-body2">
+                <tbody>
+                  {(summaryQuery.data?.byReason ?? []).map((row) => (
+                    <tr key={row.reasonCode} className="border-t border-ink-100">
+                      <td className="p-3">{t(`returns.reason.${row.reasonCode}`)}</td>
+                      <td className="p-3">{formatNumber(row.returns)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+          <Card className="p-0">
+            <h2 className="p-4 font-semibold">{t("returns.summaryBySku")}</h2>
+            {(summaryQuery.data?.bySku ?? []).length === 0 ? (
+              <EmptyState title={t("returns.summaryEmpty")} />
+            ) : (
+              <table className="w-full text-start text-body2">
+                <tbody>
+                  {(summaryQuery.data?.bySku ?? []).map((row) => (
+                    <tr key={row.sku} className="border-t border-ink-100">
+                      <td className="p-3 font-mono">{row.sku}</td>
+                      <td className="p-3">{formatNumber(row.units)} {t("returns.units")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </div>
+      ) : null}
+
+      {tab === "returns" ? (
+        <Card className="p-0">
+          {returnsQuery.isLoading ? (
+            <Skeleton className="m-4 h-32" />
+          ) : (returnsQuery.data?.returns ?? []).length === 0 ? (
+            <EmptyState title={t("returns.emptyReturns")} />
+          ) : (
+            <table className="w-full text-start text-body2">
+              <thead className="text-ink-600">
+                <tr>
+                  <th className="p-3 text-start">{t("returns.col.order")}</th>
+                  <th className="p-3 text-start">{t("returns.col.reason")}</th>
+                  <th className="p-3 text-start">{t("returns.col.status")}</th>
+                  <th className="p-3 text-start">{t("returns.col.action")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(returnsQuery.data?.returns ?? []).map((row) => {
+                  const next = NEXT_RETURN_STATUS[row.status];
+                  return (
+                    <tr key={row.id} className="border-t border-ink-100">
+                      <td className="p-3 font-mono">{row.orderId.slice(0, 8)}</td>
+                      <td className="p-3">{row.reasonCode}</td>
+                      <td className="p-3">{row.status}</td>
+                      <td className="p-3">
+                        {next ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={advance.isPending}
+                            onClick={() =>
+                              advance.mutate({ id: row.id, next })
+                            }
+                          >
+                            {t("returns.advanceTo", { status: next })}
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      ) : (
+        <Card className="p-0">
+          {refundsQuery.isLoading ? (
+            <Skeleton className="m-4 h-32" />
+          ) : (refundsQuery.data?.refunds ?? []).length === 0 ? (
+            <EmptyState title={t("returns.emptyRefunds")} />
+          ) : (
+            <table className="w-full text-start text-body2">
+              <thead className="text-ink-600">
+                <tr>
+                  <th className="p-3 text-start">{t("returns.col.order")}</th>
+                  <th className="p-3 text-start">{t("returns.col.amount")}</th>
+                  <th className="p-3 text-start">{t("returns.col.status")}</th>
+                  <th className="p-3 text-start">{t("returns.col.action")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(refundsQuery.data?.refunds ?? []).map((row) => (
+                  <tr key={row.id} className="border-t border-ink-100">
+                    <td className="p-3 font-mono">{row.orderId.slice(0, 8)}</td>
+                    <td className="p-3">
+                      {formatNumber(row.amountMinor / 100)}
+                    </td>
+                    <td className="p-3">{row.status}</td>
+                    <td className="p-3">
+                      {row.status === "pending_approval" ? (
+                        <Button
+                          size="sm"
+                          loading={approve.isPending}
+                          onClick={() => approve.mutate(row.id)}
+                        >
+                          {t("returns.approve")}
+                        </Button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}

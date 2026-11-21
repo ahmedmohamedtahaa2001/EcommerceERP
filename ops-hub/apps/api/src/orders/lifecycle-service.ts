@@ -13,7 +13,23 @@ export class InvalidOrderTransitionError extends OrderError {
   }
 }
 
+/** The label step needs a real shipment (a linked Bosta delivery or a carrier booking). */
+export class ShipmentRequiredError extends OrderError {
+  constructor() {
+    super(
+      "shipment-required",
+      "Create the shipment with the courier and link its tracking number first.",
+      409,
+    );
+  }
+}
+
 type Actor = { type: "user" | "api_key"; id: string } | null;
+
+/** Whether an order has at least one shipment record. */
+export interface OrderShipmentLookup {
+  hasShipment(tenantId: string, orderId: string): Promise<boolean>;
+}
 
 /** Releases the stock an order holds; implemented by the reservation service. */
 export interface OrderStockReleaser {
@@ -36,7 +52,12 @@ export interface OrderStockReleaser {
  */
 export class OrderLifecycleService {
   constructor(
-    private readonly deps: { store: OrderStore; stock: OrderStockReleaser },
+    private readonly deps: {
+      store: OrderStore;
+      stock: OrderStockReleaser;
+      /** When set, `label_created` requires an existing shipment. */
+      shipments?: OrderShipmentLookup;
+    },
   ) {}
 
   async transition(
@@ -69,6 +90,15 @@ export class OrderLifecycleService {
     const from = order.order.status as OrderState;
     if (!canTransition(from, to as OrderState)) {
       throw new InvalidOrderTransitionError(from, to);
+    }
+    // "Label created" must mean a label exists: the courier booking (or the
+    // linked Bosta delivery) creates the shipment first, then moves the order.
+    if (
+      to === "label_created" &&
+      this.deps.shipments &&
+      !(await this.deps.shipments.hasShipment(tenantId, orderId))
+    ) {
+      throw new ShipmentRequiredError();
     }
 
     await this.deps.store.updateStatus(tenantId, orderId, to, actor, note);

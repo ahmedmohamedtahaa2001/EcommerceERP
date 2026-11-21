@@ -36,6 +36,7 @@ export const shipments = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("shipments_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     uniqueIndex("shipments_tenant_order_sequence_key").on(
       table.tenantId,
       table.orderId,

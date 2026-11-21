@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
 
 export interface DailyReport {
@@ -24,27 +24,27 @@ export class ReportsService {
     );
     const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const ordersCreated = await client.query<{ count: string }>(
         `select count(*)::text as count from orders
-          where tenant_id=$1 and created_at >= $2 and created_at < $3`,
+          where organization_id=$1 and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
 
       const byStatus = await client.query<{ status: string; count: string }>(
         `select status, count(*)::text as count from orders
-          where tenant_id=$1 group by status`,
+          where organization_id=$1 group by status`,
         [tenantId],
       );
 
       const shipments = await client.query<{ count: string }>(
-        `select count(*)::text as count from shipments where tenant_id=$1`,
+        `select count(*)::text as count from shipments where organization_id=$1`,
         [tenantId],
       );
 
       const exceptions = await client.query<{ count: string }>(
         `select count(*)::text as count from exceptions
-          where tenant_id=$1 and status <> 'resolved'`,
+          where organization_id=$1 and status <> 'resolved'`,
         [tenantId],
       );
 
@@ -57,7 +57,7 @@ export class ReportsService {
            coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
          from payments p
           join orders o on o.id = p.order_id
-         where p.tenant_id=$1 and p.method='cod'
+         where p.organization_id=$1 and p.method='cod'
            and o.created_at >= $2 and o.created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );

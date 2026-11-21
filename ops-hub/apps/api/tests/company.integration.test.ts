@@ -1,4 +1,5 @@
-import { Client, Pool } from "pg";
+import { OperixPool } from "../src/supabase/pool";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgTenantPolicyReader } from "../src/availability/pg-tenant-policy";
@@ -11,22 +12,22 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 
 const tenantId = "00000000-0000-4000-8000-00000000f201";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const company = new CompanyService(pool);
 
 describe.skipIf(!runDbTests)("Business profile against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'company-test', 'Old Name')",
+      "insert into organizations (id, slug, name) values ($1, 'company-test', 'Old Name')",
       [tenantId],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.end();
     await pool.end();
   });

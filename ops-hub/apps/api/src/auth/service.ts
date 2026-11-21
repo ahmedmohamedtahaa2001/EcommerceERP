@@ -13,6 +13,16 @@ export interface LoginResult {
   user: AuthUser;
 }
 
+/**
+ * What the auth routes and the request authenticator need. Implemented by
+ * `AuthService` (local password login) and `SupabaseAuthService`.
+ */
+export interface AuthProvider {
+  login(email: string, password: string): Promise<LoginResult>;
+  logout(token: string): Promise<void>;
+  authenticate(token: string): Promise<AuthUser>;
+}
+
 function toPublicUser(user: UserRecord): AuthUser {
   return {
     id: user.id,
@@ -20,10 +30,11 @@ function toPublicUser(user: UserRecord): AuthUser {
     fullName: user.fullName,
     tenantId: user.tenantId,
     role: user.role,
+    ...(user.permissions !== undefined ? { permissions: user.permissions } : {}),
   };
 }
 
-export class AuthService {
+export class AuthService implements AuthProvider {
   constructor(private readonly deps: AuthServiceDeps) {}
 
   async login(rawEmail: string, password: string): Promise<LoginResult> {
@@ -44,7 +55,7 @@ export class AuthService {
       throw new InvalidCredentialsError();
     }
     // A removed or deactivated member has no active membership: same answer as a wrong password.
-    if (user.tenantId === null || user.role === null) {
+    if (user.tenantId === null || (user.role === null && user.permissions === undefined)) {
       throw new InvalidCredentialsError();
     }
 
@@ -73,7 +84,7 @@ export class AuthService {
     }
 
     const user = await this.deps.users.findById(session.userId);
-    if (!user || user.tenantId === null || user.role === null) {
+    if (!user || user.tenantId === null || (user.role === null && user.permissions === undefined)) {
       throw new UnauthorizedError();
     }
 

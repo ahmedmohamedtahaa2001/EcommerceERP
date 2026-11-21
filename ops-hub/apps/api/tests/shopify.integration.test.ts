@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { createHmac, randomUUID } from "node:crypto";
 
 import type { FastifyInstance } from "fastify";
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
@@ -140,7 +141,7 @@ describe("Shopify order mapping", () => {
 });
 
 describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = new OperixPool({ connectionString: databaseUrl });
   const client = new Client({ connectionString: databaseUrl });
   const orders = new OrderService({
     store: new PgOrderStore(pool),
@@ -164,7 +165,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
         "variants",
         "products",
       ]) {
-        await client.query(`delete from ${table} where tenant_id = $1`, [t]);
+        await client.query(`delete from ${table} where organization_id = $1`, [t]);
       }
     }
   }
@@ -195,15 +196,15 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
       [tenantId, "shopify-test"],
       [otherTenantId, "shopify-other"],
     ]) {
-      await client.query("delete from tenants where id = $1", [id]);
+      await client.query("delete from organizations where id = $1", [id]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1, $2, $2)",
+        "insert into organizations (id, slug, name) values ($1, $2, $2)",
         [id, slug],
       );
     }
     productId = randomUUID();
     await client.query(
-      `insert into products (id, tenant_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'قميص', 'Shirt')`,
+      `insert into products (id, organization_id, kind, name_ar, name_en) values ($1, $2, 'simple', 'قميص', 'Shirt')`,
       [productId, tenantId],
     );
     app = buildApp({
@@ -216,7 +217,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
   afterAll(async () => {
     await app.close();
     await cleanup();
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantId,
       otherTenantId,
     ]);
@@ -278,7 +279,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
     });
 
     await client.query(
-      `insert into variants (id, tenant_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
       [randomUUID(), tenantId, productId, SKU],
     );
     const retried = await service.retryImport(tenantId, failed!.id);
@@ -305,7 +306,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
     expect(first.json()).toMatchObject({ status: "imported" });
     expect(second.json().orderId).toBe(first.json().orderId);
     const count = await client.query(
-      `select count(*)::int as n from orders where tenant_id = $1 and external_order_id = '5550002'`,
+      `select count(*)::int as n from orders where organization_id = $1 and external_order_id = '5550002'`,
       [tenantId],
     );
     expect(count.rows[0].n).toBe(1);

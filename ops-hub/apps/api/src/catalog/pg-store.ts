@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import { appendOutboxEvent } from "@ops-hub/events";
 import type { Pool } from "pg";
 
@@ -14,7 +14,7 @@ import type {
 
 interface ProductRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   kind: string;
   name_ar: string;
   name_en: string;
@@ -32,7 +32,7 @@ interface ProductRow {
 
 interface VariantRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   product_id: string;
   sku: string;
   barcode: string | null;
@@ -49,7 +49,7 @@ interface VariantRow {
 function toProduct(row: ProductRow): ProductRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     kind: row.kind as ProductKind,
     nameAr: row.name_ar,
     nameEn: row.name_en,
@@ -69,7 +69,7 @@ function toProduct(row: ProductRow): ProductRecord {
 function toVariant(row: VariantRow): VariantRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     productId: row.product_id,
     sku: row.sku,
     barcode: row.barcode,
@@ -88,10 +88,10 @@ export class PgProductStore implements ProductStore {
   constructor(private readonly pool: Pool) {}
 
   async create(record: ProductRecord): Promise<void> {
-    await withTenant(this.pool, record.tenantId, async (client) => {
+    await withOrg(this.pool, record.tenantId, async (client) => {
       await client.query(
         `insert into products
-           (id, tenant_id, kind, name_ar, name_en, description_ar, description_en,
+           (id, organization_id, kind, name_ar, name_en, description_ar, description_en,
             category, brand, tags, is_hazardous, images, status, created_at, updated_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::jsonb, $13, $14, $15)`,
         [
@@ -124,9 +124,9 @@ export class PgProductStore implements ProductStore {
   }
 
   async getById(tenantId: string, id: string): Promise<ProductRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ProductRow>(
-        `select * from products where tenant_id = $1 and id = $2`,
+        `select * from products where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -141,8 +141,8 @@ export class PgProductStore implements ProductStore {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<ProductRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);
@@ -189,7 +189,7 @@ export class PgProductStore implements ProductStore {
     >,
     updatedAt: Date,
   ): Promise<ProductRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ProductRow>(
         `update products set
            name_ar = coalesce($3, name_ar),
@@ -203,7 +203,7 @@ export class PgProductStore implements ProductStore {
            images = coalesce($15::jsonb, images),
            status = coalesce($16, status),
            updated_at = $17
-         where tenant_id = $1 and id = $2
+         where organization_id = $1 and id = $2
          returning *`,
         [
           tenantId,
@@ -235,10 +235,10 @@ export class PgVariantStore implements VariantStore {
   constructor(private readonly pool: Pool) {}
 
   async create(record: VariantRecord): Promise<void> {
-    await withTenant(this.pool, record.tenantId, (client) =>
+    await withOrg(this.pool, record.tenantId, (client) =>
       client.query(
         `insert into variants
-           (id, tenant_id, product_id, sku, barcode, weight_grams, dimensions,
+           (id, organization_id, product_id, sku, barcode, weight_grams, dimensions,
             price_minor, currency, attributes, images, created_at, updated_at)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb, $11::jsonb, $12, $13)`,
         [
@@ -261,9 +261,9 @@ export class PgVariantStore implements VariantStore {
   }
 
   async getById(tenantId: string, id: string): Promise<VariantRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<VariantRow>(
-        `select * from variants where tenant_id = $1 and id = $2`,
+        `select * from variants where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -272,9 +272,9 @@ export class PgVariantStore implements VariantStore {
   }
 
   async getBySku(tenantId: string, sku: string): Promise<VariantRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<VariantRow>(
-        `select * from variants where tenant_id = $1 and sku = $2`,
+        `select * from variants where organization_id = $1 and sku = $2`,
         [tenantId, sku],
       );
       const row = result.rows[0];
@@ -286,9 +286,9 @@ export class PgVariantStore implements VariantStore {
     tenantId: string,
     productId: string,
   ): Promise<VariantRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<VariantRow>(
-        `select * from variants where tenant_id = $1 and product_id = $2
+        `select * from variants where organization_id = $1 and product_id = $2
           order by created_at asc, id asc`,
         [tenantId, productId],
       );
@@ -313,7 +313,7 @@ export class PgVariantStore implements VariantStore {
     >,
     updatedAt: Date,
   ): Promise<VariantRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<VariantRow>(
         `update variants set
            barcode = case when $3 then $4 else barcode end,
@@ -324,7 +324,7 @@ export class PgVariantStore implements VariantStore {
            attributes = coalesce($11::jsonb, attributes),
            images = coalesce($12::jsonb, images),
            updated_at = $13
-         where tenant_id = $1 and id = $2
+         where organization_id = $1 and id = $2
          returning *`,
         [
           tenantId,

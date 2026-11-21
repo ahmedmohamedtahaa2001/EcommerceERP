@@ -1,0 +1,993 @@
+import { withOrg } from "../../supabase/with-org";
+import { createHash, randomUUID } from "node:crypto";
+
+import { DomainError } from "@ops-hub/shared";
+
+import type { Pool, PoolClient } from "pg";
+
+import { ShopifyAdminAuthError } from "./admin-auth";
+import { AdminTokenManager } from "./admin-token";
+import { ShopifySettingsError } from "./service";
+
+const API_VERSION = "2025-01";
+const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MAX_SKU_LENGTH = 100;
+const MAX_PROBLEMS = 200;
+const DEFAULT_OPTION = "Title";
+const DEFAULT_OPTION_VALUE = "Default Title";
+
+/** Runs in progress, per tenant, so two syncs never race on the same catalog. */
+const running = new Set<string>();
+
+export class ProductSyncBusyError extends DomainError {
+  readonly statusCode = 409;
+  constructor(message: string) {
+    super("shopify-product-sync-busy", message);
+  }
+}
+
+export interface SyncProblem {
+  code: string;
+  shopifyProductId?: string;
+  shopifyVariantId?: string;
+  sku?: string;
+  detail?: string;
+}
+
+export interface ProductSyncReport {
+  runId: string;
+  kind: "full" | "push";
+  status: "success" | "failed";
+  fetched: number;
+  createdProducts: number;
+  updatedProducts: number;
+  createdVariants: number;
+  updatedVariants: number;
+  pushed: number;
+  archived: number;
+  problems: SyncProblem[];
+  error: string | null;
+  startedAt: string;
+  finishedAt: string;
+}
+
+interface ConnectionRow {
+  shop_domain: string;
+}
+
+interface MappedVariant {
+  shopifyVariantId: string;
+  inventoryItemId: string | null;
+  sku: string;
+  barcode: string | null;
+  priceMinor: number | null;
+  attributes: Record<string, string>;
+}
+
+interface MappedProduct {
+  shopifyProductId: string;
+  shopifyUpdatedAt: Date;
+  /** Hash of the Shopify-side content; compared with the stored hash to detect edits. */
+  hash: string;
+  status: "draft" | "active" | "archived";
+  title: string;
+  descriptionEn: string | null;
+  category: string | null;
+  brand: string | null;
+  tags: string[];
+  images: string[];
+  variants: MappedVariant[];
+}
+
+interface ShopifyProductNode {
+  id: string;
+  title: string;
+  descriptionHtml: string | null;
+  vendor: string | null;
+  productType: string | null;
+  tags: string[];
+  status: string;
+  updatedAt: string;
+  images: { nodes: Array<{ url: string }> };
+  variants: {
+    nodes: Array<{
+      id: string;
+      sku: string | null;
+      barcode: string | null;
+      price: string | null;
+      inventoryItem: { id: string } | null;
+      selectedOptions: Array<{ name: string; value: string }>;
+    }>;
+  };
+}
+
+const PRODUCTS_QUERY = `
+  query syncProducts($cursor: String) {
+    shop { currencyCode }
+    products(first: 100, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id title descriptionHtml vendor productType tags status updatedAt
+        images(first: 20) { nodes { url } }
+        variants(first: 100) {
+          nodes {
+            id sku barcode price
+            inventoryItem { id }
+            selectedOptions { name value }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const PRODUCT_SET_MUTATION = `
+  mutation syncProductSet($identifier: ProductSetIdentifiers, $input: ProductSetInput!, $synchronous: Boolean!) {
+    productSet(identifier: $identifier, input: $input, synchronous: $synchronous) {
+      product {
+        id
+        updatedAt
+        variants(first: 100) {
+          nodes { id sku inventoryItem { id } }
+        }
+      }
+      userErrors { field message code }
+    }
+  }
+`;
+
+/** Thin GraphQL call with the same timeout and error mapping as the rest of the module. */
+async function graphql<T>(
+  shop: string,
+  accessToken: string,
+  query: string,
+  variables: Record<string, unknown>,
+  fetchImpl: typeof fetch,
+): Promise<T> {
+  const response = await fetchImpl(
+    `https://${shop}/admin/api/${API_VERSION}/graphql.json`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Shopify-Access-Token": accessToken,
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (response.status === 401 || response.status === 403) {
+    throw new ShopifyAdminAuthError(
+      `Shopify refused the access token (${response.status}); check its scopes.`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(`Shopify answered HTTP ${response.status}.`);
+  }
+  const body = (await response.json()) as {
+    data?: T;
+    errors?: Array<{ message: string }>;
+  };
+  if (body.errors && body.errors.length > 0) {
+    throw new Error(`Shopify: ${body.errors[0]?.message ?? "unknown error"}`);
+  }
+  if (!body.data) {
+    throw new Error("Shopify returned no data.");
+  }
+  return body.data;
+}
+
+function stripHtml(html: string | null): string | null {
+  if (!html) return null;
+  const text = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+  return text === "" ? null : text;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function mapStatus(status: string): MappedProduct["status"] {
+  if (status === "ACTIVE") return "active";
+  if (status === "ARCHIVED") return "archived";
+  return "draft";
+}
+
+function priceToMinor(price: string | null): number | null {
+  if (price === null || price.trim() === "") return null;
+  const value = Number(price);
+  return Number.isFinite(value) ? Math.round(value * 100) : null;
+}
+
+/** Shopify product → ERP shape. Variants without a usable SKU are reported, not imported. */
+export function mapShopifyProduct(
+  node: ShopifyProductNode,
+  problems: SyncProblem[],
+): MappedProduct | null {
+  const variants: MappedVariant[] = [];
+  for (const variant of node.variants.nodes) {
+    const sku = (variant.sku ?? "").trim();
+    if (sku === "") {
+      problems.push({
+        code: "missing-sku",
+        shopifyProductId: node.id,
+        shopifyVariantId: variant.id,
+        detail: `"${node.title}" has a variant without a SKU; it was skipped.`,
+      });
+      continue;
+    }
+    if (sku.length > MAX_SKU_LENGTH || !SKU_PATTERN.test(sku)) {
+      problems.push({
+        code: "invalid-sku",
+        shopifyProductId: node.id,
+        shopifyVariantId: variant.id,
+        sku,
+        detail: "SKU must start with a letter or digit and use only letters, digits, '.', '_' and '-'.",
+      });
+      continue;
+    }
+    const attributes: Record<string, string> = {};
+    for (const option of variant.selectedOptions) {
+      if (option.value !== DEFAULT_OPTION_VALUE) {
+        attributes[option.name] = option.value;
+      }
+    }
+    variants.push({
+      shopifyVariantId: variant.id,
+      inventoryItemId: variant.inventoryItem?.id ?? null,
+      sku,
+      barcode: variant.barcode?.trim() || null,
+      priceMinor: priceToMinor(variant.price),
+      attributes,
+    });
+  }
+  if (variants.length === 0) {
+    problems.push({
+      code: "no-valid-variants",
+      shopifyProductId: node.id,
+      detail: `"${node.title}" has no variant with a usable SKU; the product was skipped.`,
+    });
+    return null;
+  }
+  const content = {
+    title: node.title.trim(),
+    description: stripHtml(node.descriptionHtml),
+    category: node.productType?.trim() || null,
+    brand: node.vendor?.trim() || null,
+    tags: node.tags ?? [],
+    images: node.images.nodes.map((image) => image.url),
+    status: mapStatus(node.status),
+    variants: variants.map((v) => ({
+      id: v.shopifyVariantId,
+      sku: v.sku,
+      barcode: v.barcode,
+      priceMinor: v.priceMinor,
+      attributes: Object.keys(v.attributes).sort().map((k) => [k, v.attributes[k]]),
+    })),
+  };
+  return {
+    shopifyProductId: node.id,
+    shopifyUpdatedAt: new Date(node.updatedAt),
+    hash: createHash("sha256").update(JSON.stringify(content)).digest("hex"),
+    status: content.status,
+    title: content.title,
+    descriptionEn: content.description,
+    category: content.category,
+    brand: content.brand,
+    tags: content.tags,
+    images: content.images,
+    variants,
+  };
+}
+
+const PRODUCT_NODE_QUERY = `
+  query syncProductNode($id: ID!) {
+    product(id: $id) {
+      id title descriptionHtml vendor productType tags status updatedAt
+      images(first: 20) { nodes { url } }
+      variants(first: 100) {
+        nodes {
+          id sku barcode price
+          inventoryItem { id }
+          selectedOptions { name value }
+        }
+      }
+    }
+  }
+`;
+
+interface ErpProductRow {
+  id: string;
+  name_en: string;
+  name_ar: string;
+  description_en: string | null;
+  category: string | null;
+  brand: string | null;
+  tags: string[];
+  images: string[];
+  status: string;
+}
+
+interface ErpVariantRow {
+  id: string;
+  product_id: string;
+  sku: string;
+  barcode: string | null;
+  price_minor: number | null;
+  currency: string;
+  attributes: Record<string, string>;
+}
+
+/**
+ * Two-way product sync between the ERP catalog and the connected Shopify
+ * store. Links keep both sides keyed by Shopify IDs, so reruns update rather
+ * than duplicate. Conflicts resolve by the newer change, and every conflict is
+ * reported. Products Shopify no longer lists are archived, never deleted.
+ */
+export class ShopifyProductSync {
+  constructor(
+    private readonly pool: Pool,
+    private readonly tokens: AdminTokenManager,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  /** Full reconcile: pull everything from Shopify, then push pending ERP changes. */
+  async runFullSync(tenantId: string): Promise<ProductSyncReport> {
+    return this.execute(tenantId, "full", async (ctx) => {
+      const { shop, token } = ctx;
+      const fetched: ShopifyProductNode[] = [];
+      let currency = "EGP";
+      let cursor: string | null = null;
+      for (;;) {
+        const data: {
+          shop: { currencyCode: string };
+          products: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: ShopifyProductNode[];
+          };
+        } = await graphql(shop, token, PRODUCTS_QUERY, { cursor }, this.fetchImpl);
+        currency = data.shop.currencyCode;
+        fetched.push(...data.products.nodes);
+        if (!data.products.pageInfo.hasNextPage) break;
+        cursor = data.products.pageInfo.endCursor;
+      }
+      ctx.report.fetched = fetched.length;
+
+      const seen = new Set<string>();
+      const pendingPush = new Set<string>();
+      for (const node of fetched) {
+        seen.add(node.id);
+        const mapped = mapShopifyProduct(node, ctx.report.problems);
+        if (!mapped) continue;
+        try {
+          const outcome = await this.pullOne(tenantId, mapped, currency, ctx.report.problems);
+          if (outcome.pushProductId) pendingPush.add(outcome.pushProductId);
+          ctx.report.createdProducts += outcome.createdProduct ? 1 : 0;
+          ctx.report.updatedProducts += outcome.updatedProduct ? 1 : 0;
+          ctx.report.createdVariants += outcome.createdVariants;
+          ctx.report.updatedVariants += outcome.updatedVariants;
+        } catch (error) {
+          this.addProblem(ctx.report.problems, {
+            code: "product-failed",
+            shopifyProductId: node.id,
+            detail: errorMessage(error),
+          });
+        }
+      }
+
+      ctx.report.archived = await this.archiveUnlisted(tenantId, seen, ctx.report.problems);
+
+      const unlinked = await withOrg(this.pool, tenantId, async (client) => {
+        const r = await client.query<{ id: string }>(
+          `select p.id from products p
+            left join shopify_product_links l on l.product_id = p.id
+            where l.id is null and p.status <> 'archived'`,
+        );
+        return r.rows.map((row) => row.id);
+      });
+      for (const id of [...pendingPush, ...unlinked]) {
+        await this.pushOne(ctx, id);
+      }
+      return ctx;
+    });
+  }
+
+  /** Push one ERP product (create, update or archive) to Shopify. */
+  async pushProduct(tenantId: string, productId: string): Promise<ProductSyncReport | null> {
+    if (!(await this.isConnected(tenantId))) return null;
+    return this.execute(tenantId, "push", async (ctx) => {
+      await this.pushOne(ctx, productId);
+      return ctx;
+    });
+  }
+
+  async listRuns(tenantId: string, limit = 20): Promise<ProductSyncReport[]> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query(
+        `select id, status, fetched, created_products, updated_products,
+                created_variants, updated_variants, problems, error,
+                started_at, finished_at
+           from shopify_product_syncs
+          where organization_id = $1
+          order by started_at desc
+          limit $2`,
+        [tenantId, limit],
+      );
+      return r.rows.map((row) => ({
+        runId: row.id,
+        kind: "full" as const,
+        status: row.status,
+        fetched: row.fetched,
+        createdProducts: row.created_products,
+        updatedProducts: row.updated_products,
+        createdVariants: row.created_variants,
+        updatedVariants: row.updated_variants,
+        pushed: 0,
+        archived: 0,
+        problems: row.problems,
+        error: row.error,
+        startedAt: new Date(row.started_at).toISOString(),
+        finishedAt: new Date(row.finished_at).toISOString(),
+      }));
+    });
+  }
+
+  private async isConnected(tenantId: string): Promise<boolean> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query(
+        `select 1 from shopify_connections
+          where organization_id = $1 and active and auth_type is not null`,
+        [tenantId],
+      );
+      return (r.rowCount ?? 0) > 0;
+    });
+  }
+
+  private addProblem(problems: SyncProblem[], problem: SyncProblem): void {
+    if (problems.length < MAX_PROBLEMS) problems.push(problem);
+  }
+
+  private async execute(
+    tenantId: string,
+    kind: "full" | "push",
+    work: (ctx: RunContext) => Promise<RunContext>,
+  ): Promise<ProductSyncReport> {
+    if (running.has(tenantId)) {
+      throw new ProductSyncBusyError("A Shopify product sync is already running.");
+    }
+    running.add(tenantId);
+    const runId = randomUUID();
+    const startedAt = new Date();
+    const report = emptyReport(runId, kind, startedAt);
+    try {
+      await withOrg(this.pool, tenantId, async (client) => {
+        await client.query(
+          `insert into shopify_product_syncs (id, organization_id, status, started_at, finished_at)
+           values ($1, $2, 'running', $3, $3)`,
+          [runId, tenantId, startedAt],
+        );
+      });
+      const connection = await this.loadConnection(tenantId);
+      const token = await this.tokens.getAccessToken(tenantId);
+      const ctx: RunContext = { tenantId, shop: connection.shop_domain, token, report };
+      await work(ctx);
+      report.status = "success";
+    } catch (error) {
+      report.status = "failed";
+      report.error = errorMessage(error);
+    } finally {
+      report.finishedAt = new Date().toISOString();
+      running.delete(tenantId);
+      await withOrg(this.pool, tenantId, async (client) => {
+        await client.query(
+          `update shopify_product_syncs
+              set status = $2, fetched = $3, created_products = $4, updated_products = $5,
+                  created_variants = $6, updated_variants = $7, problems = $8::jsonb,
+                  error = $9, finished_at = now()
+            where id = $1`,
+          [
+            runId,
+            report.status,
+            report.fetched,
+            report.createdProducts,
+            report.updatedProducts,
+            report.createdVariants,
+            report.updatedVariants,
+            JSON.stringify(report.problems),
+            report.error,
+          ],
+        );
+      });
+    }
+    return report;
+  }
+
+  private async loadConnection(tenantId: string): Promise<ConnectionRow> {
+    const row = await withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<ConnectionRow>(
+        `select shop_domain from shopify_connections
+          where organization_id = $1 and active and auth_type is not null`,
+        [tenantId],
+      );
+      return r.rows[0] ?? null;
+    });
+    if (!row) {
+      throw new ShopifySettingsError("The Shopify store is not connected.");
+    }
+    return row;
+  }
+
+  /** Brings one Shopify product into the ERP. Returns the ERP product id if an ERP-side change must be pushed. */
+  private async pullOne(
+    tenantId: string,
+    mapped: MappedProduct,
+    currency: string,
+    problems: SyncProblem[],
+  ): Promise<{
+    pushProductId: string | null;
+    createdProduct: boolean;
+    updatedProduct: boolean;
+    createdVariants: number;
+    updatedVariants: number;
+  }> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const result = {
+        pushProductId: null as string | null,
+        createdProduct: false,
+        updatedProduct: false,
+        createdVariants: 0,
+        updatedVariants: 0,
+      };
+      const now = new Date();
+      const link = await client.query<{
+        id: string;
+        product_id: string;
+        synced_at: Date;
+        shopify_hash: string | null;
+      }>(
+        `select id, product_id, synced_at, shopify_hash from shopify_product_links
+          where organization_id = $1 and shopify_product_id = $2`,
+        [tenantId, mapped.shopifyProductId],
+      );
+
+      if (link.rows.length === 0) {
+        // Not linked yet: adopt an ERP product that already uses one of these SKUs, otherwise create one.
+        const skus = mapped.variants.map((variant) => variant.sku);
+        const existing = await client.query<{ product_id: string; linked: boolean }>(
+          `select v.product_id,
+                  exists(select 1 from shopify_product_links l
+                          where l.organization_id = v.organization_id and l.product_id = v.product_id) as linked
+             from variants v
+            where v.organization_id = $1 and v.sku = any($2::text[])
+            limit 1`,
+          [tenantId, skus],
+        );
+        const hit = existing.rows[0];
+        if (hit?.linked) {
+          this.addProblem(problems, {
+            code: "sku-linked-elsewhere",
+            shopifyProductId: mapped.shopifyProductId,
+            detail: "A SKU of this Shopify product already belongs to another linked ERP product.",
+          });
+          return result;
+        }
+        let productId: string;
+        if (hit) {
+          productId = hit.product_id;
+          await this.applyFromShopify(client, tenantId, productId, mapped, currency, now, problems, result);
+          result.updatedProduct = true;
+        } else {
+          productId = await this.insertProduct(client, tenantId, mapped, now);
+          result.createdProduct = true;
+          await this.applyVariants(client, tenantId, productId, mapped, currency, now, problems, result);
+        }
+        await client.query(
+          `insert into shopify_product_links (id, organization_id, product_id, shopify_product_id, shopify_updated_at, shopify_hash, synced_at)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [randomUUID(), tenantId, productId, mapped.shopifyProductId, mapped.shopifyUpdatedAt, mapped.hash, now],
+        );
+        return result;
+      }
+
+      const productId = link.rows[0]!.product_id;
+      const syncedAt = link.rows[0]!.synced_at;
+      const changes = await client.query<{ erp_changed_at: Date | null }>(
+        `select greatest(
+                  (select updated_at from products where id = $1 and organization_id = $2),
+                  (select max(updated_at) from variants where product_id = $1 and organization_id = $2)
+                ) as erp_changed_at`,
+        [productId, tenantId],
+      );
+      const erpChangedAt = changes.rows[0]?.erp_changed_at ?? null;
+      const erpChanged = erpChangedAt !== null && erpChangedAt > syncedAt;
+      const shopifyChanged = link.rows[0]!.shopify_hash !== mapped.hash;
+
+      if (shopifyChanged && erpChanged) {
+        if (mapped.shopifyUpdatedAt >= erpChangedAt!) {
+          this.addProblem(problems, {
+            code: "conflict",
+            shopifyProductId: mapped.shopifyProductId,
+            detail: "Both sides changed; the Shopify edit is newer and was applied to the ERP.",
+          });
+          await this.applyFromShopify(client, tenantId, productId, mapped, currency, now, problems, result);
+          result.updatedProduct = true;
+        } else {
+          this.addProblem(problems, {
+            code: "conflict",
+            shopifyProductId: mapped.shopifyProductId,
+            detail: "Both sides changed; the ERP edit is newer and will be pushed to Shopify.",
+          });
+          result.pushProductId = productId;
+        }
+      } else if (shopifyChanged) {
+        await this.applyFromShopify(client, tenantId, productId, mapped, currency, now, problems, result);
+        result.updatedProduct = true;
+      } else if (erpChanged) {
+        result.pushProductId = productId;
+      }
+      return result;
+    });
+  }
+
+  private async insertProduct(
+    client: PoolClient,
+    tenantId: string,
+    mapped: MappedProduct,
+    now: Date,
+  ): Promise<string> {
+    const r = await client.query<{ id: string }>(
+      `insert into products (id, organization_id, kind, name_ar, name_en, description_en, category, brand,
+                             tags, images, status, created_at, updated_at, is_hazardous)
+       values ($1, $2, 'simple', $3, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $10, false)
+       returning id`,
+      [
+        randomUUID(),
+        tenantId,
+        mapped.title,
+        mapped.descriptionEn,
+        mapped.category,
+        mapped.brand,
+        JSON.stringify(mapped.tags),
+        JSON.stringify(mapped.images),
+        mapped.status,
+        now,
+      ],
+    );
+    return r.rows[0]!.id;
+  }
+
+  private async applyFromShopify(
+    client: PoolClient,
+    tenantId: string,
+    productId: string,
+    mapped: MappedProduct,
+    currency: string,
+    now: Date,
+    problems: SyncProblem[],
+    result: { createdVariants: number; updatedVariants: number },
+  ): Promise<void> {
+    await client.query(
+      `update products
+          set name_en = $3, name_ar = $3, description_en = $4, category = $5, brand = $6,
+              tags = $7::jsonb, images = $8::jsonb, status = $9, updated_at = $10
+        where id = $2 and organization_id = $1`,
+      [
+        tenantId,
+        productId,
+        mapped.title,
+        mapped.descriptionEn,
+        mapped.category,
+        mapped.brand,
+        JSON.stringify(mapped.tags),
+        JSON.stringify(mapped.images),
+        mapped.status,
+        now,
+      ],
+    );
+    await client.query(
+      `update shopify_product_links
+          set shopify_updated_at = $3, shopify_hash = $4, synced_at = $5
+        where organization_id = $1 and product_id = $2`,
+      [tenantId, productId, mapped.shopifyUpdatedAt, mapped.hash, now],
+    );
+    await this.applyVariants(client, tenantId, productId, mapped, currency, now, problems, result);
+  }
+
+  private async applyVariants(
+    client: PoolClient,
+    tenantId: string,
+    productId: string,
+    mapped: MappedProduct,
+    currency: string,
+    now: Date,
+    problems: SyncProblem[],
+    result: { createdVariants: number; updatedVariants: number },
+  ): Promise<void> {
+    for (const variant of mapped.variants) {
+      const byShopify = await client.query<{ id: string; product_id: string }>(
+        `select v.id, v.product_id from shopify_variant_links l
+           join variants v on v.id = l.variant_id
+          where l.organization_id = $1 and l.shopify_variant_id = $2`,
+        [tenantId, variant.shopifyVariantId],
+      );
+      if (byShopify.rows.length > 0) {
+        const row = byShopify.rows[0]!;
+        await client.query(
+          `update variants
+              set sku = $3, barcode = $4, price_minor = $5, currency = $6,
+                  attributes = $7::jsonb, updated_at = $8
+            where id = $2 and organization_id = $1`,
+          [tenantId, row.id, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+        );
+        await client.query(
+          `update shopify_variant_links set inventory_item_id = $3, synced_at = $4
+            where organization_id = $1 and variant_id = $2`,
+          [tenantId, row.id, variant.inventoryItemId, now],
+        );
+        result.updatedVariants += 1;
+        continue;
+      }
+
+      const bySku = await client.query<ErpVariantRow>(
+        `select id, product_id, sku, barcode, price_minor, currency, attributes
+           from variants where organization_id = $1 and sku = $2`,
+        [tenantId, variant.sku],
+      );
+      const sameSku = bySku.rows[0];
+      if (sameSku && sameSku.product_id !== productId) {
+        this.addProblem(problems, {
+          code: "sku-taken",
+          shopifyVariantId: variant.shopifyVariantId,
+          sku: variant.sku,
+          detail: "This SKU already belongs to a different ERP product.",
+        });
+        continue;
+      }
+      if (sameSku) {
+        await client.query(
+          `update variants
+              set barcode = $3, price_minor = $4, currency = $5, attributes = $6::jsonb, updated_at = $7
+            where id = $2 and organization_id = $1`,
+          [tenantId, sameSku.id, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+        );
+        await client.query(
+          `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [randomUUID(), tenantId, sameSku.id, variant.shopifyVariantId, variant.inventoryItemId, now],
+        );
+        result.updatedVariants += 1;
+        continue;
+      }
+
+      const inserted = await client.query<{ id: string }>(
+        `insert into variants (id, organization_id, product_id, sku, barcode, dimensions, price_minor, currency,
+                               attributes, images, created_at, updated_at)
+         values ($1, $2, $3, $4, $5, '{}'::jsonb, $6, $7, $8::jsonb, '[]'::jsonb, $9, $9)
+         returning id`,
+        [randomUUID(), tenantId, productId, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+      );
+      await client.query(
+        `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [randomUUID(), tenantId, inserted.rows[0]!.id, variant.shopifyVariantId, variant.inventoryItemId, now],
+      );
+      result.createdVariants += 1;
+    }
+  }
+
+  /** Shopify products that vanished from a complete listing are archived in the ERP. */
+  private async archiveUnlisted(
+    tenantId: string,
+    seen: Set<string>,
+    problems: SyncProblem[],
+  ): Promise<number> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const linked = await client.query<{ product_id: string; shopify_product_id: string; status: string }>(
+        `select l.product_id, l.shopify_product_id, p.status
+           from shopify_product_links l join products p on p.id = l.product_id
+          where l.organization_id = $1`,
+        [tenantId],
+      );
+      let archived = 0;
+      for (const row of linked.rows) {
+        if (seen.has(row.shopify_product_id)) continue;
+        if (row.status !== "archived") {
+          await client.query(
+            `update products set status = 'archived', updated_at = now() where id = $2 and organization_id = $1`,
+            [tenantId, row.product_id],
+          );
+          await client.query(
+            `update shopify_product_links set synced_at = now() where organization_id = $1 and product_id = $2`,
+            [tenantId, row.product_id],
+          );
+          archived += 1;
+        }
+        this.addProblem(problems, {
+          code: "removed-in-shopify",
+          shopifyProductId: row.shopify_product_id,
+          detail: "The product is no longer in Shopify; it was archived in the ERP.",
+        });
+      }
+      return archived;
+    });
+  }
+
+  /** ERP → Shopify: create or update one product (productSet), then store the returned IDs. */
+  private async pushOne(ctx: RunContext, productId: string): Promise<void> {
+    const snapshot = await withOrg(this.pool, ctx.tenantId, async (client) => {
+      const product = await client.query<ErpProductRow>(
+        `select id, name_en, name_ar, description_en, category, brand, tags, images, status
+           from products where id = $1 and organization_id = $2`,
+        [productId, ctx.tenantId],
+      );
+      if (product.rows.length === 0) return null;
+      const variants = await client.query<ErpVariantRow & { shopify_variant_id: string | null }>(
+        `select v.id, v.product_id, v.sku, v.barcode, v.price_minor, v.currency, v.attributes,
+                l.shopify_variant_id
+           from variants v
+           left join shopify_variant_links l on l.variant_id = v.id
+          where v.product_id = $1 and v.organization_id = $2
+          order by v.sku`,
+        [productId, ctx.tenantId],
+      );
+      const link = await client.query<{ shopify_product_id: string }>(
+        `select shopify_product_id from shopify_product_links where product_id = $1 and organization_id = $2`,
+        [productId, ctx.tenantId],
+      );
+      return { product: product.rows[0]!, variants: variants.rows, shopifyProductId: link.rows[0]?.shopify_product_id ?? null };
+    });
+    if (!snapshot) return;
+    if (!snapshot.shopifyProductId && snapshot.product.status === "archived") {
+      // Archived ERP products are never created in Shopify.
+      return;
+    }
+    if (snapshot.variants.length === 0) {
+      this.addProblem(ctx.report.problems, {
+        code: "push-no-variants",
+        detail: `"${snapshot.product.name_en}" has no variant with a SKU, so it was not pushed.`,
+      });
+      return;
+    }
+
+    const optionNames = [...new Set(snapshot.variants.flatMap((v) => Object.keys(v.attributes)))];
+    if (optionNames.length === 0 && snapshot.variants.length > 1) {
+      this.addProblem(ctx.report.problems, {
+        code: "push-needs-options",
+        detail: `"${snapshot.product.name_en}" has several variants without attributes; it was not pushed.`,
+      });
+      return;
+    }
+    const useDefault = optionNames.length === 0;
+    const optionName = useDefault ? DEFAULT_OPTION : null;
+    const productOptions = useDefault
+      ? [{ name: DEFAULT_OPTION, values: [{ name: DEFAULT_OPTION_VALUE }] }]
+      : optionNames.map((name) => ({
+          name,
+          values: [...new Set(snapshot.variants.map((v) => v.attributes[name]).filter((x): x is string => !!x))].map((value) => ({ name: value })),
+        }));
+
+    const input = {
+      title: snapshot.product.name_en,
+      descriptionHtml: snapshot.product.description_en ? `<p>${escapeHtml(snapshot.product.description_en)}</p>` : "",
+      vendor: snapshot.product.brand ?? "",
+      productType: snapshot.product.category ?? "",
+      tags: snapshot.product.tags ?? [],
+      status: snapshot.product.status === "archived" ? "ARCHIVED" : snapshot.product.status === "active" ? "ACTIVE" : "DRAFT",
+      productOptions,
+      variants: snapshot.variants.map((variant) => ({
+        ...(variant.shopify_variant_id ? { id: variant.shopify_variant_id } : {}),
+        sku: variant.sku,
+        barcode: variant.barcode ?? null,
+        price: variant.price_minor === null ? "0.00" : (variant.price_minor / 100).toFixed(2),
+        optionValues: useDefault
+          ? [{ optionName: optionName!, name: DEFAULT_OPTION_VALUE }]
+          : optionNames.map((name) => ({ optionName: name, name: variant.attributes[name] ?? "" })),
+      })),
+    };
+    const identifier = snapshot.shopifyProductId ? { id: snapshot.shopifyProductId } : null;
+
+    const data = await graphql<{
+      productSet: {
+        product: {
+          id: string;
+          updatedAt: string;
+          variants: { nodes: Array<{ id: string; sku: string | null; inventoryItem: { id: string } | null }> };
+        } | null;
+        userErrors: Array<{ message: string; code: string | null }>;
+      };
+    }>(ctx.shop, ctx.token, PRODUCT_SET_MUTATION, { identifier, input, synchronous: true }, this.fetchImpl);
+
+    const payload = data.productSet;
+    if (payload.userErrors.length > 0 || !payload.product) {
+      this.addProblem(ctx.report.problems, {
+        code: "push-rejected",
+        ...(snapshot.shopifyProductId ? { shopifyProductId: snapshot.shopifyProductId } : {}),
+        detail: payload.userErrors.map((e) => e.message).join("; ") || "Shopify returned no product.",
+      });
+      return;
+    }
+
+    const shopifyProduct = payload.product;
+    const readBack = await graphql<{ product: ShopifyProductNode | null }>(
+      ctx.shop,
+      ctx.token,
+      PRODUCT_NODE_QUERY,
+      { id: shopifyProduct!.id },
+      this.fetchImpl,
+    );
+    const storedHash = readBack.product
+      ? mapShopifyProduct(readBack.product, []) ?? null
+      : null;
+    const now = new Date();
+    await withOrg(this.pool, ctx.tenantId, async (client) => {
+      await client.query(
+        `insert into shopify_product_links (id, organization_id, product_id, shopify_product_id, shopify_updated_at, shopify_hash, synced_at)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (organization_id, product_id)
+         do update set shopify_product_id = excluded.shopify_product_id,
+                       shopify_updated_at = excluded.shopify_updated_at,
+                       shopify_hash = excluded.shopify_hash,
+                       synced_at = excluded.synced_at`,
+        [randomUUID(), ctx.tenantId, productId, shopifyProduct!.id, new Date(shopifyProduct!.updatedAt), storedHash?.hash ?? null, now],
+      );
+      for (const node of shopifyProduct!.variants.nodes) {
+        const erpVariant = snapshot.variants.find((v) => v.sku === node.sku);
+        if (!erpVariant) continue;
+        await client.query(
+          `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (organization_id, variant_id)
+           do update set shopify_variant_id = excluded.shopify_variant_id,
+                         inventory_item_id = excluded.inventory_item_id,
+                         synced_at = excluded.synced_at`,
+          [randomUUID(), ctx.tenantId, erpVariant.id, node.id, node.inventoryItem?.id ?? null, now],
+        );
+      }
+    });
+    ctx.report.pushed += 1;
+  }
+}
+
+interface RunContext {
+  tenantId: string;
+  shop: string;
+  token: string;
+  report: ProductSyncReport;
+}
+
+function emptyReport(runId: string, kind: "full" | "push", startedAt: Date): ProductSyncReport {
+  return {
+    runId,
+    kind,
+    status: "failed",
+    fetched: 0,
+    createdProducts: 0,
+    updatedProducts: 0,
+    createdVariants: 0,
+    updatedVariants: 0,
+    pushed: 0,
+    archived: 0,
+    problems: [],
+    error: null,
+    startedAt: startedAt.toISOString(),
+    finishedAt: startedAt.toISOString(),
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Unexpected error.";
+}

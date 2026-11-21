@@ -30,7 +30,7 @@ export async function appendOutboxEvent(
   event: NewOutboxEvent,
 ): Promise<void> {
   await client.query(
-    `insert into outbox_events (tenant_id, event_type, payload)
+    `insert into outbox_events (organization_id, event_type, payload)
      values ($1, $2, $3::jsonb)`,
     [event.tenantId, event.eventType, JSON.stringify(event.payload)],
   );

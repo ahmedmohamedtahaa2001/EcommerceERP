@@ -23,8 +23,8 @@ Before you start, verify:
 ```
 Supabase: https://app.supabase.com
 Project: nhalhrwoiyqurndsbujz
-Anon Key: sb_publishable_FY8bTYe3-RCMgDpxTMbYWg_Mpsf4aRK
-Service Key: sb_secret_cnBTJ8uisPTx5qnCd32UOg_3IOuKtMd
+Anon Key: <SUPABASE_PUBLISHABLE_KEY>
+Service Key: <SUPABASE_SECRET_KEY>
 Test Email: testuser@demo.com
 Test Pass: Demo12345!
 Local: http://localhost:3000

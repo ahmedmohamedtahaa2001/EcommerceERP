@@ -22,8 +22,17 @@ import { dict as customersDict } from "../../pages/customers/i18n";
 import { dict as problemsDict } from "./problems";
 import { dict as integrationsDict } from "../../pages/integrations/i18n";
 import { dict as bostaDict } from "../../pages/integrations/bosta-i18n";
+import { dict as trackingDict } from "../../pages/tracking/i18n";
+import { dict as financeDict } from "../../pages/finance/i18n";
+import { dict as connectionsDict } from "../../pages/connections/i18n";
+import { dict as shippingDict } from "../../pages/shipping/i18n";
+import { dict as libraryDict } from "../../pages/report-library/i18n";
 
 const DOMAIN_DICTS = [
+  financeDict,
+  connectionsDict,
+  shippingDict,
+  libraryDict,
   dashboardDict,
   ordersDict,
   productsDict,
@@ -40,6 +49,7 @@ const DOMAIN_DICTS = [
   problemsDict,
   integrationsDict,
   bostaDict,
+  trackingDict,
 ] as const;
 
 /**

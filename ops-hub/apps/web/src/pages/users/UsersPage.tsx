@@ -23,10 +23,12 @@ import { problemMessage } from "../../lib/api/problem-message";
 import {
   inviteMember,
   listMembers,
+  setMemberLocations,
   updateMember,
   type MemberRole,
   type TeamMember,
 } from "../../lib/api/users";
+import { listLocations } from "../../lib/api/inventory";
 import { formatDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { MIN_PASSWORD_LENGTH, validateInvite } from "./member-form";
@@ -34,6 +36,7 @@ import { MIN_PASSWORD_LENGTH, validateInvite } from "./member-form";
 const ROLES: MemberRole[] = [
   "owner",
   "manager",
+  "warehouse_supervisor",
   "sales_agent",
   "warehouse",
   "finance",
@@ -54,6 +57,7 @@ export function UsersPage() {
   const query = useQuery({ queryKey: ["users"], queryFn: listMembers });
   const [adding, setAdding] = useState(false);
   const [toggling, setToggling] = useState<TeamMember | null>(null);
+  const [placing, setPlacing] = useState<TeamMember | null>(null);
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: MemberRole }) =>
@@ -106,6 +110,7 @@ export function UsersPage() {
                 <TH>{t("users.col.name")}</TH>
                 <TH>{t("users.col.email")}</TH>
                 <TH>{t("users.col.role")}</TH>
+                <TH>{t("users.col.locations")}</TH>
                 <TH>{t("users.col.status")}</TH>
                 <TH>{t("users.col.added")}</TH>
                 <TH>
@@ -140,6 +145,20 @@ export function UsersPage() {
                     </select>
                   </TD>
                   <TD>
+                    {member.allLocations ? (
+                      <Tag tone="neutral">{t("users.locations.all")}</Tag>
+                    ) : (
+                      <Button variant="text" size="sm" onClick={() => setPlacing(member)}>
+                        {member.locationIds.length === 0
+                          ? t("users.locations.none")
+                          : t("users.locations.count").replace(
+                              "{count}",
+                              String(member.locationIds.length),
+                            )}
+                      </Button>
+                    )}
+                  </TD>
+                  <TD>
                     <Tag tone={member.active ? "success" : "neutral"}>
                       {member.active ? t("users.active") : t("users.inactive")}
                     </Tag>
@@ -166,6 +185,9 @@ export function UsersPage() {
       )}
 
       <AddMemberModal open={adding} onClose={() => setAdding(false)} />
+      {placing && (
+        <LocationsModal member={placing} onClose={() => setPlacing(null)} />
+      )}
 
       <ConfirmDialog
         open={toggling !== null}
@@ -324,6 +346,86 @@ function AddMemberModal({
           </p>
         ) : null}
       </form>
+    </Modal>
+  );
+}
+
+function LocationsModal({
+  member,
+  onClose,
+}: {
+  member: TeamMember;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const locations = useQuery({ queryKey: ["locations"], queryFn: listLocations });
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(member.locationIds),
+  );
+
+  const mutation = useMutation({
+    mutationFn: () => setMemberLocations(member.id, [...selected]),
+    onSuccess: async () => {
+      toast.showToast("success", t("users.saved"));
+      await queryClient.invalidateQueries({ queryKey: ["users"] });
+      onClose();
+    },
+    onError: (error) =>
+      toast.showToast("error", problemDetail(error) ?? t("users.saveFailed")),
+  });
+
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${t("users.locations.title")}: ${member.fullName ?? member.email}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("action.cancel")}
+          </Button>
+          <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>
+            {t("users.locations.save")}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-body2 text-ink-600">{t("users.locations.help")}</p>
+      {locations.isLoading ? (
+        <Skeleton className="h-24" />
+      ) : locations.isError ? (
+        <ErrorState error={locations.error} onRetry={() => void locations.refetch()} />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {(locations.data?.locations ?? []).map((location) => (
+            <li key={location.id}>
+              <label className="flex items-center gap-2 text-body1">
+                <input
+                  type="checkbox"
+                  checked={selected.has(location.id)}
+                  onChange={() => toggle(location.id)}
+                />
+                {location.name}
+                {location.code ? (
+                  <span className="font-mono text-ink-500" dir="ltr">
+                    {location.code}
+                  </span>
+                ) : null}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   );
 }

@@ -1,6 +1,6 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
-import { withTenant } from "@ops-hub/db";
 import type { Pool } from "pg";
 
 import { PRODUCT_KINDS, PRODUCT_STATUSES } from "./types";
@@ -198,9 +198,9 @@ export class CatalogImportService {
       };
     }
 
-    const existing = await withTenant(this.pool, tenantId, (client) =>
+    const existing = await withOrg(this.pool, tenantId, (client) =>
       client.query<{ sku: string }>(
-        `select sku from variants where tenant_id = $1 and sku = any($2::text[])`,
+        `select sku from variants where organization_id = $1 and sku = any($2::text[])`,
         [tenantId, valid.map((row) => row.sku)],
       ),
     );
@@ -223,7 +223,7 @@ export class CatalogImportService {
       };
     }
 
-    await withTenant(this.pool, tenantId, (client) =>
+    await withOrg(this.pool, tenantId, (client) =>
       bulkInsert(client, tenantId, toInsert, options.now),
     );
 
@@ -285,14 +285,14 @@ async function bulkInsert(
 
   await client.query(
     `insert into products
-       (id, tenant_id, kind, name_ar, name_en, description_ar, description_en,
+       (id, organization_id, kind, name_ar, name_en, description_ar, description_en,
         images, status, created_at, updated_at)
      values ${productPlaceholders.join(", ")}`,
     productValues,
   );
   await client.query(
     `insert into variants
-       (id, tenant_id, product_id, sku, attributes, images, created_at, updated_at)
+       (id, organization_id, product_id, sku, attributes, images, created_at, updated_at)
      values ${variantPlaceholders.join(", ")}`,
     variantValues,
   );

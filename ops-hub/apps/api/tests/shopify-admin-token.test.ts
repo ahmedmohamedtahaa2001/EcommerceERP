@@ -1,3 +1,4 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client, Pool } from "pg";
@@ -26,6 +27,7 @@ import {
   viewerUser,
   TENANT_A,
 } from "./fakes";
+import { addTestMember } from "./helpers/act-as";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -82,11 +84,11 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
 
   beforeAll(async () => {
     client = new Client({ connectionString: databaseUrl });
-    pool = new Pool({ connectionString: databaseUrl });
+    pool = new OperixPool({ connectionString: databaseUrl });
     await client.connect();
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, $2, $2)",
+      "insert into organizations (id, slug, name) values ($1, $2, $2)",
       [tenantId, "shopify-admin-test"],
     );
     const orders = {} as OrderService; // admin-auth paths never touch orders
@@ -94,20 +96,20 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
   });
 
   afterAll(async () => {
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       tenantId,
     ]);
-    await client.query("delete from tenants where id = $1", [tenantId]);
+    await client.query("delete from organizations where id = $1", [tenantId]);
     await client.end();
     await pool.end();
   });
 
   async function seedWebhookOnlyConnection() {
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       tenantId,
     ]);
     await client.query(
-      `insert into shopify_connections (tenant_id, shop_domain, webhook_secret)
+      `insert into shopify_connections (organization_id, shop_domain, webhook_secret)
        values ($1, $2, 'shpss_x')`,
       [tenantId, SHOP],
     );
@@ -116,7 +118,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
   it("still requires a webhook secret when a fresh store connects with only Admin API credentials", async () => {
     // No row yet: the webhook secret is what receives orders, so a
     // connection cannot start without one, Admin API or not.
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       tenantId,
     ]);
     const { impl } = fetchSequence([goodGrant]);
@@ -137,7 +139,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     ).rejects.toBeInstanceOf(ShopifySettingsError);
 
     const row = await client.query(
-      "select count(*)::int as n from shopify_connections where tenant_id = $1",
+      "select count(*)::int as n from shopify_connections where organization_id = $1",
       [tenantId],
     );
     expect(row.rows[0]!.n).toBe(0);
@@ -166,7 +168,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
       `https://${SHOP}/admin/oauth/access_token`,
     ]);
     const row = await client.query(
-      "select auth_type from shopify_connections where tenant_id = $1",
+      "select auth_type from shopify_connections where organization_id = $1",
       [tenantId],
     );
     expect(row.rows[0]!.auth_type).toBeNull();
@@ -279,7 +281,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     });
     expect(calls.length).toBeGreaterThan(grantCalls);
     const row = await client.query(
-      "select last_test_error from shopify_connections where tenant_id = $1",
+      "select last_test_error from shopify_connections where organization_id = $1",
       [tenantId],
     );
     expect(row.rows[0]!.last_test_error).toBeNull();
@@ -289,7 +291,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     await seedWebhookOnlyConnection();
     await client.query(
       `update shopify_connections set auth_type = 'legacy_token', admin_token = $2
-       where tenant_id = $1`,
+       where organization_id = $1`,
       [tenantId, `shpat_${"dead".repeat(8)}`],
     );
     const { impl } = fetchSequence([{ status: 401, body: { errors: "x" } }]);
@@ -298,7 +300,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
       ShopifyAdminAuthError,
     );
     const row = await client.query(
-      "select last_test_at, last_test_error from shopify_connections where tenant_id = $1",
+      "select last_test_at, last_test_error from shopify_connections where organization_id = $1",
       [tenantId],
     );
     expect(row.rows[0]!.last_test_at).not.toBeNull();
@@ -353,19 +355,23 @@ describe.skipIf(!runDbTests)("Shopify Admin API routes", () => {
 
   beforeAll(async () => {
     client = new Client({ connectionString: databaseUrl });
-    pool = new Pool({ connectionString: databaseUrl });
+    pool = new OperixPool({ connectionString: databaseUrl });
     await client.connect();
-    await client.query("delete from tenants where id = $1", [TENANT_A]);
+    await client.query("delete from organizations where id = $1", [TENANT_A]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, $2, $2)",
+      "insert into organizations (id, slug, name) values ($1, $2, $2)",
       [TENANT_A, "admin-routes"],
     );
     await client.query(
       `insert into shopify_connections
-         (tenant_id, shop_domain, webhook_secret, auth_type, client_id, client_secret)
+         (organization_id, shop_domain, webhook_secret, auth_type, client_id, client_secret)
        values ($1, $2, 'shpss_x', 'dev_dashboard', 'cid', 'cs')`,
       [TENANT_A, SHOP],
     );
+    // The fake directory signs these two in; the database needs their real
+    // memberships, since RLS checks the signed-in user's membership.
+    await addTestMember(client, TENANT_A, "owner", ownerUser.id);
+    await addTestMember(client, TENANT_A, "viewer", viewerUser.id);
     const clock = new FakeClock();
     const service = new ShopifyService(pool, {} as OrderService, fetchImpl);
     app = buildApp({
@@ -388,10 +394,10 @@ describe.skipIf(!runDbTests)("Shopify Admin API routes", () => {
   });
 
   afterAll(async () => {
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       TENANT_A,
     ]);
-    await client.query("delete from tenants where id = $1", [TENANT_A]);
+    await client.query("delete from organizations where id = $1", [TENANT_A]);
     await client.end();
     await pool.end();
     await app.close();
@@ -455,7 +461,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API routes", () => {
     expect(problem.status).toBe(422);
     expect(problem.detail).toContain("Shopify refused these credentials");
     const row = await client.query(
-      "select last_test_at, last_test_error from shopify_connections where tenant_id = $1",
+      "select last_test_at, last_test_error from shopify_connections where organization_id = $1",
       [TENANT_A],
     );
     expect(row.rows[0]!.last_test_at).not.toBeNull();
@@ -472,30 +478,30 @@ describe.skipIf(!runDbTests)("AdminTokenManager (DB)", () => {
 
   beforeAll(async () => {
     client = new Client({ connectionString: databaseUrl });
-    pool = new Pool({ connectionString: databaseUrl });
+    pool = new OperixPool({ connectionString: databaseUrl });
     await client.connect();
-    await client.query("delete from tenants where id = $1", [tenant]);
+    await client.query("delete from organizations where id = $1", [tenant]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, $2, $2)",
+      "insert into organizations (id, slug, name) values ($1, $2, $2)",
       [tenant, "shopify-token-mgr"],
     );
   });
 
   afterAll(async () => {
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       tenant,
     ]);
-    await client.query("delete from tenants where id = $1", [tenant]);
+    await client.query("delete from organizations where id = $1", [tenant]);
     await client.end();
     await pool.end();
   });
 
   async function seed(fields: Record<string, unknown>) {
-    await client.query("delete from shopify_connections where tenant_id = $1", [
+    await client.query("delete from shopify_connections where organization_id = $1", [
       tenant,
     ]);
     const keys = [
-      "tenant_id",
+      "organization_id",
       "shop_domain",
       "webhook_secret",
       ...Object.keys(fields),
@@ -573,7 +579,7 @@ describe.skipIf(!runDbTests)("AdminTokenManager (DB)", () => {
     expect(calls).toHaveLength(1); // persisted; no second grant
 
     const row = await client.query(
-      "select token, token_scopes, token_expires_at from shopify_connections where tenant_id = $1",
+      "select token, token_scopes, token_expires_at from shopify_connections where organization_id = $1",
       [tenant],
     );
     expect(row.rows[0]!.token).toBe("at_fresh");

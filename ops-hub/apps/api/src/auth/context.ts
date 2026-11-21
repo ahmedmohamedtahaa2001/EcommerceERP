@@ -3,8 +3,20 @@ import type { FastifyRequest } from "fastify";
 
 import { ApiKeyScopeError } from "../api-keys/errors";
 import type { ApiKeyActor, ApiKeyPrincipal } from "../api-keys/types";
+import { satisfies } from "../supabase/permissions";
 import { ForbiddenError, UnauthorizedError } from "./errors";
 import type { AuthUser } from "./types";
+
+/**
+ * Whether a staff user holds `permission`: from their database permissions on
+ * the Supabase backend, otherwise from their role.
+ */
+export function userCan(user: AuthUser, permission: Permission): boolean {
+  if (user.permissions !== undefined) {
+    return satisfies(user.permissions, permission);
+  }
+  return can(user.role, permission);
+}
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -39,7 +51,7 @@ export function requirePermission(
     request.principal = principal;
 
     if (principal.kind === "user") {
-      if (!can(principal.user.role, permission)) {
+      if (!userCan(principal.user, permission)) {
         throw new ForbiddenError(permission);
       }
       request.currentUser = principal.user;

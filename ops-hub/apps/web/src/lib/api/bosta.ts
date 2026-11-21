@@ -80,3 +80,20 @@ export function getShipmentHistory(
 ): Promise<{ shipment: Shipment; events: ShipmentEvent[] }> {
   return apiFetch(`/v1/shipments/${encodeURIComponent(id)}/status`);
 }
+
+export interface BostaDeliveryRow {
+  trackingNumber: string;
+  stateValue: string;
+  businessReference: string | null;
+  updatedAt: string | null;
+  orderId: string | null;
+  linked: boolean;
+}
+
+/** One page of the business's Bosta deliveries, with the ERP order each matches. */
+export function listBostaDeliveries(page = 1): Promise<{
+  page: number;
+  deliveries: BostaDeliveryRow[];
+}> {
+  return apiFetch(`/v1/integrations/bosta/deliveries?page=${page}`);
+}

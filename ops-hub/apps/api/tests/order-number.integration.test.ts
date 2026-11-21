@@ -1,4 +1,5 @@
-import { Client, Pool } from "pg";
+import { OperixPool } from "../src/supabase/pool";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { allocateOrderNumber } from "../src/orders/order-number";
@@ -13,32 +14,32 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantA = "00000000-0000-4000-8000-000000001001";
 const tenantB = "00000000-0000-4000-8000-000000001002";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 describe.skipIf(!runDbTests)("allocateOrderNumber against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
     await client.query(
-      "delete from order_number_counters where tenant_id in ($1, $2)",
+      "delete from order_number_counters where organization_id in ($1, $2)",
       [tenantA, tenantB],
     );
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'order-num-a', 'Order Number A'), ($2, 'order-num-b', 'Order Number B')",
+      "insert into organizations (id, slug, name) values ($1, 'order-num-a', 'Order Number A'), ($2, 'order-num-b', 'Order Number B')",
       [tenantA, tenantB],
     );
   });
 
   afterAll(async () => {
     await client.query(
-      "delete from order_number_counters where tenant_id in ($1, $2)",
+      "delete from order_number_counters where organization_id in ($1, $2)",
       [tenantA, tenantB],
     );
-    await client.query("delete from tenants where id in ($1, $2)", [
+    await client.query("delete from organizations where id in ($1, $2)", [
       tenantA,
       tenantB,
     ]);
@@ -107,7 +108,7 @@ describe.skipIf(!runDbTests)("allocateOrderNumber against Postgres", () => {
 
   it("never produces a duplicate under concurrent allocation for the same tenant", async () => {
     await client.query(
-      "delete from order_number_counters where tenant_id = $1",
+      "delete from order_number_counters where organization_id = $1",
       [tenantB],
     );
 

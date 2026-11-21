@@ -389,7 +389,7 @@ export class SandboxService {
       "kpi_snapshots",
     ];
     for (const table of tables) {
-      await this.deps.pool.query(`delete from ${table} where tenant_id=$1`, [
+      await this.deps.pool.query(`delete from ${table} where organization_id=$1`, [
         tenantId,
       ]);
     }

@@ -1,6 +1,7 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -32,7 +33,7 @@ const databaseUrl =
   "postgres://ops_hub:ops_hub@localhost:5432/ops_hub";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-000000004401";
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 describe.skipIf(!runDbTests)(
@@ -40,15 +41,15 @@ describe.skipIf(!runDbTests)(
   () => {
     beforeAll(async () => {
       await client.connect();
-      await client.query("delete from notifications where tenant_id=$1", [
+      await client.query("delete from notifications where organization_id=$1", [
         tenantId,
       ]);
-      await client.query("delete from connectors where tenant_id=$1", [
+      await client.query("delete from connectors where organization_id=$1", [
         tenantId,
       ]);
-      await client.query("delete from tenants where id=$1", [tenantId]);
+      await client.query("delete from organizations where id=$1", [tenantId]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1,'notify-a','Notifications Tenant')",
+        "insert into organizations (id, slug, name) values ($1,'notify-a','Notifications Tenant')",
         [tenantId],
       );
     });
@@ -87,6 +88,35 @@ describe.skipIf(!runDbTests)(
       expect(second.reason).toBe("already sent");
       expect(sender.sent).toHaveLength(1);
       expect(sender.sent[0]!.body).toContain("OP-10001");
+    });
+
+    it("lets a failed send be retried instead of marking it sent", async () => {
+      let fail = true;
+      const flaky = {
+        channel: "whatsapp" as const,
+        sent: [] as string[],
+        async send(input: { to: string; body: string }) {
+          if (fail) throw new Error("provider down");
+          this.sent.push(input.body);
+        },
+      };
+      const service = new NotificationService({
+        pool,
+        clock: { now: () => new Date() },
+        senders: [flaky],
+      });
+      const input = {
+        orderId: randomUUID(),
+        templateKey: "received",
+        to: "+201012345678",
+        vars: { name: "Ahmed", orderNumber: "#1001", total: "EGP 500" },
+        channel: "whatsapp" as const,
+      };
+      await expect(service.notify(tenantId, input)).rejects.toThrow(/provider down/);
+      fail = false;
+      const retry = await service.notify(tenantId, input);
+      expect(retry.sent).toBe(true);
+      expect(flaky.sent[0]).toContain("#1001");
     });
 
     it("rejects an unknown template", async () => {

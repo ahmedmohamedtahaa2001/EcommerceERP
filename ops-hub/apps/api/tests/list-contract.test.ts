@@ -1,6 +1,7 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 
 import { argon2Hasher } from "../src/auth/passwords";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +15,7 @@ const databaseUrl =
   "postgres://ops_hub:ops_hub@localhost:5432/ops_hub";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-000000006401";
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 /** Every GET route that answers a list. */
@@ -36,6 +37,9 @@ const LIST_ROUTES = [
   "/v1/webhook-subscriptions",
   "/v1/dlq",
   "/v1/cod-tasks",
+  "/v1/returns",
+  "/v1/refunds",
+  "/v1/leads",
 ];
 
 describe.skipIf(!runDbTests)(
@@ -47,13 +51,13 @@ describe.skipIf(!runDbTests)(
 
     beforeAll(async () => {
       await client.connect();
-      await client.query("delete from api_keys where tenant_id=$1", [tenantId]);
-      await client.query("delete from audit_log where tenant_id=$1", [
+      await client.query("delete from api_keys where organization_id=$1", [tenantId]);
+      await client.query("delete from audit_log where organization_id=$1", [
         tenantId,
       ]);
-      await client.query("delete from tenants where id=$1", [tenantId]);
+      await client.query("delete from organizations where id=$1", [tenantId]);
       await client.query(
-        "insert into tenants (id, slug, name) values ($1,'list-a','List Tenant')",
+        "insert into organizations (id, slug, name) values ($1,'list-a','List Tenant')",
         [tenantId],
       );
 
@@ -80,7 +84,7 @@ describe.skipIf(!runDbTests)(
         `select id from users where email='list-owner@test.local'`,
       );
       await client.query(
-        `insert into memberships (id, tenant_id, user_id, role)
+        `insert into memberships (id, organization_id, user_id, role)
        values ($1,$2,$3,'owner')
        on conflict do nothing`,
         [randomUUID(), tenantId, user.rows[0]!.id],
@@ -95,6 +99,9 @@ describe.skipIf(!runDbTests)(
     });
 
     afterAll(async () => {
+      // Leave nothing behind (this suite also runs against live Supabase).
+      await client.query("delete from organizations where id=$1", [tenantId]);
+      await client.query("delete from users where email='list-owner@test.local'");
       await app.close();
       await pool.end();
       await client.end();

@@ -21,7 +21,7 @@ import { createOrder } from "../../lib/api/orders";
 import type { CreateOrderRequest } from "../../lib/api/orders";
 import { listProducts, listVariants } from "../../lib/api/products";
 import { formatMoney } from "../../lib/format";
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import {
   addLine,
   buildCreateOrderPayload,
@@ -308,6 +308,9 @@ function LinesSection({
   errors: Errors;
 }) {
   const t = useT();
+  const { locale } = useLocale();
+  const nameOf = (product: { nameAr: string; nameEn: string }) =>
+    locale === "ar" ? product.nameAr : product.nameEn;
   const [productId, setProductId] = useState("");
   const [variantId, setVariantId] = useState("");
   const products = useQuery({ queryKey: ["products"], queryFn: listProducts });
@@ -328,7 +331,7 @@ function LinesSection({
     setDraft((current) =>
       addLine(current, {
         sku: variant.sku,
-        productName: product.nameEn,
+        productName: nameOf(product),
         priceMinor: variant.priceMinor,
         currency: variant.currency,
       }),
@@ -363,11 +366,14 @@ function LinesSection({
               className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
             >
               <option value="">{t("newOrder.chooseProduct")}</option>
-              {(products.data?.products ?? []).map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.nameEn}
-                </option>
-              ))}
+              {(products.data?.products ?? [])
+                // Only products on sale can be ordered (drafts are held at validation).
+                .filter((product) => product.status === "active")
+                .map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {nameOf(product)}
+                  </option>
+                ))}
             </select>
             <select
               aria-label={t("newOrder.variant")}

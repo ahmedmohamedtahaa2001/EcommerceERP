@@ -1,6 +1,7 @@
+import { OperixPool } from "../src/supabase/pool";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { BulkService } from "../src/bulk/service";
@@ -13,14 +14,14 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-00000000e001";
 const otherTenantId = "00000000-0000-4000-8000-00000000e002";
 
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const bulk = new BulkService(pool);
 
 async function product(tenant: string, name: string): Promise<string> {
   const id = randomUUID();
   await client.query(
-    `insert into products (id, tenant_id, kind, name_ar, name_en, status) values ($1, $2, 'simple', 'منتج', $3, 'draft')`,
+    `insert into products (id, organization_id, kind, name_ar, name_en, status) values ($1, $2, 'simple', 'منتج', $3, 'draft')`,
     [id, tenant, name],
   );
   return id;
@@ -34,7 +35,7 @@ async function variant(
 ): Promise<string> {
   const id = randomUUID();
   await client.query(
-    `insert into variants (id, tenant_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, $5, 'EGP')`,
+    `insert into variants (id, organization_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, $5, 'EGP')`,
     [id, tenant, productId, sku, priceMinor],
   );
   return id;
@@ -52,16 +53,16 @@ describe.skipIf(!runDbTests)("Bulk changes against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
     for (const id of [tenantId, otherTenantId]) {
-      await client.query("delete from variants where tenant_id = $1", [id]);
-      await client.query("delete from products where tenant_id = $1", [id]);
-      await client.query("delete from tenants where id = $1", [id]);
+      await client.query("delete from variants where organization_id = $1", [id]);
+      await client.query("delete from products where organization_id = $1", [id]);
+      await client.query("delete from organizations where id = $1", [id]);
     }
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'bulk-test', 'Bulk Test')",
+      "insert into organizations (id, slug, name) values ($1, 'bulk-test', 'Bulk Test')",
       [tenantId],
     );
     await client.query(
-      "insert into tenants (id, slug, name) values ($1, 'bulk-other', 'Bulk Other')",
+      "insert into organizations (id, slug, name) values ($1, 'bulk-other', 'Bulk Other')",
       [otherTenantId],
     );
   });
@@ -89,7 +90,7 @@ describe.skipIf(!runDbTests)("Bulk changes against Postgres", () => {
       "not-found",
     );
     const rows = await client.query<{ status: string }>(
-      `select status from products where tenant_id = $1 and id = any($2::uuid[])`,
+      `select status from products where organization_id = $1 and id = any($2::uuid[])`,
       [tenantId, [a, b]],
     );
     expect(rows.rows.every((row) => row.status === "active")).toBe(true);

@@ -1,8 +1,8 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause } from "../platform/service";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export type RiskTier = "low" | "medium" | "high";
 export type CodOutcome = "confirmed" | "changed" | "cancelled" | "no_answer";
@@ -28,46 +28,51 @@ export class CodError extends Error {
 }
 
 /**
- * Parses a customer's reply to a confirmation request. Arabic and English
- * "yes"/"no" are accepted, case-insensitively.
+ * Normalizes how Egyptian customers type: Arabic letter variants (أ/إ/آ→ا,
+ * ة→ه, ى→ي), diacritics and tatweel removed, Arabic-Indic digits to 0-9,
+ * lowercase, collapsed spaces.
+ */
+export function normalizeReply(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .toLowerCase()
+    .replace(/[!.,،؟?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const CONFIRM_WORDS = new Set(
+  ["1", "yes", "y", "yeah", "yep", "ok", "okay", "sure", "confirm", "confirmed",
+   "ايوه", "ايوا", "اه", "نعم", "تمام", "موافق", "اكيد", "اكد", "مؤكد", "ماشي", "تأكيد", "✅"].map(normalizeReply),
+);
+const CANCEL_WORDS = new Set(
+  ["2", "no", "n", "nope", "cancel", "canceling", "cancelled", "لا", "لأ", "لاء", "مش", "مفيش",
+   "الغاء", "الغي", "الغيه", "مش عايز", "مش عاوز"].map(normalizeReply),
+);
+const CHANGE_WORDS = ["غير", "تغيير", "عدل", "تعديل", "change", "edit"].map(normalizeReply);
+
+/**
+ * Parses a customer's reply to a confirmation request: "1"/"2", Arabic and
+ * English yes/no, and the first word of a longer reply ("تمام يا فندم").
+ * Asking to change something ("غير العنوان") is `changed`. Anything else
+ * is `null`, so a person reads it.
  */
 export function parseConfirmationReply(text: string): CodOutcome | null {
-  const normalized = text.trim().toLowerCase();
-  if (
-    [
-      "yes",
-      "y",
-      "yeah",
-      "yep",
-      "ok",
-      "okay",
-      "sure",
-      "ايوه",
-      "أيوه",
-      "ايوة",
-      "نعم",
-      "تمام",
-    ].includes(normalized)
-  ) {
-    return "confirmed";
-  }
-  if (
-    [
-      "no",
-      "n",
-      "nope",
-      "لا",
-      "لأ",
-      "مش",
-      "مفيش",
-      " canceling",
-      "cancel",
-      "الغاء",
-      "إلغاء",
-    ].includes(normalized)
-  ) {
-    return "cancelled";
-  }
+  const normalized = normalizeReply(text);
+  if (normalized === "") return null;
+  if (CHANGE_WORDS.some((w) => normalized.startsWith(w))) return "changed";
+  if (CANCEL_WORDS.has(normalized)) return "cancelled";
+  if (CONFIRM_WORDS.has(normalized)) return "confirmed";
+  const first = normalized.split(" ")[0]!;
+  const twoWords = normalized.split(" ").slice(0, 2).join(" ");
+  if (CANCEL_WORDS.has(twoWords) || CANCEL_WORDS.has(first)) return "cancelled";
+  if (CONFIRM_WORDS.has(first)) return "confirmed";
   return null;
 }
 
@@ -159,9 +164,9 @@ export class CodService {
     const dueAt =
       input.dueAt ??
       new Date(this.deps.clock.now().getTime() + 24 * 3600 * 1000);
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into cod_tasks (id, tenant_id, order_id, status, channel, due_at)
+        `insert into cod_tasks (id, organization_id, order_id, status, channel, due_at)
          values ($1,$2,$3,'pending',$4,$5)`,
         [id, tenantId, input.orderId, input.channel ?? "whatsapp", dueAt],
       );
@@ -186,7 +191,7 @@ export class CodService {
     status: string;
     outcome: CodOutcome | null;
   }> {
-    const result = await withTenant(
+    const result = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -195,7 +200,7 @@ export class CodService {
           attempts: number;
           status: string;
         }>(
-          `select id, attempts, status from cod_tasks where tenant_id=$1 and id=$2`,
+          `select id, attempts, status from cod_tasks where organization_id=$1 and id=$2`,
           [tenantId, taskId],
         );
         const row = task.rows[0];
@@ -214,7 +219,7 @@ export class CodService {
         const outcome = resolved ? input.outcome : null;
 
         await client.query(
-          `insert into cod_attempts (tenant_id, task_id, channel, outcome, response)
+          `insert into cod_attempts (organization_id, task_id, channel, outcome, response)
          values ($1,$2,$3,$4,$5)`,
           [
             tenantId,
@@ -227,7 +232,7 @@ export class CodService {
         await client.query(
           `update cod_tasks set attempts=$3, status=$4, outcome=$5,
                 resolved_at = case when $4='resolved' then now() else null end
-          where tenant_id=$1 and id=$2`,
+          where organization_id=$1 and id=$2`,
           [tenantId, taskId, attempts, status, outcome],
         );
         return { taskId, attempts, status, outcome };
@@ -255,8 +260,8 @@ export class CodService {
       dueAt: Date;
     }[]
   > {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -293,9 +298,9 @@ export class CodService {
   async scoreOrder(tenantId: string, orderId: string): Promise<RiskScore> {
     const input = await this.collectRiskInputs(tenantId, orderId);
     const score = scoreRisk(input);
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into risk_scores (tenant_id, order_id, tier, reasons, points)
+        `insert into risk_scores (organization_id, order_id, tier, reasons, points)
          values ($1,$2,$3,$4,$5)`,
         [
           tenantId,
@@ -313,14 +318,14 @@ export class CodService {
     tenantId: string,
     orderId: string,
   ): Promise<RiskScore | null> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         tier: string;
         reasons: string[];
         points: number;
       }>(
         `select tier, reasons, points from risk_scores
-          where tenant_id=$1 and order_id=$2
+          where organization_id=$1 and order_id=$2
           order by created_at desc limit 1`,
         [tenantId, orderId],
       );
@@ -338,7 +343,7 @@ export class CodService {
     tenantId: string,
     orderId: string,
   ): Promise<Parameters<typeof scoreRisk>[0]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const order = await client.query<{
         customer_id: string;
         amount_minor: number;
@@ -348,10 +353,10 @@ export class CodService {
       }>(
         `select o.customer_id,
                 coalesce((select sum(p.amount_minor) from payments p
-                           where p.tenant_id=o.tenant_id and p.order_id=o.id),0)::int as amount_minor,
+                           where p.organization_id=o.organization_id and p.order_id=o.id),0)::int as amount_minor,
                 a.governorate_code, a.line1, a.city
            from orders o left join addresses a on a.id = o.address_id
-          where o.tenant_id=$1 and o.id=$2`,
+          where o.organization_id=$1 and o.id=$2`,
         [tenantId, orderId],
       );
       const o = order.rows[0];
@@ -364,20 +369,28 @@ export class CodService {
       }>(
         `select
            count(*) filter (where p.status='failed')::text as prior_refusals,
-           count(*) filter (where o.status='returned')::text as prior_rtos,
+           count(*) filter (where o.status='returned_to_sender')::text as prior_rtos,
            coalesce(avg(p.amount_minor),0)::text as avg_amount
-         from orders o join payments p on p.order_id = o.id and p.tenant_id = o.tenant_id
-         where o.tenant_id=$1 and o.customer_id=$2 and o.id <> $3`,
+         from orders o join payments p on p.order_id = o.id and p.organization_id = o.organization_id
+         where o.organization_id=$1 and o.customer_id=$2 and o.id <> $3`,
         [tenantId, o.customer_id, orderId],
       );
       const h = history.rows[0];
 
       const gov = await client.query<{ rto_rate: string }>(
-        `select count(*) filter (where o.status='returned')::float /
+        `select count(*) filter (where o.status='returned_to_sender')::float /
                  greatest(count(*),1) as rto_rate
            from orders o join addresses a on a.id=o.address_id
-          where o.tenant_id=$1 and a.governorate_code=$2`,
+          where o.organization_id=$1 and a.governorate_code=$2`,
         [tenantId, o.governorate_code ?? ""],
+      );
+
+      // The latest confirmation for this order: a cancel or no answer raises risk.
+      const confirmation = await client.query<{ outcome: CodOutcome | null }>(
+        `select case when status = 'needs_agent' then 'no_answer' else outcome end as outcome
+           from cod_tasks where organization_id = $1 and order_id = $2
+          order by created_at desc limit 1`,
+        [tenantId, orderId],
       );
 
       const addressQuality: "complete" | "partial" | "missing" = !o.line1
@@ -393,7 +406,7 @@ export class CodService {
         orderValueMinor: o.amount_minor,
         averageOrderValueMinor: Number(h?.avg_amount ?? 0),
         addressQuality,
-        confirmationOutcome: null,
+        confirmationOutcome: confirmation.rows[0]?.outcome ?? null,
       };
     });
   }

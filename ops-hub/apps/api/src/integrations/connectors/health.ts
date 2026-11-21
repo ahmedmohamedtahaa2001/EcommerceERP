@@ -1,6 +1,6 @@
+import { withOrg } from "../../supabase/with-org";
 import { keysetClause, type KeysetFilter } from "../../platform/service";
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export interface ConnectorHealth {
   id: string;
@@ -44,15 +44,15 @@ export class ConnectorHealthService {
     tenantId: string,
     input: { name: string; type: string; tokenExpiresAt?: Date | null },
   ): Promise<ConnectorHealth> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const existing = await client.query<{ id: string }>(
-        `select id from connectors where tenant_id=$1 and name=$2`,
+        `select id from connectors where organization_id=$1 and name=$2`,
         [tenantId, input.name],
       );
       if (existing.rows[0]) {
         const r = await client.query<Record<string, unknown>>(
           `update connectors set type=$3, token_expires_at=$4, updated_at=now()
-            where tenant_id=$1 and id=$2 returning *`,
+            where organization_id=$1 and id=$2 returning *`,
           [
             tenantId,
             existing.rows[0].id,
@@ -63,7 +63,7 @@ export class ConnectorHealthService {
         return this.toHealth(r.rows[0]!);
       }
       const r = await client.query<Record<string, unknown>>(
-        `insert into connectors (tenant_id, name, type, token_expires_at)
+        `insert into connectors (organization_id, name, type, token_expires_at)
          values ($1,$2,$3,$4) returning *`,
         [tenantId, input.name, input.type, input.tokenExpiresAt ?? null],
       );
@@ -75,8 +75,8 @@ export class ConnectorHealthService {
     tenantId: string,
     filter: KeysetFilter = {},
   ): Promise<ConnectorHealth[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       const limitClause = keysetClause(filter, conditions, params);
       const r = await client.query<Record<string, unknown>>(
@@ -89,11 +89,11 @@ export class ConnectorHealthService {
   }
 
   async recordSuccess(tenantId: string, name: string): Promise<void> {
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `update connectors set last_success_at=now(), last_error=null,
                 success_count=success_count+1, error_count=0, updated_at=now()
-          where tenant_id=$1 and name=$2`,
+          where organization_id=$1 and name=$2`,
         [tenantId, name],
       );
     });
@@ -105,12 +105,12 @@ export class ConnectorHealthService {
     name: string,
     error: string,
   ): Promise<ConnectorHealth> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const current = await client.query<{
         id: string;
         token_expires_at: Date | null;
       }>(
-        `select id, token_expires_at from connectors where tenant_id=$1 and name=$2`,
+        `select id, token_expires_at from connectors where organization_id=$1 and name=$2`,
         [tenantId, name],
       );
       const row = current.rows[0];
@@ -123,7 +123,7 @@ export class ConnectorHealthService {
         `update connectors set last_error=$3, error_count=error_count+1,
                 enabled = case when $4 then false else enabled end,
                 updated_at=now()
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, row.id, error, expired],
       );
       return this.toHealth(r.rows[0]!);
@@ -161,7 +161,7 @@ export class ConnectorHealthService {
     const total = errors + successes;
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       createdAt: new Date(row.created_at as string),
       name: String(row.name),
       type: String(row.type),

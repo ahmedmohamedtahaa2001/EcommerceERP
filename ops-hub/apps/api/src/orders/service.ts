@@ -136,6 +136,7 @@ export class OrderService {
       status?: string;
       phone?: string;
       orderNumber?: string;
+      externalOrderId?: string;
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
     },
@@ -150,6 +151,9 @@ export class OrderService {
         : {}),
       ...(filter.orderNumber !== undefined
         ? { orderNumber: filter.orderNumber }
+        : {}),
+      ...(filter.externalOrderId !== undefined
+        ? { externalOrderId: filter.externalOrderId }
         : {}),
     });
     return orders;

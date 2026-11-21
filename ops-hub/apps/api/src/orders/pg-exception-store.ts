@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import { appendOutboxEvent } from "@ops-hub/events";
 import type { Pool } from "pg";
 
@@ -6,7 +6,7 @@ import type { ExceptionRecord, ExceptionStore } from "./types";
 
 interface ExceptionRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_id: string;
   reason_code: string;
   status: string;
@@ -21,7 +21,7 @@ interface ExceptionRow {
 function toRecord(row: ExceptionRow): ExceptionRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderId: row.order_id,
     reasonCode: row.reason_code,
     status: row.status,
@@ -44,9 +44,9 @@ export class PgExceptionStore implements ExceptionStore {
     dueAt: Date,
     metadata?: Record<string, unknown>,
   ): Promise<ExceptionRecord> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ExceptionRow>(
-        `insert into exceptions (tenant_id, order_id, reason_code, due_at, metadata)
+        `insert into exceptions (organization_id, order_id, reason_code, due_at, metadata)
          values ($1, $2, $3, $4, $5::jsonb)
          returning *`,
         [
@@ -62,9 +62,9 @@ export class PgExceptionStore implements ExceptionStore {
   }
 
   async getById(tenantId: string, id: string): Promise<ExceptionRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ExceptionRow>(
-        `select * from exceptions where tenant_id = $1 and id = $2`,
+        `select * from exceptions where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
       const row = result.rows[0];
@@ -81,8 +81,8 @@ export class PgExceptionStore implements ExceptionStore {
       cursor?: { createdAt: string; id: string } | null;
     },
   ): Promise<ExceptionRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status !== undefined) {
         params.push(filter.status);
@@ -120,10 +120,10 @@ export class PgExceptionStore implements ExceptionStore {
     id: string,
     ownerId: string,
   ): Promise<ExceptionRecord | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ExceptionRow>(
         `update exceptions set owner_id = $3
-          where tenant_id = $1 and id = $2
+          where organization_id = $1 and id = $2
           returning *`,
         [tenantId, id, ownerId],
       );
@@ -132,15 +132,32 @@ export class PgExceptionStore implements ExceptionStore {
     });
   }
 
+  async resolveOpenForOrder(
+    tenantId: string,
+    orderId: string,
+    reasonCodes: readonly string[],
+    resolution: string,
+  ): Promise<number> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const result = await client.query(
+        `update exceptions set status = 'resolved', resolution = $4
+          where organization_id = $1 and order_id = $2 and status = 'open'
+            and reason_code = any($3::text[])`,
+        [tenantId, orderId, [...reasonCodes], resolution],
+      );
+      return result.rowCount ?? 0;
+    });
+  }
+
   async resolve(
     tenantId: string,
     id: string,
     resolution: string,
   ): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query(
         `update exceptions set status = 'resolved', resolution = $3
-          where tenant_id = $1 and id = $2 and status = 'open'`,
+          where organization_id = $1 and id = $2 and status = 'open'`,
         [tenantId, id, resolution],
       );
       return result.rowCount === 1;
@@ -151,11 +168,11 @@ export class PgExceptionStore implements ExceptionStore {
    * outbox event in the SAME transaction: a crash between the two can never
    * leave an exception marked-notified with no event actually queued. */
   async claimOverdue(tenantId: string, asOf: Date): Promise<ExceptionRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ExceptionRow>(
         `update exceptions
             set overdue_notified_at = $2
-          where tenant_id = $1
+          where organization_id = $1
             and status = 'open'
             and due_at <= $2
             and overdue_notified_at is null

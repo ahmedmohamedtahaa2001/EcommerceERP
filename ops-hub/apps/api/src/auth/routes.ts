@@ -3,20 +3,28 @@ import type { FastifyInstance } from "fastify";
 
 import { recordAudit } from "../audit/record";
 import type { AuditWriter } from "../audit/types";
+import { legacyPermissionsFrom } from "../supabase/permissions";
 import { UnauthorizedError, ValidationError } from "./errors";
 import { bearerToken } from "./http";
-import type { AuthService } from "./service";
+import type { AuthProvider } from "./service";
 
-/** The client uses this list to show only the modules a person may use. */
-function withPermissions<T extends { role: Role | null }>(
-  user: T,
-): T & { permissions: string[] } {
-  return { ...user, permissions: permissionsFor(user.role) };
+/**
+ * The client uses this list to show only the modules a person may use. On the
+ * Supabase backend it comes from the user's database permissions.
+ */
+function withPermissions<
+  T extends { role: Role | null; permissions?: readonly string[] },
+>(user: T): Omit<T, "permissions"> & { permissions: string[] } {
+  const permissions =
+    user.permissions !== undefined
+      ? legacyPermissionsFrom(user.permissions)
+      : permissionsFor(user.role);
+  return { ...user, permissions };
 }
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  service: AuthService,
+  service: AuthProvider,
   audit?: AuditWriter,
 ): void {
   app.post("/v1/auth/login", async (request, reply) => {

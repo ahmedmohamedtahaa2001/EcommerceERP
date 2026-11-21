@@ -1,7 +1,8 @@
+import { OperixPool } from "../src/supabase/pool";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { KpiService } from "../src/kpis/service";
@@ -13,7 +14,7 @@ const databaseUrl =
   "postgres://ops_hub:ops_hub@localhost:5432/ops_hub";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-000000005401";
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 describe("KPI documentation stays in sync", () => {
@@ -32,12 +33,12 @@ describe("KPI documentation stays in sync", () => {
 describe.skipIf(!runDbTests)("KPI service against Postgres", () => {
   beforeAll(async () => {
     await client.connect();
-    await client.query("delete from exceptions where tenant_id=$1", [tenantId]);
-    await client.query("delete from orders where tenant_id=$1", [tenantId]);
-    await client.query("delete from customers where tenant_id=$1", [tenantId]);
-    await client.query("delete from tenants where id=$1", [tenantId]);
+    await client.query("delete from exceptions where organization_id=$1", [tenantId]);
+    await client.query("delete from orders where organization_id=$1", [tenantId]);
+    await client.query("delete from customers where organization_id=$1", [tenantId]);
+    await client.query("delete from organizations where id=$1", [tenantId]);
     await client.query(
-      "insert into tenants (id, slug, name) values ($1,'kpis-a','KPI Tenant')",
+      "insert into organizations (id, slug, name) values ($1,'kpis-a','KPI Tenant')",
       [tenantId],
     );
   });
@@ -100,7 +101,7 @@ describe.skipIf(!runDbTests)("KPI service against Postgres", () => {
     const customerId = randomUuid();
     const orderId = randomUuid();
     await client.query(
-      `insert into customers (id, tenant_id, phone) values ($1,$2,$3)`,
+      `insert into customers (id, organization_id, phone) values ($1,$2,$3)`,
       [
         customerId,
         tenantId,
@@ -108,12 +109,12 @@ describe.skipIf(!runDbTests)("KPI service against Postgres", () => {
       ],
     );
     await client.query(
-      `insert into orders (id, tenant_id, order_number, customer_id, status)
+      `insert into orders (id, organization_id, order_number, customer_id, status)
        values ($1,$2,$3,$4,'validated')`,
       [orderId, tenantId, `OP-KPI-${orderId.slice(0, 6)}`, customerId],
     );
     await client.query(
-      `insert into payments (tenant_id, order_id, method, amount_minor, currency, status)
+      `insert into payments (organization_id, order_id, method, amount_minor, currency, status)
        values ($1,$2,'cod',10000,'EGP','collected')`,
       [tenantId, orderId],
     );

@@ -1,11 +1,11 @@
+import { GOVERNORATES } from "@ops-hub/domain";
 import type { FastifyInstance } from "fastify";
-
-import { can } from "@ops-hub/domain";
 
 import {
   actorAndTenant,
   requirePermission,
   requirePrincipal,
+  userCan,
   type RequestAuthenticator,
 } from "../../auth/context";
 import { recordAudit } from "../../audit/record";
@@ -83,7 +83,7 @@ export function registerBostaRoutes(
       const { tenantId } = actorAndTenant(principal);
       const canWrite =
         principal.kind === "user"
-          ? can(principal.user.role, "settings:write")
+          ? userCan(principal.user, "settings:write")
           : principal.apiKey.scopes.includes("settings:write");
       return {
         connection: await service.getConnection(tenantId, canWrite),
@@ -138,6 +138,17 @@ export function registerBostaRoutes(
     },
   );
 
+  app.get(
+    "/v1/integrations/bosta/deliveries",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const { page } = request.query as { page?: string };
+      const pageNumber = Math.max(1, Math.min(50, Number(page ?? 1) || 1));
+      return service.listDeliveries(tenantId, pageNumber);
+    },
+  );
+
   app.post(
     "/v1/integrations/bosta/sync",
     { preHandler: requirePermission(requestAuth, "orders:write") },
@@ -174,6 +185,79 @@ export function registerBostaRoutes(
         after: shipment,
       });
       return shipment;
+    },
+  );
+
+  /** Orders ready to ship (confirmed / allocated / label created), oldest first. */
+  app.get(
+    "/v1/shipping/to-ship",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return { orders: await service.toShip(tenantId) };
+    },
+  );
+
+  /** Orders marked as with the courier but without a tracking number. */
+  app.get(
+    "/v1/shipping/unmatched-orders",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return { orders: await service.ordersWithoutDelivery(tenantId) };
+    },
+  );
+
+  /** Creates Bosta deliveries for many orders at once. */
+  app.post(
+    "/v1/shipping/bosta/bulk-create",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request, reply) => {
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const { orderIds } = (request.body ?? {}) as { orderIds?: unknown };
+      if (!Array.isArray(orderIds) || orderIds.length === 0 || orderIds.length > 100
+          || !orderIds.every((x) => typeof x === "string" && UUID_PATTERN.test(x))) {
+        reply.status(422);
+        return { error: "orderIds must be a list of 1 to 100 order ids." };
+      }
+      const results = await service.createDeliveries(
+        tenantId,
+        orderIds as string[],
+        { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
+        (code) => GOVERNORATES.find((g) => g.code === code)?.nameEn ?? null,
+      );
+      await recordAudit(request, audit, {
+        action: "bosta.deliveries_created",
+        objectType: "shipment",
+        objectId: null,
+        after: { created: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length },
+      });
+      return { results };
+    },
+  );
+
+  /** One PDF with the airway bills of up to 50 deliveries. */
+  app.post(
+    "/v1/shipping/bosta/labels",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request, reply) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const { trackingNumbers, lang } = (request.body ?? {}) as { trackingNumbers?: unknown; lang?: unknown };
+      if (!Array.isArray(trackingNumbers) || trackingNumbers.length === 0 || trackingNumbers.length > 50
+          || !trackingNumbers.every((x) => typeof x === "string" && /^[A-Za-z0-9-]{3,40}$/.test(x))) {
+        reply.status(422);
+        return { error: "trackingNumbers must be a list of 1 to 50 tracking numbers." };
+      }
+      const pdf = await service.labels(tenantId, trackingNumbers as string[], lang === "en" ? "en" : "ar");
+      await recordAudit(request, audit, {
+        action: "bosta.labels_printed",
+        objectType: "shipment",
+        objectId: null,
+        after: { trackingNumbers },
+      });
+      reply.header("content-type", "application/pdf");
+      reply.header("content-disposition", 'attachment; filename="bosta-labels.pdf"');
+      return reply.send(pdf);
     },
   );
 }

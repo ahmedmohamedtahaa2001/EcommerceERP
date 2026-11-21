@@ -39,14 +39,14 @@ function toProfile(row: ProfileRow): CompanyProfile {
   };
 }
 
-/** The business profile lives on the tenant row, which has no tenant_id of its own. */
+/** The business profile lives on the tenant row, which has no organization_id of its own. */
 export class CompanyService {
   constructor(private readonly pool: Pool) {}
 
   async get(tenantId: string): Promise<CompanyProfile | null> {
     const result = await this.pool.query<ProfileRow>(
       `select name, slug, timezone, default_currency, country_code, allow_negative_stock
-         from tenants where id = $1`,
+         from organizations where id = $1`,
       [tenantId],
     );
     const row = result.rows[0];
@@ -67,7 +67,7 @@ export class CompanyService {
       assignments.push(`${COLUMNS[field]} = $${values.length}`);
     }
     const result = await this.pool.query<ProfileRow>(
-      `update tenants set ${assignments.join(", ")} where id = $1
+      `update organizations set ${assignments.join(", ")} where id = $1
        returning name, slug, timezone, default_currency, country_code, allow_negative_stock`,
       values,
     );

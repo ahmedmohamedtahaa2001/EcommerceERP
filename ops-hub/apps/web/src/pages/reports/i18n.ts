@@ -1,9 +1,12 @@
 /** Domain dictionary for the reports screen (/reports). */
 export const dict = {
   ar: {
+    "breadcrumbs.reports": "التقارير",
     "reports.title": "التقارير",
     "reports.description": "ملخص يوم التشغيل ومؤشرات الأداء في مكان واحد.",
     "reports.day": "اليوم",
+    "reports.dailySummary": "ملخص اليوم",
+    "reports.kpis.emptyHint": "تظهر المؤشرات هنا بعد أن يكون هناك نشاط في هذا اليوم.",
     "reports.ordersCreated": "طلبات جديدة",
     "reports.shipments": "شحنات",
     "reports.openExceptions": "مشكلات مفتوحة",
@@ -38,10 +41,14 @@ export const dict = {
     "kpi.open_exceptions": "مشكلات مفتوحة",
   },
   en: {
+    "breadcrumbs.reports": "Reports",
     "reports.title": "Reports",
     "reports.description":
       "The operating day and key performance indicators in one place.",
     "reports.day": "Day",
+    "reports.dailySummary": "Daily summary",
+    "reports.kpis.emptyHint":
+      "Indicators appear here once there is activity on this day.",
     "reports.ordersCreated": "Orders created",
     "reports.shipments": "Shipments",
     "reports.openExceptions": "Open exceptions",

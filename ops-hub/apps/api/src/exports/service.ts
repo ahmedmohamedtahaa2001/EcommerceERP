@@ -1,4 +1,4 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
 
 import { toCsv } from "./csv";
@@ -50,7 +50,7 @@ export class ExportService {
         join customers c on c.id = o.customer_id
         left join addresses a on a.id = o.address_id
         left join payments p on p.order_id = o.id
-       where o.tenant_id = $1
+       where o.organization_id = $1
        order by o.created_at desc, o.id desc
        limit ${MAX_EXPORT_ROWS + 1}`,
     );
@@ -83,7 +83,7 @@ export class ExportService {
              p.is_hazardous, v.barcode, v.price_minor, v.currency, v.weight_grams
         from variants v
         join products p on p.id = v.product_id
-       where v.tenant_id = $1
+       where v.organization_id = $1
        order by v.sku asc
        limit ${MAX_EXPORT_ROWS + 1}`,
     );
@@ -117,7 +117,7 @@ export class ExportService {
         from stock_balances b
         join variants v on v.id = b.variant_id
         join locations l on l.id = b.location_id
-       where b.tenant_id = $1
+       where b.organization_id = $1
        order by v.sku asc, l.name asc, b.bucket asc
        limit ${MAX_EXPORT_ROWS + 1}`,
     );
@@ -136,7 +136,7 @@ export class ExportService {
       select c.full_name, c.phone, c.email, c.created_at,
              (select count(*)::int from orders o where o.customer_id = c.id) as order_count
         from customers c
-       where c.tenant_id = $1
+       where c.organization_id = $1
        order by c.created_at desc, c.id desc
        limit ${MAX_EXPORT_ROWS + 1}`,
     );
@@ -152,7 +152,7 @@ export class ExportService {
     resource: ExportResource,
     sql: string,
   ): Promise<Row[]> {
-    const rows = await withTenant(this.pool, tenantId, async (client) => {
+    const rows = await withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query(sql, [tenantId]);
       return result.rows as Row[];
     });

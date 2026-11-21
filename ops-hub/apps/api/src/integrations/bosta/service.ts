@@ -1,6 +1,7 @@
+import { openField, sealField } from "../../connections/vault";
+import { withOrg } from "../../supabase/with-org";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-import { withTenant } from "@ops-hub/db";
 import type { OrderState } from "@ops-hub/domain";
 import { DomainError } from "@ops-hub/shared";
 import type { Pool } from "pg";
@@ -75,7 +76,28 @@ const REFRESH_LIMIT = 50;
 
 type ClientFactory = (
   apiKey: string,
-) => Pick<BostaClient, "getDelivery" | "searchDeliveries">;
+) => Pick<BostaClient, "getDelivery" | "searchDeliveries" | "createDelivery" | "massAwb">;
+
+export interface ToShipRow {
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  customerName: string | null;
+  phone: string;
+  governorateCode: string | null;
+  city: string | null;
+  codMinor: number;
+  items: number;
+  trackingNumber: string | null;
+  createdAt: Date;
+}
+
+export interface BulkCreateResult {
+  orderId: string;
+  ok: boolean;
+  trackingNumber?: string;
+  error?: string;
+}
 
 /**
  * Follows a business's Bosta deliveries: links each one to its order (by the
@@ -91,8 +113,127 @@ export class BostaService {
     private readonly clientFor: ClientFactory = (key) => new BostaClient(key),
   ) {}
 
+  /**
+   * Orders ready to hand to the courier (confirmed or allocated), oldest
+   * first, with their Bosta tracking number once a delivery exists.
+   */
+  async toShip(tenantId: string, limit = 200): Promise<ToShipRow[]> {
+    return withOrg(this.pool, tenantId, async (c) => {
+      const { rows } = await c.query(
+        `select o.id, o.order_number, o.status, cu.full_name, cu.phone, a.governorate_code, a.city,
+                coalesce((select sum(p.amount_minor) from payments p
+                           where p.order_id = o.id and p.method = 'cod' and p.status <> 'collected'), 0) as cod,
+                coalesce((select sum(ol.quantity) from order_lines ol where ol.order_id = o.id), 0) as items,
+                (select s.tracking_number from shipments s
+                  where s.organization_id = o.organization_id and s.order_id = o.id
+                  order by s.created_at desc limit 1) as tracking,
+                o.created_at
+           from orders o
+           join customers cu on cu.id = o.customer_id
+           left join addresses a on a.id = o.address_id
+          where o.organization_id = $1 and o.status in ('confirmed','allocated','label_created')
+          order by o.created_at asc
+          limit $2`,
+        [tenantId, limit],
+      );
+      return rows.map((r) => ({
+        orderId: r.id,
+        orderNumber: r.order_number,
+        status: r.status,
+        customerName: r.full_name,
+        phone: r.phone,
+        governorateCode: r.governorate_code,
+        city: r.city,
+        codMinor: Number(r.cod),
+        items: Number(r.items),
+        trackingNumber: r.tracking,
+        createdAt: r.created_at,
+      }));
+    });
+  }
+
+  /**
+   * Creates a Bosta delivery for each order, records the shipment, and moves
+   * the order to label_created. One failure doesn't stop the others.
+   */
+  async createDeliveries(
+    tenantId: string,
+    orderIds: string[],
+    actor: { type: "user" | "api_key"; id: string } | null,
+    governorateName: (code: string | null) => string | null,
+  ): Promise<BulkCreateResult[]> {
+    const row = await this.connection(tenantId);
+    if (!row || !row.active || row.api_key === "") throw new BostaNotConnectedError();
+    const client = this.clientFor(row.api_key);
+    const queue = new Map((await this.toShip(tenantId, 1000)).map((r) => [r.orderId, r]));
+    const results: BulkCreateResult[] = [];
+    for (const orderId of orderIds) {
+      const order = queue.get(orderId);
+      if (!order) {
+        results.push({ orderId, ok: false, error: "Order isn't confirmed or ready to ship." });
+        continue;
+      }
+      if (order.trackingNumber) {
+        results.push({ orderId, ok: true, trackingNumber: order.trackingNumber });
+        continue;
+      }
+      try {
+        const address = await withOrg(this.pool, tenantId, async (c) =>
+          (await c.query<{ line1: string; line2: string | null }>(
+            `select a.line1, a.line2 from orders o
+               join addresses a on a.id = o.address_id where o.organization_id = $1 and o.id = $2`,
+            [tenantId, orderId],
+          )).rows[0],
+        );
+        const city = governorateName(order.governorateCode) ?? order.city;
+        if (!address || !city) throw new Error("The order has no complete address.");
+        const [first, ...rest] = (order.customerName ?? "Customer").trim().split(/\s+/);
+        const delivery = await client.createDelivery({
+          businessReference: order.orderNumber,
+          receiverFirstName: first ?? "Customer",
+          receiverLastName: rest.join(" "),
+          receiverPhone: order.phone,
+          city,
+          firstLine: address.line1.length > 5 ? address.line1 : `${address.line1} - ${order.city ?? city}`,
+          ...(address.line2 ? { secondLine: address.line2 } : {}),
+          ...(order.city && order.city !== city ? { districtName: order.city } : {}),
+          codAmount: order.codMinor / 100,
+          itemsCount: Math.max(1, order.items),
+          description: `Order ${order.orderNumber}`,
+        });
+        await this.shipments.create(tenantId, {
+          orderId,
+          sequence: await this.nextSequence(tenantId, orderId),
+          carrier: "bosta",
+          carrierShipmentId: delivery.id,
+          trackingNumber: delivery.trackingNumber,
+          status: "label_created",
+          serviceLevel: null,
+          labelUrl: null,
+        });
+        if (order.status === "confirmed") {
+          await this.lifecycle.transition(tenantId, orderId, "allocated", actor, "Sent to Bosta");
+        }
+        if (order.status !== "label_created") {
+          await this.lifecycle.transition(tenantId, orderId, "label_created", actor, `Bosta ${delivery.trackingNumber}`);
+        }
+        results.push({ orderId, ok: true, trackingNumber: delivery.trackingNumber });
+      } catch (error) {
+        results.push({ orderId, ok: false, error: (error as Error).message });
+      }
+    }
+    return results;
+  }
+
+  /** One PDF with the airway bills of the given tracking numbers (max 50). */
+  async labels(tenantId: string, trackingNumbers: string[], lang: "ar" | "en"): Promise<Buffer> {
+    const row = await this.connection(tenantId);
+    if (!row || !row.active || row.api_key === "") throw new BostaNotConnectedError();
+    return this.clientFor(row.api_key).massAwb(trackingNumbers, lang);
+  }
+
   private async connection(tenantId: string) {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         api_key: string;
         webhook_secret: string;
@@ -101,10 +242,13 @@ export class BostaService {
         last_sync_error: string | null;
       }>(
         `select api_key, webhook_secret, active, last_synced_at, last_sync_error
-           from bosta_connections where tenant_id = $1`,
+           from bosta_connections where organization_id = $1`,
         [tenantId],
       );
-      return r.rows[0] ?? null;
+      const row = r.rows[0];
+      return row
+        ? { ...row, api_key: openField(row.api_key), webhook_secret: openField(row.webhook_secret) }
+        : null;
     });
   }
 
@@ -143,29 +287,29 @@ export class BostaService {
       await this.clientFor(apiKey).searchDeliveries(1, 1);
     }
     const active = (input.active as boolean | undefined) ?? true;
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       if (!existing) {
         await client.query(
-          `insert into bosta_connections (tenant_id, api_key, webhook_secret, active)
+          `insert into bosta_connections (organization_id, api_key, webhook_secret, active)
            values ($1, $2, $3, $4)`,
-          [tenantId, apiKey, randomBytes(24).toString("hex"), active],
+          [tenantId, sealField(apiKey), sealField(randomBytes(24).toString("hex")), active],
         );
       } else {
         await client.query(
           `update bosta_connections
               set api_key = case when $2 = '' then api_key else $2 end,
                   active = $3, updated_at = now()
-            where tenant_id = $1`,
-          [tenantId, apiKey, active],
+            where organization_id = $1`,
+          [tenantId, sealField(apiKey), active],
         );
       }
     });
   }
 
   async deleteConnection(tenantId: string): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `delete from bosta_connections where tenant_id = $1`,
+        `delete from bosta_connections where organization_id = $1`,
         [tenantId],
       );
       return (r.rowCount ?? 0) > 0;
@@ -181,18 +325,18 @@ export class BostaService {
     const shopifyName = reference.includes(":")
       ? reference.slice(reference.lastIndexOf(":") + 1)
       : null;
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       if (shopifyName) {
         const r = await client.query<{ order_id: string }>(
           `select order_id from shopify_order_imports
-            where tenant_id = $1 and shopify_order_name = $2 and order_id is not null
+            where organization_id = $1 and shopify_order_name = $2 and order_id is not null
             order by received_at desc limit 1`,
           [tenantId, shopifyName.trim()],
         );
         if (r.rows[0]) return r.rows[0].order_id;
       }
       const r = await client.query<{ id: string }>(
-        `select id from orders where tenant_id = $1 and order_number = $2 limit 1`,
+        `select id from orders where organization_id = $1 and order_number = $2 limit 1`,
         [tenantId, reference.trim()],
       );
       return r.rows[0]?.id ?? null;
@@ -241,9 +385,9 @@ export class BostaService {
 
     const target = orderTargetFor(status);
     if (target) {
-      const current = await withTenant(this.pool, tenantId, async (client) => {
+      const current = await withOrg(this.pool, tenantId, async (client) => {
         const r = await client.query<{ status: OrderState }>(
-          `select status from orders where tenant_id = $1 and id = $2`,
+          `select status from orders where organization_id = $1 and id = $2`,
           [tenantId, shipment.orderId],
         );
         return r.rows[0]?.status ?? null;
@@ -314,13 +458,13 @@ export class BostaService {
     }
     const row = await this.connection(tenantId);
     if (!row || !row.active) throw new BostaNotConnectedError();
-    const exists = await withTenant(
+    const exists = await withOrg(
       this.pool,
       tenantId,
       async (client) =>
         (
           await client.query(
-            `select 1 from orders where tenant_id = $1 and id = $2`,
+            `select 1 from orders where organization_id = $1 and id = $2`,
             [tenantId, orderId],
           )
         ).rowCount,
@@ -345,6 +489,69 @@ export class BostaService {
    * applies any status changes; then refreshes older active shipments one by
    * one. Safe to run as often as needed.
    */
+  /**
+   * Bosta deliveries for the console, newest first, each with the ERP order it
+   * matches (if any). Read-only: nothing is written to the ERP.
+   */
+  async listDeliveries(
+    tenantId: string,
+    page: number,
+  ): Promise<{
+    page: number;
+    deliveries: Array<{
+      trackingNumber: string;
+      stateValue: string;
+      businessReference: string | null;
+      updatedAt: string | null;
+      orderId: string | null;
+      linked: boolean;
+    }>;
+  }> {
+    const row = await this.connection(tenantId);
+    if (!row || !row.active) throw new BostaNotConnectedError();
+    const deliveries = await this.clientFor(row.api_key).searchDeliveries(page);
+    const rows = [];
+    for (const delivery of deliveries) {
+      const orderId = await this.orderForReference(
+        tenantId,
+        delivery.businessReference,
+      );
+      const shipment = await this.shipments.getByTrackingNumber(
+        tenantId,
+        delivery.trackingNumber,
+      );
+      rows.push({
+        trackingNumber: delivery.trackingNumber,
+        stateValue: delivery.stateValue,
+        businessReference: delivery.businessReference,
+        updatedAt: delivery.updatedAt ? delivery.updatedAt.toISOString() : null,
+        orderId,
+        linked: shipment !== null,
+      });
+    }
+    return { page, deliveries: rows };
+  }
+
+  /** Orders the ERP thinks are with the courier but that have no tracking number. */
+  async ordersWithoutDelivery(tenantId: string): Promise<
+    { orderId: string; orderNumber: string; status: string; since: Date }[]
+  > {
+    return withOrg(this.pool, tenantId, async (c) => {
+      const { rows } = await c.query(
+        `select o.id, o.order_number, o.status, o.updated_at
+           from orders o
+          where o.organization_id = $1
+            and o.status in ('label_created','shipped','out_for_delivery')
+            and not exists (select 1 from shipments s
+                             where s.organization_id = o.organization_id and s.order_id = o.id
+                               and s.tracking_number is not null)
+          order by o.updated_at asc limit 500`,
+        [tenantId],
+      );
+      return rows.map((r) => ({ orderId: r.id, orderNumber: r.order_number, status: r.status, since: r.updated_at }));
+    });
+  }
+
   async sync(tenantId: string): Promise<SyncSummary> {
     const row = await this.connection(tenantId);
     if (!row || !row.active) throw new BostaNotConnectedError();
@@ -438,9 +645,9 @@ export class BostaService {
     tenantId: string,
     error: string | null,
   ): Promise<void> {
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       await client.query(
-        `update bosta_connections set last_synced_at = now(), last_sync_error = $2 where tenant_id = $1`,
+        `update bosta_connections set last_synced_at = now(), last_sync_error = $2 where organization_id = $1`,
         [tenantId, error],
       );
     });

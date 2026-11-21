@@ -1,8 +1,8 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause, type KeysetFilter } from "../platform/service";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export type PoStatus =
   | "draft"
@@ -122,10 +122,10 @@ export class SourcingService {
     },
   ): Promise<SupplierRecord> {
     const id = randomUUID();
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `insert into suppliers
-           (id, tenant_id, name, contact_name, contact_email, contact_phone,
+           (id, organization_id, name, contact_name, contact_email, contact_phone,
             lead_time_days, moq, payment_terms_days, documents_checklist)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
         [
@@ -149,8 +149,8 @@ export class SourcingService {
     tenantId: string,
     filter: KeysetFilter = {},
   ): Promise<SupplierRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       const limitClause = keysetClause(filter, conditions, params);
       const r = await client.query<Record<string, unknown>>(
@@ -179,10 +179,10 @@ export class SourcingService {
     packSize: number;
   }> {
     const id = randomUUID();
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `insert into supplier_skus
-           (id, tenant_id, supplier_id, variant_id, supplier_sku, pack_size, is_backup)
+           (id, organization_id, supplier_id, variant_id, supplier_sku, pack_size, is_backup)
          values ($1,$2,$3,$4,$5,$6,$7) returning *`,
         [
           id,
@@ -259,7 +259,7 @@ export class SourcingService {
     }[]
   > {
     const halfLife = this.deps.demandHalfLifeDays ?? 7;
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const suppliers = await client.query<{
         id: string;
         name: string;
@@ -267,7 +267,7 @@ export class SourcingService {
         moq: number;
       }>(
         `select id, name, lead_time_days, moq from suppliers
-          where tenant_id=$1 and not is_backup`,
+          where organization_id=$1 and not is_backup`,
         [tenantId],
       );
 
@@ -283,19 +283,19 @@ export class SourcingService {
       }>(
         `select v.id as variant_id, v.sku,
                 coalesce((select sum(sb.quantity) from stock_balances sb
-                           where sb.tenant_id=v.tenant_id and sb.variant_id=v.id
+                           where sb.organization_id=v.organization_id and sb.variant_id=v.id
                              and sb.bucket='on_hand'),0)::text as on_hand,
                 coalesce((select sum(sb.quantity) from stock_balances sb
-                           where sb.tenant_id=v.tenant_id and sb.variant_id=v.id
+                           where sb.organization_id=v.organization_id and sb.variant_id=v.id
                              and sb.bucket='reserved'),0)::text as reserved,
                 ss.supplier_id, ss.supplier_sku, ss.pack_size,
                 (select avg(pl.unit_cost_minor) from po_lines pl
-                   join purchase_orders po on po.id=pl.po_id and po.tenant_id=pl.tenant_id
-                  where pl.tenant_id=v.tenant_id and pl.variant_id=v.id)::text as unit_cost_minor
+                   join purchase_orders po on po.id=pl.po_id and po.organization_id=pl.organization_id
+                  where pl.organization_id=v.organization_id and pl.variant_id=v.id)::text as unit_cost_minor
            from variants v
-           left join supplier_skus ss on ss.variant_id=v.id and ss.tenant_id=v.tenant_id
+           left join supplier_skus ss on ss.variant_id=v.id and ss.organization_id=v.organization_id
              and not ss.is_backup
-          where v.tenant_id=$1`,
+          where v.organization_id=$1`,
         [tenantId],
       );
 
@@ -305,8 +305,8 @@ export class SourcingService {
         quantity: string;
       }>(
         `select ol.variant_id, o.created_at as date, sum(ol.quantity)::text as quantity
-           from order_lines ol join orders o on o.id=ol.order_id and o.tenant_id=ol.tenant_id
-          where ol.tenant_id=$1 and o.created_at > now() - interval '60 days'
+           from order_lines ol join orders o on o.id=ol.order_id and o.organization_id=ol.organization_id
+          where ol.organization_id=$1 and o.created_at > now() - interval '60 days'
           group by ol.variant_id, o.created_at`,
         [tenantId],
       );
@@ -406,10 +406,10 @@ export class SourcingService {
     const id = randomUUID();
     const number = `PO-${Date.now().toString().slice(-6)}`;
 
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `insert into purchase_orders
-           (id, tenant_id, supplier_id, number, status, currency, total_minor, expected_at, created_by)
+           (id, organization_id, supplier_id, number, status, currency, total_minor, expected_at, created_by)
          values ($1,$2,$3,$4,$5,'EGP',$6,$7,$8) returning *`,
         [
           id,
@@ -424,13 +424,13 @@ export class SourcingService {
       );
       for (const line of input.lines) {
         await client.query(
-          `insert into po_lines (tenant_id, po_id, variant_id, quantity, unit_cost_minor)
+          `insert into po_lines (organization_id, po_id, variant_id, quantity, unit_cost_minor)
            values ($1,$2,$3,$4,$5)`,
           [tenantId, id, line.variantId, line.quantity, line.unitCostMinor],
         );
       }
       await client.query(
-        `insert into po_events (tenant_id, po_id, event, payload)
+        `insert into po_events (organization_id, po_id, event, payload)
          values ($1,$2,'created',$3)`,
         [tenantId, id, JSON.stringify({ totalMinor, status })],
       );
@@ -442,14 +442,14 @@ export class SourcingService {
     tenantId: string,
     poId: string,
   ): Promise<{ order: PurchaseOrderRecord; lines: PoLineRecord[] }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from purchase_orders where tenant_id=$1 and id=$2`,
+        `select * from purchase_orders where organization_id=$1 and id=$2`,
         [tenantId, poId],
       );
       if (!r.rows[0]) throw new SourcingError("Purchase order not found.", 404);
       const lines = await client.query<Record<string, unknown>>(
-        `select * from po_lines where tenant_id=$1 and po_id=$2 order by created_at asc`,
+        `select * from po_lines where organization_id=$1 and po_id=$2 order by created_at asc`,
         [tenantId, poId],
       );
       return {
@@ -467,8 +467,8 @@ export class SourcingService {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<PurchaseOrderRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -496,9 +496,9 @@ export class SourcingService {
     status: PoStatus,
     actor: { id: string } | null,
   ): Promise<PurchaseOrderRecord> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const current = await client.query<{ status: string }>(
-        `select status from purchase_orders where tenant_id=$1 and id=$2`,
+        `select status from purchase_orders where organization_id=$1 and id=$2`,
         [tenantId, poId],
       );
       const row = current.rows[0];
@@ -515,11 +515,11 @@ export class SourcingService {
                 sent_at = case when $3='sent' then now() else sent_at end,
                 acknowledged_at = case when $3='acknowledged' then now() else acknowledged_at end,
                 closed_at = case when $3='closed' then now() else closed_at end
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, poId, status, actor?.id ?? null],
       );
       await client.query(
-        `insert into po_events (tenant_id, po_id, event, payload)
+        `insert into po_events (organization_id, po_id, event, payload)
          values ($1,$2,$3,$4)`,
         [tenantId, poId, status, JSON.stringify({ from, to: status })],
       );
@@ -532,12 +532,12 @@ export class SourcingService {
     tenantId: string,
     input: { poId: string; poLineId: string; quantity: number },
   ): Promise<PurchaseOrderRecord> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const line = await client.query<{
         quantity: number;
         received_qty: number;
       }>(
-        `select quantity, received_qty from po_lines where tenant_id=$1 and id=$2`,
+        `select quantity, received_qty from po_lines where organization_id=$1 and id=$2`,
         [tenantId, input.poLineId],
       );
       const row = line.rows[0];
@@ -550,11 +550,11 @@ export class SourcingService {
         );
       }
       await client.query(
-        `update po_lines set received_qty=$3 where tenant_id=$1 and id=$2`,
+        `update po_lines set received_qty=$3 where organization_id=$1 and id=$2`,
         [tenantId, input.poLineId, received],
       );
       await client.query(
-        `insert into po_events (tenant_id, po_id, event, payload)
+        `insert into po_events (organization_id, po_id, event, payload)
          values ($1,$2,'received',$3)`,
         [
           tenantId,
@@ -568,7 +568,7 @@ export class SourcingService {
       const all = await client.query<{ total: string; received: string }>(
         `select coalesce(sum(quantity),0)::text as total,
                 coalesce(sum(received_qty),0)::text as received
-           from po_lines where tenant_id=$1 and po_id=$2`,
+           from po_lines where organization_id=$1 and po_id=$2`,
         [tenantId, input.poId],
       );
       const summary = all.rows[0]!;
@@ -580,7 +580,7 @@ export class SourcingService {
             : "confirmed";
       const updated = await client.query<Record<string, unknown>>(
         `update purchase_orders set status=$3, updated_at=now()
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, input.poId, next],
       );
       return this.toPurchaseOrder(updated.rows[0]!);
@@ -590,7 +590,7 @@ export class SourcingService {
   private toSupplier(row: Record<string, unknown>): SupplierRecord {
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       createdAt: new Date(row.created_at as string),
       name: String(row.name),
       contactName: (row.contact_name as string | null) ?? null,
@@ -611,7 +611,7 @@ export class SourcingService {
   private toPurchaseOrder(row: Record<string, unknown>): PurchaseOrderRecord {
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       supplierId: String(row.supplier_id),
       number: String(row.number),
       status: row.status as PoStatus,
@@ -631,7 +631,7 @@ export class SourcingService {
   private toPoLine(row: Record<string, unknown>): PoLineRecord {
     return {
       id: String(row.id),
-      tenantId: String(row.tenant_id),
+      tenantId: String(row.organization_id),
       poId: String(row.po_id),
       variantId: String(row.variant_id),
       quantity: Number(row.quantity),

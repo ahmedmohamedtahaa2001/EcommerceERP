@@ -45,6 +45,7 @@ export const receipts = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("receipts_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("receipts_tenant_status_idx").on(table.tenantId, table.status),
   ],
 );
@@ -191,6 +192,7 @@ export const codTasks = pgTable(
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   },
   (table) => [
+    index("cod_tasks_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("cod_tasks_tenant_status_idx").on(table.tenantId, table.status),
     index("cod_tasks_tenant_order_idx").on(table.tenantId, table.orderId),
   ],
@@ -253,6 +255,11 @@ export const returns = pgTable(
     reasonCode: text("reason_code").notNull(),
     /** `restock` | `refurbish` | `outlet` | `liquidate` | `discard`. */
     disposition: text("disposition"),
+    /** Exchange-first (MR-03): the replacement the customer asked for. */
+    exchangeVariantId: uuid("exchange_variant_id"),
+    exchangeQuantity: integer("exchange_quantity").notNull().default(0),
+    /** Location the replacement is reserved from, set at label issue. */
+    exchangeLocationId: uuid("exchange_location_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -261,6 +268,7 @@ export const returns = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("returns_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("returns_tenant_status_idx").on(table.tenantId, table.status),
     index("returns_tenant_order_idx").on(table.tenantId, table.orderId),
   ],
@@ -412,6 +420,7 @@ export const dlqEntries = pgTable(
     replayedAt: timestamp("replayed_at", { withTimezone: true }),
   },
   (table) => [
+    index("dlq_entries_tenant_created_idx").on(table.tenantId, table.createdAt.desc(), table.id.desc()),
     index("dlq_entries_tenant_status_idx").on(table.tenantId, table.status),
   ],
 );

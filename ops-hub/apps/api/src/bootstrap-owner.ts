@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("begin");
-    const taken = await client.query(`select 1 from tenants where slug = $1`, [
+    const taken = await client.query(`select 1 from organizations where slug = $1`, [
       slug,
     ]);
     if ((taken.rowCount ?? 0) > 0) {
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     const tenantId = randomUUID();
     const userId = randomUUID();
     await client.query(
-      `insert into tenants (id, slug, name) values ($1, $2, $3)`,
+      `insert into organizations (id, slug, name) values ($1, $2, $3)`,
       [tenantId, slug, businessName],
     );
     await client.query(
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
       [userId, email, "Owner", await argon2Hasher.hash(password)],
     );
     await client.query(
-      `insert into memberships (tenant_id, user_id, role, active) values ($1, $2, 'owner', true)`,
+      `insert into memberships (organization_id, user_id, role, active) values ($1, $2, 'owner', true)`,
       [tenantId, userId],
     );
     await client.query("commit");

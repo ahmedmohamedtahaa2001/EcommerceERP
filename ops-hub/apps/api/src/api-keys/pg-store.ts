@@ -1,12 +1,12 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause, type KeysetFilter } from "../platform/service";
-import { withTenant } from "@ops-hub/db";
 import type { Pool } from "pg";
 
 import type { ApiKeyRecord, ApiKeyStore, ApiKeySummary } from "./types";
 
 interface ApiKeyRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   name: string;
   key_hash: string;
   key_prefix: string;
@@ -21,7 +21,7 @@ interface ApiKeyRow {
 function toRecord(row: ApiKeyRow): ApiKeyRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     name: row.name,
     keyHash: row.key_hash,
     keyPrefix: row.key_prefix,
@@ -51,10 +51,10 @@ export class PgApiKeyStore implements ApiKeyStore {
   constructor(private readonly pool: Pool) {}
 
   async create(key: ApiKeyRecord): Promise<void> {
-    await withTenant(this.pool, key.tenantId, (client) =>
+    await withOrg(this.pool, key.tenantId, (client) =>
       client.query(
         `insert into api_keys
-           (id, tenant_id, name, key_hash, key_prefix, scopes, ip_allowlist,
+           (id, organization_id, name, key_hash, key_prefix, scopes, ip_allowlist,
             created_by, created_at, last_used_at, revoked_at)
          values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10, $11)`,
         [
@@ -93,8 +93,8 @@ export class PgApiKeyStore implements ApiKeyStore {
     tenantId: string,
     filter: KeysetFilter = {},
   ): Promise<ApiKeySummary[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       const limitClause = keysetClause(filter, conditions, params);
       const result = await client.query<ApiKeyRow>(
@@ -108,10 +108,10 @@ export class PgApiKeyStore implements ApiKeyStore {
   }
 
   async getById(tenantId: string, id: string): Promise<ApiKeySummary | null> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ApiKeyRow>(
         `select * from api_keys
-          where tenant_id = $1
+          where organization_id = $1
             and id = $2`,
         [tenantId, id],
       );
@@ -125,12 +125,12 @@ export class PgApiKeyStore implements ApiKeyStore {
     id: string,
     revokedAt: Date,
   ): Promise<boolean> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{ id: string }>(
         `update api_keys
             set revoked_at = $3
           where id = $2
-            and tenant_id = $1
+            and organization_id = $1
             and revoked_at is null
           returning id`,
         [tenantId, id, revokedAt],

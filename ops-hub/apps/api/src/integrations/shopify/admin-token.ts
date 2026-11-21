@@ -1,4 +1,5 @@
-import { withTenant } from "@ops-hub/db";
+import { openField, sealField } from "../../connections/vault";
+import { withOrg } from "../../supabase/with-org";
 
 import type { Pool } from "pg";
 
@@ -33,14 +34,22 @@ export class AdminTokenManager {
     tenantId: string,
     now: Date = new Date(),
   ): Promise<string> {
-    const row = await withTenant(this.pool, tenantId, async (client) => {
+    const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ConnectionRow>(
         `select shop_domain, auth_type, client_id, client_secret, admin_token,
                 token, token_expires_at
-           from shopify_connections where tenant_id = $1 and active`,
+           from shopify_connections where organization_id = $1 and active`,
         [tenantId],
       );
-      return r.rows[0] ?? null;
+      const found = r.rows[0];
+      return found
+        ? {
+            ...found,
+            client_secret: openField(found.client_secret),
+            admin_token: openField(found.admin_token),
+            token: openField(found.token),
+          }
+        : null;
     });
     if (!row || row.auth_type === null) {
       throw new ShopifyAdminAuthError(
@@ -76,13 +85,13 @@ export class AdminTokenManager {
       this.fetchImpl,
     );
     const expiresAt = new Date(now.getTime() + granted.expiresIn * 1000);
-    await withTenant(this.pool, tenantId, async (client) => {
+    await withOrg(this.pool, tenantId, async (client) => {
       await client.query(
         `update shopify_connections
             set token = $2, token_expires_at = $3, token_scopes = $4,
                 updated_at = now()
-          where tenant_id = $1`,
-        [tenantId, granted.accessToken, expiresAt, granted.scopes],
+          where organization_id = $1`,
+        [tenantId, sealField(granted.accessToken), expiresAt, granted.scopes],
       );
     });
     return granted.accessToken;

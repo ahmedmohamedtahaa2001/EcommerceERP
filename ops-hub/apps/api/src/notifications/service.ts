@@ -1,13 +1,19 @@
+import { withOrg } from "../supabase/with-org";
 import net from "node:net";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
+import type { OrgMessenger } from "../connections/messaging";
 import { NOTIFICATION_TEMPLATES, renderTemplate } from "./templates";
 
 export interface NotificationSender {
   channel: "email" | "whatsapp";
-  send(input: { to: string; subject?: string; body: string }): Promise<void>;
+  send(input: {
+    tenantId: string;
+    to: string;
+    subject?: string;
+    body: string;
+  }): Promise<void>;
 }
 
 export class NotificationError extends Error {
@@ -36,6 +42,7 @@ export class SmtpSender implements NotificationSender {
   ) {}
 
   async send(input: {
+    tenantId: string;
     to: string;
     subject?: string;
     body: string;
@@ -112,6 +119,20 @@ export class WhatsAppStubSender implements NotificationSender {
 }
 
 /**
+ * Real WhatsApp delivery through the business's own connection (WhatsApp
+ * Cloud, then Twilio SMS as fallback; simulated when none is connected).
+ */
+export class MessengerWhatsAppSender implements NotificationSender {
+  readonly channel = "whatsapp" as const;
+
+  constructor(private readonly messenger: OrgMessenger) {}
+
+  async send(input: { tenantId: string; to: string; body: string }): Promise<void> {
+    await this.messenger.send(input.tenantId, { to: input.to, body: input.body });
+  }
+}
+
+/**
  * Proactive notifications (roadmap P1-S5-T07): each status change produces
  * at most one notification per template, in Arabic or English.
  */
@@ -156,15 +177,15 @@ export class NotificationService {
 
     // One notification per (order, template): the unique index makes a
     // second send a no-op instead of a duplicate.
-    const claimed = await withTenant(
+    const claimed = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query(
           `insert into notifications
-           (tenant_id, order_id, template_key, channel, recipient, body)
+           (organization_id, order_id, template_key, channel, recipient, body)
          values ($1,$2,$3,$4,$5,$6)
-         on conflict (tenant_id, order_id, template_key) do nothing
+         on conflict (organization_id, order_id, template_key) do nothing
          returning id`,
           [tenantId, input.orderId, input.templateKey, channel, input.to, body],
         );
@@ -176,16 +197,30 @@ export class NotificationService {
     }
 
     const sender = this.deps.senders.find((s) => s.channel === channel);
-    if (!sender) {
-      throw new NotificationError(
-        `No sender configured for channel "${channel}".`,
+    try {
+      if (!sender) {
+        throw new NotificationError(
+          `No sender configured for channel "${channel}".`,
+        );
+      }
+      await sender.send({
+        tenantId,
+        to: input.to,
+        body,
+        subject: template.en,
+      });
+    } catch (error) {
+      // Release the claim so a retry can send it; otherwise a failed send
+      // would be reported as "already sent" forever.
+      await withOrg(this.deps.pool, tenantId, (client) =>
+        client.query(
+          `delete from notifications
+            where organization_id = $1 and order_id = $2 and template_key = $3`,
+          [tenantId, input.orderId, input.templateKey],
+        ),
       );
+      throw error;
     }
-    await sender.send({
-      to: input.to,
-      body,
-      subject: template.en,
-    });
     return { sent: true };
   }
 

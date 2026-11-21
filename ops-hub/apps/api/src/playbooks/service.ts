@@ -1,5 +1,5 @@
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export class PlaybookError extends Error {
   readonly statusCode: number;
@@ -40,36 +40,36 @@ export class PlaybookService {
     );
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600 * 1000);
 
-    const output = await withTenant(
+    const output = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const orders = await client.query<{ count: string }>(
           `select count(*)::text as count from orders
-          where tenant_id=$1 and created_at >= $2 and created_at < $3`,
+          where organization_id=$1 and created_at >= $2 and created_at < $3`,
           [tenantId, dayStart, dayEnd],
         );
         const shipments = await client.query<{ count: string }>(
           `select count(*)::text as count from shipments
-          where tenant_id=$1 and created_at >= $2 and created_at < $3`,
+          where organization_id=$1 and created_at >= $2 and created_at < $3`,
           [tenantId, dayStart, dayEnd],
         );
         const rto = await client.query<{ count: string }>(
           `select count(*)::text as count from shipments
-          where tenant_id=$1 and status='returned_to_sender'`,
+          where organization_id=$1 and status='returned_to_sender'`,
           [tenantId],
         );
         const cod = await client.query<{ expected: string; collected: string }>(
           `select coalesce(sum(p.amount_minor),0)::text as expected,
                 coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
            from payments p join orders o on o.id=p.order_id
-          where p.tenant_id=$1 and p.method='cod'
+          where p.organization_id=$1 and p.method='cod'
             and o.created_at >= $2 and o.created_at < $3`,
           [tenantId, dayStart, dayEnd],
         );
         const exceptions = await client.query<{ count: string }>(
           `select count(*)::text as count from exceptions
-          where tenant_id=$1 and status='open'`,
+          where organization_id=$1 and status='open'`,
           [tenantId],
         );
         const expected = Number(cod.rows[0]?.expected ?? 0);
@@ -93,7 +93,7 @@ export class PlaybookService {
   /** Exception triage: group open exceptions by reason and suggest the next
    * action. Suggestions never execute writes. */
   async exceptionTriage(tenantId: string): Promise<PlaybookResult> {
-    const output = await withTenant(
+    const output = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -103,7 +103,7 @@ export class PlaybookService {
           oldest: Date;
         }>(
           `select reason_code, count(*)::text as count, min(created_at) as oldest
-           from exceptions where tenant_id=$1 and status='open'
+           from exceptions where organization_id=$1 and status='open'
           group by reason_code order by count(*) desc`,
           [tenantId],
         );
@@ -128,7 +128,7 @@ export class PlaybookService {
     tenantId: string,
     fileId: string,
   ): Promise<PlaybookResult> {
-    const output = await withTenant(
+    const output = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
@@ -136,7 +136,7 @@ export class PlaybookService {
           carrier: string;
           line_count: number;
         }>(
-          `select carrier, line_count from settlement_files where tenant_id=$1 and id=$2`,
+          `select carrier, line_count from settlement_files where organization_id=$1 and id=$2`,
           [tenantId, fileId],
         );
         if (!file.rows[0])
@@ -149,7 +149,7 @@ export class PlaybookService {
           `select count(*)::text as total,
                 count(*) filter (where order_id is null)::text as unmatched,
                 coalesce(sum(amount_minor) filter (where order_id is null),0)::text as unmatched_amount
-           from settlement_lines where tenant_id=$1 and file_id=$2`,
+           from settlement_lines where organization_id=$1 and file_id=$2`,
           [tenantId, fileId],
         );
         const candidates = await client.query<{
@@ -159,9 +159,9 @@ export class PlaybookService {
         }>(
           `select o.id, o.order_number, o.status
            from orders o
-          where o.tenant_id=$1 and o.id not in (
+          where o.organization_id=$1 and o.id not in (
             select order_id from settlement_lines
-             where tenant_id=$1 and file_id=$2 and order_id is not null)
+             where organization_id=$1 and file_id=$2 and order_id is not null)
           order by o.created_at desc limit 5`,
           [tenantId, fileId],
         );
@@ -191,21 +191,21 @@ export class PlaybookService {
     orderId: string,
     message: string,
   ): Promise<PlaybookResult> {
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       const ticket = await client.query<{ id: string }>(
-        `select id from tickets where tenant_id=$1 and order_id=$2 limit 1`,
+        `select id from tickets where organization_id=$1 and order_id=$2 limit 1`,
         [tenantId, orderId],
       );
       if (ticket.rows[0]) {
         await client.query(
-          `insert into ticket_messages (tenant_id, ticket_id, channel, direction, body, internal)
+          `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
            values ($1,$2,'playbook','outbound',$3,true)`,
           [tenantId, ticket.rows[0].id, message],
         );
       } else {
         await client.query(
           `insert into order_events
-             (tenant_id, order_id, event_type, note, customer_visible, actor_type)
+             (organization_id, order_id, event_type, note, customer_visible, actor_type)
            values ($1,$2,'note',$3,false,'playbook')`,
           [tenantId, orderId, message],
         );

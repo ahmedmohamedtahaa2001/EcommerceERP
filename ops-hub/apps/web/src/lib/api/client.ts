@@ -194,13 +194,18 @@ export async function apiFetch<T>(
 /** Downloads a file (e.g. a CSV export) with the session token attached. */
 export async function downloadFile(
   path: string,
+  post?: unknown,
 ): Promise<{ blob: Blob; disposition: string | null }> {
   const headers: Record<string, string> = {};
   const token = tokenProvider();
   if (token !== null && token !== "") {
     headers.authorization = `Bearer ${token}`;
   }
-  const response = await fetch(buildUrl(path, undefined), { headers });
+  if (post !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(
+    buildUrl(path, undefined),
+    post === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(post) },
+  );
   if (!response.ok) {
     throw new ApiError(await parseProblem(response));
   }

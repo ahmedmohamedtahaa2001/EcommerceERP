@@ -1,11 +1,11 @@
-import { withTenant } from "@ops-hub/db";
+import { withOrg } from "../supabase/with-org";
 import type { Pool } from "pg";
 
 import type { OrderEventRecord, OrderEventStore } from "./types";
 
 interface OrderEventRow {
   id: string;
-  tenant_id: string;
+  organization_id: string;
   order_id: string;
   event_type: string;
   from_status: string | null;
@@ -20,7 +20,7 @@ interface OrderEventRow {
 function toRecord(row: OrderEventRow): OrderEventRecord {
   return {
     id: row.id,
-    tenantId: row.tenant_id,
+    tenantId: row.organization_id,
     orderId: row.order_id,
     eventType: row.event_type,
     fromStatus: row.from_status,
@@ -41,8 +41,8 @@ export class PgOrderEventStore implements OrderEventStore {
     orderId: string,
     filter: { customerVisible?: boolean },
   ): Promise<OrderEventRecord[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1", "order_id = $2"];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1", "order_id = $2"];
       const params: unknown[] = [tenantId, orderId];
       if (filter.customerVisible !== undefined) {
         params.push(filter.customerVisible);
@@ -64,10 +64,10 @@ export class PgOrderEventStore implements OrderEventStore {
     customerVisible: boolean,
     actor: { type: "user" | "api_key"; id: string } | null,
   ): Promise<OrderEventRecord> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<OrderEventRow>(
         `insert into order_events
-           (tenant_id, order_id, event_type, note, customer_visible, actor_type, actor_id)
+           (organization_id, order_id, event_type, note, customer_visible, actor_type, actor_id)
          values ($1, $2, 'note', $3, $4, $5, $6)
          returning *`,
         [

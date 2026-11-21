@@ -21,6 +21,38 @@ const lazyImports = {
     import("../pages/dashboard/DashboardPage").then((m) => ({
       Component: m.DashboardPage,
     })),
+  ReturnsPage: () =>
+    import("../pages/returns/ReturnsPage").then((m) => ({
+      Component: m.ReturnsPage,
+    })),
+  MoneyPage: () =>
+    import("../pages/finance/MoneyPage").then((m) => ({
+      Component: m.MoneyPage,
+    })),
+  CostsPage: () =>
+    import("../pages/finance/CostsPage").then((m) => ({
+      Component: m.CostsPage,
+    })),
+  ConfirmationsPage: () =>
+    import("../pages/confirmations/ConfirmationsPage").then((m) => ({
+      Component: m.ConfirmationsPage,
+    })),
+  DeliveryPage: () =>
+    import("../pages/delivery/DeliveryPage").then((m) => ({
+      Component: m.DeliveryPage,
+    })),
+  LeadsPage: () =>
+    import("../pages/leads/LeadsPage").then((m) => ({
+      Component: m.LeadsPage,
+    })),
+  WarehousePage: () =>
+    import("../pages/warehouse/WarehousePage").then((m) => ({
+      Component: m.WarehousePage,
+    })),
+  PerformancePage: () =>
+    import("../pages/performance/PerformancePage").then((m) => ({
+      Component: m.PerformancePage,
+    })),
   OrdersPage: () =>
     import("../pages/orders/OrdersPage").then((m) => ({
       Component: m.OrdersPage,
@@ -117,6 +149,18 @@ const lazyImports = {
     import("../pages/admin/SettingsPage").then((m) => ({
       Component: m.SettingsPage,
     })),
+  ReportLibraryPage: () =>
+    import("../pages/report-library/ReportLibraryPage").then((m) => ({
+      Component: m.ReportLibraryPage,
+    })),
+  ToShipPage: () =>
+    import("../pages/shipping/ToShipPage").then((m) => ({
+      Component: m.ToShipPage,
+    })),
+  ConnectionsPage: () =>
+    import("../pages/connections/ConnectionsPage").then((m) => ({
+      Component: m.ConnectionsPage,
+    })),
   IntegrationsPage: () =>
     import("../pages/integrations/IntegrationsPage").then((m) => ({
       Component: m.IntegrationsPage,
@@ -154,6 +198,16 @@ export const router = createBrowserRouter([
     children: [
       { index: true, lazy: lazyImports.DashboardPage },
       { path: "orders", lazy: lazyImports.OrdersPage },
+      { path: "returns", lazy: lazyImports.ReturnsPage },
+      { path: "delivery", lazy: lazyImports.DeliveryPage },
+      { path: "confirmations", lazy: lazyImports.ConfirmationsPage },
+      { path: "shipping", lazy: lazyImports.ToShipPage },
+      { path: "reports/library", lazy: lazyImports.ReportLibraryPage },
+      { path: "finance/money", lazy: lazyImports.MoneyPage },
+      { path: "finance/costs", lazy: lazyImports.CostsPage },
+      { path: "leads", lazy: lazyImports.LeadsPage },
+      { path: "performance", lazy: lazyImports.PerformancePage },
+      { path: "warehouse", lazy: lazyImports.WarehousePage },
       { path: "orders/new", lazy: lazyImports.NewOrderPage },
       { path: "orders/:orderId", lazy: lazyImports.OrderDetailPage },
       { path: "exceptions", lazy: lazyImports.ExceptionsPage },
@@ -179,6 +233,7 @@ export const router = createBrowserRouter([
       { path: "settings", lazy: lazyImports.SettingsPage },
       { path: "agents", lazy: lazyImports.AgentsPage },
       { path: "integrations", lazy: lazyImports.IntegrationsPage },
+      { path: "connections", lazy: lazyImports.ConnectionsPage },
       { path: "*", lazy: lazyImports.NotFoundPage },
     ],
   },

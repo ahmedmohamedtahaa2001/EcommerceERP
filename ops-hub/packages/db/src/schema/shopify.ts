@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { tenants } from "./core";
+import { products, variants } from "./catalog";
 import { orders } from "./orders";
 
 /** One Shopify store linked to a business. Orders arrive by webhook. */
@@ -130,6 +131,67 @@ export const shopifyProductSyncs = pgTable(
     index("shopify_product_syncs_tenant_idx").on(
       table.tenantId,
       table.startedAt,
+    ),
+  ],
+);
+
+/**
+ * Links one ERP product to one Shopify product. `syncedAt` is the moment both
+ * sides last agreed; a side that changed after it is pending and gets pushed
+ * or pulled on the next run (conflicts resolve by the newer change).
+ */
+export const shopifyProductLinks = pgTable(
+  "shopify_product_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    shopifyProductId: text("shopify_product_id").notNull(),
+    /** Shopify's `updatedAt` as of the last sync. */
+    shopifyUpdatedAt: timestamp("shopify_updated_at", { withTimezone: true }),
+    /** Hash of the Shopify-side content as of the last sync; a change means Shopify was edited. */
+    shopifyHash: text("shopify_hash"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("shopify_product_links_product_uq").on(
+      table.tenantId,
+      table.productId,
+    ),
+    uniqueIndex("shopify_product_links_shopify_uq").on(
+      table.tenantId,
+      table.shopifyProductId,
+    ),
+  ],
+);
+
+/** Links one ERP variant to one Shopify variant and its inventory item. */
+export const shopifyVariantLinks = pgTable(
+  "shopify_variant_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id")
+      .notNull()
+      .references(() => variants.id, { onDelete: "cascade" }),
+    shopifyVariantId: text("shopify_variant_id").notNull(),
+    inventoryItemId: text("inventory_item_id"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("shopify_variant_links_variant_uq").on(
+      table.tenantId,
+      table.variantId,
+    ),
+    uniqueIndex("shopify_variant_links_shopify_uq").on(
+      table.tenantId,
+      table.shopifyVariantId,
     ),
   ],
 );

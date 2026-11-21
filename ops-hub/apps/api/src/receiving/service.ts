@@ -1,7 +1,7 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 import { StockService } from "../stock/service";
 import type { MovementActor, StockStore } from "../stock/types";
@@ -103,9 +103,9 @@ export class ReceivingService {
     const receiptId = randomUUID();
     const now = this.deps.clock.now();
 
-    const lines = await withTenant(this.deps.pool, tenantId, async (client) => {
+    const lines = await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into receipts (id, tenant_id, po_id, location_id, status, received_at)
+        `insert into receipts (id, organization_id, po_id, location_id, status, received_at)
          values ($1,$2,$3,$4,'received',$5)`,
         [receiptId, tenantId, input.poId ?? null, input.locationId, now],
       );
@@ -113,7 +113,7 @@ export class ReceivingService {
       for (const line of input.lines) {
         const r = await client.query<{
           id: string;
-          tenant_id: string;
+          organization_id: string;
           receipt_id: string;
           variant_id: string;
           expected_qty: number | null;
@@ -124,7 +124,7 @@ export class ReceivingService {
           released_qty: number;
         }>(
           `insert into receipt_lines
-             (id, tenant_id, receipt_id, variant_id, expected_qty, received_qty, damaged_qty, substitution_sku)
+             (id, organization_id, receipt_id, variant_id, expected_qty, received_qty, damaged_qty, substitution_sku)
            values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
           [
             randomUUID(),
@@ -140,7 +140,7 @@ export class ReceivingService {
         const row = r.rows[0]!;
         created.push({
           id: row.id,
-          tenantId: row.tenant_id,
+          tenantId: row.organization_id,
           receiptId: row.receipt_id,
           variantId: row.variant_id,
           sku: line.sku,
@@ -201,14 +201,14 @@ export class ReceivingService {
   }
 
   async listReceipts(tenantId: string): Promise<ReceiptRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from receipts where tenant_id=$1 order by received_at desc`,
+        `select * from receipts where organization_id=$1 order by received_at desc`,
         [tenantId],
       );
       return r.rows.map((row) => ({
         id: String(row.id),
-        tenantId: String(row.tenant_id),
+        tenantId: String(row.organization_id),
         poId: row.po_id === null ? null : String(row.po_id),
         locationId: String(row.location_id),
         status: row.status as ReceiptStatus,
@@ -285,39 +285,39 @@ export class ReceivingService {
       actor,
     );
 
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into bin_stock (tenant_id, bin_id, variant_id, quantity)
+        `insert into bin_stock (organization_id, bin_id, variant_id, quantity)
          values ($1,$2,$3,$4)
-         on conflict (tenant_id, bin_id, variant_id)
+         on conflict (organization_id, bin_id, variant_id)
          do update set quantity = bin_stock.quantity + $4, updated_at = now()`,
         [tenantId, bin.id, line.variantId, input.quantity],
       );
     });
 
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `update receipt_lines set released_bin_id=$3, released_qty=released_qty+$4
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
         [tenantId, input.lineId, bin.id, input.quantity],
       );
       const row = r.rows[0]!;
       const all = await client.query<{ released: number; total: number }>(
         `select coalesce(sum(released_qty),0)::int as released,
                 coalesce(sum(received_qty),0)::int as total
-           from receipt_lines where tenant_id=$1 and receipt_id=$2`,
+           from receipt_lines where organization_id=$1 and receipt_id=$2`,
         [tenantId, input.receiptId],
       );
       if (all.rows[0] && all.rows[0].released >= all.rows[0].total) {
         await client.query(
           `update receipts set status='released', released_at=now()
-            where tenant_id=$1 and id=$2`,
+            where organization_id=$1 and id=$2`,
           [tenantId, input.receiptId],
         );
       }
       return {
         id: String(row.id),
-        tenantId: String(row.tenant_id),
+        tenantId: String(row.organization_id),
         receiptId: String(row.receipt_id),
         variantId: String(row.variant_id),
         sku: line.sku,
@@ -343,13 +343,13 @@ export class ReceivingService {
       throw new ReceivingError("This location has no bins.", 404);
     }
 
-    const sameSku = await withTenant(
+    const sameSku = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<{ bin_id: string }>(
           `select distinct bin_id from bin_stock
-          where tenant_id=$1 and variant_id=$2 and quantity > 0`,
+          where organization_id=$1 and variant_id=$2 and quantity > 0`,
           [tenantId, input.variantId],
         );
         return r.rows.map((row) => row.bin_id);
@@ -387,8 +387,8 @@ export class ReceivingService {
     tenantId: string,
     filter: { status?: string; locationId?: string } = {},
   ): Promise<CycleCountRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -405,7 +405,7 @@ export class ReceivingService {
       );
       return r.rows.map((row) => ({
         id: String(row.id),
-        tenantId: String(row.tenant_id),
+        tenantId: String(row.organization_id),
         locationId: String(row.location_id),
         variantId: String(row.variant_id),
         classification: row.classification as CycleClassification,
@@ -428,10 +428,10 @@ export class ReceivingService {
     if (!Number.isInteger(input.countedQty) || input.countedQty < 0) {
       throw new ReceivingError("countedQty must be a non-negative integer.");
     }
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
         `update cycle_counts set counted_qty=$3, counted_at=now(), status='counted'
-          where tenant_id=$1 and id=$2 and status='open'
+          where organization_id=$1 and id=$2 and status='open'
           returning *`,
         [tenantId, input.cycleCountId, input.countedQty],
       );
@@ -444,7 +444,7 @@ export class ReceivingService {
       const row = r.rows[0];
       return {
         id: String(row.id),
-        tenantId: String(row.tenant_id),
+        tenantId: String(row.organization_id),
         locationId: String(row.location_id),
         variantId: String(row.variant_id),
         classification: row.classification as CycleClassification,
@@ -465,9 +465,9 @@ export class ReceivingService {
     approverId: string,
     actor: MovementActor | null,
   ): Promise<{ cycleCount: CycleCountRecord; variance: number }> {
-    const row = await withTenant(this.deps.pool, tenantId, async (client) => {
+    const row = await withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from cycle_counts where tenant_id=$1 and id=$2`,
+        `select * from cycle_counts where organization_id=$1 and id=$2`,
         [tenantId, cycleCountId],
       );
       if (!r.rows[0]) {
@@ -497,19 +497,19 @@ export class ReceivingService {
       );
     }
 
-    const updated = await withTenant(
+    const updated = await withOrg(
       this.deps.pool,
       tenantId,
       async (client) => {
         const r = await client.query<Record<string, unknown>>(
           `update cycle_counts set status='adjusted', approved_by=$3
-          where tenant_id=$1 and id=$2 returning *`,
+          where organization_id=$1 and id=$2 returning *`,
           [tenantId, cycleCountId, approverId],
         );
         const updatedRow = r.rows[0]!;
         return {
           id: String(updatedRow.id),
-          tenantId: String(updatedRow.tenant_id),
+          tenantId: String(updatedRow.organization_id),
           locationId: String(updatedRow.location_id),
           variantId: String(updatedRow.variant_id),
           classification: updatedRow.classification as CycleClassification,
@@ -534,10 +534,10 @@ export class ReceivingService {
     tenantId: string,
     lineId: string,
   ): Promise<ReceiptLineRecord | null> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         id: string;
-        tenant_id: string;
+        organization_id: string;
         receipt_id: string;
         variant_id: string;
         expected_qty: number | null;
@@ -549,14 +549,14 @@ export class ReceivingService {
       }>(
         `select rl.*, v.sku from receipt_lines rl
            join variants v on v.id = rl.variant_id
-          where rl.tenant_id=$1 and rl.id=$2`,
+          where rl.organization_id=$1 and rl.id=$2`,
         [tenantId, lineId],
       );
       const row = r.rows[0];
       if (!row) return null;
       return {
         id: row.id,
-        tenantId: row.tenant_id,
+        tenantId: row.organization_id,
         receiptId: row.receipt_id,
         variantId: row.variant_id,
         sku: (row as unknown as { sku: string }).sku,
@@ -574,9 +574,9 @@ export class ReceivingService {
     tenantId: string,
     code: string,
   ): Promise<{ id: string; locationId: string } | null> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{ id: string; location_id: string }>(
-        `select id, location_id from bins where tenant_id=$1 and code=$2`,
+        `select id, location_id from bins where organization_id=$1 and code=$2`,
         [tenantId, code],
       );
       const row = r.rows[0];
@@ -596,7 +596,7 @@ export class ReceivingService {
       used: number;
     }[]
   > {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         id: string;
         code: string;
@@ -606,8 +606,8 @@ export class ReceivingService {
       }>(
         `select b.id, b.code, b.zone, b.capacity,
                 coalesce((select sum(bs.quantity) from bin_stock bs
-                           where bs.tenant_id=b.tenant_id and bs.bin_id=b.id),0)::text as used
-           from bins b where b.tenant_id=$1 and b.location_id=$2
+                           where bs.organization_id=b.organization_id and bs.bin_id=b.id),0)::text as used
+           from bins b where b.organization_id=$1 and b.location_id=$2
           order by b.code asc`,
         [tenantId, locationId],
       );

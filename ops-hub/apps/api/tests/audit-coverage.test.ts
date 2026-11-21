@@ -10,7 +10,12 @@ const SRC_DIR = new URL("../src", import.meta.url).pathname;
  * - `POST /v1/auth/logout`: callable with an unknown or expired token by
  *   design, so there is no authenticated actor to attribute.
  */
-const EXEMPT = new Set<string>(["auth/routes.ts:POST /v1/auth/logout"]);
+const EXEMPT = new Set<string>([
+  "auth/routes.ts:POST /v1/auth/logout",
+  // Supabase backend: the audit row is written by the `bootstrap_organization`
+  // RPC in the same transaction; no organization exists before the call.
+  "supabase/routes.ts:POST /v1/auth/bootstrap",
+]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

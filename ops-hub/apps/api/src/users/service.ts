@@ -1,6 +1,6 @@
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
-import { withTenant } from "@ops-hub/db";
 import { ROLES, type Role } from "@ops-hub/domain";
 import type { Pool } from "pg";
 
@@ -27,6 +27,10 @@ export interface TeamMember {
   role: Role;
   active: boolean;
   createdAt: Date;
+  /** The role sees every location (owner, warehouse supervisor). */
+  allLocations: boolean;
+  /** Locations assigned to this member; ignored when `allLocations`. */
+  locationIds: string[];
 }
 
 interface MemberRow {
@@ -37,6 +41,8 @@ interface MemberRow {
   role: string;
   active: boolean;
   created_at: Date;
+  all_locations?: boolean;
+  location_ids?: string[];
 }
 
 function toMember(row: MemberRow): TeamMember {
@@ -48,8 +54,20 @@ function toMember(row: MemberRow): TeamMember {
     role: row.role as Role,
     active: row.active,
     createdAt: row.created_at,
+    allLocations: row.all_locations ?? false,
+    locationIds: row.location_ids ?? [],
   };
 }
+
+/** Columns added to every member query: location scope. */
+const SCOPE_COLUMNS = `,
+       coalesce((select r.all_locations from roles r
+                  where r.organization_id = m.organization_id and r.name = m.role), false) as all_locations,
+       coalesce((select array_agg(ul.location_id order by ul.location_id) from user_locations ul
+                  where ul.user_id = m.user_id), '{}') as location_ids`;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requireRole(value: unknown): Role {
   if (
@@ -69,12 +87,12 @@ export class UserAdminService {
   ) {}
 
   async list(tenantId: string): Promise<TeamMember[]> {
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<MemberRow>(
-        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at
+        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}
            from memberships m
            join users u on u.id = m.user_id
-          where m.tenant_id = $1
+          where m.organization_id = $1
           order by m.created_at asc, m.id asc`,
         [tenantId],
       );
@@ -112,7 +130,7 @@ export class UserAdminService {
         ? input.fullName.trim().slice(0, MAX_NAME_LENGTH)
         : null;
 
-    const existing = await withTenant(this.pool, tenantId, (client) =>
+    const existing = await withOrg(this.pool, tenantId, (client) =>
       client.query(`select 1 from users where lower(email) = $1`, [email]),
     );
     if ((existing.rowCount ?? 0) > 0) {
@@ -123,14 +141,14 @@ export class UserAdminService {
     const passwordHash = await this.hasher.hash(input.password);
     const now = this.clock.now();
     try {
-      return await withTenant(this.pool, tenantId, async (client) => {
+      return await withOrg(this.pool, tenantId, async (client) => {
         await client.query(
           `insert into users (id, email, full_name, password_hash, created_at, updated_at)
            values ($1, $2, $3, $4, $5, $5)`,
           [userId, email, fullName, passwordHash, now],
         );
         const membership = await client.query<{ id: string }>(
-          `insert into memberships (tenant_id, user_id, role, active)
+          `insert into memberships (organization_id, user_id, role, active)
            values ($1, $2, $3, true) returning id`,
           [tenantId, userId, role],
         );
@@ -142,6 +160,8 @@ export class UserAdminService {
           role,
           active: true,
           createdAt: now,
+          allLocations: role === "owner" || role === "warehouse_supervisor",
+          locationIds: [],
         };
       });
     } catch (error) {
@@ -165,11 +185,11 @@ export class UserAdminService {
     }
     const active = change.active as boolean | undefined;
 
-    return withTenant(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       const current = await client.query<MemberRow>(
-        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at
+        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}
            from memberships m join users u on u.id = m.user_id
-          where m.tenant_id = $1 and m.id = $2
+          where m.organization_id = $1 and m.id = $2
           for update of m`,
         [tenantId, membershipId],
       );
@@ -195,7 +215,7 @@ export class UserAdminService {
       if (losesOwnership) {
         const owners = await client.query<{ count: number }>(
           `select count(*)::int as count from memberships
-            where tenant_id = $1 and role = 'owner' and active and id <> $2`,
+            where organization_id = $1 and role = 'owner' and active and id <> $2`,
           [tenantId, membershipId],
         );
         if (owners.rows[0]!.count === 0) {
@@ -206,11 +226,73 @@ export class UserAdminService {
       const updated = await client.query<MemberRow>(
         `update memberships m set role = $3, active = $4
            from users u
-          where m.tenant_id = $1 and m.id = $2 and u.id = m.user_id
-         returning m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at`,
+          where m.organization_id = $1 and m.id = $2 and u.id = m.user_id
+         returning m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}`,
         [tenantId, membershipId, newRole, newActive],
       );
       return { before, after: toMember(updated.rows[0]!) };
+    });
+  }
+
+  /**
+   * Replaces the locations a member may act on. Owners and warehouse
+   * supervisors see every location regardless. The database also refuses
+   * assigning yourself or a location you can't reach yourself.
+   */
+  async setLocations(
+    tenantId: string,
+    actorUserId: string,
+    membershipId: string,
+    locationIds: unknown,
+  ): Promise<{ before: TeamMember; after: TeamMember }> {
+    if (
+      !Array.isArray(locationIds) ||
+      !locationIds.every((id) => typeof id === "string" && UUID_PATTERN.test(id))
+    ) {
+      throw new UserValidationError("locationIds must be a list of location ids.");
+    }
+    const wanted = [...new Set(locationIds as string[])];
+
+    return withOrg(this.pool, tenantId, async (client) => {
+      const member = await client.query<MemberRow>(
+        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}
+           from memberships m join users u on u.id = m.user_id
+          where m.organization_id = $1 and m.id = $2`,
+        [tenantId, membershipId],
+      );
+      const row = member.rows[0];
+      if (!row) throw new MemberNotFoundError();
+      if (row.user_id === actorUserId) throw new SelfChangeError();
+      const before = toMember(row);
+
+      const known = await client.query<{ id: string }>(
+        "select id from locations where organization_id = $1 and id = any($2::uuid[])",
+        [tenantId, wanted],
+      );
+      if (known.rows.length !== wanted.length) {
+        throw new UserValidationError("Every location must belong to this business.");
+      }
+
+      await client.query(
+        "delete from user_locations where user_id = $1 and location_id <> all($2::uuid[])",
+        [row.user_id, wanted],
+      );
+      if (wanted.length > 0) {
+        await client.query(
+          `insert into user_locations (organization_id, user_id, location_id, granted_by)
+           select $1, $2, l, $3 from unnest($4::uuid[]) as l
+           on conflict (user_id, location_id) do nothing`,
+          [tenantId, row.user_id, actorUserId, wanted],
+        );
+      }
+
+      const after = await client.query<MemberRow>(
+        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}
+           from memberships m join users u on u.id = m.user_id
+          where m.organization_id = $1 and m.id = $2`,
+        [tenantId, membershipId],
+      );
+      return { before, after: toMember(after.rows[0]!) };
     });
   }
 }

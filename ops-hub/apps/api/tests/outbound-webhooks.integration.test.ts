@@ -1,8 +1,9 @@
+import { OperixPool } from "../src/supabase/pool";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 
-import { Client, Pool } from "pg";
+import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -18,7 +19,7 @@ const databaseUrl =
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 
 const tenantId = "00000000-0000-4000-8000-000000001402";
-const pool = new Pool({ connectionString: databaseUrl });
+const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 
 let server: http.Server;
@@ -51,15 +52,15 @@ beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${addr.port}`;
 
   await client.connect();
-  await client.query("delete from webhook_deliveries where tenant_id=$1", [
+  await client.query("delete from webhook_deliveries where organization_id=$1", [
     tenantId,
   ]);
-  await client.query("delete from webhook_subscriptions where tenant_id=$1", [
+  await client.query("delete from webhook_subscriptions where organization_id=$1", [
     tenantId,
   ]);
-  await client.query("delete from tenants where id=$1", [tenantId]);
+  await client.query("delete from organizations where id=$1", [tenantId]);
   await client.query(
-    "insert into tenants (id, slug, name) values ($1,'webhooks-a','Webhooks Tenant')",
+    "insert into organizations (id, slug, name) values ($1,'webhooks-a','Webhooks Tenant')",
     [tenantId],
   );
 });

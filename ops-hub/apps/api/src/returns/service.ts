@@ -1,7 +1,8 @@
+import { canStartReturn } from "@ops-hub/domain";
+import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 import { StockService } from "../stock/service";
 import type { MovementActor } from "../stock/types";
@@ -27,8 +28,51 @@ export class ReturnsError extends Error {
   }
 }
 
-const RETURN_WINDOW_DAYS = 14;
-const FINAL_SALE_REASON = "FINAL_SALE";
+/** Standard return reasons (MR-04). Free text is not accepted. */
+export const RETURN_REASONS = [
+  "too_small",
+  "too_large",
+  "color_mismatch",
+  "quality",
+  "changed_mind",
+  "damaged",
+  "late_delivery",
+] as const;
+export type ReturnReason = (typeof RETURN_REASONS)[number];
+
+/** Tenant return policy (MR-02), stored under `returns.policy`. */
+export interface ReturnPolicy {
+  /** Days after the order date during which a return can be requested. */
+  windowDays: number;
+  /** SKUs sold as final sale; their lines cannot be returned. */
+  finalSaleSkus: string[];
+}
+
+export const DEFAULT_RETURN_POLICY: ReturnPolicy = {
+  windowDays: 14,
+  finalSaleSkus: [],
+};
+export const RETURN_POLICY_KEY = "returns.policy";
+
+/** Fills missing or invalid policy fields with the defaults. */
+export function resolveReturnPolicy(stored: Partial<ReturnPolicy>): ReturnPolicy {
+  return {
+    windowDays:
+      typeof stored.windowDays === "number" &&
+      Number.isFinite(stored.windowDays) &&
+      stored.windowDays >= 0
+        ? stored.windowDays
+        : DEFAULT_RETURN_POLICY.windowDays,
+    finalSaleSkus: Array.isArray(stored.finalSaleSkus)
+      ? stored.finalSaleSkus.map(String)
+      : DEFAULT_RETURN_POLICY.finalSaleSkus,
+  };
+}
+
+/** True when the reason is one of the standard codes (MR-04). */
+export function isStandardReturnReason(reason: string): reason is ReturnReason {
+  return (RETURN_REASONS as readonly string[]).includes(reason);
+}
 
 /**
  * Returns, dispositions and refunds (roadmap Sprint 7).
@@ -47,8 +91,22 @@ export class ReturnsService {
       refundApprovalThresholdMinor?: number;
       /** Refunds can only be released after the return is received. */
       requireReturnReceipt?: boolean;
+      /** Source of the tenant return policy; defaults apply when absent. */
+      settings?: { get<T>(tenantId: string, key: string, fallback: T): Promise<T> };
     },
   ) {}
+
+  /** Reads the tenant's return policy, filling any missing field with its default. */
+  async policyFor(tenantId: string): Promise<ReturnPolicy> {
+    const stored = this.deps.settings
+      ? await this.deps.settings.get<Partial<ReturnPolicy>>(
+          tenantId,
+          RETURN_POLICY_KEY,
+          {},
+        )
+      : {};
+    return resolveReturnPolicy(stored);
+  }
 
   async createReturn(
     tenantId: string,
@@ -56,27 +114,44 @@ export class ReturnsService {
       orderId: string;
       reasonCode: string;
       lines: { orderLineId: string; quantity: number }[];
+      /** The replacement the customer wants instead of a refund (MR-03). */
+      exchange?: { variantId: string; quantity: number } | null;
     },
   ): Promise<{ id: string; status: ReturnStatus; amountMinor: number }> {
+    if (input.exchange !== undefined && input.exchange !== null) {
+      if (
+        !input.exchange.variantId ||
+        !Number.isInteger(input.exchange.quantity) ||
+        input.exchange.quantity <= 0
+      ) {
+        throw new ReturnsError("An exchange needs a variant and a quantity above 0.");
+      }
+    }
     if (input.lines.length === 0) {
       throw new ReturnsError("A return needs at least one line.");
     }
+    if (!isStandardReturnReason(input.reasonCode)) {
+      throw new ReturnsError(
+        `Unknown return reason "${input.reasonCode}".`,
+      );
+    }
+    const policy = await this.policyFor(tenantId);
 
-    const order = await withTenant(this.deps.pool, tenantId, async (client) => {
+    const order = await withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{ created_at: Date; status: string }>(
-        `select created_at, status from orders where tenant_id=$1 and id=$2`,
+        `select created_at, status from orders where organization_id=$1 and id=$2`,
         [tenantId, input.orderId],
       );
       return r.rows[0];
     });
     if (!order) throw new ReturnsError("Order not found.", 404);
-    if (order.status === "cancelled" || order.status === "returned") {
+    if (!canStartReturn(order.status)) {
       throw new ReturnsError(
-        `An order in state "${order.status}" cannot be returned.`,
+        `A return can only start once the order has shipped (it is "${order.status}").`,
       );
     }
 
-    const windowDays = RETURN_WINDOW_DAYS;
+    const windowDays = policy.windowDays;
     const ageMs =
       this.deps.clock.now().getTime() - new Date(order.created_at).getTime();
     if (ageMs > windowDays * 24 * 3600 * 1000) {
@@ -84,21 +159,19 @@ export class ReturnsService {
         `The return window of ${windowDays} days has passed for this order.`,
       );
     }
-    if (input.reasonCode === FINAL_SALE_REASON) {
-      throw new ReturnsError("Final-sale items are not eligible for return.");
-    }
 
-    const lines = await withTenant(this.deps.pool, tenantId, async (client) => {
+    const lines = await withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         id: string;
         order_line_id: string;
         quantity: number;
         amount_minor: number;
         currency: string;
+        sku: string;
       }>(
-        `select ol.id, ol.id as order_line_id, ol.quantity, ol.unit_price_minor as amount_minor, ol.currency
+        `select ol.id, ol.id as order_line_id, ol.quantity, ol.unit_price_minor as amount_minor, ol.currency, ol.sku
            from order_lines ol
-          where ol.tenant_id=$1 and ol.id = any($2::uuid[])`,
+          where ol.organization_id=$1 and ol.id = any($2::uuid[])`,
         [tenantId, input.lines.map((l) => l.orderLineId)],
       );
       return r.rows;
@@ -110,6 +183,11 @@ export class ReturnsService {
       if (!line) {
         throw new ReturnsError(
           `Order line ${requested.orderLineId} is not part of this order.`,
+        );
+      }
+      if (policy.finalSaleSkus.includes(line.sku)) {
+        throw new ReturnsError(
+          `${line.sku} is sold as final sale and cannot be returned.`,
         );
       }
       if (requested.quantity > line.quantity) {
@@ -125,17 +203,26 @@ export class ReturnsService {
       return sum + line.amount_minor * requested.quantity;
     }, 0);
 
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into returns (id, tenant_id, order_id, status, reason_code)
-         values ($1,$2,$3,'requested',$4)`,
-        [returnId, tenantId, input.orderId, input.reasonCode],
+        `insert into returns
+           (id, organization_id, order_id, status, reason_code,
+            exchange_variant_id, exchange_quantity)
+         values ($1,$2,$3,'requested',$4,$5,$6)`,
+        [
+          returnId,
+          tenantId,
+          input.orderId,
+          input.reasonCode,
+          input.exchange?.variantId ?? null,
+          input.exchange?.quantity ?? 0,
+        ],
       );
       for (const requested of input.lines) {
         const line = byId.get(requested.orderLineId)!;
         await client.query(
           `insert into return_lines
-             (tenant_id, return_id, order_line_id, quantity, amount_minor, currency)
+             (organization_id, return_id, order_line_id, quantity, amount_minor, currency)
            values ($1,$2,$3,$4,$5,$6)`,
           [
             tenantId,
@@ -164,9 +251,9 @@ export class ReturnsService {
     amountMinor: number;
     lines: { orderLineId: string; quantity: number; amountMinor: number }[];
   }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from returns where tenant_id=$1 and id=$2`,
+        `select * from returns where organization_id=$1 and id=$2`,
         [tenantId, returnId],
       );
       const row = r.rows[0];
@@ -177,7 +264,7 @@ export class ReturnsService {
         amount_minor: number;
       }>(
         `select order_line_id, quantity, amount_minor from return_lines
-          where tenant_id=$1 and return_id=$2`,
+          where organization_id=$1 and return_id=$2`,
         [tenantId, returnId],
       );
       return {
@@ -196,11 +283,180 @@ export class ReturnsService {
     });
   }
 
+  /**
+   * Returns grouped by reason and by SKU (MR-04). The SKU already encodes
+   * size and colour for a fashion variant, so SKU is the finest grain needed.
+   */
+  async returnSummary(tenantId: string): Promise<{
+    byReason: { reasonCode: string; returns: number }[];
+    bySku: { sku: string; units: number; returns: number }[];
+  }> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const byReason = await client.query<{ reason_code: string; returns: string }>(
+        `select reason_code, count(*)::text as returns
+           from returns where organization_id=$1
+          group by reason_code order by count(*) desc, reason_code`,
+        [tenantId],
+      );
+      const bySku = await client.query<{ sku: string; units: string; returns: string }>(
+        `select ol.sku,
+                sum(rl.quantity)::text as units,
+                count(distinct rl.return_id)::text as returns
+           from return_lines rl
+           join order_lines ol
+             on ol.organization_id = rl.organization_id and ol.id = rl.order_line_id
+          where rl.organization_id=$1
+          group by ol.sku order by sum(rl.quantity) desc, ol.sku`,
+        [tenantId],
+      );
+      return {
+        byReason: byReason.rows.map((r) => ({
+          reasonCode: r.reason_code,
+          returns: Number(r.returns),
+        })),
+        bySku: bySku.rows.map((r) => ({
+          sku: r.sku,
+          units: Number(r.units),
+          returns: Number(r.returns),
+        })),
+      };
+    });
+  }
+
+  /** Lists returns newest first, with keyset pagination on (created_at, id). */
+  async listReturns(
+    tenantId: string,
+    filter: {
+      status?: string;
+      limit: number;
+      cursor?: { createdAt: string; id: string } | null;
+    },
+  ): Promise<
+    {
+      id: string;
+      orderId: string;
+      status: ReturnStatus;
+      reasonCode: string;
+      disposition: Disposition | null;
+      createdAt: Date;
+    }[]
+  > {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
+      const params: unknown[] = [tenantId];
+      if (filter.status) {
+        params.push(filter.status);
+        conditions.push(`status = $${params.length}`);
+      }
+      if (filter.cursor) {
+        params.push(filter.cursor.createdAt, filter.cursor.id);
+        conditions.push(
+          `(created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+        );
+      }
+      params.push(filter.limit);
+      const r = await client.query<{
+        id: string;
+        order_id: string;
+        status: string;
+        reason_code: string;
+        disposition: string | null;
+        created_at: Date;
+      }>(
+        `select id, order_id, status, reason_code, disposition, created_at
+           from returns where ${conditions.join(" and ")}
+          order by created_at desc, id desc
+          limit $${params.length}`,
+        params,
+      );
+      return r.rows.map((row) => ({
+        id: row.id,
+        orderId: row.order_id,
+        status: row.status as ReturnStatus,
+        reasonCode: row.reason_code,
+        disposition: (row.disposition as Disposition | null) ?? null,
+        createdAt: row.created_at,
+      }));
+    });
+  }
+
+  /** Lists refunds (the approval queue) newest first, same keyset paging. */
+  async listRefunds(
+    tenantId: string,
+    filter: {
+      status?: string;
+      limit: number;
+      cursor?: { createdAt: string; id: string } | null;
+    },
+  ): Promise<
+    {
+      id: string;
+      orderId: string;
+      returnId: string | null;
+      amountMinor: number;
+      status: string;
+      requestedBy: string | null;
+      approvedBy: string | null;
+      createdAt: Date;
+    }[]
+  > {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
+      const params: unknown[] = [tenantId];
+      if (filter.status) {
+        params.push(filter.status);
+        conditions.push(`status = $${params.length}`);
+      }
+      if (filter.cursor) {
+        params.push(filter.cursor.createdAt, filter.cursor.id);
+        conditions.push(
+          `(created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+        );
+      }
+      params.push(filter.limit);
+      const r = await client.query<{
+        id: string;
+        order_id: string;
+        return_id: string | null;
+        amount_minor: number;
+        status: string;
+        requested_by: string | null;
+        approved_by: string | null;
+        created_at: Date;
+      }>(
+        `select id, order_id, return_id, amount_minor, status,
+                requested_by, approved_by, created_at
+           from refunds where ${conditions.join(" and ")}
+          order by created_at desc, id desc
+          limit $${params.length}`,
+        params,
+      );
+      return r.rows.map((row) => ({
+        id: row.id,
+        orderId: row.order_id,
+        returnId: row.return_id,
+        amountMinor: row.amount_minor,
+        status: row.status,
+        requestedBy: row.requested_by,
+        approvedBy: row.approved_by,
+        createdAt: row.created_at,
+      }));
+    });
+  }
+
   /** Moves the return along its lifecycle. */
+  /**
+   * Moves the return along its lifecycle. Issuing the label reserves the
+   * exchange replacement (MR-03): the stock is moved into the `reserved`
+   * bucket at `locationId`. If the replacement is out of stock there, an
+   * exception is raised and the return still moves on, so the customer's
+   * return is not held up by a stock gap.
+   */
   async transition(
     tenantId: string,
     returnId: string,
     status: ReturnStatus,
+    options: { locationId?: string | null; actor?: MovementActor | null } = {},
   ): Promise<{ id: string; status: ReturnStatus }> {
     const allowed: Record<ReturnStatus, ReturnStatus[]> = {
       requested: ["approved"],
@@ -212,9 +468,14 @@ export class ReturnsService {
       dispositioned: ["closed"],
       closed: [],
     };
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const current = await client.query<{ status: string }>(
-        `select status from returns where tenant_id=$1 and id=$2`,
+    await withOrg(this.deps.pool, tenantId, async (client) => {
+      const current = await client.query<{
+        status: string;
+        exchange_variant_id: string | null;
+        exchange_quantity: number;
+      }>(
+        `select status, exchange_variant_id, exchange_quantity
+           from returns where organization_id=$1 and id=$2`,
         [tenantId, returnId],
       );
       const row = current.rows[0];
@@ -225,11 +486,111 @@ export class ReturnsService {
           `Cannot move a return from ${from} to ${status}.`,
         );
       }
+      // Checked before the status changes, so a missing location cannot
+      // leave an exchange-first return half-moved (MR-03).
+      if (
+        status === "label_issued" &&
+        row.exchange_variant_id !== null &&
+        row.exchange_quantity > 0 &&
+        !options.locationId
+      ) {
+        throw new ReturnsError(
+          "A location is required to reserve the exchange replacement.",
+        );
+      }
       await client.query(
-        `update returns set status=$3, updated_at=now() where tenant_id=$1 and id=$2`,
+        `update returns set status=$3, updated_at=now() where organization_id=$1 and id=$2`,
         [tenantId, returnId, status],
       );
-      return { id: returnId, status };
+    });
+    if (status === "label_issued") {
+      await this.reserveExchange(tenantId, returnId, options);
+    }
+    return { id: returnId, status };
+  }
+
+  /**
+   * Reserves the replacement for an exchange-first return (MR-03). Stock is
+   * moved into the `reserved` bucket at the chosen location. Out of stock
+   * there raises an `EXCHANGE_OUT_OF_STOCK` exception and reserves nothing,
+   * so the same replacement is never counted twice.
+   */
+  private async reserveExchange(
+    tenantId: string,
+    returnId: string,
+    options: { locationId?: string | null; actor?: MovementActor | null },
+  ): Promise<void> {
+    const ret = await withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        order_id: string;
+        exchange_variant_id: string | null;
+        exchange_quantity: number;
+      }>(
+        `select order_id, exchange_variant_id, exchange_quantity
+           from returns where organization_id=$1 and id=$2`,
+        [tenantId, returnId],
+      );
+      return r.rows[0];
+    });
+    if (!ret || !ret.exchange_variant_id || ret.exchange_quantity <= 0) return;
+    if (!options.locationId) {
+      throw new ReturnsError(
+        "A location is required to reserve the exchange replacement.",
+      );
+    }
+
+    const available = await withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<{ available: string }>(
+        `select coalesce(sum(case when bucket='on_hand' then quantity
+                               when bucket in ('reserved','quarantined','damaged') then -quantity
+                               else 0 end),0)::text as available
+           from stock_balances
+          where organization_id=$1 and variant_id=$2 and location_id=$3`,
+        [tenantId, ret.exchange_variant_id, options.locationId],
+      );
+      return Number(r.rows[0]?.available ?? 0);
+    });
+
+    if (available < ret.exchange_quantity) {
+      await withOrg(this.deps.pool, tenantId, async (client) => {
+        await client.query(
+          `insert into exceptions
+             (id, organization_id, order_id, reason_code, status, metadata, due_at)
+           values ($1,$2,$3,'EXCHANGE_OUT_OF_STOCK','open',$4, now() + interval '1 day')`,
+          [
+            randomUUID(),
+            tenantId,
+            ret.order_id,
+            JSON.stringify({
+              returnId,
+              replacementVariantId: ret.exchange_variant_id,
+              requested: ret.exchange_quantity,
+              available,
+            }),
+          ],
+        );
+      });
+      return;
+    }
+
+    await this.deps.stock.recordMovement(
+      {
+        variantId: ret.exchange_variant_id,
+        locationId: options.locationId,
+        bucket: "reserved",
+        delta: ret.exchange_quantity,
+        reason: "RETURN_EXCHANGE_RESERVE",
+        reference: returnId,
+      },
+      tenantId,
+      options.actor ?? null,
+    );
+    await withOrg(this.deps.pool, tenantId, async (client) => {
+      await client.query(
+        `update returns set exchange_location_id=$3, updated_at=now()
+          where organization_id=$1 and id=$2`,
+        [tenantId, returnId, options.locationId],
+      );
     });
   }
 
@@ -274,10 +635,10 @@ export class ReturnsService {
       );
       movements++;
     }
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `update returns set status='dispositioned', disposition=$3, updated_at=now()
-          where tenant_id=$1 and id=$2`,
+          where organization_id=$1 and id=$2`,
         [tenantId, returnId, input.disposition],
       );
     });
@@ -298,10 +659,10 @@ export class ReturnsService {
     const threshold = this.deps.refundApprovalThresholdMinor ?? 0;
     const needsApproval = input.amountMinor > threshold;
     const id = randomUUID();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
         `insert into refunds
-           (id, tenant_id, order_id, return_id, amount_minor, status, requested_by)
+           (id, organization_id, order_id, return_id, amount_minor, status, requested_by)
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [
           id,
@@ -315,7 +676,7 @@ export class ReturnsService {
       );
       if (!needsApproval) {
         await client.query(
-          `update refunds set approved_at=now() where tenant_id=$1 and id=$2`,
+          `update refunds set approved_at=now() where organization_id=$1 and id=$2`,
           [tenantId, id],
         );
       }
@@ -338,13 +699,13 @@ export class ReturnsService {
     refundId: string,
     approverId: string,
   ): Promise<{ id: string; status: string }> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{
         requested_by: string | null;
         status: string;
         return_id: string | null;
       }>(
-        `select requested_by, status, return_id from refunds where tenant_id=$1 and id=$2`,
+        `select requested_by, status, return_id from refunds where organization_id=$1 and id=$2`,
         [tenantId, refundId],
       );
       const row = r.rows[0];
@@ -359,7 +720,7 @@ export class ReturnsService {
       }
       if (this.deps.requireReturnReceipt !== false && row.return_id) {
         const ret = await client.query<{ status: string }>(
-          `select status from returns where tenant_id=$1 and id=$2`,
+          `select status from returns where organization_id=$1 and id=$2`,
           [tenantId, row.return_id],
         );
         const status = ret.rows[0]?.status;
@@ -372,7 +733,7 @@ export class ReturnsService {
       }
       await client.query(
         `update refunds set status='approved', approved_by=$3, approved_at=now()
-          where tenant_id=$1 and id=$2`,
+          where organization_id=$1 and id=$2`,
         [tenantId, refundId, approverId],
       );
       return { id: refundId, status: "approved" };

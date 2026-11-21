@@ -1,8 +1,8 @@
+import { withOrg } from "../supabase/with-org";
 import { keysetClause } from "../platform/service";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
-import { withTenant } from "@ops-hub/db";
 
 export type DlqStatus = "dead" | "replayed" | "discarded";
 
@@ -44,9 +44,9 @@ export class DlqService {
   ): Promise<DlqEntryRecord> {
     const id = randomUUID();
     const now = this.deps.clock.now();
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `insert into dlq_entries (id, tenant_id, source, payload, error, attempts, status, created_at)
+        `insert into dlq_entries (id, organization_id, source, payload, error, attempts, status, created_at)
          values ($1,$2,$3,$4,$5,$6,'dead',$7)`,
         [
           id,
@@ -80,8 +80,8 @@ export class DlqService {
       cursor?: { createdAt: string; id: string } | null;
     } = {},
   ): Promise<DlqEntryRecord[]> {
-    return withTenant(this.deps.pool, tenantId, async (client) => {
-      const conditions = ["tenant_id = $1"];
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.status) {
         params.push(filter.status);
@@ -99,7 +99,7 @@ export class DlqService {
       );
       return r.rows.map((row) => ({
         id: String(row.id),
-        tenantId: String(row.tenant_id),
+        tenantId: String(row.organization_id),
         source: String(row.source),
         payload: row.payload,
         error: String(row.error),
@@ -119,9 +119,9 @@ export class DlqService {
     tenantId: string,
     id: string,
   ): Promise<{ id: string; status: DlqStatus; ok: boolean }> {
-    const entry = await withTenant(this.deps.pool, tenantId, async (client) => {
+    const entry = await withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from dlq_entries where tenant_id=$1 and id=$2`,
+        `select * from dlq_entries where organization_id=$1 and id=$2`,
         [tenantId, id],
       );
       return r.rows[0];
@@ -136,9 +136,9 @@ export class DlqService {
       ok = await this.deps.handler(String(entry.source), entry.payload);
     }
 
-    await withTenant(this.deps.pool, tenantId, async (client) => {
+    await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `update dlq_entries set status=$3, replayed_at=now() where tenant_id=$1 and id=$2`,
+        `update dlq_entries set status=$3, replayed_at=now() where organization_id=$1 and id=$2`,
         [tenantId, id, ok ? "replayed" : "dead"],
       );
     });

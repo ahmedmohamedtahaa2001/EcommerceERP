@@ -1,7 +1,10 @@
+"use client";
+
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { LeafLogo } from "../../layout/icons";
+import { useT } from "../../lib/i18n";
+
 
 /** What a customer should read for each internal order status (Arabic · English). */
 const CUSTOMER_STATUS: Record<string, [ar: string, en: string]> = {
@@ -55,6 +58,20 @@ export function TrackPage() {
     setError(null);
     setResult(null);
     try {
+      // Validate inputs
+      if (!order.trim()) {
+        setError(
+          t("tracking.error.orderRequired"),
+        );
+        return;
+      }
+      if (!phone.trim()) {
+        setError(
+          t("tracking.error.phoneRequired"),
+        );
+        return;
+      }
+
       const query = new URLSearchParams({
         order: order.trim(),
         phone: phone.trim(),
@@ -62,13 +79,13 @@ export function TrackPage() {
       const response = await fetch(`/v1/track?${query.toString()}`);
       if (response.status === 429) {
         setError(
-          "محاولات كثيرة، انتظر دقيقة ثم حاول مرة أخرى · Too many attempts, try again in a minute.",
+          t("tracking.error.tooManyAttempts"),
         );
         return;
       }
       if (!response.ok) {
         setError(
-          "رقم الطلب أو رقم الهاتف غير صحيح · Order number or phone is not correct.",
+          t("tracking.error.notFound"),
         );
         return;
       }
@@ -77,59 +94,87 @@ export function TrackPage() {
       );
     } catch {
       setError(
-        "تعذر الاتصال بخدمة التتبع · Could not reach the tracking service.",
+        t("tracking.error.connectionFailed"),
       );
     } finally {
       setLoading(false);
     }
   };
 
+  const t = useT();
+
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-bg px-4 py-10">
+    <main
+      className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-[--bg] px-4 py-10"
+    >
       <div className="flex flex-col items-center gap-3">
-        <LeafLogo size={40} className="text-primary" />
-        <h1 className="text-h2 font-extrabold text-ink-900">تتبع طلبك</h1>
-        <p className="text-body1 text-ink-600">
-          Track your order — أدخل رقم الطلب ورقم الهاتف
-        </p>
+        <svg
+          width="40"
+          height="40"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          className="mx-auto mb-3"
+        >
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          <circle cx="12" cy="19" r="10" />
+        </svg>
+        <h1 className="text-h2 font-extrabold text-ink-900">{t("tracking.title")}</h1>
+        <p className="text-body1 text-ink-600">{t("tracking.subtitle")}</p>
       </div>
 
       <form
         onSubmit={(event) => void submit(event)}
         className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-ink-200 bg-surface p-6 shadow-sm"
+        aria-label={t("tracking.formAria")}
       >
         <label className="flex flex-col gap-2 text-body2 font-semibold text-ink-700">
-          Order number · رقم الطلب
+          {t("tracking.orderNumberLabel")}
           <input
             type="text"
             value={order}
             onChange={(event) => setOrder(event.target.value)}
-            placeholder="OP-10001"
+            placeholder={t("tracking.orderNumberPlaceholder")}
             className="rounded border border-ink-300 px-3 py-2 text-body1 font-normal"
+            aria-label={t("tracking.orderNumberAria")}
+            required
           />
         </label>
+
         <label className="flex flex-col gap-2 text-body2 font-semibold text-ink-700">
-          Phone · رقم الهاتف
+          {t("tracking.phoneLabel")}
           <input
             type="tel"
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
-            placeholder="01012345678"
+            placeholder={t("tracking.phonePlaceholder")}
             className="rounded border border-ink-300 px-3 py-2 text-body1 font-normal"
+            aria-label={t("tracking.phoneAria")}
+            required
           />
         </label>
+
         <button
           type="submit"
           disabled={loading}
           className="rounded-lg bg-primary px-4 py-2 font-bold text-white disabled:opacity-60"
+          aria-label={loading ? t("tracking.tracking") : t("tracking.submit")}
         >
-          {loading ? "…" : "Track · تتبع"}
+          {loading ? "…" : t("tracking.submit")}
         </button>
       </form>
 
+      {/* Result section */}
       {result && (
-        <div className="w-full max-w-md rounded-xl border border-ink-200 bg-surface p-6">
-          <p className="text-caption uppercase text-ink-500">Order · الطلب</p>
+        <div
+          className="w-full max-w-md rounded-xl border border-ink-200 bg-surface p-6"
+          aria-labelledby="trackResultTitle"
+        >
+          <p className="text-caption uppercase text-ink-500" id="trackResultTitle">
+            {t("tracking.result.order")}
+          </p>
           <p className="text-h3 font-extrabold text-ink-900">
             {result.orderNumber}
           </p>
@@ -139,10 +184,12 @@ export function TrackPage() {
         </div>
       )}
 
+      {/* Error section */}
       {error && (
         <p
           role="alert"
           className="w-full max-w-md rounded-lg bg-alert-light px-4 py-3 text-body2 font-semibold text-alert"
+          aria-live="polite"
         >
           {error}
         </p>
