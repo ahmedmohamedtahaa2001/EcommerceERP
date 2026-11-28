@@ -10,4 +10,4 @@ information use the single sources:
 - `docs/design.md`: design guidance
 
 Note: the Firebase and Supabase guides in this folder describe the legacy root
-Next.js app, which is being merged into `ops-hub`.
+Next.js app, which is being merged into `saturn`.

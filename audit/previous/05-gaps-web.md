@@ -1,6 +1,6 @@
-# Gaps: ops-hub web (apps/web/src)
+# Gaps: saturn web (apps/web/src)
 
-All paths are relative to `ops-hub/apps/web/src`. Items marked `unverified` could not be fully confirmed from static reading.
+All paths are relative to `saturn/apps/web/src`. Items marked `unverified` could not be fully confirmed from static reading.
 
 Counts: **critical 2, high 3, medium 5, low 4** (14 gaps).
 
@@ -15,7 +15,7 @@ Counts: **critical 2, high 3, medium 5, low 4** (14 gaps).
 
 | # | Feature | Path | Line | Severity | Gap | Fix |
 |---|---|---|---|---|---|---|
-| 3 | auth | `lib/auth/store.ts` | 29, 48, 52 | high | The bearer token is stored in `localStorage` under `ops-hub.session`. Any XSS can read it. The storage choice is documented in `apps/web/UI_PLAN.md:13`, so it is a known decision, not an oversight. | Move the session to an httpOnly cookie set by the API, or add a strict CSP and a short token lifetime. Record the accepted risk in UI_PLAN. |
+| 3 | auth | `lib/auth/store.ts` | 29, 48, 52 | high | The bearer token is stored in `localStorage` under `saturn.session`. Any XSS can read it. The storage choice is documented in `apps/web/UI_PLAN.md:13`, so it is a known decision, not an oversight. | Move the session to an httpOnly cookie set by the API, or add a strict CSP and a short token lifetime. Record the accepted risk in UI_PLAN. |
 | 4 | error handling (multiple) | see list below | see list below | high | Queries with no error branch in the file. Blank or stale UI on failure. | Render `ErrorState` on `isError`, as `ReportsPage` does at lines 129-134. `unverified`: the check is by grep for `isError` or `.error` in the file. A child component may render the error. Confirm per page. |
 | 5 | test coverage (all routed pages) | `pages/*/**.tsx` | n/a | high | No routed page component has a test. Every test file covers pure helpers. Feature folders with zero tests: agents, analytics, auth, dashboard, delivery, exceptions, exports, leads, performance, returns, shared, system, tracking, warehouse. Mutation-heavy pages (exceptions, returns, warehouse, leads, delivery) carry the most risk. | Add component tests for the mutation flows, starting with `exceptions/ExceptionsPage.tsx`, `returns/ReturnsPage.tsx` and `warehouse/WarehousePage.tsx`. |
 
@@ -44,7 +44,7 @@ Mutations are not in this list. Every page that calls `useMutation` also passes 
 | # | Feature | Path | Line | Severity | Gap | Fix |
 |---|---|---|---|---|---|---|
 | 6 | shared (api) | `lib/api/client.ts` | 135 | medium | `JSON.parse(text)` is unguarded. A 2xx response with a non-JSON body throws a raw `SyntaxError` to callers. By contrast, `parseProblem` wraps its own parse in try/catch. | Wrap the parse in try/catch and throw an `ApiError` with a clear title, e.g. "Invalid server response". |
-| 7 | config | `lib/api/client.ts` | 40 | medium | `import.meta.env.VITE_API_URL` is read but absent from `ops-hub/.env.example` (it contains only `DATABASE_URL` and `REDIS_URL`), and absent from the READMEs. It is documented only in `apps/web/UI_PLAN.md`. | Add `VITE_API_URL=` (empty for same-origin proxy) to `ops-hub/.env.example` and a line in the web README. |
+| 7 | config | `lib/api/client.ts` | 40 | medium | `import.meta.env.VITE_API_URL` is read but absent from `saturn/.env.example` (it contains only `DATABASE_URL` and `REDIS_URL`), and absent from the READMEs. It is documented only in `apps/web/UI_PLAN.md`. | Add `VITE_API_URL=` (empty for same-origin proxy) to `saturn/.env.example` and a line in the web README. |
 | 8 | structure | `pages/products/ProductDetailPage.tsx` | 1-885 | medium | 885 lines, the only file over 800. | Split into tab or section components, e.g. variants, availability, and edit form. |
 | 9 | structure (duplication) | `pages/returns/ReturnsPage.tsx`, `pages/exceptions/ExceptionsPage.tsx`, `pages/leads/LeadsPage.tsx`, `pages/admin/AuditLogPage.tsx`, `pages/inventory/AvailabilityPage.tsx`, `pages/orders/OrdersTable.tsx`, `pages/reports/ReportsPage.tsx` | (table markup, various) | medium | Table markup is repeated across pages with `Table`/`THead`/`TR`/`TD` and hand-written row classes (ReportsPage repeats `border-b border-ink-200 ... hover:bg-muted/50` at lines 155 and 214). `components/ui/DataTable.tsx` exists but is used in only one page file. | Migrate repeated tables to `DataTable`, or extract a shared row class. |
 | 10 | structure | `app/router.tsx` | 176-179 | medium | Route entries for `orders`, `returns`, `delivery` and `leads` are duplicated on the same line (e.g. `{ path: "orders", lazy: ... },      { path: "orders", lazy: ... }`). React Router uses the first match, so behavior is unchanged, but the table is error-prone. | Delete the duplicate objects on lines 176-179. |

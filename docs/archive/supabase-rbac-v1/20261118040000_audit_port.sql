@@ -1,5 +1,5 @@
 -- =============================================================================
--- ops-hub audit port: actor types beyond Supabase users, text object ids,
+-- saturn audit port: actor types beyond Supabase users, text object ids,
 -- and a writer function usable under RLS.
 -- =============================================================================
 

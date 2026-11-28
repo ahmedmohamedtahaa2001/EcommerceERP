@@ -8,7 +8,7 @@ The only references are in other legacy scripts and notes under `docs/archive/`.
 
 ```
 ERP/
-├─ ops-hub/              # live application (unchanged)
+├─ saturn/              # live application (unchanged)
 ├─ supabase/
 │  ├─ migrations/        # single source of truth for the Supabase schema
 │  └─ tests/             # RBAC isolation + escalation tests
@@ -31,7 +31,7 @@ ERP/
 | `RLS_SETUP.sql` | `docs/archive/supabase-legacy/` | RLS is now owned by `supabase/migrations/` | `CLEANUP_PROJECT.sh`, `AUTOMATED_SETUP.sh`, 11 notes in `docs/archive/` |
 | `SUPABASE_RLS_POLICIES.sql` | `docs/archive/supabase-legacy/` | Same as above | `CLEANUP_PROJECT.sh`, `NEEDS_FROM_YOU.md`, 4 notes in `docs/archive/` |
 | `SUPABASE_FIXES_DRAFT.sql` | `docs/archive/supabase-legacy/` | A draft fix for the old schema | none |
-| `AUTOMATED_SETUP.sh`, `DEPLOY_TO_VERCEL.sh`, `CLEANUP_PROJECT.sh`, `SETUP_TOOLS.sh`, `TEST_SUITE.sh`, `install.sh` | `docs/archive/root-app-scripts/` | They target the deleted root Next.js app | each other, `NEEDS_FROM_YOU.md`, `ops-hub/docs/plans/organization/findings.md`, notes in `docs/archive/` |
+| `AUTOMATED_SETUP.sh`, `DEPLOY_TO_VERCEL.sh`, `CLEANUP_PROJECT.sh`, `SETUP_TOOLS.sh`, `TEST_SUITE.sh`, `install.sh` | `docs/archive/root-app-scripts/` | They target the deleted root Next.js app | each other, `NEEDS_FROM_YOU.md`, `saturn/docs/plans/organization/findings.md`, notes in `docs/archive/` |
 
 Breaking references: none in code. The notes in `docs/archive/` are historical and can stay as they are. `NEEDS_FROM_YOU.md` would need 3 paths updated.
 
@@ -52,5 +52,5 @@ Breaking references: none in code. The notes in `docs/archive/` are historical a
 ## After approval
 1. Apply the moves and deletions listed above.
 2. Update `NEEDS_FROM_YOU.md`.
-3. Run `cd ops-hub && pnpm lint && pnpm typecheck && pnpm test` to confirm nothing in ops-hub changed.
+3. Run `cd saturn && pnpm lint && pnpm typecheck && pnpm test` to confirm nothing in saturn changed.
 4. A reviewer checks for any broken reference.

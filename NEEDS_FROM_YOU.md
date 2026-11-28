@@ -84,13 +84,13 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
   the `reports:write` permission. Decide which roles may export reports.
 - [ ] **4.7 Which roles see the Performance page?** Today it needs `reports:read`
   (owner, manager and finance). Confirm that is what you want.
-- [ ] **4.8 Node version.** CI uses Node 22, `ops-hub/package.json` says `>=20`,
+- [ ] **4.8 Node version.** CI uses Node 22, `saturn/package.json` says `>=20`,
   and `.nvmrc` says 24.22.1. Pick one (recommend 24.22.1) and tell me; I will
   align the other two.
 - [ ] **4.9 Database and stack.** The repo still contains both Supabase and
   Firebase files (`SUPABASE_SCHEMA.sql`, `SUPABASE_COMPLETE_SCHEMA.sql`,
   `.env.firebase.example`, and others), and the ERP runs on Postgres. Confirm
-  that Postgres (ops-hub) is the only system in use, so I can archive the rest.
+  that Postgres (saturn) is the only system in use, so I can archive the rest.
 - [ ] **4.10 Do not run `CLEANUP_PROJECT.sh`** until 4.9 is decided. It deletes
   `SUPABASE_SCHEMA.sql` and `SUPABASE_RLS_POLICIES.sql`.
 - [ ] **4.11 Where should `genz-portal` live?** It is a separate project with its

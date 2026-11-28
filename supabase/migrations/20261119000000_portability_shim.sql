@@ -4,7 +4,7 @@
 -- On Supabase every object below already exists, so each step is skipped.
 -- On plain PostgreSQL it provides the small part of Supabase the schema uses:
 --   * auth.uid(): the signed-in user's id, read from request.jwt.claims
---     (the API sets it per transaction, see ops-hub/apps/api/src/supabase/with-org.ts)
+--     (the API sets it per transaction, see saturn/apps/api/src/supabase/with-org.ts)
 --   * the anon / authenticated roles, only so the REVOKEs below are valid
 --     everywhere. The API never uses them: it runs user requests as ops_app.
 -- =============================================================================

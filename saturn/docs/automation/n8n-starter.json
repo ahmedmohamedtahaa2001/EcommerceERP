@@ -1,0 +1,19 @@
+{
+  "name": "Shopify -> SATURN order create",
+  "nodes": [
+    {
+      "name": "Shopify Trigger",
+      "type": "n8n-nodes-base.shopifyTrigger",
+      "parameters": { "event": "orders/create" }
+    },
+    {
+      "name": "SATURN Create Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "POST",
+        "url": "https://saturn.example.com/v1/orders"
+      }
+    }
+  ],
+  "connections": {}
+}

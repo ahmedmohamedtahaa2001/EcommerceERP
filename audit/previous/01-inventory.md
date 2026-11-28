@@ -30,14 +30,14 @@ Excluded from all counts: node_modules, .git, dist, build, .next, vendor, __pyca
 │                       specs/, verification/
 ├── genz-portal/        .agents/, .idx/, .vscode/, docs/, functions/, image/, src/
 ├── hooks/
-├── ops-hub/            apps/{api,mcp,web}, packages/{contracts,db,domain,events,integrations,shared},
+├── saturn/            apps/{api,mcp,web}, packages/{contracts,db,domain,events,integrations,shared},
 │                       docs/, fixtures/, scripts/, tests/
 ├── utils/
 └── (root files)        CLAUDE.md, README.md, ROADMAP.md, CHANGELOG.md, *.sql schemas,
                         *.sh setup scripts, .env* files, release-please-config.json
 ```
 
-Root contains no `package.json`. Manifests exist only under `ops-hub/` and `genz-portal/`.
+Root contains no `package.json`. Manifests exist only under `saturn/` and `genz-portal/`.
 
 ## File counts per top-level folder (all files, excluding .claude/worktrees and .toolchain-free counts noted)
 
@@ -47,7 +47,7 @@ Counts from `find` with the exclusion list above. `.toolchain` (2,818 files) is 
 |---|---|
 | Skills/ | 8,190 |
 | .toolchain/ (binary, excluded from analysis) | 2,818 |
-| ops-hub/ | 620 |
+| saturn/ | 620 |
 | docs/ | 394 |
 | .playwright-mcp/ | 277 |
 | genz-portal/ | 261 |
@@ -81,7 +81,7 @@ Counts from `find` with the exclusion list above. `.toolchain` (2,818 files) is 
 Full-repo totals (including Skills/ and .toolchain/): ts 6,136; h 2,808 (mostly .toolchain); md 1,129; mjs 505; sh 275; yml 269; py 251; tsx 238; json 213.
 
 Per-folder breakdown:
-- `ops-hub/`: ts 392, tsx 91, json 62, sql 33, md 16, png 13, mjs 3, yaml 2.
+- `saturn/`: ts 392, tsx 91, json 62, sql 33, md 16, png 13, mjs 3, yaml 2.
 - `genz-portal/`: tsx 147, ts 56, md 28, json 16, rules 3, nix 1, mjs 1, `modified` 1.
 - `docs/`: md 360, json 17, txt 8, svg 3, jsonl 2, ts 1, png 1, mermaid 1.
 - `.github/`: yml 47, yaml 1, mts 1, mjs 1, md 1.
@@ -105,17 +105,17 @@ Note: `ROADMAP.md` is 135,547 bytes (root), not in the top 10.
 All dated Nov 16 (time-of-day from `ls -lt`, file system mtime):
 
 1. `ROADMAP.md` (12:48)
-2. `ops-hub/apps/web/src/lib/i18n/ar.ts` (12:48)
-3. `ops-hub/apps/web/src/lib/i18n/en.ts` (12:48)
-4. `ops-hub/apps/web/src/pages/performance/PerformancePage.tsx` (12:48)
-5. `ops-hub/apps/web/src/lib/api/observability.ts` (12:48)
-6. `ops-hub/apps/api/tests/module-analytics.integration.test.ts` (12:48)
-7. `ops-hub/apps/api/src/observability/routes.ts` (12:48)
-8. `ops-hub/apps/api/src/observability/module-analytics.ts` (12:47)
-9. `ops-hub/docs/superpowers/plans/2026-11-16-system-observability.md` (12:31)
+2. `saturn/apps/web/src/lib/i18n/ar.ts` (12:48)
+3. `saturn/apps/web/src/lib/i18n/en.ts` (12:48)
+4. `saturn/apps/web/src/pages/performance/PerformancePage.tsx` (12:48)
+5. `saturn/apps/web/src/lib/api/observability.ts` (12:48)
+6. `saturn/apps/api/tests/module-analytics.integration.test.ts` (12:48)
+7. `saturn/apps/api/src/observability/routes.ts` (12:48)
+8. `saturn/apps/api/src/observability/module-analytics.ts` (12:47)
+9. `saturn/docs/superpowers/plans/2026-11-16-system-observability.md` (12:31)
 10. `.playwright-mcp/page-2026-11-16T10-27-56-326Z.yml` (12:27)
 
-Recent work is concentrated on the system-observability feature in `ops-hub`.
+Recent work is concentrated on the system-observability feature in `saturn`.
 
 ## Notes and caveats
 

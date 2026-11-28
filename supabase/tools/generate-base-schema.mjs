@@ -1,8 +1,8 @@
 // Generates supabase/migrations/20261119000100_operix_base_schema.sql from a
-// schema-only pg_dump of ops-hub's Drizzle schema (all migrations applied):
+// schema-only pg_dump of saturn's Drizzle schema (all migrations applied):
 //
-//   docker exec <pg> pg_dump -U postgres --schema-only --no-owner --no-privileges -n public postgres > opshub-schema.sql
-//   node supabase/tools/generate-base-schema.mjs opshub-schema.sql
+//   docker exec <pg> pg_dump -U postgres --schema-only --no-owner --no-privileges -n public postgres > saturn-schema.sql
+//   node supabase/tools/generate-base-schema.mjs saturn-schema.sql
 //
 // Keeps every table, column, index, constraint name and function. Changes:
 // tenant_id -> organization_id, tenants -> organizations, drops the old
@@ -44,7 +44,7 @@ sql = sql.replace(/-- Name: tenants; Type: TABLE/g, "-- Name: organizations; Typ
 sql = sql.replace(/\n{3,}/g, "\n\n");
 
 const header = `-- =============================================================================
--- Operix base schema (portable): ops-hub's tables, generated from its Drizzle
+-- Operix base schema (portable): saturn's tables, generated from its Drizzle
 -- migrations 0000-0036 by supabase/tools/generate-base-schema.mjs.
 -- Runs on any PostgreSQL 15+ (Supabase included) after the portability shim.
 -- Do not edit by hand; change the RBAC migration or add a new migration.

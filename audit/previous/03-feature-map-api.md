@@ -1,6 +1,6 @@
-# Feature Map: API and DB (ops-hub)
+# Feature Map: API and DB (saturn)
 
-Scope: `ops-hub/apps/api/src`, `ops-hub/apps/api/tests`, `ops-hub/packages/db/src/schema`, `ops-hub/packages/db/migrations`.
+Scope: `saturn/apps/api/src`, `saturn/apps/api/tests`, `saturn/packages/db/src/schema`, `saturn/packages/db/migrations`.
 
 Method:
 - Routes: `grep -rnE "app\.(get|post|put|patch|delete)\("` plus multi-line `app.<verb>(` followed by a path string. About 186 route registrations across 37 route files.
@@ -9,7 +9,7 @@ Method:
 
 Roles: **Entry** = routes/webhooks. **Logic** = service. **Data** = pg-store / store / schema. **Tests** = files under `apps/api/tests` that import the module. **Config** = wiring or env. **Docs** = README or docs folder.
 
-Note on docs: no per-feature docs were found under `apps/api/src`. The only docs are `ops-hub/README.md` and `ops-hub/docs/`. Per-feature doc coverage was not audited in depth.
+Note on docs: no per-feature docs were found under `apps/api/src`. The only docs are `saturn/README.md` and `saturn/docs/`. Per-feature doc coverage was not audited in depth.
 
 ## Feature areas
 

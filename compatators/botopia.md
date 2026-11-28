@@ -33,7 +33,7 @@ one vertical among several.
 - **Nexus** is a CRM and CS SaaS.
 - **Bosla** is a chat-commerce SaaS for COD stores.
 - **Botopia** is a done-for-you automation agency (WhatsApp + n8n + AI).
-- **Ops Hub** is an ops and money system of record.
+- **SATURN** is an ops and money system of record.
 
 Botopia is the **least direct** competitor of the three. It competes for the
 same budget ("automate my WhatsApp chaos"), but it doesn't hold inventory,
@@ -217,9 +217,9 @@ From the **chatbot guide**, what the bot must *not* do alone:
 
 ---
 
-## 10. What Botopia does better than Ops Hub
+## 10. What Botopia does better than SATURN
 
-| Area | Botopia | Ops Hub |
+| Area | Botopia | SATURN |
 |---|---|---|
 | Turning a WhatsApp message into a structured request | Core competency (AI field extraction → record) | Inbox backend only; no chat-to-order extraction |
 | **Quotation / B2B offers from chat** | Catalogue-validated Excel offer, reviewed by a person | No quotes module (only orders) |
@@ -232,7 +232,7 @@ From the **chatbot guide**, what the bot must *not* do alone:
 | Self-hosting story ("your server, your data") | A headline value | We're multi-tenant SaaS (with RLS); no self-host story |
 | Arabic-first content marketing | 64 guides | None |
 
-## 11. What Ops Hub does better than Botopia (our moat)
+## 11. What SATURN does better than Botopia (our moat)
 
 Everything that is a **system of record**: catalogue, stock ledger, reservations,
 availability, receiving, putaway, transfers, purchase orders, suppliers, reorder,
@@ -244,7 +244,7 @@ and builds glue that *writes into* systems like ours.
 
 **Positioning takeaway:** Botopia is a **potential channel partner more than a
 rival.** They need a reliable system of record to plug their bots and n8n flows
-into. Ops Hub's public API, outbound webhooks and the planned n8n / Make templates
+into. SATURN's public API, outbound webhooks and the planned n8n / Make templates
 (ROADMAP P4) are exactly what an agency like Botopia would build on.
 
 ---
@@ -294,7 +294,7 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 
 ### 12.6 Ecosystem and partner play
 - 🟥 **First-class n8n support**: an official n8n community node or a template
-  pack for Ops Hub (order created → WhatsApp, stock low → PO draft, exception →
+  pack for SATURN (order created → WhatsApp, stock low → PO draft, exception →
   Telegram alert). It's already in ROADMAP P4 ("n8n/Make templates"); agencies like
   Botopia are the distribution channel for it.
 - 🟧 A **partner / agency program**: sandbox tenants (we have a `sandbox` module),
@@ -304,7 +304,7 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
   request, quantity, due date, owner, next step, summary).
 
 ### 12.7 AI and analytics
-- 🟧 **Natural-language questions over Ops Hub data ("Mira"-style)**, with
+- 🟧 **Natural-language questions over SATURN data ("Mira"-style)**, with
   forecasting. It aligns with the planned MCP server (P4) and with Bosla's admitted
   gap ("no forecasts").
 - 🟧 **Model routing to keep costs down** (cheap model for extraction, strong model
@@ -321,9 +321,9 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 
 ---
 
-## 13. Botopia vs. Bosla vs. Nexus vs. Ops Hub (one glance)
+## 13. Botopia vs. Bosla vs. Nexus vs. SATURN (one glance)
 
-| Dimension | Botopia | Bosla | Nexus | Ops Hub |
+| Dimension | Botopia | Bosla | Nexus | SATURN |
 |---|---|---|---|---|
 | Business model | Agency / custom projects | SaaS (EGP, customer-based) | SaaS | SaaS (pricing TBD) |
 | Centre of gravity | Chat → structured request → approval | Chat → order → COD confirmation | Conversation + CRM + CS | Order + stock ledger + money |

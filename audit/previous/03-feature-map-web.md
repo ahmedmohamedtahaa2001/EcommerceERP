@@ -1,6 +1,6 @@
-# Feature map: ops-hub web (apps/web/src)
+# Feature map: saturn web (apps/web/src)
 
-Scope: `ops-hub/apps/web/src`. Routes come from `src/app/router.tsx`. Every page is lazy-loaded through `lazyImports`. Feature folders are the `src/pages/*` directories. Feature files are listed by role.
+Scope: `saturn/apps/web/src`. Routes come from `src/app/router.tsx`. Every page is lazy-loaded through `lazyImports`. Feature folders are the `src/pages/*` directories. Feature files are listed by role.
 
 Legend: "none" means no file of that role exists in the folder. Tests counted are page-folder tests only (pure helper tests, not page component tests).
 
@@ -40,7 +40,7 @@ Cross-cutting, not a feature folder:
 - `src/layout/` — `AppShell.tsx`, `Sidebar.tsx`, `Topbar.tsx`, `ProtectedRoute.tsx`, `nav-model.ts`, `icons.tsx`, `index.ts`
 - `src/components/ui/` — about 30 shared components plus `index.ts` barrel. Four tests (`Button`, `DataTable`, `StatusPill`, `Toast`).
 - `src/lib/api/` — about 30 API modules plus `client.ts`, `pages.ts` (paging helper), `problem-message.ts`, `download.ts`.
-- `src/lib/auth/store.ts` — session in localStorage (`ops-hub.session`).
+- `src/lib/auth/store.ts` — session in localStorage (`saturn.session`).
 - `src/lib/i18n/` — `ar.ts`, `en.ts`, `problems.ts`, `index.ts` (aggregates all page dictionaries).
 - `src/lib/format`, `src/lib/money` — formatting and money helpers.
 

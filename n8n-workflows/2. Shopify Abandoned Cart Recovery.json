@@ -1,0 +1,381 @@
+{
+  "name": "Operix – Shopify Abandoned Cart Recovery",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "2971590c-a5f3-4a4b-9798-c66c8fde888b",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -700,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SATURN_URL }}/v1/cart-recovery/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ firstDelayMinutes: Number($env.CART_RECOVERY_FIRST_DELAY_MINUTES || 60), followUpHours: Number($env.CART_RECOVERY_FOLLOW_UP_HOURS || 24), maxSends: Number($env.CART_RECOVERY_MAX_SENDS || 2), dryRun: $env.CART_RECOVERY_DRY_RUN === 'true' }) }}"
+      },
+      "id": "1cf73419-1a6f-4bc2-9f41-75f9e194c6ab",
+      "name": "Run Cart Recovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -480,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SATURN API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). SATURN pulls Shopify abandoned checkouts, skips opt-outs, sends due WhatsApp reminders and marks recovered carts. Safe to repeat: no reminder is sent twice."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "99fce399-997a-448d-ad71-57fda9c72cec",
+              "leftValue": "={{ $json.failed }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3bae65d9-791c-4c66-9e90-af26f289061d",
+      "name": "Any Sends Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -240,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'CART_RECOVERY_SEND_FAILED', severity: 'warning', source: 'n8n-cart-recovery', dedupeKey: $now.toFormat('yyyy-MM-dd-HH'), message: `${$json.failed} abandoned-cart WhatsApp reminder(s) failed and will be retried next run. First error: ${($json.errors || [])[0] || 'n/a'}. Check Settings → Connections → WhatsApp (token, cart_recovery_template).` }) }}"
+      },
+      "id": "cc374ef0-cde7-44f1-b2b0-be985a0baedb",
+      "name": "Alert: Reminders Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        40
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SATURN API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Team alert in SATURN → Alerts."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'CART_RECOVERY_RUN_FAILED', severity: 'critical', source: 'n8n-cart-recovery', dedupeKey: $now.toFormat('yyyy-MM-dd'), message: `Abandoned-cart recovery could not run: ${$json.error?.message || $json.message || 'unknown error'}. Check the Shopify connection (needs read_orders) in SATURN.` }) }}"
+      },
+      "id": "66475e5c-c60f-4748-98a6-c367c35f0302",
+      "name": "Alert: Run Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SATURN API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Team alert in SATURN → Alerts."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "b582ef98-821f-4f31-9b50-6873e2a09a3a",
+      "name": "Daily at 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -700,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SATURN_URL }}/v1/cart-recovery/stats",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "days",
+              "value": "1"
+            }
+          ]
+        }
+      },
+      "id": "cdd77bfd-e1ab-4581-b9ba-c3f9a96d7c05",
+      "name": "Get Recovery Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -480,
+        600
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SATURN API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Yesterday's funnel."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9d35df65-aecf-4dd0-9b6f-40283bf10d77",
+              "leftValue": "={{ $json.carts }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80624045-d179-4d6c-9909-0ddc0ed8f5b7",
+      "name": "Had Carts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -240,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'CART_RECOVERY_SUMMARY', severity: 'info', source: 'n8n-cart-recovery', dedupeKey: $now.toFormat('yyyy-MM-dd'), message: `Abandoned carts (last 24h): ${$json.carts} carts, ${$json.messaged} messaged on WhatsApp, ${$json.recoveredAfterMessage} recovered after a message = ${$json.currency || ''} ${$json.recoveredValue} won back.` }) }}"
+      },
+      "id": "c7538cbf-4199-42f3-9e6c-f8eec2242821",
+      "name": "Alert: Daily Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        580
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SATURN API key (x-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Team alert in SATURN → Alerts."
+    },
+    {
+      "parameters": {
+        "width": 720,
+        "height": 400,
+        "content": "## Operix – Shopify abandoned-cart recovery (WhatsApp)\nAll the logic lives in **SATURN** (`/v1/cart-recovery/*`): it pulls abandoned checkouts from Shopify's Admin API (no PHP middleman), skips opted-out customers, sends the **approved marketing template** at **1 h** and **24 h**, then stops. A cart counts as recovered when the checkout completes or the same phone orders.\n\nThis workflow only schedules it and reports to the team through **SATURN alerts**.\n\nEnv: `SATURN_URL`, optional `CART_RECOVERY_FIRST_DELAY_MINUTES` (60), `CART_RECOVERY_FOLLOW_UP_HOURS` (24), `CART_RECOVERY_MAX_SENDS` (2), `CART_RECOVERY_DRY_RUN` (`true` = fetch only).\nCredential: Header Auth `x-api-key`, SATURN API key with orders:read + orders:write.\nDocs: `saturn/docs/automation/shopify-cart-recovery.md`"
+      },
+      "id": "5799cfd3-aad8-40f7-b0f4-01b531b93103",
+      "name": "Workflow notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        -260
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Run Cart Recovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Cart Recovery": {
+      "main": [
+        [
+          {
+            "node": "Any Sends Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: Run Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Sends Failed?": {
+      "main": [
+        [
+          {
+            "node": "Alert: Reminders Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Daily at 9:00": {
+      "main": [
+        [
+          {
+            "node": "Get Recovery Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Recovery Stats": {
+      "main": [
+        [
+          {
+            "node": "Had Carts?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Had Carts?": {
+      "main": [
+        [
+          {
+            "node": "Alert: Daily Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  },
+  "tags": []
+}

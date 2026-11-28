@@ -34,9 +34,9 @@ Status: **FIXED** means applied and tested on the live Supabase project. **OPEN*
 
 | # | Where | Severity | Finding | Fix |
 |---|---|---|---|---|
-| B1 | `ops-hub/packages/db/src/client.ts:6-10`, `ops-hub/.env.example:1`, `ops-hub/docker-compose.yml` | **high** | ops-hub, the live code, runs on its own Drizzle Postgres (`tenant_id`, `memberships`, roughly 80 tables). The new Supabase schema (`organization_id`, 27 tables) is used by no code at all. The two schemas model the same domain differently. | **Decision needed:** either point ops-hub at Supabase and port its RBAC to the new model, or treat Supabase as the target for a new frontend. Don't keep two sources of truth. |
+| B1 | `saturn/packages/db/src/client.ts:6-10`, `saturn/.env.example:1`, `saturn/docker-compose.yml` | **high** | saturn, the live code, runs on its own Drizzle Postgres (`tenant_id`, `memberships`, roughly 80 tables). The new Supabase schema (`organization_id`, 27 tables) is used by no code at all. The two schemas model the same domain differently. | **Decision needed:** either point saturn at Supabase and port its RBAC to the new model, or treat Supabase as the target for a new frontend. Don't keep two sources of truth. |
 | B2 | root `SUPABASE_COMPLETE_SCHEMA.sql`, `SUPABASE_SCHEMA.sql`, `DEMO_DATA.sql` (line 27 `warehouses`, line 143 `inventory`), `RLS_SETUP.sql`, `SUPABASE_RLS_POLICIES.sql`, `SUPABASE_FIXES_DRAFT.sql` | medium | These target the dropped schema. Running any of them would fail or restore the old model. | Move them to `docs/archive/` (see 04 plan). |
-| B3 | `DEPLOY_TO_VERCEL.sh:145-151`, `CLEANUP_PROJECT.sh:71`, root `.env.example:38-40` | low | They refer to the deleted root Next.js app. (The secret in `DEPLOY_TO_VERCEL.sh` is item C0.) | Archive or rewrite them for ops-hub. |
+| B3 | `DEPLOY_TO_VERCEL.sh:145-151`, `CLEANUP_PROJECT.sh:71`, root `.env.example:38-40` | low | They refer to the deleted root Next.js app. (The secret in `DEPLOY_TO_VERCEL.sh` is item C0.) | Archive or rewrite them for saturn. |
 
 ## C. Security
 
@@ -46,19 +46,19 @@ Status: **FIXED** means applied and tested on the live Supabase project. **OPEN*
 | C1 | commits `7434fc031`, `c99264c49`, `111be427d`, `96345b0f5`, `056a98c88`; `1d300fee7` later untracked the files | **critical** | Supabase secret and service-role keys and DB connection strings were committed to git history. Whether they are the current keys is unverified. | Rotate the Supabase secret key, service-role key and DB password. If the repo was ever pushed, purge history with `git filter-repo`. |
 | C2 | `.env:16-20` | high | The live DB password and secret key are in plaintext in `.env`. The file is gitignored (`.gitignore:82-85`), but both values were printed in this session. | Rotate both, and keep only `DATABASE_URL` in `.env.local`. |
 | C3 | `.env:20` | low | The `supabase_db_password` value contains an unescaped `'`, so shell or dotenv parsers may read it wrong. | Rewrite it as `SUPABASE_DB_PASSWORD="..."`. |
-| C4 | `ops-hub/apps/api/src/wiring.ts:201,208,213` | medium | The BOSTA, POSTA and JT API keys fall back to `"placeholder"`. | Fail at startup when they're missing and `NODE_ENV=production`. |
-| C5 | `ops-hub/apps/api/src/integrations/http-carrier-adapter.ts:26`, `integrations/bosta/adapter.ts:24` | medium | The carrier endpoints are placeholders that haven't been verified against the real APIs. | Verify them against the carrier docs before going live. |
+| C4 | `saturn/apps/api/src/wiring.ts:201,208,213` | medium | The BOSTA, POSTA and JT API keys fall back to `"placeholder"`. | Fail at startup when they're missing and `NODE_ENV=production`. |
+| C5 | `saturn/apps/api/src/integrations/http-carrier-adapter.ts:26`, `integrations/bosta/adapter.ts:24` | medium | The carrier endpoints are placeholders that haven't been verified against the real APIs. | Verify them against the carrier docs before going live. |
 | C6 | root `.gitignore` | low | It doesn't cover `.env.production` or other `.env.*` variants. | Add `.env.*` with a `!.env*.example` exception. |
 | — | `shipments/webhook-signature.ts:6-17`, `integrations/shopify/inbound.ts:47` | ok | Real HMAC checks with constant-time compare. ROADMAP's "placeholder" notes for these are out of date. | Update the ROADMAP notes. |
 
-## D. Config, tests, completeness (ops-hub)
+## D. Config, tests, completeness (saturn)
 
 | # | Where | Severity | Finding | Fix |
 |---|---|---|---|---|
-| D1 | `ops-hub/.env.example` | medium | At least 20 env vars read by the code are missing from it, for example `BOSTA_API_KEY`, `BOSTA_WEBHOOK_SECRET`, `SMTP_HOST`, `REFUND_APPROVAL_THRESHOLD_MINOR` and `PORT`. | Add them with comments. |
-| D2 | `ops-hub/apps/api/tests/` | medium | No test name matches shipments (9 files), the Shopify integration (18), receiving, settlements, payments, reconciliation, accounting, purchase-orders, suppliers, crm, inbox, dlq, observability, automations or playbooks. Combined tests may cover some of these (unverified). | Add focused tests for the largest folders first: Shopify, then shipments. |
-| D3 | `ops-hub/apps/api/src/notifications/service.ts:104-105`, wired at `wiring.ts:315` | medium | WhatsApp sending is a stub that only records messages. | Add a real provider adapter. |
-| D4 | `ops-hub/apps/api/src/orders/exception-sla.ts:4` | low | The exception SLA is a placeholder. | Make it a per-type SLA table. |
-| D5 | git working tree | medium (release-process risk) | 260 uncommitted entries. Migrations `0029`–`0036` are untracked while the schema and `_journal.json` are modified, so the CI `db:generate` no-diff check will fail on a partial commit. | Commit ops-hub's schema, migrations and journal together. |
+| D1 | `saturn/.env.example` | medium | At least 20 env vars read by the code are missing from it, for example `BOSTA_API_KEY`, `BOSTA_WEBHOOK_SECRET`, `SMTP_HOST`, `REFUND_APPROVAL_THRESHOLD_MINOR` and `PORT`. | Add them with comments. |
+| D2 | `saturn/apps/api/tests/` | medium | No test name matches shipments (9 files), the Shopify integration (18), receiving, settlements, payments, reconciliation, accounting, purchase-orders, suppliers, crm, inbox, dlq, observability, automations or playbooks. Combined tests may cover some of these (unverified). | Add focused tests for the largest folders first: Shopify, then shipments. |
+| D3 | `saturn/apps/api/src/notifications/service.ts:104-105`, wired at `wiring.ts:315` | medium | WhatsApp sending is a stub that only records messages. | Add a real provider adapter. |
+| D4 | `saturn/apps/api/src/orders/exception-sla.ts:4` | low | The exception SLA is a placeholder. | Make it a per-type SLA table. |
+| D5 | git working tree | medium (release-process risk) | 260 uncommitted entries. Migrations `0029`–`0036` are untracked while the schema and `_journal.json` are modified, so the CI `db:generate` no-diff check will fail on a partial commit. | Commit saturn's schema, migrations and journal together. |
 | D6 | ROADMAP P2-S6-T05 | low (unverified) | Cycle counts are marked done, but no `cycle-counts` folder was found. | Check whether the code lives somewhere else. |
-| D7 | `ops-hub/package.json` vs a package manifest | low | TypeScript is `^5.7.0` in one and `^5.7.2` in the other. | Pin a single version at the root. |
+| D7 | `saturn/package.json` vs a package manifest | low | TypeScript is `^5.7.0` in one and `^5.7.2` in the other. | Pin a single version at the root. |

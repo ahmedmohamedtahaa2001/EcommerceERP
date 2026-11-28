@@ -1,7 +1,7 @@
 -- =============================================================================
--- ops-hub catalog port: columns the existing ProductRecord / VariantRecord
+-- saturn catalog port: columns the existing ProductRecord / VariantRecord
 -- types carry, plus a narrow outbox writer usable under RLS.
--- Plan: docs/superpowers/plans/2026-11-18-ops-hub-onto-supabase.md (Task 5)
+-- Plan: docs/superpowers/plans/2026-11-18-saturn-onto-supabase.md (Task 5)
 -- =============================================================================
 
 -- products: free-text category (categories table stays for later), tags, images.

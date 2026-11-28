@@ -1,14 +1,14 @@
 # 03 — Feature Map (2026-11-18)
 
-**Live code base: `ops-hub/`.**
+**Live code base: `saturn/`.**
 - Since 2026-11-01 there have been 148 commits. The most-changed folders are `apps/api/src` (381 file changes), `apps/web/src` (313), `apps/api/tests` (83) and `packages/db/migrations` (80).
 - No commit in that window touched the root `app/`, `lib/` or `components/`, and those folders are now deleted. The root Next.js app is retired.
 
 Where each part of a feature lives:
-- Entry point and logic: `ops-hub/apps/api/src/<feature>/`
-- Data: `ops-hub/packages/db/src/schema/*.ts`
-- UI: `ops-hub/apps/web/src/pages/<feature>/`
-- Tests: `ops-hub/apps/api/tests/`, 78 files
+- Entry point and logic: `saturn/apps/api/src/<feature>/`
+- Data: `saturn/packages/db/src/schema/*.ts`
+- UI: `saturn/apps/web/src/pages/<feature>/`
+- Tests: `saturn/apps/api/tests/`, 78 files
 
 Test counts marked ~ come from matching file names, not from tracing imports.
 
@@ -48,7 +48,7 @@ Cycle counts: no folder found, although ROADMAP P2-S6-T05 is marked done (unveri
 2. **`SUPABASE_FIXES_DRAFT.sql` and `DEMO_DATA.sql`** were written for the old Supabase schema and are now stale.
 3. **Firebase leftovers:** `.env.firebase.example` and `docs/archive/FIREBASE_*.md` (5 files).
 4. **`hooks/*.ts`** are untracked and have no consumers.
-5. **`genz-portal/`** is a separate app; grep finds no imports between it and ops-hub. `genz-portal/nul` is a 0-byte Windows redirect artifact.
+5. **`genz-portal/`** is a separate app; grep finds no imports between it and saturn. `genz-portal/nul` is a 0-byte Windows redirect artifact.
 6. **`.claude/worktrees/*`** holds stale full copies of the repo.
 7. **Unrelated content:** `docs/` (around 390 reverse-engineering docs) and 35 of the 36 workflows in `.github/workflows/` appear inherited from another project.
 8. **Generic schema names:** `packages/db/src/schema/phase2.ts` and `phase3.ts` are named by roadmap phase rather than by feature.

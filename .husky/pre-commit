@@ -1,2 +1,2 @@
-# Lint and typecheck the ops-hub monorepo before each commit.
-cd ops-hub && pnpm lint && pnpm typecheck
+# Lint and typecheck the saturn monorepo before each commit.
+cd saturn && pnpm lint && pnpm typecheck

@@ -1,149 +1,524 @@
 # Operix ERP — What It Does For Your Business
 
-This is a plain-language guide to every module in the system: what it is,
-and what it actually does for an ecommerce business running it. No
-technical detail — just what it's for.
+A plain-language guide to everything the system does, grouped by area of
+the business. For each feature: **what it is**, and **how it helps**.
+No technical detail.
+
+Operix is built for ecommerce in Egypt and the region: cash on delivery,
+couriers like Bosta, WhatsApp customers, and a team that works in Arabic
+and English. Every screen is available in both languages.
+
+**Contents**
+
+1. [Start of the day: Dashboard and reports to your phone](#1-start-of-the-day)
+2. [Selling: Orders, confirmations, quotations](#2-selling)
+3. [Sales team: Leads and routing](#3-sales-team)
+4. [Customers: Profiles, lifecycle, duplicates](#4-customers)
+5. [Customer service: Tickets and service quality](#5-customer-service)
+6. [Catalog: Products](#6-catalog)
+7. [Stock and warehouses](#7-stock-and-warehouses)
+8. [Fulfillment: Picking, packing, shipping](#8-fulfillment)
+9. [Delivery, returns and couriers](#9-delivery-returns-and-couriers)
+10. [Money: Cash, costs and real profit](#10-money)
+11. [Purchasing and suppliers](#11-purchasing-and-suppliers)
+12. [Reports and analysis](#12-reports-and-analysis)
+13. [Automation: Messages, follow-ups, approvals](#13-automation)
+14. [Connections: Stores, couriers, messaging, payments](#14-connections)
+15. [Team, permissions and security](#15-team-permissions-and-security)
+16. [Data tools: Import, export, bulk, audit](#16-data-tools)
 
 ---
 
-## 1. Products
+## 1. Start of the Day
 
-The master catalog of everything you sell: names, SKUs, pricing, variants
-(size, color, etc.), and categories.
+### Dashboard: "Needs you now"
+**What it is:** four cards: orders waiting for the customer's confirmation,
+orders ready to pack and ship, orders on hold, and open problems. Each card
+shows how long the oldest has been waiting.
+**How it helps:** you open the system and immediately see the work that
+blocks money, oldest first. No hunting through lists.
 
-**Why it matters:** every other module — inventory, orders, warehouses,
-analytics — refers back to this list. Keeping it accurate in one place
-means your stock counts, your orders, and your reports are all talking
-about the same products, instead of three different spreadsheets
-slowly drifting apart.
+### Setup checklist
+**What it is:** a short list (connect your store, connect Bosta, add a
+warehouse, enter product costs, invite your team…) that ticks itself as you
+actually do each step.
+**How it helps:** a new business knows exactly what's left before the system
+is fully useful.
 
-## 2. Inventory
+### Morning report (Telegram, WhatsApp, email)
+**What it is:** an automatic summary every morning at the hour you choose,
+covering:
+- yesterday's orders, confirmations, shipments, deliveries, refusals and cash collected;
+- what's stuck right now and what the courier owes you;
+- stalled work and who holds it.
 
-Tracks exactly how much of each product you have, per warehouse: how
-much is on hand, how much is already promised to open orders, and how
-much is actually available to sell.
+You can preview it or send it now.
+**How it helps:** the owner knows how the business is doing before opening
+the system. It comes to where managers already are.
 
-**Why it matters:** this is what stops you from overselling something
-you don't actually have, and from sitting on cash tied up in stock you
-forgot you had. If you can't answer "how many do I have, and how much
-of that is already spoken for?" without opening a spreadsheet, this is
-the module that answers it instantly instead.
+### Quick jump (⌘K / Ctrl+K)
+**What it is:** a search box you open from anywhere. Type a page name, an
+order number or a phone number and go there.
+**How it helps:** saves clicks all day for people who live in the system.
 
-## 3. Warehouses
+---
 
-Lets you run more than one storage location — your own warehouse, a
-second site, a 3PL — and see stock and capacity for each one
-separately.
+## 2. Selling
 
-**Why it matters:** as soon as you store inventory in more than one
-place, "how much do I have" stops being a single number. This keeps
-each location's stock and utilization visible on its own, so you know
-where to route an order from and when a location is getting full.
+### Orders
+**What it is:** every order from placement to delivery. Statuses follow strict
+rules: an order can't skip a step, and stock is reserved the moment the order
+is validated.
+**How it helps:** two customers can never buy the last unit. Every order's
+status is in one place, not spread across chats and spreadsheets.
 
-## 4. Bin Locations & Putaway
+### Orders board
+**What it is:** a board with lanes: New, Preparing, Shipping and Delivered.
+Orders with an **item problem** (out of stock, unknown product) or an
+**address or phone problem** get their own lanes.
+**How it helps:** problems can't hide among new orders. Someone sees them and
+fixes them the same day.
 
-Inside each warehouse, this breaks storage down into specific shelves,
-racks, and bins, and guides staff to a sensible spot when new stock
-comes in — preferring a bin that already holds the same product, so
-stock doesn't get scattered.
+### Automatic order checks
+**What it is:** each new order is checked for a valid phone, a complete
+address, active products, available stock and an allowed payment method.
+Anything wrong becomes a "problem" with a deadline.
+**How it helps:** bad orders are caught before they cost a shipping fee and
+come back refused.
 
-**Why it matters:** this is the fix for "the system says we have it,
-but nobody can find it." Instead of staff hunting through a warehouse
-from memory, every unit has a known home, which means faster picking,
-fewer misplaced items, and less unexplained "lost" stock.
+### COD confirmations
+**What it is:** every cash-on-delivery order waits for the customer's "yes".
+The customer receives a WhatsApp message with **Confirm / Cancel** buttons;
+SMS is the backup. A reply like «تمام يا فندم» or «لأ» is understood
+automatically. Unanswered customers get reminders, then go to a person to
+call. A queue shows everything waiting, with who confirmed what and how fast.
+**How it helps:** fewer orders refused at the door, which in COD markets is
+one of the biggest losses. Cancelled orders release their stock immediately.
 
-## 5. Stock Movements (Audit Trail)
+### Quotations (wholesale / B2B)
+**What it is:** build a price offer from your catalogue, with a discount and a
+validity date, and send it as an Excel file in Arabic or English. A large
+discount needs a manager's approval first. When the customer accepts, the
+quote becomes a normal order in one click.
+**How it helps:** wholesale sales get a proper process instead of WhatsApp
+screenshots, and discounts stay under control.
 
-A running log of every change to inventory — additions, removals,
-transfers between warehouses, adjustments, and putaways — with who did
-it and when.
+### Orders from other stores
+**What it is:** orders arrive automatically from Shopify, Salla and
+EasyOrders. An order that can't be imported (for example an unknown product
+code) is kept with the reason and can be retried after you fix it.
+**How it helps:** no copying orders by hand, and nothing silently goes
+missing.
 
-**Why it matters:** when a stock count looks wrong, this is how you
-trace what happened instead of guessing. It turns "our numbers don't
-match" into a quick lookup rather than a warehouse-wide investigation.
+---
 
-## 6. Orders
+## 3. Sales Team
 
-The full lifecycle of a customer order: placed, paid, picked, shipped,
-and fulfilled, with line items tied back to real inventory.
+### Leads (inquiries)
+**What it is:** every inquiry from WhatsApp, Instagram, the website or the
+phone is recorded with what the customer wants, how many, where they came
+from, the next step and its date. It then moves through stages (in contact,
+qualified, quote, won, lost).
+**How it helps:** no inquiry is forgotten, and the manager sees what each rep
+is working on.
 
-**Why it matters:** this is the center of the business — it's what
-actually reserves stock against inventory so two customers can't be
-sold the last unit twice, and it gives you one place to see every
-order's status instead of chasing it across email and spreadsheets.
+### Smart routing
+**What it is:**
+- New inquiries are shared between reps in turn.
+- A returning customer goes back to the same rep.
+- An inquiry nobody answers within 30 minutes moves to the next rep.
+- Old customers who come back are flagged.
 
-## 7. Customers
+**How it helps:** fast replies win sales. Customers keep their usual contact,
+and nobody can sit on a lead.
 
-Customer profiles and their order history, addresses, and contact
-details.
+### Sales reports
+**What it is:**
+- which sources (ads, website, referrals) bring **buyers**, not just people asking;
+- how fast each rep replies and how many they close;
+- stalled inquiries and who holds them.
 
-**Why it matters:** support and sales decisions are faster when you
-can see a customer's full history in one place — what they've bought,
-where it ships, and what's happened with past orders — instead of
-piecing it together from old emails.
+**How it helps:** you spend on the ads that bring buyers and coach the reps
+who need it.
 
-## 8. Analytics & Reports
+---
 
-Dashboards and deeper reports on sales, inventory health, and
-operational performance over time.
+## 4. Customers
 
-**Why it matters:** this turns raw transaction data into the numbers
-that actually drive decisions — what's selling, what's sitting, where
-money is tied up — so choices about purchasing and staffing are based
-on evidence instead of gut feel.
+### Customer profiles
+**What it is:** each customer's orders, addresses, contacts and history in one
+place.
+**How it helps:** sales and support answer faster with the full picture.
 
-## 9. Bulk Operations, Import & Export
+### Customer lifecycle
+**What it is:** every customer is placed in a stage: Never bought, First-time,
+Repeat, VIP, At risk, Lost, or Recovered. Stages count delivered orders only,
+using thresholds you set (for example, VIP after 5 orders).
+**How it helps:** you know who your best customers are and who you're about
+to lose, while there's still time to act.
 
-Make large changes — updating many products or orders at once,
-importing stock or catalog data from spreadsheets, or exporting data
-out for accounting, marketing, or reporting tools.
+### Ready-made lists
+**What it is:** **Contact today** (VIPs slipping away, customers due to
+reorder, customers who just came back), **Due to reorder** and **High-value
+customers gone quiet**. Each comes with the reason, and every list downloads
+as a spreadsheet.
+**How it helps:** your team spends each day on the customers most likely to
+buy again.
 
-**Why it matters:** growing catalogs and growing order volumes make
-one-at-a-time editing impractical. These tools are what let a small
-team manage a large catalog without it becoming a full-time job, and
-let data move between this system and whatever other tools the
-business already relies on.
+### Duplicate customers
+**What it is:** finds customers recorded twice (same email, or same name and
+address) and merges them, moving all their orders, addresses, inquiries and
+tickets into one record.
+**How it helps:** one true history per customer, and accurate customer
+counts.
 
-## 10. Audit Log
+---
 
-A record of significant actions taken in the system — who changed
-what, and when — across the whole account, not just inventory.
+## 5. Customer Service
 
-**Why it matters:** accountability and troubleshooting. If something
-unexpected happened — a price changed, an order was cancelled, a user
-was removed — this is where you find out who did it and when, which
-matters both for catching mistakes and for compliance.
+### Support desk
+**What it is:**
+- Tickets are ordered by deadline and linked to the customer and order.
+- The full conversation is shown, with replies to the customer and internal notes for the team.
+- Each ticket has a status (open, waiting on us, waiting on the customer, resolved, closed) and a priority.
 
-## 11. Users & Settings
+**How it helps:** every complaint has an owner and a deadline, and the
+history stays with the order.
 
-Manage who has access to the system, what they're allowed to do, and
-account-wide configuration.
+### Service quality numbers
+**What it is:**
+- first reply time and time to resolve, typical and slowest;
+- how many tickets are solved the first time;
+- open and overdue tickets, and the oldest one still unanswered;
+- the same figures per agent.
 
-**Why it matters:** not everyone on the team should be able to do
-everything. This lets you give staff the access they need for their
-job — and nothing more — which protects the business as the team
+**How it helps:** the service manager sees problems before customers
+complain about the service itself.
+
+---
+
+## 6. Catalog
+
+### Products
+**What it is:** the master list of everything you sell, with Arabic and
+English names, codes (SKUs), prices and variants (size, color). It can be
+imported from a spreadsheet and kept in sync with Shopify.
+**How it helps:** stock, orders and reports all talk about the same products.
+
+### Product costs
+**What it is:** what each product costs you. A new cost applies to new orders
+only, so past profit never changes.
+**How it helps:** your profit numbers are real, not estimates.
+
+---
+
+## 7. Stock and Warehouses
+
+### Inventory
+**What it is:** how much of each product you have per location: on hand,
+already reserved for orders, and available to sell.
+**How it helps:** no overselling, and no cash forgotten in stock.
+
+### Multiple locations
+**What it is:** separate stock per warehouse or store. Only the owner and the
+warehouse supervisor see every location; other staff see only theirs.
+**How it helps:** clear responsibility per location, and the right stock for
+every order.
+
+### Transfers, adjustments and counts
+**What it is:**
+- Move stock between locations with a send and receive step.
+- Correct stock with a reason, approved when needed.
+- Run counts to check the records against the shelves.
+
+**How it helps:** stock moves are controlled and explained, so they don't
+just "disappear".
+
+### Bins and putaway
+**What it is:** shelves and bins inside each warehouse. Incoming stock is
+guided to a sensible place, preferably where the same product already sits.
+**How it helps:** fixes "the system says we have it but nobody can find it".
+
+### Stock movements
+**What it is:** a log of every stock change: what, who, when and why.
+**How it helps:** a wrong count becomes a quick lookup, not an investigation.
+
+---
+
+## 8. Fulfillment
+
+### Picking and packing
+**What it is:**
+- Pick lists group orders into batches.
+- Packing checks each item by scanning it, so the wrong item can't go in the box.
+- At courier handover, parcels are scanned out.
+
+**How it helps:** fewer wrong items sent, and fewer returns and complaints
+because of it.
+
+### To ship
+**What it is:** confirmed orders in one list. Select many, create their
+Bosta shipments in one click, and print all their labels as one PDF.
+**How it helps:** shipping a day's orders takes minutes, not an afternoon of
+copying addresses.
+
+### Fulfillment analytics
+**What it is:**
+- **Bottlenecks:** where orders are stuck (awaiting confirmation, picking, label, packing, handover, delivery), the oldest one, the average delay, and the next action to take.
+- **Live operations:** every open order with how long it has been in its current step.
+- **Step timings:** how long each step takes, typical and slowest 10%, measured from real scans.
+- **Allowed time per step:** you set it, with different limits per sales channel. Late orders are listed with the reason and can be downloaded.
+- **Team:** picker and packer scores using a formula shown on screen, and real packing times.
+- **Change log:** every status change, who made it, and how long the order sat before.
+
+**How it helps:** you find out why delivery is slow, and fix that exact step.
+
+---
+
+## 9. Delivery, Returns and Couriers
+
+### Courier integration (Bosta)
+**What it is:**
+- Shipments are created in Bosta from Operix.
+- Bosta status updates arrive automatically and move the order along.
+- A matching view shows orders marked as shipped but without a tracking number, and Bosta shipments linked to no order.
+
+**How it helps:** no checking the courier portal one order at a time, and
+nothing falls between the two systems.
+
+### Customer tracking page
+**What it is:** a public page where a customer checks their order with the
+order number and phone.
+**How it helps:** fewer "where is my order?" calls.
+
+### Returns and exchanges
+**What it is:**
+- Return requests have standard reasons, and an exchange is offered first.
+- Returned items are inspected and sent back to stock, refurbished, or written off.
+- Refunds above a set amount need approval.
+
+**How it helps:** returns are controlled, and stock and money stay accurate.
+
+### Delivery performance
+**What it is:**
+- delivery success and refusal rates;
+- time at each step from order to delivery;
+- the COD collection gap.
+
+**How it helps:** you know which couriers and areas cost you money.
+
+---
+
+## 10. Money
+
+### Money and profit
+**What it is:** one chain from **orders placed → delivered → collected →
+courier fees → due to you → product cost → business costs → real profit**.
+Each line says where its number comes from.
+**How it helps:** you see the real profit, not the sales total, and can
+explain any gap with the courier's or the store's numbers.
+
+### Cash with the courier
+**What it is:** how much the courier owes you right now, how much is out for
+delivery, and which delivered orders haven't been paid out yet.
+**How it helps:** in COD, cash stuck with the courier is your cash. This keeps
+it visible.
+
+### Business costs
+**What it is:** monthly costs by category: salaries, rent, ads, packaging,
+shipping and more.
+**How it helps:** real profit includes everything it costs to run the
+business.
+
+### Courier settlements
+**What it is:** import the courier's settlement file. Each line is matched to
+its order and marked as paid, and any gaps are flagged.
+**How it helps:** you know exactly what you were paid for, and what's missing.
+
+### Profit by product and by governorate
+**What it is:** which products really make money, and which governorates
+refuse the most at the door.
+**How it helps:** you stop promoting products and areas that lose money.
+
+---
+
+## 11. Purchasing and Suppliers
+
+### Reorder suggestions
+**What it is:** products about to run out, grouped by supplier, worked out
+from sales and each supplier's delivery time. Turn a group into a purchase
+order in one click.
+**How it helps:** you reorder before you run out, not after.
+
+### Purchase orders and receiving
+**What it is:** purchase orders move from draft to sent, confirmed, shipped,
+arrived and received. Large orders need approval. Goods are received line by
+line.
+**How it helps:** you always know what's ordered, what's on the way and what
+arrived.
+
+### Suppliers
+**What it is:** contacts, minimum order quantity, payment terms, and the
+supplier's promised delivery time against their actual one.
+**How it helps:** you choose suppliers on facts.
+
+---
+
+## 12. Reports and Analysis
+
+### Report library
+**What it is:** reports named by the question they answer. Pick a period and
+download the answer as Excel (laid out right-to-left in Arabic) or CSV. Some
+of the questions:
+
+**Sales**
+- How many orders came each day, and how many reached the customer?
+- What sells most?
+- Which sources bring buyers?
+- How are my quotations doing?
+
+**Delivery**
+- Where do customers refuse at the door?
+- Which orders are stuck?
+- How long does each step take?
+- Why do customers return orders?
+
+**Customers**
+- Who keeps refusing or cancelling?
+- Who are my best customers?
+
+**Stock**
+- What will run out soon?
+- What's sitting on the shelf, and how much money is in it?
+- How much will each product sell in the next 30 days?
+
+**Team**
+- Who confirms the most orders?
+- How fast does each rep reply?
+- Which inquiries are stalled?
+
+**Money** (owner and finance only)
+- What hasn't the courier paid me for yet?
+- What's my real profit per product?
+- What do my ads really return, counting delivered orders only?
+
+**How it helps:** the answer is one click away, with no report-building
+skills needed.
+
+### True return on ads
+**What it is:** ad spend compared with **delivered** revenue, not just orders
+placed, and profit after ads.
+**How it helps:** in cash on delivery, many orders never arrive. This shows
+what your ads really earn.
+
+---
+
+## 13. Automation
+
+### Automatic messages
+**What it is:** one event, one message.
+- Order confirmed → message to the customer.
+- Shipped → message with the tracking number.
+- Out for delivery → "please have the cash ready" (cash-on-delivery orders only).
+- Refused at the door or return requested → alert to the team on Telegram.
+
+You edit the text in Arabic and English. Each message is sent once, and a
+run log shows what happened.
+**How it helps:** customers stay informed without anyone typing messages,
+and the team hears about problems immediately.
+
+### Approvals
+**What it is:** actions that need a second pair of eyes, such as a big
+discount on a quote, go to a manager. The manager approves, or rejects with a
+reason the requester sees. Nobody approves their own request.
+**How it helps:** control over money decisions without slowing everyone down.
+
+### n8n templates
+**What it is:** ready-made workflows for teams that use n8n: chat message →
+inquiry, overdue problem → Telegram alert, daily stalled-work report.
+**How it helps:** connect Operix to the rest of your tools without custom
+code.
+
+---
+
+## 14. Connections
+
+### Credentials and API keys
+**What it is:** one screen where the owner connects:
+- WhatsApp Business and SMS;
+- email (SMTP) and Telegram;
+- Paymob;
+- Salla and EasyOrders;
+- Claude AI;
+- any other API.
+
+Each connection has a **Test** button. Every key is stored encrypted and
+never shown again, except its last 4 characters.
+**How it helps:** you connect your accounts yourself, safely, with no
+developer and no keys passed around in chat.
+
+### Store and courier connections
+**What it is:** Shopify (orders, products, stock sync), Bosta (shipments,
+labels, status updates), Salla and EasyOrders (orders).
+**How it helps:** one system of record, with every channel feeding into it.
+
+---
+
+## 15. Team, Permissions and Security
+
+### Roles and permissions
+**What it is:** ready-made roles: owner, manager, warehouse supervisor,
+warehouse, sales agent, support, finance and viewer. Each role sees only its
+modules and can do only its actions. Each business is fully separate, with
+its own users and data.
+**How it helps:**
+- Staff get exactly the access their job needs.
+- Costs and profit stay private to the owner and finance.
+- Warehouse staff see only their own location.
+
+### Security built in
+**What it is:**
+- Every rule is enforced by the database itself, not only by the screens.
+- Every important action is logged.
+- Connection keys are encrypted.
+
+**How it helps:** your data stays safe and accountable, even as the team
 grows.
 
-## 12. Agents (Automation)
+---
 
-Configurable automated assistants that can be assigned to handle
-specific kinds of work in the background.
+## 16. Data Tools
 
-**Why it matters:** the direction this is heading is routine,
-repetitive decisions — restocking, flagging issues, routing tasks —
-happening automatically instead of needing a person to notice and act
-every time, freeing staff up for the exceptions that actually need a
-human.
+### Import, export and bulk changes
+**What it is:**
+- Import products and stock from spreadsheets.
+- Export data for accounting or marketing.
+- Change many items at once.
+
+**How it helps:** a small team can manage a large catalog and high order
+volumes.
+
+### Audit log
+**What it is:** who changed what, and when, across the whole system.
+**How it helps:** mistakes are traced in minutes, and you have a record for
+compliance.
+
+### Your data, your database
+**What it is:** Operix runs on Supabase or on any standard PostgreSQL
+database, and can be moved between them.
+**How it helps:** you're never locked in.
 
 ---
 
 ## The Short Version
 
-Most ecommerce operations problems come down to the same thing: stock
-information that's scattered, out of date, or simply wrong by the time
-someone acts on it. Every module above exists to close one piece of
-that gap — one shared, accurate picture of what you have, where it is,
-what's been promised to a customer, and who touched it — so decisions
-about purchasing, fulfillment, and staffing can be made on what's
-actually true right now, not on a spreadsheet that was accurate last
-Tuesday.
+Ecommerce problems come down to the same few gaps:
+- stock you can't trust;
+- orders that get lost between systems;
+- cash stuck with the courier;
+- profit you can't see;
+- customers nobody follows up.
+
+Operix closes each one with one shared, accurate picture of stock, orders,
+money and customers. Messages and checks run automatically, and people are
+pulled in only where a decision is needed.

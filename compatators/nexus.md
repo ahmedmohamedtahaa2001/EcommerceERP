@@ -12,8 +12,8 @@
 > facts recorded are those visible in the browser (they use **Supabase**, and
 > the Settings footer says "MessengerHub v1.0.0").
 >
-> **Compared against.** The real Ops Hub codebase (`ops-hub/apps/api/src`,
-> `ops-hub/apps/web/src`) and `ROADMAP.md`, not just `FEATURES.md`.
+> **Compared against.** The real SATURN codebase (`saturn/apps/api/src`,
+> `saturn/apps/web/src`) and `ROADMAP.md`, not just `FEATURES.md`.
 > `FEATURES.md` undersells what the backend already does.
 
 ---
@@ -30,7 +30,7 @@ attribution and CS dashboards are built on top of that conversation data.
 It targets Egypt and the Gulf: prices in EGP / LE, Salla (Saudi) integration,
 an English/Arabic language switch, and AWB-label printing for local couriers.
 
-**Ops Hub is the mirror image.** Its centre of gravity is the **order and the
+**SATURN is the mirror image.** Its centre of gravity is the **order and the
 stock ledger**: state machine, reservations, Bosta shipments, COD,
 reconciliation, returns, receiving, putaway. Conversations are a side module.
 Nexus is strong where we're thin, and we're strong where it's thin.
@@ -310,9 +310,9 @@ entities), list view.
 
 ---
 
-## 5. Where Ops Hub already stands (verified in the code)
+## 5. Where SATURN already stands (verified in the code)
 
-The Ops Hub API has these modules: `accounting, api-keys, audit, auth,
+The SATURN API has these modules: `accounting, api-keys, audit, auth,
 automations, availability, bulk, catalog, cod, company, crm, customers,
 delivery-analytics, dlq, events, exports, geo, inbox, integrations (bosta,
 shopify, connectors), inventory, kpis, leads, notifications, operations,
@@ -334,9 +334,9 @@ settlements, accounting and playbooks**, but **none of them has a web page in
 
 ---
 
-## 6. What Ops Hub does better than Nexus
+## 6. What SATURN does better than Nexus
 
-| Area | Ops Hub | Nexus |
+| Area | SATURN | Nexus |
 |---|---|---|
 | **Inventory truth** | Stock ledger, reservations, availability, adjustments, transfers, locations, putaway, receiving | Inventory is a hidden, off-by-default module |
 | **Purchasing** | Purchase orders, suppliers, supplier scorecards, reorder engine, landed cost | Not visible |
@@ -350,7 +350,7 @@ settlements, accounting and playbooks**, but **none of them has a web page in
 | **Public tracking page** | `/track` | Not visible |
 | **Developer platform** | API keys, OpenAPI, webhooks out, MCP/playbooks planned | Developer section is password-gated and Facebook-only |
 
-**Positioning:** Ops Hub is the **system of record** for stock, orders and money.
+**Positioning:** SATURN is the **system of record** for stock, orders and money.
 Nexus is a **system of engagement** for conversations and marketing. That
 difference is our moat, so don't throw it away chasing their CX features.
 

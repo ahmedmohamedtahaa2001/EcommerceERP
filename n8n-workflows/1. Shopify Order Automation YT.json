@@ -105,7 +105,7 @@
         "amount": 45
       },
       "id": "2e50138f-6cea-4c1a-9ec1-17de3b8fa515",
-      "name": "Wait for Ops Hub Import",
+      "name": "Wait for SATURN Import",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
@@ -113,12 +113,12 @@
         300
       ],
       "webhookId": "fcefdb81-a79f-4aeb-b46b-d79957edc30d",
-      "notes": "Shopify sends the same order to Ops Hub's own webhook at the same moment; give the import time to finish."
+      "notes": "Shopify sends the same order to SATURN's own webhook at the same moment; give the import time to finish."
     },
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/orders",
+        "url": "={{ $env.SATURN_URL }}/v1/orders",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -137,7 +137,7 @@
         }
       },
       "id": "26124fbe-b125-4987-bafd-5f062c727003",
-      "name": "Find Ops Hub Order",
+      "name": "Find SATURN Order",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -147,14 +147,14 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key)."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key)."
     },
     {
       "parameters": {
@@ -181,7 +181,7 @@
         "options": {}
       },
       "id": "f29859d5-a41b-4aea-be4d-a61e38bc4ff9",
-      "name": "Order in Ops Hub?",
+      "name": "Order in SATURN?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
@@ -192,13 +192,13 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ kind: 'SHOPIFY_IMPORT_MISSING', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Shopify order ${$('Normalize Order').item.json.order_name} is not in Ops Hub 45s after it was placed. Check Settings → Shopify → Imports (missing SKU or connection problem).` }) }}"
+        "jsonBody": "={{ JSON.stringify({ kind: 'SHOPIFY_IMPORT_MISSING', severity: 'critical', source: 'n8n', dedupeKey: $('Normalize Order').item.json.shopify_order_id, message: `Shopify order ${$('Normalize Order').item.json.order_name} is not in SATURN 45s after it was placed. Check Settings → Shopify → Imports (missing SKU or connection problem).` }) }}"
       },
       "id": "a15f8602-2a52-44e5-ace8-78ef23d2f09c",
       "name": "Alert: Order Not Imported",
@@ -211,14 +211,14 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Shows in the SATURN team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
     },
     {
       "parameters": {
@@ -369,13 +369,13 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/notifications",
+        "url": "={{ $env.SATURN_URL }}/v1/notifications",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'confirmed', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { orderNumber: $('Normalize Order').item.json.order_name } }) }}"
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find SATURN Order').item.json.orders[0].id, templateKey: 'confirmed', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { orderNumber: $('Normalize Order').item.json.order_name } }) }}"
       },
       "id": "5b2f4e98-ce2a-46e1-9c9b-7a9bfec9955d",
       "name": "WhatsApp: Order Confirmed",
@@ -388,25 +388,25 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Ops Hub sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). SATURN sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/notifications",
+        "url": "={{ $env.SATURN_URL }}/v1/notifications",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ orderId: $('Find Ops Hub Order').item.json.orders[0].id, templateKey: 'received', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { name: $('Normalize Order').item.json.customer_name, orderNumber: $('Normalize Order').item.json.order_name, total: $('Normalize Order').item.json.total_text } }) }}"
+        "jsonBody": "={{ JSON.stringify({ orderId: $('Find SATURN Order').item.json.orders[0].id, templateKey: 'received', channel: 'whatsapp', locale: $('Normalize Order').item.json.customer_locale, to: $('Normalize Order').item.json.customer_phone, vars: { name: $('Normalize Order').item.json.customer_name, orderNumber: $('Normalize Order').item.json.order_name, total: $('Normalize Order').item.json.total_text } }) }}"
       },
       "id": "fb165c1e-fb8d-4fb8-a00e-945dc5db81cd",
       "name": "WhatsApp: Order Received",
@@ -419,19 +419,19 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Ops Hub sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). SATURN sends through the business's WhatsApp Cloud connection (SMS fallback). At most one message per order and template."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -450,19 +450,19 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Shows in the SATURN team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -481,19 +481,19 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Shows in the SATURN team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -512,14 +512,14 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Shows in the SATURN team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
     },
     {
       "parameters": {
@@ -572,7 +572,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/inventory/availability",
+        "url": "={{ $env.SATURN_URL }}/v1/inventory/availability",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -587,7 +587,7 @@
         }
       },
       "id": "e1c567cd-c273-470c-9cb8-6571078410bc",
-      "name": "Check Ops Hub Stock",
+      "name": "Check SATURN Stock",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -597,14 +597,14 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Uses available-to-promise (on hand − reserved − quarantined − damaged). Needs inventory:read."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Uses available-to-promise (on hand − reserved − quarantined − damaged). Needs inventory:read."
     },
     {
       "parameters": {
@@ -642,7 +642,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.OPS_HUB_URL }}/v1/alerts",
+        "url": "={{ $env.SATURN_URL }}/v1/alerts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {},
@@ -661,20 +661,20 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "Ops Hub API key (x-api-key)"
+          "name": "SATURN API key (x-api-key)"
         }
       },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 3000,
       "onError": "continueRegularOutput",
-      "notes": "Why HTTP: Ops Hub has no n8n node; this is its own REST API (x-api-key). Shows in the Ops Hub team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
+      "notes": "Why HTTP: SATURN has no n8n node; this is its own REST API (x-api-key). Shows in the SATURN team alerts list (GET /v1/alerts). A repeat dedupeKey within 24h is ignored."
     },
     {
       "parameters": {
         "width": 700,
         "height": 420,
-        "content": "## Operix – Shopify order notifications\nOps Hub imports the order itself (signed Shopify webhook). This workflow **never creates orders**. It messages the customer on **WhatsApp** and the team through **Ops Hub alerts**.\n\n1. Wait 45s → find the order in Ops Hub (`externalOrderId`). Not there → critical alert.\n2. Paid → WhatsApp `confirmed`. COD → WhatsApp `received` (the 1/2 confirmation request is sent from Ops Hub's Confirmations queue after validation).\n3. Paid/COD → `NEW_ORDER` alert, plus a per-SKU stock check → `LOW_STOCK` alert.\n4. Any other payment state → `PAYMENT_ISSUE` alert.\n\nEnv: `OPS_HUB_URL`, `LOW_STOCK_THRESHOLD` (default 5).\nCredential: Header Auth `x-api-key` = Ops Hub API key with orders:read, orders:write, inventory:read.\nDocs: `ops-hub/docs/automation/shopify-order-notifications.md`"
+        "content": "## Operix – Shopify order notifications\nSATURN imports the order itself (signed Shopify webhook). This workflow **never creates orders**. It messages the customer on **WhatsApp** and the team through **SATURN alerts**.\n\n1. Wait 45s → find the order in SATURN (`externalOrderId`). Not there → critical alert.\n2. Paid → WhatsApp `confirmed`. COD → WhatsApp `received` (the 1/2 confirmation request is sent from SATURN's Confirmations queue after validation).\n3. Paid/COD → `NEW_ORDER` alert, plus a per-SKU stock check → `LOW_STOCK` alert.\n4. Any other payment state → `PAYMENT_ISSUE` alert.\n\nEnv: `SATURN_URL`, `LOW_STOCK_THRESHOLD` (default 5).\nCredential: Header Auth `x-api-key` = SATURN API key with orders:read, orders:write, inventory:read.\nDocs: `saturn/docs/automation/shopify-order-notifications.md`"
       },
       "id": "3a10bfa4-ed0b-425f-a3b4-d27da422acd7",
       "name": "Workflow notes",
@@ -703,36 +703,36 @@
       "main": [
         [
           {
-            "node": "Wait for Ops Hub Import",
+            "node": "Wait for SATURN Import",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait for Ops Hub Import": {
+    "Wait for SATURN Import": {
       "main": [
         [
           {
-            "node": "Find Ops Hub Order",
+            "node": "Find SATURN Order",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Find Ops Hub Order": {
+    "Find SATURN Order": {
       "main": [
         [
           {
-            "node": "Order in Ops Hub?",
+            "node": "Order in SATURN?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Order in Ops Hub?": {
+    "Order in SATURN?": {
       "main": [
         [
           {
@@ -846,14 +846,14 @@
       "main": [
         [
           {
-            "node": "Check Ops Hub Stock",
+            "node": "Check SATURN Stock",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check Ops Hub Stock": {
+    "Check SATURN Stock": {
       "main": [
         [
           {

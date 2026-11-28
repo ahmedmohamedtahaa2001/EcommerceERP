@@ -1,6 +1,6 @@
 # 07 — Operix vs Bosla: gap analysis and enhancement plan (2026-11-19)
 
-**Source:** `compatators/bosla.md` (the competitor review) and three research passes over `ops-hub/` (money, dashboard and shipping UX, COD confirmation). Every finding below was checked in code.
+**Source:** `compatators/bosla.md` (the competitor review) and three research passes over `saturn/` (money, dashboard and shipping UX, COD confirmation). Every finding below was checked in code.
 
 **Positioning (from bosla.md §11):** Bosla owns the *front* of the order (chat → order → confirmation). Operix owns the *back*: stock, warehouse, courier, cash and reconciliation. The plan takes Bosla's best front-of-order and money **views** and builds them on Operix's ops-grade data. It doesn't turn Operix into a chat tool.
 

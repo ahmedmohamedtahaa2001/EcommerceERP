@@ -1,0 +1,59 @@
+{
+  "name": "05 Overdue problem -> Telegram alert",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "erp-exception-overdue",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "name": "ERP webhook (exception.overdue)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "erp-exception-overdue"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "options": {
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: \"⚠️ Overdue problem on order \" + ($json.body.data?.orderNumber || $json.body.data?.orderId || \"\") + \": \" + ($json.body.data?.reasonCode || \"\") + \"\\n\" + $env.ERP_WEB_URL + \"/exceptions\" }) }}"
+      },
+      "name": "Telegram alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "ERP webhook (exception.overdue)": {
+      "main": [
+        [
+          {
+            "node": "Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

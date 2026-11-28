@@ -1,0 +1,43 @@
+{
+  "name": "saturn",
+  "version": "0.0.0",
+  "private": true,
+  "description": "SATURN \u2014 multi-tenant e-commerce operations platform",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:db": "RUN_DB_TESTS=1 vitest run",
+    "build": "pnpm -r --if-present build",
+    "dev:api": "pnpm --filter @saturn/api dev",
+    "dev:web": "pnpm --filter @saturn/web dev",
+    "db:ping": "tsx packages/db/src/ping.ts",
+    "db:generate": "pnpm --filter @saturn/db generate",
+    "db:migrate": "pnpm --filter @saturn/db migrate",
+    "db:reset": "pnpm --filter @saturn/db reset",
+    "db:seed": "tsx packages/db/src/seed.ts",
+    "db:seed:password": "tsx apps/api/src/seed-password.ts",
+    "db:migrate:operix": "pnpm --filter @saturn/api exec tsx src/supabase/migrate.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@saturn/contracts": "workspace:*",
+    "@saturn/db": "workspace:*",
+    "@saturn/domain": "workspace:*",
+    "@saturn/events": "workspace:*",
+    "@saturn/integrations": "workspace:*",
+    "@saturn/shared": "workspace:*",
+    "@types/node": "^22.10.0",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^3.0.0",
+    "tsx": "^4.19.0"
+  }
+}

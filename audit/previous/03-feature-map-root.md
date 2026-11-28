@@ -1,6 +1,6 @@
-# Feature map: root project (outside ops-hub)
+# Feature map: root project (outside saturn)
 
-Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `ops-hub/`. Read-only audit, no project files changed.
+Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `saturn/`. Read-only audit, no project files changed.
 
 ## Key finding: the root Next.js app is deleted in the working tree
 
@@ -14,13 +14,13 @@ Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `ops-h
 
 | Folder | Purpose (one line, source) | Feature areas | File roles | Status |
 |---|---|---|---|---|
-| `ops-hub/` | Active ERP app ("Ops Hub"), pnpm monorepo. Source: `ops-hub/README.md` line 1 `# Ops Hub`. | Orders, returns, leads, warehouse, delivery, performance, Shopify integration, tenant settings, observability. Modules in `ops-hub/apps/api/src/*` and `ops-hub/apps/web/src/pages/*`. | entry: `apps/api`, `apps/web`; data: `packages/db` (Drizzle migrations 0001-0032, `src/schema`); tests: `apps/api/tests`; config: `pnpm-workspace.yaml`, `tsconfig.base.json`, `vitest.config.ts`; docs: `docs/` | Out of scope for this audit (separate auditor). Note: several untracked new modules (`leads`, `warehouse`, `delivery-analytics`, `observability`). |
+| `saturn/` | Active ERP app ("SATURN"), pnpm monorepo. Source: `saturn/README.md` line 1 `# SATURN`. | Orders, returns, leads, warehouse, delivery, performance, Shopify integration, tenant settings, observability. Modules in `saturn/apps/api/src/*` and `saturn/apps/web/src/pages/*`. | entry: `apps/api`, `apps/web`; data: `packages/db` (Drizzle migrations 0001-0032, `src/schema`); tests: `apps/api/tests`; config: `pnpm-workspace.yaml`, `tsconfig.base.json`, `vitest.config.ts`; docs: `docs/` | Out of scope for this audit (separate auditor). Note: several untracked new modules (`leads`, `warehouse`, `delivery-analytics`, `observability`). |
 | `genz-portal/` | "GenZ's Portal" Next.js + Firebase app. Source: `genz-portal/README.md` line 1-3. Has its own nested `.git`; the root `.gitignore` line 92 ignores `/genz-portal/`. | Portal pages (`src/`), Firebase Functions, Firestore rules and indexes, Gemini/Gmail integration. | entry: `src/`; logic: `functions/`; data: `firestore.rules`, `firestore.indexes.json`, `storage.rules`; config: `firebase.json`, `.firebaserc`, `next.config.ts`, `vercel.json`, `tsconfig.json`, `tailwind.config.ts`; docs: `docs/blueprint.md` (app spec), `docs/backend.json`, `docs/backlog.md`; secrets: `.env` (tracked in nested repo, see gaps) | `package.json` is 0 bytes in the working tree (HEAD has 2320 bytes). `nul` is a 0-byte Windows artifact committed to git. |
 | `docs/` | Reverse-engineering toolkit docs for "REA". Source: `docs/index.md` line 5 `name: REA`, `text: Reverse Engineer Anything`. | APK, binary, Ghidra, IDA, Electron, Flutter, EVM, firmware, packet capture docs. About 110 files. | docs only; `docs/archive/` holds older Firebase/Supabase setup notes; `docs/error-contract.schema.json`, `docs/user-visible-errors.csv` | Does not describe the ERP. Mostly unrelated to root ERP. See gaps. |
 | `Skills/` | Third-party agent skill packs. Source: each subfolder has its own `.git` or README (e.g., `Skills/rea/README.md`, `Skills/superpowers/README.md`). | `epic-design`, `frontend-ui-engineering`, `planning-with-files`, `rea` (full REA repo with `node_modules`), `superpowers` (full repo), `Senior project audit-v1` (dir + zip copy). | `SKILL.md` files; plugin manifests in `.claude-plugin` etc. | Vendored copies. `Senior project audit-v1` exists both as a folder and as `.zip` (duplicate). `Skills/rea` contains a `node_modules` directory. |
 | `hooks/` | Three React hooks, not a harness hook system. Source: file headers `hooks/useApi.ts` line 1 `import { useState, useCallback } from 'react'`. Untracked in git. | `useApi`, `useAuth`, `useInventory` (client hooks for the deleted root app). | logic only, no tests, no config | Stale. These hooks target the deleted root app's API (`lib/api/...`). Untracked. |
 | `.claude/` | Local Claude Code settings and worktrees. Source: `.claude/settings.local.json`. Untracked in git. | `settings.local.json` (permissions), `worktrees/` (7 agent worktrees plus `integration`). | config | Local-only. Worktrees are stale checkouts of the repo. |
-| `.github/` | CI and repo governance for the REA repo plus `ops-hub` CI. Source: `.github/workflows/ops-hub-ci.yml` lines 7-24 (`ops-hub/**`); `.github/CODEOWNERS`. | 40+ workflows (`real-*.yml`, `ci.yml`, `release.yml`, `codeql`, `mutation.yml`), issue templates, `actions/npm-cache`, `actions/publish-mcp`. | config (YAML), governance (CODEOWNERS, templates) | Most workflows target REA, not ERP. Only `ops-hub-ci.yml` is ERP-related. |
+| `.github/` | CI and repo governance for the REA repo plus `saturn` CI. Source: `.github/workflows/saturn-ci.yml` lines 7-24 (`saturn/**`); `.github/CODEOWNERS`. | 40+ workflows (`real-*.yml`, `ci.yml`, `release.yml`, `codeql`, `mutation.yml`), issue templates, `actions/npm-cache`, `actions/publish-mcp`. | config (YAML), governance (CODEOWNERS, templates) | Most workflows target REA, not ERP. Only `saturn-ci.yml` is ERP-related. |
 | `utils/` | Empty directory. `ls -la utils` shows no files. | none | none | Stale/empty. |
 | `.agents/`, `.codex-plugin/`, `.claude-plugin/`, `.freebuff/`, `.toolchain/`, `.husky/`, `.playwright-mcp/` | Tool plugin and agent manifests, git hooks, and Playwright MCP snapshots (279 entries in `.playwright-mcp/`). | — | config | `.freebuff/` is untracked and has `drwx------` permissions (contents not reviewed). |
 
@@ -52,7 +52,7 @@ Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `ops-h
 | `.env.firebase.example` | Firebase config template with Supabase fallback variables (lines 22-24). | Overlaps `.env.example` lines 38-40. |
 | `.env.agents.example` | Agent-team variables (`ANTHROPIC_API_KEY` line 7, model names). Line 2 says "Copy this file to .env.agents.local". | Matches `CLAUDE.md` setup, which refers to deleted files. |
 | `.env`, `.env.local` | Local env files. Both ignored by root `.gitignore` lines 82-83. `.env.local` holds Supabase and JWT values (see gaps). | Not tracked now. |
-| `ops-hub/.env.example` | ERP env template: `DATABASE_URL`, `REDIS_URL` (lines 1-2). | Correct for ops-hub. |
+| `saturn/.env.example` | ERP env template: `DATABASE_URL`, `REDIS_URL` (lines 1-2). | Correct for saturn. |
 
 ## Files that look stale or duplicated
 
@@ -60,7 +60,7 @@ Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `ops-h
 2. RLS duplicates: `RLS_SETUP.sql` and `SUPABASE_RLS_POLICIES.sql`.
 3. Seed duplicates: `DEMO_DATA.sql` (root) vs `db/seed.sql` (deleted root, 1218 bytes in HEAD).
 4. Setup scripts: `AUTOMATED_SETUP.sh`, `SETUP_TOOLS.sh`, `DEPLOY_TO_VERCEL.sh`, `TEST_SUITE.sh`, `CLEANUP_PROJECT.sh`, `install.sh`. Only `CLEANUP_PROJECT.sh` cross-references the others by moving them into `scripts/` (which does not exist either). Mostly stale.
-5. Env docs: three env templates (`.env.example`, `.env.firebase.example`, `.env.agents.example`) plus `ops-hub/.env.example`. Supabase vars are repeated in two templates.
+5. Env docs: three env templates (`.env.example`, `.env.firebase.example`, `.env.agents.example`) plus `saturn/.env.example`. Supabase vars are repeated in two templates.
 6. Firebase vs Supabase variants: `.env.firebase.example` vs `.env.example`; `firebase-schema.json` vs `SUPABASE_*.sql`.
 7. `Skills/Senior project audit-v1` folder and `.zip` are the same content.
 8. `hooks/` (3 untracked React hooks) target the deleted root app.
@@ -71,7 +71,7 @@ Scope: everything in `/Users/ahmedaboelsnoon/Desktop/PROjects/ERP` except `ops-h
 ## package.json, docs, and grep references
 
 - Root `package.json`: deleted in working tree, so no scripts to cross-check.
-- `ops-hub/package.json` is out of scope; ops-hub CI is referenced by `.github/workflows/ops-hub-ci.yml`.
+- `saturn/package.json` is out of scope; saturn CI is referenced by `.github/workflows/saturn-ci.yml`.
 - `.github/workflows/` references none of the root `*.sh` or `*.sql` files (grep for `SETUP_TOOLS`, `DEMO_DATA`, `SUPABASE_` returned no workflow hits).
 - Referenced only by scripts or docs: `RLS_SETUP.sql` (AUTOMATED_SETUP.sh), `DEMO_DATA.sql` (AUTOMATED_SETUP.sh), `SUPABASE_*` (CLEANUP_PROJECT.sh).
 - Referenced by nothing (unused): `SUPABASE_SCHEMA.sql` and `SUPABASE_RLS_POLICIES.sql` (only targeted for deletion), `firebase-schema.json`, `test-login.*`, `product-page.liquid`, `DEPLOY_TO_VERCEL.sh`, `TEST_SUITE.sh`, `SETUP_TOOLS.sh` (self-referenced only), `hooks/*`, `utils/`.

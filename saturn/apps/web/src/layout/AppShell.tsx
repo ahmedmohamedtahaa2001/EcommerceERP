@@ -1,0 +1,125 @@
+import { CommandPalette } from "./CommandPalette";
+import { useEffect, useState } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+
+import { useT } from "../lib/i18n";
+import { Breadcrumbs, type Crumb } from "../components/ui/Breadcrumbs";
+import { Sidebar } from "./Sidebar";
+import { NAV_SECTIONS, requiredPermissionFor } from "./nav-model";
+import { useSession } from "../lib/auth/store";
+import { EmptyState } from "../components/ui";
+import { Topbar } from "./Topbar";
+
+/**
+ * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, warm `#FAFAF8`
+ * content area with `max-w` 1280, breadcrumbs above the routed page.
+ * Collapses to icon-only on the sidebar toggle (kept for md+; the sidebar
+ * itself is the only chrome on small screens).
+ */
+const DESKTOP_QUERY = "(min-width: 768px)";
+
+export function AppShell() {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const t = useT();
+  const location = useLocation();
+
+  // A page change on a phone should reveal the page, not leave the menu over it.
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  const toggleSidebar = () => {
+    if (window.matchMedia(DESKTOP_QUERY).matches) {
+      setCollapsed((value) => !value);
+    } else {
+      setMobileOpen((value) => !value);
+    }
+  };
+
+  const crumbs = crumbsFromPath(location.pathname, t);
+
+  return (
+    <div className="flex min-h-dvh bg-bg" dir="inherit">
+      {mobileOpen ? (
+        <button
+          type="button"
+          aria-label={t("action.toggleMenu")}
+          className="fixed inset-0 z-30 bg-ink-900/40 md:hidden"
+          onClick={() => setMobileOpen(false)}
+        />
+      ) : null}
+      <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar onToggleSidebar={toggleSidebar} />
+        <CommandPalette />
+        <main className="mx-auto w-full max-w-content flex-1 px-4 py-6 lg:px-8">
+          {crumbs.length > 0 ? (
+            <Breadcrumbs items={crumbs} className="mb-4" />
+          ) : null}
+          <Guarded />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Derives breadcrumbs from the URL path using nav labels (e.g.
+ * `/inventory/movements` → المخازن / حركات المخزون). Detail routes keep the
+ * collection crumb and drop the raw id segment.
+ */
+function crumbsFromPath(path: string, t: (key: string) => string): Crumb[] {
+  const segments = path.split("/").filter((segment) => segment !== "");
+  const crumbs: Crumb[] = [];
+  let accumulated = "";
+
+  for (const segment of segments) {
+    accumulated += `/${segment}`;
+    if (segment.startsWith(":")) {
+      continue;
+    }
+    const labelKey = findNavLabel(accumulated);
+    if (labelKey !== null) {
+      crumbs.push({ label: t(labelKey), to: accumulated });
+    }
+  }
+
+  // A trailing segment that matched no route label is a detail id; keep the
+  // previous crumb as the current page instead of showing a raw id.
+  if (crumbs.length > 0) {
+    const last = crumbs[crumbs.length - 1];
+    if (last !== undefined) {
+      crumbs[crumbs.length - 1] = { label: last.label, to: undefined };
+    }
+  }
+  return crumbs;
+}
+
+function findNavLabel(path: string): string | null {
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      if (item.to === path) {
+        return item.labelKey;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Shows the page only to people allowed to use it; others get a clear
+ * "no access" message instead of an empty form (the API refuses the data
+ * either way — this is about not showing a broken screen).
+ */
+function Guarded() {
+  const t = useT();
+  const { pathname } = useLocation();
+  const { session } = useSession();
+  const needed = requiredPermissionFor(pathname);
+  const permissions = session?.user.permissions;
+  if (needed && permissions && !permissions.includes(needed)) {
+    return <EmptyState title={t("access.deniedTitle")} description={t("access.deniedBody")} />;
+  }
+  return <Outlet />;
+}

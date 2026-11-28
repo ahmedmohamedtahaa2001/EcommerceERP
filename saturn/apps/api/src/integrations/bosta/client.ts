@@ -1,0 +1,216 @@
+import { DomainError } from "@saturn/shared";
+
+/** Bosta answered with an error, or couldn't be reached. */
+export class BostaApiError extends DomainError {
+  /** 4xx on purpose: these are explained to the person, not hidden as server faults. */
+  readonly statusCode: number;
+  constructor(
+    code: "bosta-unauthorized" | "bosta-not-found" | "bosta-unavailable",
+    message: string,
+  ) {
+    super(code, message);
+    this.statusCode =
+      code === "bosta-unauthorized"
+        ? 422
+        : code === "bosta-not-found"
+          ? 404
+          : 424;
+  }
+}
+
+/** The parts of a Bosta delivery SATURN uses. */
+export interface BostaDelivery {
+  id: string;
+  trackingNumber: string;
+  stateCode: number;
+  stateValue: string;
+  /** e.g. `my-store:#1234` for deliveries made by Bosta's Shopify app. */
+  businessReference: string | null;
+  updatedAt: Date | null;
+  timeline: Array<{
+    code: number;
+    value: string;
+    date: Date | null;
+    done: boolean;
+  }>;
+}
+
+interface RawDelivery {
+  _id: string;
+  trackingNumber: string | number;
+  state?: { code?: number; value?: string };
+  businessReference?: string | null;
+  updatedAt?: string;
+  timeline?: Array<{
+    code: number;
+    value: string;
+    date?: string | null;
+    done?: boolean;
+  }>;
+}
+
+function toDelivery(raw: RawDelivery): BostaDelivery {
+  return {
+    id: raw._id,
+    trackingNumber: String(raw.trackingNumber),
+    stateCode: Number(raw.state?.code ?? 0),
+    stateValue: raw.state?.value ?? "",
+    businessReference: raw.businessReference ?? null,
+    updatedAt: raw.updatedAt ? new Date(raw.updatedAt) : null,
+    timeline: (raw.timeline ?? []).map((step) => ({
+      code: step.code,
+      value: step.value,
+      date: step.date ? new Date(step.date) : null,
+      done: step.done ?? false,
+    })),
+  };
+}
+
+/**
+ * Bosta API v2 (https://docs.bosta.co). The API key goes in the
+ * `Authorization` header as-is, without "Bearer".
+ */
+export interface BostaCreateDelivery {
+  businessReference: string;
+  receiverFirstName: string;
+  receiverLastName: string;
+  receiverPhone: string;
+  city: string;
+  firstLine: string;
+  secondLine?: string;
+  districtName?: string;
+  codAmount: number;
+  itemsCount: number;
+  description: string;
+  notes?: string;
+}
+
+export class BostaClient {
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl = "https://app.bosta.co",
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async call<T>(
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          Authorization: this.apiKey,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new BostaApiError(
+        "bosta-unavailable",
+        "Bosta could not be reached.",
+      );
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new BostaApiError(
+        "bosta-unauthorized",
+        "Bosta rejected the API key.",
+      );
+    }
+    const payload = (await response.json().catch(() => null)) as {
+      success?: boolean;
+      message?: string;
+      data?: unknown;
+    } | null;
+    if (response.status === 400 && payload?.message === "Delivery not found.") {
+      throw new BostaApiError(
+        "bosta-not-found",
+        "Bosta has no delivery with that tracking number.",
+      );
+    }
+    if (!response.ok || !payload || payload.success === false) {
+      throw new BostaApiError(
+        "bosta-unavailable",
+        `Bosta answered ${response.status}${payload?.message ? `: ${payload.message}` : ""}.`,
+      );
+    }
+    return payload.data as T;
+  }
+
+  /** One delivery by its tracking number, with its timeline. */
+  async getDelivery(trackingNumber: string): Promise<BostaDelivery> {
+    const data = await this.call<RawDelivery>(
+      "GET",
+      `/api/v2/deliveries/business/${encodeURIComponent(trackingNumber.trim())}`,
+    );
+    return toDelivery(data);
+  }
+
+  /**
+   * Creates a delivery (type 10 = Deliver). Address fields follow Bosta's
+   * "format a Bosta address" guide: city name + firstLine (> 5 characters).
+   * The response shape isn't in Bosta's readable docs, so both `_id` and
+   * `trackingNumber` are read defensively.
+   */
+  async createDelivery(input: BostaCreateDelivery): Promise<{ id: string; trackingNumber: string }> {
+    const data = await this.call<Record<string, unknown>>("POST", "/api/v2/deliveries?apiVersion=1", {
+      type: 10,
+      specs: {
+        packageType: "Parcel",
+        size: "SMALL",
+        packageDetails: { itemsCount: input.itemsCount, description: input.description.slice(0, 200) },
+      },
+      cod: input.codAmount,
+      dropOffAddress: {
+        city: input.city,
+        firstLine: input.firstLine,
+        ...(input.secondLine ? { secondLine: input.secondLine } : {}),
+        ...(input.districtName ? { districtName: input.districtName } : {}),
+      },
+      receiver: {
+        firstName: input.receiverFirstName,
+        lastName: input.receiverLastName || "-",
+        phone: input.receiverPhone,
+      },
+      businessReference: input.businessReference,
+      ...(input.notes ? { notes: input.notes.slice(0, 500) } : {}),
+      allowToOpenPackage: false,
+    });
+    const trackingNumber = data.trackingNumber ?? (data.delivery as Record<string, unknown> | undefined)?.trackingNumber;
+    const id = data._id ?? (data.delivery as Record<string, unknown> | undefined)?._id;
+    if (trackingNumber === undefined || id === undefined) {
+      throw new BostaApiError("bosta-unavailable", "Bosta created the delivery but returned no tracking number.");
+    }
+    return { id: String(id), trackingNumber: String(trackingNumber) };
+  }
+
+  /** Airway bills for up to 50 deliveries as one PDF (Bosta emails larger batches). */
+  async massAwb(trackingNumbers: string[], lang: "ar" | "en" = "ar"): Promise<Buffer> {
+    const data = await this.call<unknown>("POST", "/api/v2/deliveries/mass-awb", {
+      trackingNumbers: trackingNumbers.join(","),
+      requestedAwbType: "A6",
+      lang,
+    });
+    const base64 = typeof data === "string" ? data : (data as { data?: string; awb?: string } | null)?.data ?? (data as { awb?: string } | null)?.awb;
+    if (typeof base64 !== "string" || base64.length === 0) {
+      throw new BostaApiError("bosta-unavailable", "Bosta returned no label file.");
+    }
+    return Buffer.from(base64, "base64");
+  }
+
+  /** The business's deliveries, newest first. */
+  async searchDeliveries(
+    pageNumber: number,
+    pageSize = 50,
+  ): Promise<BostaDelivery[]> {
+    const data = await this.call<{ deliveries?: RawDelivery[] }>(
+      "POST",
+      "/api/v2/deliveries/search",
+      { pageNumber, pageSize },
+    );
+    return (data.deliveries ?? []).map(toDelivery);
+  }
+}

@@ -1,5 +1,5 @@
 -- =============================================================================
--- Operix base schema (portable): ops-hub's tables, generated from its Drizzle
+-- Operix base schema (portable): saturn's tables, generated from its Drizzle
 -- migrations 0000-0036 by supabase/tools/generate-base-schema.mjs.
 -- Runs on any PostgreSQL 15+ (Supabase included) after the portability shim.
 -- Do not edit by hand; change the RBAC migration or add a new migration.

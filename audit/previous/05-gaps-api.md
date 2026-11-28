@@ -1,10 +1,10 @@
-# Gaps: API and DB (ops-hub)
+# Gaps: API and DB (saturn)
 
-Scope: `ops-hub/apps/api` (src and tests) and `ops-hub/packages/db` (schema, migrations, tests). No project files were modified.
+Scope: `saturn/apps/api` (src and tests) and `saturn/packages/db` (schema, migrations, tests). No project files were modified.
 
 Totals: **Critical 0, High 7, Medium 9, Low 12 (28 gaps)**.
 
-Paths are relative to `ops-hub/`. Line numbers come from grep at the time of the audit.
+Paths are relative to `saturn/`. Line numbers come from grep at the time of the audit.
 
 ## Checked and clean (no finding)
 
@@ -62,7 +62,7 @@ Paths are relative to `ops-hub/`. Line numbers come from grep at the time of the
 
 ### Auth and seed data
 
-**H7 (high, unverified production use)** `apps/api/src/seed-password.ts:17-19` and `packages/db/src/seed.ts:23-24`: default owner email `owner@ops-hub.local` and default password `ops-hub-demo-password` fall back when env vars are unset. `seed-password.ts:12` blocks only `NODE_ENV === "production"`. `packages/db/src/seed.ts` has no such guard. Fix: fail when `DEMO_PASSWORD` is unset and `NODE_ENV === "production"`, and make `packages/db/src/seed.ts` refuse to run in production.
+**H7 (high, unverified production use)** `apps/api/src/seed-password.ts:17-19` and `packages/db/src/seed.ts:23-24`: default owner email `owner@saturn.local` and default password `saturn-demo-password` fall back when env vars are unset. `seed-password.ts:12` blocks only `NODE_ENV === "production"`. `packages/db/src/seed.ts` has no such guard. Fix: fail when `DEMO_PASSWORD` is unset and `NODE_ENV === "production"`, and make `packages/db/src/seed.ts` refuse to run in production.
 
 **L7 (low)** `packages/db/src/seed.ts:58`: seed inserts `"argon2id-placeholder"` as the password hash. This is not a valid hash, so login fails until `db:seed:password` runs. Fix: document the two-step seed, or insert a real hash in the seed.
 
@@ -94,7 +94,7 @@ Paths are relative to `ops-hub/`. Line numbers come from grep at the time of the
 
 ### Configuration
 
-**L2 (low)** `ops-hub/.env.example:1-2` documents only `DATABASE_URL` and `REDIS_URL`. Eighteen env vars read in code are not in `.env.example` or `README.md`: `APPROVAL_THRESHOLD_MINOR`, `PO_APPROVAL_THRESHOLD_MINOR`, `REFUND_APPROVAL_THRESHOLD_MINOR`, `VOLUME_CAP_PER_HOUR` (`apps/api/src/wiring.ts:256-300`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` (`wiring.ts:307-309`), `BOSTA_SYNC_MINUTES` (`wiring.ts:405`), `BOSTA_WEBHOOK_SECRET`, `POSTA_WEBHOOK_SECRET`, `JT_WEBHOOK_SECRET` (`wiring.ts:356-358`), `POSTA_API_KEY`, `POSTA_BASE_URL`, `JT_API_KEY`, `JT_BASE_URL` (`wiring.ts:204-210`), `DEMO_EMAIL`, `DEMO_PASSWORD` (`seed-password.ts:17-19`), and `NODE_ENV` (`wiring.ts:407`). `BOSTA_API_KEY` and `BOSTA_BASE_URL` appear in `README.md` but not `.env.example`. Fix: add all of them to `.env.example` with comments and a README table.
+**L2 (low)** `saturn/.env.example:1-2` documents only `DATABASE_URL` and `REDIS_URL`. Eighteen env vars read in code are not in `.env.example` or `README.md`: `APPROVAL_THRESHOLD_MINOR`, `PO_APPROVAL_THRESHOLD_MINOR`, `REFUND_APPROVAL_THRESHOLD_MINOR`, `VOLUME_CAP_PER_HOUR` (`apps/api/src/wiring.ts:256-300`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` (`wiring.ts:307-309`), `BOSTA_SYNC_MINUTES` (`wiring.ts:405`), `BOSTA_WEBHOOK_SECRET`, `POSTA_WEBHOOK_SECRET`, `JT_WEBHOOK_SECRET` (`wiring.ts:356-358`), `POSTA_API_KEY`, `POSTA_BASE_URL`, `JT_API_KEY`, `JT_BASE_URL` (`wiring.ts:204-210`), `DEMO_EMAIL`, `DEMO_PASSWORD` (`seed-password.ts:17-19`), and `NODE_ENV` (`wiring.ts:407`). `BOSTA_API_KEY` and `BOSTA_BASE_URL` appear in `README.md` but not `.env.example`. Fix: add all of them to `.env.example` with comments and a README table.
 
 ### Structure
 

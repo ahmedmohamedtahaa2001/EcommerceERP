@@ -34,7 +34,7 @@ study claims **returns down 23%** at Sneakfix.
 **Compared with the others:**
 - **Nexus** is a CRM and CS suite with an ops layer added on.
 - **Bosla** is an AI chat-commerce product with a light ops layer (orders, simple stock, Bosta shipping, profit).
-- **Ops Hub** is the ops and money system of record, with conversations on the side.
+- **SATURN** is the ops and money system of record, with conversations on the side.
 
 Bosla is the closest competitor to us in market (Egypt, COD, Bosta, Shopify) and
 the furthest in centre of gravity (chat first vs. order and ledger first).
@@ -325,9 +325,9 @@ They also publish GDPR, data-processing, cookie, privacy and terms pages.
 
 ---
 
-## 10. What Bosla does better than Ops Hub
+## 10. What Bosla does better than SATURN
 
-| Area | Bosla | Ops Hub today |
+| Area | Bosla | SATURN today |
 |---|---|---|
 | **AI sales agent** | Takes orders in chat with live stock, photo matching, voice notes, Egyptian dialect, explicit handover, learned answers | `agents` page and `playbooks` planned (P4); no customer-facing agent |
 | **WhatsApp order confirmation** | Template with buttons; tap → confirm or cancel, write-back to Shopify; follow-up resend; bulk resend; a confirmations report | COD confirmation is in P2 scope; no WhatsApp button flow visible in the web app |
@@ -346,9 +346,9 @@ They also publish GDPR, data-processing, cookie, privacy and terms pages.
 
 ---
 
-## 11. What Ops Hub does better than Bosla (our moat, so protect it)
+## 11. What SATURN does better than Bosla (our moat, so protect it)
 
-| Area | Ops Hub | Bosla |
+| Area | SATURN | Bosla |
 |---|---|---|
 | **Inventory depth** | Stock ledger, reservations, availability, adjustments, **transfers**, locations, **receiving with PO match, putaway, cycle counts** | On shelf / Held / Can sell plus manual counts |
 | **Purchasing** | **Purchase orders, suppliers, supplier scorecards, reorder engine, landed cost** | None |
@@ -444,7 +444,7 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 - 🟥 **EasyOrders** and **Salla** connectors. EasyOrders is big in Egypt and Bosla documents its limits (new orders only, no cancel write-back), which is a ready spec.
 - 🟧 **WooCommerce** and **Vondera**.
 - 🟧 **ShipBlu** status webhooks. We already have a generic HTTP carrier adapter.
-- 🟧 Shopify **"who owns stock"** switch (Shopify vs. Ops Hub as source of truth). This aligns with ROADMAP Section 18 (single source of truth).
+- 🟧 Shopify **"who owns stock"** switch (Shopify vs. SATURN as source of truth). This aligns with ROADMAP Section 18 (single source of truth).
 
 ### 12.9 Developer platform
 - 🟧 Webhook **send test event, list deliveries, retry delivery, rotate secret**,
@@ -461,9 +461,9 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 
 ---
 
-## 13. Bosla vs. Nexus vs. Ops Hub (one-glance)
+## 13. Bosla vs. Nexus vs. SATURN (one-glance)
 
-| Capability | Bosla | Nexus | Ops Hub |
+| Capability | Bosla | Nexus | SATURN |
 |---|---|---|---|
 | AI agent that takes orders in chat | ✅ strongest | ✅ (AI order creation setting) | ❌ |
 | WhatsApp COD confirmation buttons | ✅ | ✅ (automation recipe) | 🟡 planned |

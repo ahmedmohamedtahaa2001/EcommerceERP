@@ -1,6 +1,6 @@
 # 06 — Live UI walkthrough (2026-11-19)
 
-**Setup:** ops-hub web (Vite, :5173) and API (:3001) on a fresh PostgreSQL 16 with the portable Operix schema (`supabase/migrations`), local password login, driven in Playwright. Business "Nile Goods", owner `owner@nile.test`. Screenshots are in `.playwright-mcp/`.
+**Setup:** saturn web (Vite, :5173) and API (:3001) on a fresh PostgreSQL 16 with the portable Operix schema (`supabase/migrations`), local password login, driven in Playwright. Business "Nile Goods", owner `owner@nile.test`. Screenshots are in `.playwright-mcp/`.
 
 **Flow tested end to end through the UI:**
 1. Login: wrong password, then the right one.
@@ -47,7 +47,7 @@
 | S4 | `/performance` | Raw key `perf.mod.customers`. |
 | S5 | Approve dialog | Defaults to the first location (the empty Alexandria shop) instead of the one with stock or the nearest. |
 | S6 | New order form | **Name fixed:** the product dropdown now uses the UI language. *(Still open:)* the product dropdown showed the English name in the Arabic UI. Governorate is free text here but a dropdown elsewhere, so typos fail later address checks. |
-| S7 | Session | The staff token lives in `localStorage` (`ops-hub.session`), so any XSS could read it. Prefer an HttpOnly cookie. |
+| S7 | Session | The staff token lives in `localStorage` (`saturn.session`), so any XSS could read it. Prefer an HttpOnly cookie. |
 | S8 | Team page | The owner's own row offers a role change and "deactivate". The API refuses these; the UI should disable them. New members get a password typed by the owner, with no invite email and no forced change at first login. |
 | S9 | Availability | Opens with "no stock recorded yet" although stock exists. It only shows data after a SKU search. Show a stock overview by default. |
 | S10 | Dashboard and problems | Problems show the order's internal UUID instead of its number (`OP-10001`). |

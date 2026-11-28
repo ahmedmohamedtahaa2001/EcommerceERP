@@ -8,7 +8,7 @@
 > other companies named Operix" section on its About page. If we ship under
 > "Operix" in Egypt we risk customer confusion, SEO competition for our own name,
 > and possibly a trademark dispute. **Recommendation: decide the product name
-> before any public launch.** `ROADMAP.md` already uses "Ops Hub."
+> before any public launch.** `ROADMAP.md` already uses "SATURN."
 > (Not legal advice; check trademark registrations in Egypt and the UAE if the name matters.)
 
 > **Method.** Read-only review on 2026-11-18 of the public site: home
@@ -37,7 +37,7 @@ team, and **white-label subdomains** (`mystore.operix.co`). The landing page sho
 client logos (Devailo, Stanvi, Valora, Mathoona, JOEX, Beauvive, Khiam) and claims
 "hundreds of e-commerce stores."
 
-**Of all the competitors so far, operix.co is the closest to Ops Hub in scope:
+**Of all the competitors so far, operix.co is the closest to SATURN in scope:
 an ops system of record, not a chat tool.** Nexus, Bosla and Botopia are
 conversation-first. Operix is order, warehouse and courier-first, like us.
 
@@ -148,9 +148,9 @@ conversation-first. Operix is order, warehouse and courier-first, like us.
 
 ---
 
-## 8. What operix.co does better than Ops Hub
+## 8. What operix.co does better than SATURN
 
-| Area | operix.co | Ops Hub today |
+| Area | operix.co | SATURN today |
 |---|---|---|
 | **Smart confirmation scoring (4 paths)** | Auto / Normal / Double check / Spam, shown on order and customer | `risk` module (COD risk score) + duplicate detection; no 4-path confirmation workflow or badge in the UI |
 | **Courier coverage** | Bosta, J&T, Aramex, Mylerz, Turbo live | Bosta live; Posta + J&T planned; generic HTTP carrier adapter |
@@ -168,9 +168,9 @@ conversation-first. Operix is order, warehouse and courier-first, like us.
 | **Order code with store prefix** | `SY-<STORE>-<n>` across multi-store | Check multi-store numbering |
 | **Signup qualification** | Order volume, size, challenge, referral code, subdomain | `bootstrap-owner` CLI only; self-serve signup M-13 open |
 
-## 9. What Ops Hub does better than operix.co (our moat)
+## 9. What SATURN does better than operix.co (our moat)
 
-| Area | Ops Hub | operix.co (public info) |
+| Area | SATURN | operix.co (public info) |
 |---|---|---|
 | **Money correctness** | Integer minor units, **COD reconciliation gap (MR-10)**, settlements, daily reconciliation, accounting export | "Tracks delivery and cash collection" only; no reconciliation or settlement story |
 | **Reliability** | Idempotency keys on every write, transactional outbox, DLQ replay, full audit by design | Not described (the retry log suggests partial coverage) |
@@ -241,7 +241,7 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 
 ### 10.9 Storefronts and markets
 - 🟧 **EasyOrders, WooCommerce, LightFunnels, Zid** connectors (Zid + Salla for KSA).
-- 🟧 Shopify: **Ops Hub as stock source of truth, pushed per location**. Matches ROADMAP Section 18.
+- 🟧 Shopify: **SATURN as stock source of truth, pushed per location**. Matches ROADMAP Section 18.
 
 ### 10.10 Go-to-market
 - 🟥 **Resolve the product name** (see the warning at the top).
@@ -255,7 +255,7 @@ Legend: 🟥 high value, fits our scope · 🟧 medium · 🟩 low or out of sco
 
 ## 11. All competitors at a glance
 
-| Capability | operix.co | Bosla | Nexus | Botopia | Ops Hub |
+| Capability | operix.co | Bosla | Nexus | Botopia | SATURN |
 |---|---|---|---|---|---|
 | Type | Ops SaaS (OMS) | Chat-commerce SaaS | CRM / CS SaaS | Automation agency | Ops SaaS (OMS / WMS) |
 | COD confirmation | ✅ 4-path scoring, agent-led | ✅ WhatsApp buttons | 🟡 recipe | 🟡 custom | 🟡 planned |

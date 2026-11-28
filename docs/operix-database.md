@@ -1,19 +1,19 @@
 # Operix database: run it on Supabase or any PostgreSQL
 
-Operix (ops-hub) has **one schema**, kept in `supabase/migrations/`. The same three files run unchanged on Supabase and on any PostgreSQL 15+, including a local container, a managed Postgres, or your own server.
+Operix (saturn) has **one schema**, kept in `supabase/migrations/`. The same three files run unchanged on Supabase and on any PostgreSQL 15+, including a local container, a managed Postgres, or your own server.
 
 | File | What it does |
 |---|---|
 | `20261119000000_portability_shim.sql` | On plain PostgreSQL, creates the small part of Supabase the schema uses: `auth.uid()`, the `anon`/`authenticated` roles, and the API's own role `ops_app`. On Supabase every step is skipped. |
-| `20261119000100_operix_base_schema.sql` | ops-hub's 78 tables, generated from its Drizzle migrations by `supabase/tools/generate-base-schema.mjs` (with `tenant_id` renamed to `organization_id` and `tenants` to `organizations`). |
+| `20261119000100_operix_base_schema.sql` | saturn's 78 tables, generated from its Drizzle migrations by `supabase/tools/generate-base-schema.mjs` (with `tenant_id` renamed to `organization_id` and `tenants` to `organizations`). |
 | `20261119000200_operix_rbac.sql` | Roles and permissions per organization, location scope, escalation guards, `bootstrap_organization`, and row-level security on all 82 tables. |
 
-The original Drizzle files in `ops-hub/packages/db` are kept unchanged. They describe the legacy schema; their own tests run with `LEGACY_DB_TESTS=1`.
+The original Drizzle files in `saturn/packages/db` are kept unchanged. They describe the legacy schema; their own tests run with `LEGACY_DB_TESTS=1`.
 
 ## Set up a database
 
 ```sh
-cd ops-hub
+cd saturn
 # Any empty PostgreSQL 15+ database:
 DATABASE_URL=postgres://user:pass@host:5432/operix pnpm db:migrate:operix
 ```
@@ -24,7 +24,7 @@ Create the first business and its owner:
 
 ```sh
 DATABASE_URL=... BOOTSTRAP_BUSINESS_NAME="Nile Goods" BOOTSTRAP_EMAIL=owner@nile.example \
-  BOOTSTRAP_PASSWORD='a long password' pnpm --filter @ops-hub/api bootstrap:owner
+  BOOTSTRAP_PASSWORD='a long password' pnpm --filter @saturn/api bootstrap:owner
 ```
 
 ## Run the API
@@ -33,8 +33,8 @@ DATABASE_URL=... BOOTSTRAP_BUSINESS_NAME="Nile Goods" BOOTSTRAP_EMAIL=owner@nile
 |---|---|
 | `DATABASE_URL` | The database. On Supabase, use the **Session pooler** URL (port 5432), not the transaction pooler. |
 | `DATABASE_CA` / `DATABASE_SSL=require` | TLS for remote databases. `DATABASE_CA` verifies the server certificate; for Supabase, download it from Dashboard → Database → SSL. |
-| `OPS_HUB_AUTH` | `local` (default): the API checks passwords against `users.password_hash`, so it works on any PostgreSQL. `supabase`: Supabase Auth issues the tokens, and `POST /v1/auth/bootstrap` lets a signed-up user create their business. |
-| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Required when `OPS_HUB_AUTH=supabase`. |
+| `SATURN_AUTH` | `local` (default): the API checks passwords against `users.password_hash`, so it works on any PostgreSQL. `supabase`: Supabase Auth issues the tokens, and `POST /v1/auth/bootstrap` lets a signed-up user create their business. |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Required when `SATURN_AUTH=supabase`. |
 
 ## How access works
 
@@ -85,7 +85,7 @@ psql "$TARGET_URL" -v ON_ERROR_STOP=1 -f supabase/tools/reapply-privileges.sql
 DATABASE_URL="$TARGET_URL" pnpm db:migrate:operix
 ```
 
-**Leaving Supabase Auth.** Before step 1, copy each person's password hash into the Operix schema, then switch the API to `OPS_HUB_AUTH=local`:
+**Leaving Supabase Auth.** Before step 1, copy each person's password hash into the Operix schema, then switch the API to `SATURN_AUTH=local`:
 
 ```sql
 update users u set password_hash = a.encrypted_password
