@@ -524,7 +524,8 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       // A secret saved before encryption is upgraded in place and still opens.
       await client.query("update bosta_connections set webhook_secret = 'legacy-plain-secret' where organization_id = $1", [tenantId]);
       const { encryptLegacyColumns } = await import("../src/connections/legacy");
-      expect(await encryptLegacyColumns(pool)).toBeGreaterThan(0);
+      // Only this test's business: other test files share the database.
+      expect(await encryptLegacyColumns(pool, tenantId)).toBeGreaterThan(0);
       const view = await service.getConnection(tenantId, true);
       expect(view?.webhookSecret).toBe("legacy-plain-secret");
     } finally {

@@ -466,7 +466,9 @@ export class PgOrderStore implements OrderStore {
       // An order that moved past the hold (confirmed by hand, shipped,
       // cancelled…) no longer has an open validation problem: close it so it
       // doesn't linger in the queue and on the dashboard.
-      if (status !== "pending" && status !== "on_hold") {
+      // ("validated" is left to the validation service, which closes them
+      // itself with its own resolution note.)
+      if (status !== "pending" && status !== "on_hold" && status !== "validated") {
         await client.query(
           `update exceptions set status = 'resolved', resolution = $4
             where organization_id = $1 and order_id = $2 and status = 'open'
