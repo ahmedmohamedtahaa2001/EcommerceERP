@@ -4,6 +4,17 @@ SATURN — the Commerce Operating System. *Your Business. In Perfect Orbit.*
 
 The console opens in **English** by default. Use the language switch in the top bar to change to Arabic (ساترن). The choice is remembered in the browser under `saturn.locale`.
 
+## Quick start (one command)
+
+```sh
+cd saturn
+./start.sh
+```
+
+This starts Docker Desktop if it isn't running, installs dependencies, creates `.env`, starts Postgres, Redis and Mailpit, applies migrations, creates the demo owner, runs the API and the console, and opens http://localhost:5173 in your browser. Press **Ctrl+C** to stop. The Docker containers keep running; stop them with `docker compose stop`.
+
+The steps below do the same thing by hand.
+
 ## 1. Prerequisites
 
 - Node.js 20+

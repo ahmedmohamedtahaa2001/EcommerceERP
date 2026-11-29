@@ -9,3 +9,6 @@ coverage/
 
 # Playwright demo output
 scripts/screenshots/
+
+# Contains real Shopify credentials — never commit
+docs/shopify-connection.md

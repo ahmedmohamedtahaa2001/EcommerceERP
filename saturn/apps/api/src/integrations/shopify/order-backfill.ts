@@ -74,15 +74,30 @@ const ORDERS_QUERY = `
 function address(a: GqlAddress | null) {
   if (!a) return null;
   return {
-    first_name: a.firstName,
-    last_name: a.lastName,
-    address1: a.address1,
-    city: a.city,
-    province: a.province,
-    phone: a.phone,
-    zip: a.zip,
-    country: a.country,
+    first_name: a.firstName ?? null,
+    last_name: a.lastName ?? null,
+    address1: a.address1 ?? null,
+    city: a.city ?? null,
+    province: a.province ?? null,
+    phone: a.phone ?? null,
+    zip: a.zip ?? null,
+    country: a.country ?? null,
   };
+}
+
+const NOT_APPROVED = /not approved to use the (\w+) field/i;
+
+/**
+ * Removes one field Shopify refused (protected customer data the app is not
+ * approved for) from the query, plus any selection block left empty.
+ */
+export function withoutField(query: string, field: string): string {
+  let next = query.replace(new RegExp(`(?<![\\w$])${field}(?![\\w(])`, "g"), "");
+  for (;;) {
+    const pruned = next.replace(/\b\w+\s*\{\s*\}/g, "");
+    if (pruned === next) return next;
+    next = pruned;
+  }
 }
 
 /** GraphQL order → the webhook body shape the existing importer reads. */
@@ -91,8 +106,8 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
   return {
     id: numericId,
     name: order.name,
-    email: order.email,
-    phone: order.phone,
+    email: order.email ?? null,
+    phone: order.phone ?? null,
     currency: order.currencyCode,
     financial_status: order.displayFinancialStatus?.toLowerCase() ?? null,
     line_items: order.lineItems.nodes.map((item) => ({
@@ -104,7 +119,11 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
     shipping_address: address(order.shippingAddress),
     billing_address: address(order.billingAddress),
     customer: order.customer
-      ? { first_name: order.customer.firstName, last_name: order.customer.lastName, phone: order.customer.phone }
+      ? {
+          first_name: order.customer.firstName ?? null,
+          last_name: order.customer.lastName ?? null,
+          phone: order.customer.phone ?? null,
+        }
       : null,
   };
 }
@@ -145,6 +164,8 @@ export class ShopifyOrderBackfill {
       });
       if (!shop) throw new ShopifySettingsError("The Shopify store is not connected.");
       const token = await this.tokens.getAccessToken(tenantId);
+      this.query = ORDERS_QUERY;
+      this.skipped = [];
 
       let cursor: string | null = null;
       for (;;) {
@@ -161,6 +182,9 @@ export class ShopifyOrderBackfill {
         cursor = data.orders.pageInfo.endCursor;
       }
       report.status = "success";
+      if (this.skipped.length > 0) {
+        report.error = `Imported without fields Shopify has not approved for this app: ${this.skipped.join(", ")}.`;
+      }
     } catch (error) {
       report.error = error instanceof Error ? error.message : "Unexpected error.";
     } finally {
@@ -170,11 +194,28 @@ export class ShopifyOrderBackfill {
     return report;
   }
 
+  private query = ORDERS_QUERY;
+  private skipped: string[] = [];
+
+  /** Runs the page query, dropping refused protected fields and retrying. */
   private async graphql(shop: string, token: string, cursor: string | null) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.graphqlOnce(shop, token, cursor);
+      } catch (error) {
+        const field = error instanceof Error ? NOT_APPROVED.exec(error.message)?.[1] : undefined;
+        if (!field || attempt >= 20 || this.skipped.includes(field)) throw error;
+        this.skipped.push(field);
+        this.query = withoutField(this.query, field);
+      }
+    }
+  }
+
+  private async graphqlOnce(shop: string, token: string, cursor: string | null) {
     const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
-      body: JSON.stringify({ query: ORDERS_QUERY, variables: { cursor } }),
+      body: JSON.stringify({ query: this.query, variables: { cursor } }),
       signal: AbortSignal.timeout(20_000),
     });
     if (response.status === 401 || response.status === 403) {
