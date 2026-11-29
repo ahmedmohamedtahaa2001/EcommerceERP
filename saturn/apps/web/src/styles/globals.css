@@ -63,3 +63,15 @@ body {
 .bidi-isolate {
   unicode-bidi: isolate;
 }
+
+/* Long unbroken values (emails, ids, tokens) wrap instead of widening the page. */
+dd,
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* Screen-reader-only text inside a horizontally scrolling area must not
+   escape it (absolute positioning would otherwise widen the whole page). */
+.overflow-x-auto {
+  position: relative;
+}

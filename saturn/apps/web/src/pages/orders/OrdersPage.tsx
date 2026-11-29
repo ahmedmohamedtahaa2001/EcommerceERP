@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { OrdersBulkBar } from "./OrdersBulkBar";
+import { useSession } from "../../lib/auth/store";
 
 import { useT } from "../../lib/i18n";
 import { listOrders } from "../../lib/api/orders";
@@ -15,6 +18,10 @@ const PAGE_SIZE = 10;
  * live in URL search params.
  */
 export function OrdersPage() {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const canWrite = (useSession().session?.user.permissions ?? []).includes(
+    "orders:write",
+  );
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -67,7 +74,11 @@ export function OrdersPage() {
       <PageHeader
         title={t("orders.title")}
         description={t("orders.description")}
-        actions={<Link to="/orders/board"><Button variant="outlined">{t("board.boardView")}</Button></Link>}
+        actions={
+          <Link to="/orders/board">
+            <Button variant="outlined">{t("board.boardView")}</Button>
+          </Link>
+        }
       />
 
       <OrdersFilters
@@ -87,7 +98,31 @@ export function OrdersPage() {
         })}
       </p>
 
+      {selected.size > 0 ? (
+        <OrdersBulkBar
+          ids={[...selected]}
+          onDone={() => setSelected(new Set())}
+        />
+      ) : null}
       <OrdersTable
+        selection={
+          canWrite
+            ? {
+                selected,
+                toggle: (id) =>
+                  setSelected((s) => {
+                    const n = new Set(s);
+                    if (n.has(id)) n.delete(id);
+                    else n.add(id);
+                    return n;
+                  }),
+                toggleAll: (ids) =>
+                  setSelected((s) =>
+                    ids.every((id) => s.has(id)) ? new Set() : new Set(ids),
+                  ),
+              }
+            : undefined
+        }
         rows={pageRows}
         isLoading={ordersQuery.isLoading}
         isError={ordersQuery.isError}

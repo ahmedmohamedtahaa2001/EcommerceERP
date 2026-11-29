@@ -16,7 +16,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney, formatNumber } from "../../lib/format";
-import { Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, ConfirmDialog, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 const STAGES = ["new", "first_time", "repeat", "vip", "at_risk", "lost", "recovered"];
 const LISTS = ["contact_today", "reorder_candidates", "high_value_inactive"];
@@ -108,7 +108,9 @@ function CustomerTable({ listKey }: { listKey: string }) {
         <p className="text-body2 text-ink-600">{t(`ci.hint.${listKey}`)}</p>
         <Button size="sm" variant="outlined" disabled={csv.isPending || rows.length === 0} onClick={() => csv.mutate()}>CSV</Button>
       </div>
-      {q.isLoading ? <Skeleton className="m-4 h-40" /> : rows.length === 0 ? <EmptyState title={t("ci.empty")} /> : (
+      {q.isError && q.data === undefined ? (
+<ErrorState error={q.error} onRetry={() => void q.refetch()} />
+) : q.isLoading ? <Skeleton className="m-4 h-40" /> : rows.length === 0 ? <EmptyState title={t("ci.empty")} /> : (
         <Table ariaLabel={t(`ci.list.${listKey}`)}>
           <THead><TR><TH>{t("ci.col.customer")}</TH><TH>{t("ci.col.orders")}</TH><TH>{t("ci.col.spent")}</TH><TH>{t("ci.col.last")}</TH><TH>{t("ci.col.why")}</TH></TR></THead>
           <tbody>

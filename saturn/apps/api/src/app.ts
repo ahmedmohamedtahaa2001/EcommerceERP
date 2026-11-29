@@ -54,6 +54,9 @@ import type { ShopifyService } from "./integrations/shopify/service";
 import type { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import type { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import type { ShopifyStockSync } from "./integrations/shopify/stock-sync";
+import { changeTracker, registerSyncRoutes, type SyncWiring } from "./sync/routes";
+import { registerClientErrorRoutes } from "./client-errors/routes";
+import { type CustomerTimelineService, registerCustomerTimelineRoutes } from "./customers/timeline";
 import type { OrderLifecycleService } from "./orders/lifecycle-service";
 import type { UserAdminService } from "./users/service";
 import type { BulkService } from "./bulk/service";
@@ -172,6 +175,9 @@ export interface BuildAppOptions {
   operations?: OperationsServices;
   notifications?: NotificationService;
   connectors?: ConnectorHealthService;
+  /** Whole-system sync, live events and the activity trail. */
+  sync?: SyncWiring;
+  customerTimeline?: CustomerTimelineService;
 }
 
 declare module "fastify" {
@@ -202,6 +208,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
   });
+
+  if (options.sync) {
+    app.addHook("onResponse", changeTracker(options.sync));
+  }
 
   const requestMetrics = new RequestMetrics();
   const startedAt = new Date();
@@ -479,6 +489,18 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
         ...(options.stockSync ? { stockSync: options.stockSync } : {}),
       });
+    }
+    if (options.audit) {
+      registerClientErrorRoutes(app, { requestAuth, audit: options.audit });
+    }
+    if (options.customerTimeline) {
+      registerCustomerTimelineRoutes(app, { requestAuth, timeline: options.customerTimeline });
+    }
+    if (options.sync) {
+      if (!options.audit) {
+        throw new Error("Sync runs must be audited.");
+      }
+      registerSyncRoutes(app, { requestAuth, audit: options.audit, sync: options.sync });
     }
     if (options.bosta) {
       if (!options.audit) {

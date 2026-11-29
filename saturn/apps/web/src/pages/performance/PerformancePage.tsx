@@ -39,7 +39,7 @@ export function PerformancePage() {
             {p.routes.length === 0 ? (
               <p className="p-4 text-ink-600">{t("perf.noRequests")}</p>
             ) : (
-              <table className="w-full text-start text-body2">
+              <div className="overflow-x-auto"><table className="w-full text-start text-body2">
                 <thead className="text-ink-600">
                   <tr>
                     <th className="p-3 text-start">{t("perf.col.route")}</th>
@@ -60,7 +60,7 @@ export function PerformancePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </Card>
         </>

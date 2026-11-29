@@ -1,4 +1,4 @@
-import { describeProblem } from "../../lib/api/problem-message";
+import { describeProblem, errorReference } from "../../lib/api/problem-message";
 import { useLocale, useT } from "../../lib/i18n";
 import { Button } from "./Button";
 
@@ -21,10 +21,12 @@ export function ErrorState({
   const { locale } = useLocale();
   const title = t("state.error");
   const detail = describeProblem(error, t, locale);
+  const reference = errorReference(error);
 
   return (
     <div
       role="alert"
+      data-error-state=""
       className={`flex flex-col items-center justify-center gap-2 px-6 py-12 text-center ${className}`}
     >
       <div
@@ -49,6 +51,11 @@ export function ErrorState({
       <h3 className="text-subtitle2 font-bold text-ink-900">{title}</h3>
       {detail !== undefined ? (
         <p className="max-w-md text-body2 text-ink-600">{detail}</p>
+      ) : null}
+      {reference ? (
+        <p className="text-caption text-ink-500">
+          {t("crash.reference")}: <span dir="ltr" className="select-all font-mono">{reference}</span>
+        </p>
       ) : null}
       {onRetry !== undefined ? (
         <Button variant="outlined" size="sm" className="mt-3" onClick={onRetry}>

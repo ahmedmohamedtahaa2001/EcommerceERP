@@ -64,6 +64,7 @@ Open http://localhost:5173 and sign in with a test user below.
 | Role | Email | Password | Notes |
 |---|---|---|---|
 | Owner | `owner@saturn.local` | `saturn-demo-password` | Created in step 4. Has full access. |
+| Manager | `manager@saturn.local` | `saturn-manager-password` | Sara Manager. Added from the Team page for the multi-user test. Exists only in a database where it was created. |
 
 **Adding users for other roles.** Sign in as the owner, open **Team**, and invite a user with one of these roles: `manager`, `warehouse_supervisor`, `warehouse`, `sales_agent`, `support`, `finance`, `viewer`. Then add a row to this table. Only local and test credentials belong here. Never put production passwords in this file.
 

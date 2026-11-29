@@ -33,7 +33,7 @@ export function ChannelImports() {
             <TH>{t("imp.col.ref")}</TH>
             <TH>{t("imp.col.status")}</TH>
             <TH>{t("imp.col.when")}</TH>
-            <TH>{t("imp.col.action")}</TH>
+            <TH><span className="sr-only">{t("imp.col.action")}</span></TH>
           </TR>
         </THead>
         <tbody>

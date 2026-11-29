@@ -15,6 +15,18 @@ import { TenantSettingsService } from "./service";
  * live in tenant settings). Each key has a validator; unknown keys are refused.
  */
 export const EDITABLE_SETTINGS: Record<string, (value: unknown) => string | null> = {
+  // Used by profit per order when no courier statement covers the order yet.
+  "finance.estimates": (v) => {
+    const o = v as { shippingMinor?: unknown; codFeePercent?: unknown };
+    if (typeof o !== "object" || o === null) return "must be an object";
+    if (typeof o.shippingMinor !== "number" || !Number.isInteger(o.shippingMinor) || o.shippingMinor < 0) {
+      return "shippingMinor must be a whole number of piastres, 0 or more";
+    }
+    if (typeof o.codFeePercent !== "number" || o.codFeePercent < 0 || o.codFeePercent > 20) {
+      return "codFeePercent must be from 0 to 20";
+    }
+    return null;
+  },
   "returns.policy": (v) => {
     const o = v as { windowDays?: unknown; finalSaleSkus?: unknown };
     if (typeof o !== "object" || o === null) return "must be an object";

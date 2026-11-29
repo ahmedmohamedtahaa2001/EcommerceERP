@@ -43,6 +43,41 @@ export function registerFinanceRoutes(
     return { rows: await finance.profitByProduct(tenantId, range(request.query), cur(request.query)) };
   });
 
+  app.get("/v1/finance/profit/by-order", read, async (request) => {
+    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const limit = Number((request.query as { limit?: string }).limit ?? 200);
+    return finance.orderProfits(tenantId, range(request.query), Number.isFinite(limit) ? limit : 200);
+  });
+
+  app.get("/v1/orders/:id/profit", read, async (request, reply) => {
+    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const { id } = request.params as { id: string };
+    const profit = /^[0-9a-f-]{36}$/i.test(id) ? await finance.orderProfit(tenantId, id) : null;
+    if (!profit) {
+      reply.status(404);
+      return { error: "No profit for this order (cancelled or not found)." };
+    }
+    return profit;
+  });
+
+  /**
+   * Product costs from a CSV (sku,cost[,currency]); costs in pounds, e.g. 450.50.
+   * Idempotency: re-importing the same file changes nothing (an unchanged cost
+   * adds no history row).
+   */
+  app.post("/v1/finance/unit-costs/import", write, async (request) => {
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const body = (request.body ?? {}) as { csv?: unknown };
+    const result = await finance.importCosts(tenantId, actor.kind === "user" ? actor.id : null, body.csv);
+    await recordAudit(request, audit, {
+      action: "finance.unit_costs_imported",
+      objectType: "variant_costs",
+      objectId: null,
+      after: { updated: result.updated, unchanged: result.unchanged, unknownSkus: result.unknownSkus.length, invalidRows: result.invalidRows.length },
+    });
+    return result;
+  });
+
   app.get("/v1/finance/by-governorate", read, async (request) => {
     const { tenantId } = actorAndTenant(requirePrincipal(request));
     return { rows: await finance.byGovernorate(tenantId, range(request.query), cur(request.query)) };

@@ -2,12 +2,33 @@ import { apiFetch } from "./client";
 import type { Address } from "./orders";
 
 /** Matches `CustomerRecord` in apps/api/src/customers/types.ts. */
+export interface CustomerStats {
+  ordersCount: number;
+  totalSpentMinor: number;
+  currency: string | null;
+  lastOrderAt: string | null;
+}
+
+export interface CustomerSummary {
+  total: number;
+  withOrders: number;
+  repeat: number;
+  newThisMonth: number;
+}
+
+/** `GET /v1/customers/summary`. */
+export function getCustomerSummary(): Promise<CustomerSummary> {
+  return apiFetch("/v1/customers/summary");
+}
+
 export interface CustomerRecord {
   id: string;
   tenantId: string;
   phone: string;
   fullName: string | null;
   email: string | null;
+  /** Order history (list results only). */
+  stats?: CustomerStats;
   createdAt: string;
   updatedAt: string;
 }

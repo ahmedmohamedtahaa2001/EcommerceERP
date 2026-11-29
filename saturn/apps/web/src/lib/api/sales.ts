@@ -86,5 +86,6 @@ export interface DigestSettings {
 }
 export const getDigestSettings = () => apiFetch<DigestSettings>("/v1/digest/settings");
 export const saveDigestSettings = (s: DigestSettings) => apiFetch<DigestSettings>("/v1/digest/settings", { method: "PUT", body: s });
-export const previewDigest = () => apiFetch<{ text: string }>("/v1/digest/preview");
+export const previewDigest = (lang?: "ar" | "en") =>
+  apiFetch<{ text: string }>("/v1/digest/preview", { searchParams: { lang } });
 export const sendDigestNow = () => apiFetch<{ sent: string[]; skipped: string[] }>("/v1/digest/send-now", { method: "POST", body: {} });

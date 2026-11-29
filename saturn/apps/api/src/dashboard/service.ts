@@ -72,6 +72,78 @@ const QUEUES = {
 export class DashboardService {
   constructor(private readonly pool: Pool) {}
 
+  /**
+   * The few things that need someone today, each with a count, the money at
+   * stake where it applies, and the oldest examples: late orders, stock
+   * about to run out, failed deliveries, unanswered tickets, COD the courier
+   * hasn't paid, and a failed sync.
+   */
+  async today(tenantId: string): Promise<TodayDigest> {
+    return withOrg(this.pool, tenantId, async (c) => {
+      const one = async <T extends Record<string, unknown>>(sql: string): Promise<T> =>
+        (await c.query<T>(sql, [tenantId])).rows[0]!;
+      const late = await one<{ n: number; minor: string; examples: Array<{ id: string; number: string; days: number }> | null }>(
+        `select count(*)::int as n, coalesce(sum(total_minor), 0) as minor,
+                (select json_agg(x) from (select id, order_number as number,
+                        floor(extract(epoch from now() - created_at) / 86400)::int as days
+                   from orders where organization_id = $1
+                    and status in ('pending', 'validated', 'on_hold', 'confirmed', 'allocated')
+                    and created_at < now() - interval '3 days'
+                  order by created_at limit 3) x) as examples
+           from orders where organization_id = $1
+            and status in ('pending', 'validated', 'on_hold', 'confirmed', 'allocated')
+            and created_at < now() - interval '3 days'`,
+      );
+      const low = await one<{ n: number; examples: Array<{ sku: string; available: number }> | null }>(
+        `with sold as (
+           select ol.variant_id, sum(ol.quantity) as units from order_lines ol
+             join orders o on o.id = ol.order_id
+            where ol.organization_id = $1 and o.created_at > now() - interval '30 days' and o.status <> 'cancelled'
+            group by ol.variant_id),
+         stock as (
+           select v.id, v.sku,
+                  coalesce(sum(b.quantity) filter (where b.bucket = 'on_hand'), 0)
+                  - coalesce(sum(b.quantity) filter (where b.bucket = 'reserved'), 0) as available
+             from variants v left join stock_balances b on b.organization_id = v.organization_id and b.variant_id = v.id
+            where v.organization_id = $1 group by v.id, v.sku)
+         select count(*)::int as n,
+                (select json_agg(x) from (select s2.sku, s2.available from stock s2 join sold d2 on d2.variant_id = s2.id
+                                            where s2.available <= greatest(2, ceil(d2.units / 4.0))
+                                            order by s2.available limit 3) x) as examples
+           from stock s join sold d on d.variant_id = s.id
+          where s.available <= greatest(2, ceil(d.units / 4.0))`,
+      );
+      const failed = await one<{ n: number }>(
+        `select count(*)::int as n from orders where organization_id = $1
+            and status = 'returned_to_sender' and updated_at > now() - interval '7 days'`,
+      );
+      const tickets = await one<{ n: number; breached: number }>(
+        `select count(*)::int as n, count(*) filter (where sla_due_at < now())::int as breached
+           from tickets where organization_id = $1
+            and status not in ('resolved', 'closed') and first_response_at is null`,
+      );
+      const cod = await one<{ n: number; minor: string }>(
+        `select count(*)::int as n, coalesce(sum(p.amount_minor), 0) as minor
+           from orders o join payments p on p.order_id = o.id and p.method = 'cod'
+          where o.organization_id = $1 and o.status in ('delivered', 'closed')
+            and o.updated_at < now() - interval '7 days'
+            and not exists (select 1 from settlement_lines sl where sl.organization_id = $1 and sl.order_id = o.id)`,
+      );
+      const sync = await one<{ status: string | null; at: Date | null }>(
+        `select status, started_at as at from sync_runs where organization_id = $1
+          order by started_at desc limit 1`,
+      ).catch(() => ({ status: null, at: null }));
+      return {
+        lateOrders: { count: late.n, valueMinor: Number(late.minor), examples: late.examples ?? [] },
+        lowStock: { count: low.n, examples: low.examples ?? [] },
+        failedDeliveries: { count: failed.n },
+        unansweredTickets: { count: tickets.n, overdue: tickets.breached },
+        codUnpaid: { count: cod.n, valueMinor: Number(cod.minor) },
+        syncProblem: sync?.status === "failed" || sync?.status === "partial",
+      };
+    });
+  }
+
   async attention(tenantId: string, now: Date = new Date(), limit = 5): Promise<Attention> {
     return withOrg(this.pool, tenantId, async (c) => {
       const queue = async (statuses: readonly string[]): Promise<AttentionQueue> => {
@@ -162,4 +234,13 @@ export class DashboardService {
       return { items, doneCount: items.filter((i) => i.done).length, total: items.length };
     });
   }
+}
+
+export interface TodayDigest {
+  lateOrders: { count: number; valueMinor: number; examples: Array<{ id: string; number: string; days: number }> };
+  lowStock: { count: number; examples: Array<{ sku: string; available: number }> };
+  failedDeliveries: { count: number };
+  unansweredTickets: { count: number; overdue: number };
+  codUnpaid: { count: number; valueMinor: number };
+  syncProblem: boolean;
 }

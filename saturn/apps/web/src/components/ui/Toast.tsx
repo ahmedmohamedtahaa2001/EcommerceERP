@@ -8,16 +8,32 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
+import { useT } from "../../lib/i18n";
+
 export type ToastVariant = "success" | "error" | "info" | "warning";
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 export interface ToastMessage {
   id: number;
   variant: ToastVariant;
   message: string;
+  action?: ToastAction | undefined;
 }
 
 export interface ToastApi {
-  showToast: (variant: ToastVariant, message: string) => void;
+  /**
+   * `ambient`: a notice about something that happened elsewhere (a teammate's
+   * change, a sync), not the answer to what this user just did.
+   */
+  showToast: (
+    variant: ToastVariant,
+    message: string,
+    options?: { ambient?: boolean; action?: ToastAction },
+  ) => void;
 }
 
 const ToastContext = createContext<ToastApi>({
@@ -41,20 +57,42 @@ const VARIANT_ICONS: Record<ToastVariant, string> = {
 };
 
 const AUTO_DISMISS_MS = 4000;
+/** Errors stay longer: they usually need reading (and a reference to copy). */
+const ERROR_DISMISS_MS = 8000;
+const MAX_VISIBLE = 4;
+
+let lastActionToastAt = 0;
+
+/**
+ * True when a screen showed a result toast (success, error or warning) at or
+ * after `since`, so the automatic confirmation knows to stay quiet.
+ */
+export function resultToastShownSince(since: number): boolean {
+  return lastActionToastAt >= since;
+}
 
 /** Toast notifications with auto-dismiss; renders a polite live region. */
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useT();
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const nextId = useRef(1);
 
-  const showToast = useCallback((variant: ToastVariant, message: string) => {
+  const dismiss = useCallback((id: number) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+
+  const showToast = useCallback((variant: ToastVariant, message: string, options?: { ambient?: boolean; action?: ToastAction }) => {
+    if (!options?.ambient) lastActionToastAt = Date.now();
     const id = nextId.current;
     nextId.current += 1;
-    setToasts((current) => [...current, { id, variant, message }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, AUTO_DISMISS_MS);
-  }, []);
+    setToasts((current) => {
+      // The same message already on screen isn't repeated.
+      if (current.some((toast) => toast.message === message && toast.variant === variant)) return current;
+      return [...current, { id, variant, message, action: options?.action }].slice(-MAX_VISIBLE);
+    });
+    // Errors and undoable changes stay longer, so they can be read and acted on.
+    window.setTimeout(() => dismiss(id), variant === "error" || options?.action ? ERROR_DISMISS_MS : AUTO_DISMISS_MS);
+  }, [dismiss]);
 
   const api = useMemo<ToastApi>(() => ({ showToast }), [showToast]);
 
@@ -64,7 +102,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-4 start-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2"
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto flex w-fit max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
       >
         {toasts.map((toast) => (
           <div
@@ -85,7 +123,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             >
               <path d={VARIANT_ICONS[toast.variant]} />
             </svg>
-            {toast.message}
+            <span className="min-w-0 break-anywhere">{toast.message}</span>
+            {toast.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.action!.onClick();
+                  dismiss(toast.id);
+                }}
+                className="ms-1 cursor-pointer rounded-pill bg-white/20 px-2.5 py-0.5 text-caption font-bold underline-offset-2 transition-colors hover:bg-white/30"
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => dismiss(toast.id)}
+              aria-label={t("action.close")}
+              className="-me-1 ms-1 cursor-pointer rounded-pill p-0.5 opacity-80 transition-opacity hover:opacity-100"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         ))}
       </div>

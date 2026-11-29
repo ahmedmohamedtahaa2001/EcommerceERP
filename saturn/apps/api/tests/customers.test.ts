@@ -16,6 +16,10 @@ import type {
 const tenantId = "00000000-0000-4000-8000-00000000b001";
 
 class FakeCustomers implements CustomerStore {
+  async summary() {
+    return { total: 0, withOrders: 0, repeat: 0, newThisMonth: 0 };
+  }
+
   readonly rows: CustomerRecord[] = [];
   readonly addresses: CustomerAddressRecord[] = [];
   lastList: { q?: string; limit: number } | null = null;

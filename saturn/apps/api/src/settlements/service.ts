@@ -20,6 +20,8 @@ export interface SettlementLine {
   currency: string;
   deductionType?: DeductionType;
   deductionMinor?: number;
+  /** Order number or store reference, when the statement has one. */
+  orderRef?: string;
 }
 
 export interface SettlementParser {
@@ -30,50 +32,109 @@ export interface SettlementParser {
 }
 
 /** CSV settlement format shared by the pilot couriers. */
+/** Splits one CSV row, keeping quoted cells ("1,250.50") whole. */
+function splitCsv(line: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (const ch of line) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && (ch === "," || ch === ";" || ch === "\t")) {
+      cells.push(cell.trim());
+      cell = "";
+    } else cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, " ").trim();
+
+/** Column names courier statements use (English and Arabic), normalised. */
+const ALIASES = {
+  tracking: ["tracking", "tracking number", "tracking no", "awb", "waybill", "رقم التتبع", "رقم الشحنة", "البوليصة"],
+  orderRef: ["order", "order ref", "order reference", "business reference", "reference", "رقم الطلب", "المرجع"],
+  cod: ["cod", "cod amount", "collected", "collected amount", "cash collected", "المبلغ المحصل", "التحصيل", "قيمة التحصيل"],
+  shipping: ["shipping", "shipping fee", "shipping fees", "delivery fee", "delivery fees", "مصاريف الشحن", "رسوم الشحن"],
+  codFee: ["cod fee", "cod fees", "cod commission", "collection fee", "عمولة التحصيل", "رسوم التحصيل"],
+  returnFee: ["return fee", "return fees", "rto fee", "رسوم المرتجع"],
+} as const;
+
+/** Money in pounds ("1,250.50", "EGP 90") → piastres; null when not a number. */
+function poundsToMinor(raw: string | undefined): number | null {
+  const clean = (raw ?? "").replace(/(EGP|LE|ج\.?م|جنيه|\s)/gi, "").replace(/,(?=\d{3}\b)/g, "");
+  if (clean === "" || clean === "-") return 0;
+  return /^-?\d+(\.\d{1,2})?$/.test(clean) ? Math.round(Number(clean) * 100) : null;
+}
+
+/**
+ * Parser for courier statements. Understands two shapes:
+ *
+ * - the courier's own export (Bosta-style): one row per parcel with columns
+ *   such as Tracking Number, COD, Shipping Fees, COD Fees, Return Fees — in
+ *   pounds, English or Arabic headers; each fee becomes its own line;
+ * - SATURN's simple format: tracking, amount (piastres), currency,
+ *   deduction_type, deduction_amount.
+ *
+ * Returns null when the file has no tracking column.
+ */
 export function csvSettlementParser(carrier: string): SettlementParser {
   return {
     carrier,
     parse(content: string): SettlementLine[] | null {
-      const lines = content.trim().split(/\r?\n/);
-      if (lines.length < 2) return null;
-      const header = lines[0]!.split(",").map((h) => h.trim().toLowerCase());
-      const trackingIndex = header.findIndex(
-        (h) => h === "tracking" || h === "tracking_number" || h === "awb",
-      );
-      const amountIndex = header.findIndex(
-        (h) => h === "amount" || h === "cod_amount" || h === "net",
-      );
-      if (trackingIndex === -1 || amountIndex === -1) return null;
-      const currencyIndex = header.indexOf("currency");
-      const deductionIndex = header.indexOf("deduction_type");
-      const deductionAmountIndex = header.indexOf("deduction_amount");
-
+      const lines = content.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      if (lines.length === 0) return null;
+      const header = splitCsv(lines[0]!).map(norm);
+      const find = (names: readonly string[]) => header.findIndex((h) => names.includes(h));
       const out: SettlementLine[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const raw = lines[i];
-        if (!raw) continue;
-        const cols = raw.split(",");
-        const tracking = (cols[trackingIndex] ?? "").trim();
-        if (!tracking) continue;
-        const amount = parseInt((cols[amountIndex] ?? "0").trim() || "0", 10);
-        const deductionType = (cols[deductionIndex] ?? "").trim();
-        out.push({
-          trackingNumber: tracking,
-          amountMinor: Number.isFinite(amount) ? amount : 0,
-          currency: (cols[currencyIndex] ?? "EGP").trim() || "EGP",
-          ...(DEDUCTION_TYPES.includes(deductionType as DeductionType)
-            ? { deductionType: deductionType as DeductionType }
-            : {}),
-          ...(deductionAmountIndex === -1
-            ? {}
-            : {
-                deductionMinor:
-                  parseInt(
-                    (cols[deductionAmountIndex] ?? "0").trim() || "0",
-                    10,
-                  ) || 0,
-              }),
-        });
+
+      // SATURN's simple format (amounts already in piastres).
+      const simpleAmount = header.findIndex((h) => h === "amount" || h === "net");
+      const tracking = find(ALIASES.tracking);
+      if (tracking === -1) return null;
+      if (simpleAmount !== -1) {
+        const currencyIndex = header.indexOf("currency");
+        const deductionIndex = header.indexOf("deduction type");
+        const deductionAmountIndex = header.indexOf("deduction amount");
+        for (const line of lines.slice(1)) {
+          const cols = splitCsv(line);
+          const trackingNumber = cols[tracking] ?? "";
+          if (!trackingNumber) continue;
+          const amount = parseInt(cols[simpleAmount] || "0", 10);
+          const deduction = deductionIndex === -1 ? "" : (cols[deductionIndex] ?? "");
+          out.push({
+            trackingNumber,
+            amountMinor: Number.isFinite(amount) ? amount : 0,
+            currency: (currencyIndex === -1 ? "" : cols[currencyIndex]) || "EGP",
+            ...(DEDUCTION_TYPES.includes(deduction as DeductionType)
+              ? { deductionType: deduction as DeductionType, deductionMinor: parseInt(cols[deductionAmountIndex] || "0", 10) || 0 }
+              : {}),
+          });
+        }
+        return out;
+      }
+
+      // The courier's own export (amounts in pounds).
+      const cod = find(ALIASES.cod);
+      if (cod === -1) return null;
+      const orderRef = find(ALIASES.orderRef);
+      const fees: Array<[number, DeductionType]> = [
+        [find(ALIASES.shipping), "delivery_fee"],
+        [find(ALIASES.codFee), "cod_commission"],
+        [find(ALIASES.returnFee), "return_fee"],
+      ];
+      for (const line of lines.slice(1)) {
+        const cols = splitCsv(line);
+        const trackingNumber = cols[tracking] ?? "";
+        if (!trackingNumber) continue;
+        const ref = orderRef === -1 ? "" : (cols[orderRef] ?? "");
+        const base = { trackingNumber, currency: "EGP", ...(ref ? { orderRef: ref } : {}) };
+        out.push({ ...base, amountMinor: poundsToMinor(cols[cod]) ?? 0 });
+        for (const [index, type] of fees) {
+          if (index === -1) continue;
+          const fee = Math.abs(poundsToMinor(cols[index]) ?? 0);
+          if (fee > 0) out.push({ ...base, amountMinor: 0, deductionType: type, deductionMinor: fee });
+        }
       }
       return out;
     },
@@ -164,10 +225,23 @@ export class SettlementService {
         );
         const id = r.rows[0]!.id;
         for (const line of lines) {
+          // Matched by SATURN shipment tracking, then the tracking Shopify
+          // recorded on its fulfilment, then the order number / store reference.
           const order = await client.query<{ id: string }>(
-            `select o.id from shipments s join orders o on o.id = s.order_id
-            where s.organization_id=$1 and s.tracking_number=$2 limit 1`,
-            [tenantId, line.trackingNumber],
+            `select id from (
+               select s.order_id as id, 1 as rank from shipments s
+                where s.organization_id = $1 and s.tracking_number = $2
+               union all
+               select i.order_id, 2 from shopify_order_imports i
+                where i.organization_id = $1 and i.tracking_number = $2 and i.order_id is not null
+               union all
+               select o.id, 3 from orders o
+                where o.organization_id = $1 and $3::text <> ''
+                  and (o.order_number = $3 or o.external_order_id = $3
+                       or o.id in (select order_id from shopify_order_imports
+                                    where organization_id = $1 and shopify_order_name in ($3, '#' || $3)))
+             ) m where id is not null order by rank limit 1`,
+            [tenantId, line.trackingNumber, line.orderRef ?? ""],
           );
           await client.query(
             `insert into settlement_lines
@@ -283,4 +357,129 @@ export class SettlementService {
       };
     });
   }
+
+  /**
+   * COD reconciliation for orders delivered in a date range: what each COD
+   * order should bring in, what the courier's statements actually paid, the
+   * courier's fees, and the gap. Orders delivered but on no statement yet are
+   * "unpaid" with how long they've waited; statement lines that matched no
+   * order are listed too.
+   */
+  async report(
+    tenantId: string,
+    range: { from: string; to: string },
+  ): Promise<CodReport> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        id: string; order_number: string; currency: string; expected: string; paid: string; fees: string;
+        on_statement: boolean; delivered_at: Date; tracking: string | null; customer: string | null;
+      }>(
+        `with delivered as (
+           select o.id, o.order_number, o.currency, cu.full_name as customer,
+                  coalesce((select max(e.created_at) from order_events e
+                             where e.organization_id = o.organization_id and e.order_id = o.id
+                               and e.to_status = 'delivered'), o.updated_at) as delivered_at,
+                  (select sum(p.amount_minor) from payments p
+                    where p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod') as expected
+             from orders o left join customers cu on cu.id = o.customer_id
+            where o.organization_id = $1 and o.status in ('delivered', 'closed')
+              and exists (select 1 from payments p where p.organization_id = o.organization_id
+                           and p.order_id = o.id and p.method = 'cod')
+         )
+         select d.id, d.order_number, d.currency, d.customer, d.delivered_at, d.expected,
+                coalesce((select sum(sl.amount_minor) from settlement_lines sl
+                           where sl.organization_id = $1 and sl.order_id = d.id), 0) as paid,
+                coalesce((select sum(sl.deduction_minor) from settlement_lines sl
+                           where sl.organization_id = $1 and sl.order_id = d.id), 0) as fees,
+                exists(select 1 from settlement_lines sl where sl.organization_id = $1 and sl.order_id = d.id) as on_statement,
+                (select s.tracking_number from shipments s where s.organization_id = $1 and s.order_id = d.id
+                  order by s.created_at desc limit 1) as tracking
+           from delivered d
+          where d.delivered_at >= $2::date and d.delivered_at < ($3::date + 1)
+          order by d.delivered_at`,
+        [tenantId, range.from, range.to],
+      );
+      const now = this.deps.clock.now().getTime();
+      const orders: CodOrderRow[] = r.rows.map((row) => {
+        const expected = Number(row.expected ?? 0);
+        const paid = Number(row.paid);
+        const status: CodOrderRow["status"] = !row.on_statement
+          ? "unpaid"
+          : paid === expected ? "paid" : paid < expected ? "short" : "over";
+        return {
+          orderId: row.id,
+          orderNumber: row.order_number,
+          customerName: row.customer,
+          trackingNumber: row.tracking,
+          currency: row.currency,
+          deliveredAt: row.delivered_at.toISOString(),
+          daysWaiting: status === "unpaid" ? Math.floor((now - row.delivered_at.getTime()) / 86_400_000) : 0,
+          expectedMinor: expected,
+          paidMinor: paid,
+          feesMinor: Number(row.fees),
+          differenceMinor: paid - expected,
+          status,
+        };
+      });
+      const unmatched = await client.query<{ tracking_number: string; amount_minor: string; deduction_minor: string | null; imported_at: Date }>(
+        `select sl.tracking_number, sl.amount_minor, sl.deduction_minor, f.imported_at
+           from settlement_lines sl join settlement_files f on f.id = sl.file_id
+          where sl.organization_id = $1 and sl.order_id is null
+          order by f.imported_at desc limit 200`,
+        [tenantId],
+      );
+      const sum = (pick: (o: CodOrderRow) => number) => orders.reduce((t, o) => t + pick(o), 0);
+      return {
+        summary: {
+          orders: orders.length,
+          expectedMinor: sum((o) => o.expectedMinor),
+          paidMinor: sum((o) => o.paidMinor),
+          feesMinor: sum((o) => o.feesMinor),
+          netMinor: sum((o) => o.paidMinor - o.feesMinor),
+          unpaidOrders: orders.filter((o) => o.status === "unpaid").length,
+          unpaidMinor: sum((o) => (o.status === "unpaid" ? o.expectedMinor : 0)),
+          shortOrders: orders.filter((o) => o.status === "short").length,
+          shortMinor: sum((o) => (o.status === "short" ? o.expectedMinor - o.paidMinor : 0)),
+        },
+        orders,
+        unmatched: unmatched.rows.map((u) => ({
+          trackingNumber: u.tracking_number,
+          amountMinor: Number(u.amount_minor),
+          feeMinor: Number(u.deduction_minor ?? 0),
+          importedAt: u.imported_at.toISOString(),
+        })),
+      };
+    });
+  }
+}
+
+export interface CodOrderRow {
+  orderId: string;
+  orderNumber: string;
+  customerName: string | null;
+  trackingNumber: string | null;
+  currency: string;
+  deliveredAt: string;
+  daysWaiting: number;
+  expectedMinor: number;
+  paidMinor: number;
+  feesMinor: number;
+  differenceMinor: number;
+  status: "paid" | "short" | "over" | "unpaid";
+}
+
+export interface CodReport {
+  summary: {
+    orders: number;
+    expectedMinor: number;
+    paidMinor: number;
+    feesMinor: number;
+    netMinor: number;
+    unpaidOrders: number;
+    unpaidMinor: number;
+    shortOrders: number;
+    shortMinor: number;
+  };
+  orders: CodOrderRow[];
+  unmatched: Array<{ trackingNumber: string; amountMinor: number; feeMinor: number; importedAt: string }>;
 }

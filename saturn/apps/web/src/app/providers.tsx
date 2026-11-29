@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+import { LoadErrorNotifier, announceLoadError } from "../components/LoadErrorNotifier";
+import { ActionToastNotifier } from "../components/ActionToastNotifier";
 import type { ReactNode } from "react";
 
 import { ToastProvider } from "../components/ui/Toast";
@@ -37,6 +40,13 @@ export function AppProviders({ children }: AppProvidersProps) {
   const queryClient = useMemo(
     () =>
       new QueryClient({
+        // A first load that fails is announced once (see LoadErrorNotifier),
+        // so no page can silently show "nothing here" when the server failed.
+        queryCache: new QueryCache({
+          onError: (error, query) => {
+            if (query.state.data === undefined) announceLoadError(error);
+          },
+        }),
         defaultOptions: {
           queries: {
             // Ops console: stale after 30s, one quiet retry, no refetch on
@@ -53,7 +63,11 @@ export function AppProviders({ children }: AppProvidersProps) {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nContext.Provider value={i18nValue}>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <LoadErrorNotifier />
+          <ActionToastNotifier />
+          {children}
+        </ToastProvider>
       </I18nContext.Provider>
     </QueryClientProvider>
   );

@@ -108,6 +108,20 @@ import { AdminTokenManager } from "./integrations/shopify/admin-token";
 import { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./integrations/shopify/stock-sync";
+import { ShopifyOrderSync } from "./integrations/shopify/order-sync";
+import { ShopifyCostSync } from "./integrations/shopify/cost-sync";
+import { ShopifyCustomerSync } from "./integrations/shopify/customer-sync";
+import { ActivityRecorder } from "./audit/activity";
+import { EventBus } from "./realtime/event-bus";
+import { SyncScheduler } from "./sync/scheduler";
+import { SyncService } from "./sync/sync-service";
+import { CustomerTimelineService } from "./customers/timeline";
+
+/** A non-negative number from the environment, or the fallback. */
+function numberEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
 import { CartRecoveryService } from "./cart-recovery/service";
 import { ShopifyCheckoutSource } from "./cart-recovery/shopify-source";
 import { BostaService } from "./integrations/bosta/service";
@@ -384,8 +398,37 @@ export function buildFullApp(
     orderLifecycle,
   );
 
+  // Whole-system sync: one orchestrator, one schedule, one live event bus.
+  const productSync = new ShopifyProductSync(pool, new AdminTokenManager(pool));
+  const shopifyOrderSync = new ShopifyOrderSync(pool, new AdminTokenManager(pool), orderStore, reservations);
+  const orderBackfill = new ShopifyOrderBackfill(pool, new AdminTokenManager(pool), shopifyService, fetch, shopifyOrderSync);
+  const stockSync = new ShopifyStockSync(pool, new AdminTokenManager(pool), inventory, adjustments);
+  const events = new EventBus(process.env.NODE_ENV === "test" ? null : pool);
+  const syncService = new SyncService({
+    pool,
+    events,
+    audit,
+    productSync,
+    stockSync,
+    orderBackfill,
+    shopifyOrderSync,
+    costSync: new ShopifyCostSync(pool, new AdminTokenManager(pool), new FinanceService(pool)),
+    customerSync: new ShopifyCustomerSync(pool, new AdminTokenManager(pool)),
+    bosta,
+  });
+  const testing = process.env.NODE_ENV === "test";
+  const syncScheduler = new SyncScheduler(syncService, pool, {
+    autoSync: !testing,
+    intervalMinutes: numberEnv("SYNC_INTERVAL_MINUTES", 60),
+    debounceSeconds: numberEnv("SYNC_DEBOUNCE_SECONDS", 20),
+    minGapSeconds: numberEnv("SYNC_MIN_GAP_SECONDS", 60),
+  });
+  const activity = new ActivityRecorder(testing ? null : pool);
+
   const app = buildApp({
     ...options,
+    sync: { service: syncService, scheduler: syncScheduler, events, activity },
+    customerTimeline: new CustomerTimelineService(pool),
     observability: options.observability ?? {
       analytics: new ModuleAnalyticsService(pool),
     },
@@ -401,9 +444,9 @@ export function buildFullApp(
     userAdmin: new UserAdminService(pool, argon2Hasher, systemClock),
     company: new CompanyService(pool),
     shopify: shopifyService,
-    productSync: new ShopifyProductSync(pool, new AdminTokenManager(pool)),
-    orderBackfill: new ShopifyOrderBackfill(pool, new AdminTokenManager(pool), shopifyService),
-    stockSync: new ShopifyStockSync(pool, new AdminTokenManager(pool), inventory, adjustments),
+    productSync,
+    orderBackfill,
+    stockSync,
     bosta,
     orderLifecycle,
     carrierEvents: new PgProcessedEventStore(pool),
@@ -479,7 +522,21 @@ export function buildFullApp(
   if (supabaseAuth) {
     registerSupabaseRoutes(app, { pool, auth: supabaseAuth });
   }
+  // The whole-system sync now also refreshes Bosta deliveries; the Bosta
+  // timer stays as the quick path for businesses that only use Bosta.
   startBostaSync(app, bosta);
+  if (process.env.NODE_ENV !== "test") {
+    syncScheduler.setLogger(app.log);
+    app.addHook("onReady", async () => {
+      await events.start();
+      syncScheduler.start();
+    });
+    app.addHook("onClose", async () => {
+      syncScheduler.stop();
+      await activity.flush();
+      await events.close();
+    });
+  }
   startConfirmationFollowUps(app, confirmations!);
   startLeadResponseSweep(app, leads);
   startRecipes(app, new RecipeService({ pool, messenger, settings }));

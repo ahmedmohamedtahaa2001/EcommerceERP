@@ -43,6 +43,16 @@ const BASE_URL = trimSlashes(import.meta.env.VITE_API_URL ?? "");
 
 let tokenProvider: () => string | null = () => null;
 
+/** The full URL for an API path (for streaming reads that bypass `apiFetch`). */
+export function apiUrl(path: string): string {
+  return `${BASE_URL}${path}`;
+}
+
+/** The current bearer token, or null when signed out. */
+export function currentToken(): string | null {
+  return tokenProvider();
+}
+
 /** Registers the source of the bearer token (wired by `lib/auth/store`). */
 export function setTokenProvider(provider: () => string | null): void {
   tokenProvider = provider;
@@ -143,7 +153,61 @@ async function parseBody<T>(response: Response): Promise<T | undefined> {
   return JSON.parse(text) as T;
 }
 
+/** How a change request (anything but a read) finished. */
+export type WriteOutcome =
+  | { ok: true; method: string; path: string; startedAt: number }
+  | { ok: false; method: string; path: string; startedAt: number; error: unknown };
+
+const writeListeners = new Set<(outcome: WriteOutcome) => void>();
+
+/** Hears about every change request when it finishes (see ActionToastNotifier). */
+export function onWriteSettled(listener: (outcome: WriteOutcome) => void): () => void {
+  writeListeners.add(listener);
+  return () => writeListeners.delete(listener);
+}
+
+/**
+ * Writes that are not a change the user made, or that always show their own
+ * result: sign-in, crash reports, connection tests, previews and exports.
+ */
+const NOT_A_USER_CHANGE = [
+  /^\/v1\/auth\//,
+  /^\/v1\/client-errors/,
+  /^\/v1\/events\//,
+  /\/test(-connection)?$/,
+  /\/render$/,
+  /\/preview/,
+  /\/export/,
+  /\.csv/,
+];
+
+/**
+ * Typed fetch for the API. Change requests also report how they finished, so
+ * the console can confirm every change (or explain a failure) with a toast
+ * even where the screen itself shows nothing.
+ */
 export async function apiFetch<T>(
+  path: string,
+  init: ApiRequestInit = {},
+): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const tracked =
+    method !== "GET" && writeListeners.size > 0 && !NOT_A_USER_CHANGE.some((re) => re.test(path));
+  if (!tracked) return request<T>(path, init);
+  const startedAt = Date.now();
+  try {
+    const result = await request<T>(path, init);
+    writeListeners.forEach((l) => l({ ok: true, method, path, startedAt }));
+    return result;
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+      writeListeners.forEach((l) => l({ ok: false, method, path, startedAt, error }));
+    }
+    throw error;
+  }
+}
+
+async function request<T>(
   path: string,
   init: ApiRequestInit = {},
 ): Promise<T> {

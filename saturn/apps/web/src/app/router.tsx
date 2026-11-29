@@ -1,5 +1,7 @@
 import { createBrowserRouter } from "react-router-dom";
 
+import { RouteErrorScreen } from "../components/ErrorScreen";
+
 import { AppShell } from "../layout/AppShell";
 import { ProtectedRoute } from "../layout/ProtectedRoute";
 
@@ -24,6 +26,10 @@ const lazyImports = {
   ReturnsPage: () =>
     import("../pages/returns/ReturnsPage").then((m) => ({
       Component: m.ReturnsPage,
+    })),
+  CodReconciliationPage: () =>
+    import("../pages/finance/CodReconciliationPage").then((m) => ({
+      Component: m.CodReconciliationPage,
     })),
   MoneyPage: () =>
     import("../pages/finance/MoneyPage").then((m) => ({
@@ -205,10 +211,12 @@ export const router = createBrowserRouter([
   {
     path: "/login",
     lazy: lazyImports.LoginPage,
+    errorElement: <RouteErrorScreen />,
   },
   {
     path: "/track",
     lazy: lazyImports.TrackPage,
+    errorElement: <RouteErrorScreen />,
   },
   {
     path: "/",
@@ -217,7 +225,14 @@ export const router = createBrowserRouter([
         <AppShell />
       </ProtectedRoute>
     ),
+    // The shell itself failed: full-screen error.
+    errorElement: <RouteErrorScreen />,
     children: [
+      {
+        // A page failed to load or draw: the error shows inside the shell,
+        // so the sidebar and navigation keep working.
+        errorElement: <RouteErrorScreen />,
+        children: [
       { index: true, lazy: lazyImports.DashboardPage },
       { path: "orders", lazy: lazyImports.OrdersPage },
       { path: "returns", lazy: lazyImports.ReturnsPage },
@@ -232,6 +247,7 @@ export const router = createBrowserRouter([
       { path: "reports/morning", lazy: lazyImports.MorningReportPage },
       { path: "finance/money", lazy: lazyImports.MoneyPage },
       { path: "finance/costs", lazy: lazyImports.CostsPage },
+      { path: "finance/cod", lazy: lazyImports.CodReconciliationPage },
       { path: "leads", lazy: lazyImports.LeadsPage },
       { path: "performance", lazy: lazyImports.PerformancePage },
       { path: "warehouse", lazy: lazyImports.WarehousePage },
@@ -267,6 +283,8 @@ export const router = createBrowserRouter([
       { path: "integrations", lazy: lazyImports.IntegrationsPage },
       { path: "connections", lazy: lazyImports.ConnectionsPage },
       { path: "*", lazy: lazyImports.NotFoundPage },
+        ],
+      },
     ],
   },
 ]);

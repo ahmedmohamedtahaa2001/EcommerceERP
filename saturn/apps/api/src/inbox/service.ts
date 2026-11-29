@@ -486,6 +486,27 @@ export class InboxService {
     return { id, key: input.key, variables: input.variables ?? [] };
   }
 
+  /** Saved replies for the reply box, alphabetical by name. */
+  async listMacros(
+    tenantId: string,
+  ): Promise<Array<{ id: string; key: string; name: string; ar: string; en: string; variables: string[] }>> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        id: string;
+        key: string;
+        name: string;
+        ar: string;
+        en: string;
+        variables: string[] | null;
+      }>(
+        `select id, key, name, ar, en, variables from macros
+          where organization_id = $1 order by name asc limit 200`,
+        [tenantId],
+      );
+      return r.rows.map((row) => ({ ...row, variables: row.variables ?? [] }));
+    });
+  }
+
   /** Renders a macro. A macro with an unfilled variable is an error. */
   async renderMacro(
     tenantId: string,

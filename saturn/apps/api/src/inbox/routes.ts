@@ -178,6 +178,15 @@ export function registerInboxRoutes(
   );
 
   app.get(
+    "/v1/macros",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const tenantId = tenantOf(request);
+      return { macros: await inbox.listMacros(tenantId) };
+    },
+  );
+
+  app.get(
     "/v1/macros/:key/render",
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {

@@ -20,7 +20,7 @@ import { useSession } from "../../lib/auth/store";
 import { listLocations } from "../../lib/api/inventory";
 import { useT } from "../../lib/i18n";
 import { formatDate, formatMoney, formatNumber } from "../../lib/format";
-import { Button, Card, Drawer, EmptyState, Input, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, Drawer, EmptyState, Input, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 /**
  * Purchasing (Nexus comparison: "turn existing backends into screens"):
@@ -246,7 +246,9 @@ function Suppliers() {
         <div className="sm:col-span-3"><Button loading={add.isPending} disabled={!form.name.trim()} onClick={() => add.mutate()}>{t("po.addSupplier")}</Button></div>
       </Card>
       <Card className="p-0">
-        {q.isLoading ? <Skeleton className="m-4 h-32" /> : (q.data?.suppliers ?? []).length === 0 ? <EmptyState title={t("po.noSuppliers")} /> : (
+        {q.isError && q.data === undefined ? (
+<ErrorState error={q.error} onRetry={() => void q.refetch()} />
+) : q.isLoading ? <Skeleton className="m-4 h-32" /> : (q.data?.suppliers ?? []).length === 0 ? <EmptyState title={t("po.noSuppliers")} /> : (
           <Table ariaLabel={t("po.tab.suppliers")}>
             <THead><TR><TH>{t("po.f.name")}</TH><TH>{t("po.f.contact")}</TH><TH>{t("po.f.leadTime")}</TH><TH>{t("po.actualLead")}</TH><TH>{t("po.f.moq")}</TH><TH>{t("po.f.terms")}</TH><TH>{t("po.linkProducts")}</TH></TR></THead>
             <tbody>

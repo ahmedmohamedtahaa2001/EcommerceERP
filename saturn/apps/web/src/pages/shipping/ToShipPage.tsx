@@ -8,7 +8,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 import { MatchingPanel } from "./MatchingPanel";
 
 const MAX_LABELS = 50;
@@ -93,7 +93,9 @@ export function ToShipPage() {
       />
       {tab === "matching" ? <MatchingPanel canWrite={canWrite} /> : (
       <Card className="p-0">
-        {list.isLoading ? (
+        {list.isError && list.data === undefined ? (
+<ErrorState error={list.error} onRetry={() => void list.refetch()} />
+) : list.isLoading ? (
           <Skeleton className="m-4 h-40" />
         ) : rows.length === 0 ? (
           <EmptyState title={t("ship.empty")} description={t("ship.emptyHint")} />

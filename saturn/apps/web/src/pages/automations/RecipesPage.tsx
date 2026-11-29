@@ -6,7 +6,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { RECIPE_KEYS, getRecipeRuns, getRecipes, runRecipesNow, saveRecipes, type RecipeSettings } from "../../lib/api/recipes";
 import { useT } from "../../lib/i18n";
 import { formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 const STATUS_TONE = { sent: "success", simulated: "warning", skipped: "neutral", failed: "alert" } as const;
 
@@ -90,7 +90,9 @@ export function RecipesPage() {
 
       <Card className="p-0">
         <h2 className="p-3 font-semibold">{t("rc.inspector")}</h2>
-        {runs.isLoading ? (
+        {runs.isError && runs.data === undefined ? (
+<ErrorState error={runs.error} onRetry={() => void runs.refetch()} />
+) : runs.isLoading ? (
           <Skeleton className="m-4 h-32" />
         ) : (runs.data?.runs ?? []).length === 0 ? (
           <EmptyState title={t("rc.noRuns")} />

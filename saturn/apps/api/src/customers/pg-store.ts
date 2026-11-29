@@ -5,6 +5,7 @@ import type {
   CustomerAddressRecord,
   CustomerRecord,
   CustomerStore,
+  CustomerSummary,
 } from "./types";
 
 interface CustomerRow {
@@ -15,6 +16,10 @@ interface CustomerRow {
   email: string | null;
   created_at: Date;
   updated_at: Date;
+  orders_count?: number;
+  total_spent_minor?: string | number | null;
+  currency?: string | null;
+  last_order_at?: Date | null;
 }
 
 interface AddressRow {
@@ -38,6 +43,16 @@ function toCustomer(row: CustomerRow): CustomerRecord {
     email: row.email,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(row.orders_count !== undefined
+      ? {
+          stats: {
+            ordersCount: Number(row.orders_count),
+            totalSpentMinor: Number(row.total_spent_minor ?? 0),
+            currency: row.currency ?? null,
+            lastOrderAt: row.last_order_at ?? null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -124,6 +139,32 @@ export class PgCustomerStore implements CustomerStore {
     });
   }
 
+  async summary(tenantId: string): Promise<CustomerSummary> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ total: number; with_orders: number; repeat: number; new_this_month: number }>(
+        `select count(*)::int as total,
+                count(*) filter (where n > 0)::int as with_orders,
+                count(*) filter (where n > 1)::int as repeat,
+                count(*) filter (where c.created_at >= date_trunc('month', now()))::int as new_this_month
+           from customers c
+           left join lateral (
+             select count(*) as n from orders o
+              where o.organization_id = c.organization_id and o.customer_id = c.id
+                and o.status <> 'cancelled'
+           ) s on true
+          where c.organization_id = $1`,
+        [tenantId],
+      );
+      const row = r.rows[0];
+      return {
+        total: row?.total ?? 0,
+        withOrders: row?.with_orders ?? 0,
+        repeat: row?.repeat ?? 0,
+        newThisMonth: row?.new_this_month ?? 0,
+      };
+    });
+  }
+
   async list(
     tenantId: string,
     filter: {
@@ -149,10 +190,22 @@ export class PgCustomerStore implements CustomerStore {
         );
       }
       params.push(filter.limit);
+      // One query: the page of customers, then each one's order totals
+      // (an index lookup per customer on orders(customer_id)).
       const result = await client.query<CustomerRow>(
-        `select * from customers where ${conditions.join(" and ")}
-          order by created_at desc, id desc
-          limit $${params.length}`,
+        `select c.*, s.orders_count, s.total_spent_minor, s.currency, s.last_order_at
+           from (select * from customers where ${conditions.join(" and ")}
+                  order by created_at desc, id desc
+                  limit $${params.length}) c
+           left join lateral (
+             select count(*)::int as orders_count,
+                    coalesce(sum(o.total_minor) filter (where o.status <> 'cancelled'), 0) as total_spent_minor,
+                    max(o.currency) as currency,
+                    max(o.created_at) as last_order_at
+               from orders o
+              where o.organization_id = c.organization_id and o.customer_id = c.id
+           ) s on true
+          order by c.created_at desc, c.id desc`,
         params,
       );
       return result.rows.map(toCustomer);

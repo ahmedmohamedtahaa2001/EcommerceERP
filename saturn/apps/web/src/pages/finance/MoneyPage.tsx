@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { OrderProfitTable } from "./ProfitWidgets";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -248,6 +249,7 @@ export function MoneyPage() {
           </Table>
         )}
       </Card>
+      <OrderProfitTable range={range} />
     </div>
   );
 }

@@ -18,6 +18,15 @@ export function registerDashboardRoutes(
   options: { dashboard: DashboardService; requestAuth: RequestAuthenticator },
 ): void {
   app.get(
+    "/v1/dashboard/today",
+    { preHandler: requirePermission(options.requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return options.dashboard.today(tenantId);
+    },
+  );
+
+  app.get(
     "/v1/dashboard/attention",
     { preHandler: requirePermission(options.requestAuth, "orders:read") },
     async (request) => {

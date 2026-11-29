@@ -69,6 +69,15 @@ export function registerCustomerRoutes(
   );
 
   app.get(
+    "/v1/customers/summary",
+    { preHandler: requirePermission(requestAuth, "customers:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return service.summary(tenantId);
+    },
+  );
+
+  app.get(
     "/v1/customers/:id",
     { preHandler: requirePermission(requestAuth, "customers:read") },
     async (request) => {

@@ -237,6 +237,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         icon: "clipboard",
         permission: "finance:read",
       },
+      {
+        labelKey: "nav.cod",
+        to: "/finance/cod",
+        icon: "chart",
+        permission: "finance:read",
+      },
     ],
   },
   {

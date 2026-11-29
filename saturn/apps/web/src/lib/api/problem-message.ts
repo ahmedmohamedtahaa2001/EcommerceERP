@@ -36,14 +36,25 @@ export function describeProblem(
   return locale === "en" ? error.problem.detail : undefined;
 }
 
+/**
+ * The server's request id for an unexpected (5xx) error, shortened for the
+ * screen, so a user can quote it and it can be found in the server log.
+ */
+export function errorReference(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status < 500) return null;
+  const id = error.problem.requestId;
+  return id ? id.slice(0, 12) : null;
+}
+
 /** `problemMessage(error, fallback)`: the error in the reader's chosen language, else the screen's own fallback. */
 export function problemMessage(error: unknown, fallback: string): string {
   const locale = readStoredLocale();
-  return (
+  const message =
     describeProblem(
       error,
       (key, params) => translate(locale, key, params),
       locale,
-    ) ?? fallback
-  );
+    ) ?? fallback;
+  const reference = errorReference(error);
+  return reference ? `${message} (${translate(locale, "crash.reference")}: ${reference})` : message;
 }

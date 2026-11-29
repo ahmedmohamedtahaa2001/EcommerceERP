@@ -6,6 +6,23 @@ export interface CustomerRecord {
   email: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /** Order history, on list results only. Cancelled orders don't count toward spend. */
+  stats?: CustomerStats;
+}
+
+export interface CustomerStats {
+  ordersCount: number;
+  totalSpentMinor: number;
+  currency: string | null;
+  lastOrderAt: Date | null;
+}
+
+/** Headline numbers for the customers page. */
+export interface CustomerSummary {
+  total: number;
+  withOrders: number;
+  repeat: number;
+  newThisMonth: number;
 }
 
 export interface CustomerAddressRecord {
@@ -33,6 +50,7 @@ export interface UpdateCustomerRequest {
 }
 
 export interface CustomerStore {
+  summary(tenantId: string): Promise<CustomerSummary>;
   create(record: CustomerRecord): Promise<void>;
   getById(tenantId: string, id: string): Promise<CustomerRecord | null>;
   update(

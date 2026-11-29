@@ -8,6 +8,7 @@ import { useSession } from "../../lib/auth/store";
 import { DashboardKpis } from "./DashboardKpis";
 import { AttentionPanel } from "./AttentionPanel";
 import { NeedsYouNow, SetupChecklist } from "./NeedsYouNow";
+import { TodayPanel } from "./TodayPanel";
 
 /**
  * Dashboard (`/`, UI_PLAN §7): KPI row, open-exceptions attention panel,
@@ -48,6 +49,7 @@ export function DashboardPage() {
       />
 
       {canSetup ? <SetupChecklist /> : null}
+      {canReadOrders ? <TodayPanel /> : null}
       {canReadOrders ? <NeedsYouNow /> : null}
 
       <DashboardKpis

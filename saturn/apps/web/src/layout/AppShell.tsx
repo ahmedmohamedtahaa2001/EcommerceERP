@@ -9,6 +9,11 @@ import { NAV_SECTIONS, requiredPermissionFor } from "./nav-model";
 import { useSession } from "../lib/auth/store";
 import { EmptyState } from "../components/ui";
 import { Topbar } from "./Topbar";
+import { SyncFab } from "./SyncFab";
+import { OfflineBanner } from "./OfflineBanner";
+import { ErrorBoundary } from "../components/ErrorScreen";
+import { useLiveUpdates } from "../lib/realtime/useLiveUpdates";
+import { useActivityToasts } from "../lib/realtime/useActivityToasts";
 
 /**
  * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, warm `#FAFAF8`
@@ -38,6 +43,10 @@ export function AppShell() {
   };
 
   const crumbs = crumbsFromPath(location.pathname, t);
+  // Everyone's changes and every sync show up here without a reload, with a
+  // short notice saying what changed.
+  const onLiveEvent = useActivityToasts();
+  useLiveUpdates(onLiveEvent);
 
   return (
     <div className="flex min-h-dvh bg-bg" dir="inherit">
@@ -51,15 +60,19 @@ export function AppShell() {
       ) : null}
       <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
+        <OfflineBanner />
         <Topbar onToggleSidebar={toggleSidebar} />
         <CommandPalette />
-        <main className="mx-auto w-full max-w-content flex-1 px-4 py-6 lg:px-8">
+        <main className="mx-auto w-full max-w-content flex-1 px-4 pb-28 pt-6 lg:px-8">
           {crumbs.length > 0 ? (
             <Breadcrumbs items={crumbs} className="mb-4" />
           ) : null}
           <Guarded />
         </main>
       </div>
+      <ErrorBoundary resetKey={location.pathname} silent>
+        <SyncFab />
+      </ErrorBoundary>
     </div>
   );
 }

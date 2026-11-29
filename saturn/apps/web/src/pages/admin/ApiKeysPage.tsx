@@ -15,6 +15,7 @@ import { useT } from "../../lib/i18n";
 import { formatRelative } from "../../lib/format";
 import { Breadcrumbs, PageHeader } from "../../components/ui/Breadcrumbs";
 import { Button } from "../../components/ui/Button";
+import { ErrorState } from "../../components/ui/ErrorState";
 import { Checkbox } from "../../components/ui/Checkbox";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { DataTable } from "../../components/ui/DataTable";
@@ -187,7 +188,9 @@ export function ApiKeysPage() {
         <Button onClick={openCreate}>{t("apiKeys.action.new")}</Button>
       </div>
 
-      {keys.isLoading ? (
+      {keys.isError && keys.data === undefined ? (
+<ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+) : keys.isLoading ? (
         <Skeleton className="h-64" />
       ) : rows.length === 0 ? (
         <EmptyState

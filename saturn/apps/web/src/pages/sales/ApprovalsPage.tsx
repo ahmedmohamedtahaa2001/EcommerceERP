@@ -6,7 +6,7 @@ import { decideApproval, listApprovals, type ApprovalRequest } from "../../lib/a
 import { useSession } from "../../lib/auth/store";
 import { useT } from "../../lib/i18n";
 import { formatMoney, formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, PageHeader, Skeleton, Tabs, Tag, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, PageHeader, Skeleton, Tabs, Tag, useToast, ErrorState } from "../../components/ui";
 
 /**
  * Approvals (Botopia comparison, human in the loop): actions that need a
@@ -47,7 +47,9 @@ export function ApprovalsPage() {
           { id: "decided", label: t("ap.tab.decided") },
         ]}
       />
-      {list.isLoading ? (
+      {list.isError && list.data === undefined ? (
+<ErrorState error={list.error} onRetry={() => void list.refetch()} />
+) : list.isLoading ? (
         <Skeleton className="h-40" />
       ) : rows.length === 0 ? (
         <EmptyState title={view === "pending" ? t("ap.empty") : t("ap.emptyDecided")} />

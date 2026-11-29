@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { CustomerTimeline } from "./CustomerTimeline";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -38,7 +39,9 @@ export function CustomerDetailPage() {
   const customer = query.data?.customer;
   const addresses = query.data?.addresses ?? [];
   const orders = useCustomerOrdersQuery(customer?.phone);
-  const [editOpen, setEditOpen] = useState(false);
+  // "Edit" on the customers list opens the profile with the editor open.
+  const [params] = useSearchParams();
+  const [editOpen, setEditOpen] = useState(() => params.get("edit") === "1");
 
   if (query.isLoading) {
     return <Skeleton className="h-64" />;
@@ -158,6 +161,8 @@ export function CustomerDetailPage() {
         )}
       </section>
 
+      <CustomerTimeline customerId={customer.id} />
+
       <EditCustomerModal
         customer={customer}
         open={editOpen}
@@ -259,7 +264,21 @@ function EditCustomerModal({
   const mutation = useMutation({
     mutationFn: () => updateCustomer(customer.id, buildCustomerPayload(values)),
     onSuccess: async () => {
-      toast.showToast("success", t("customers.detail.saved"));
+      // Undo puts back the details as they were before this save.
+      const before = { phone: customer.phone, fullName: customer.fullName, email: customer.email };
+      toast.showToast("success", t("customers.detail.saved"), {
+        action: {
+          label: t("toast.undo"),
+          onClick: () =>
+            void updateCustomer(customer.id, before)
+              .then(async () => {
+                toast.showToast("success", t("toast.undone"));
+                await queryClient.invalidateQueries({ queryKey: ["customer", customer.id] });
+                await queryClient.invalidateQueries({ queryKey: ["customers"] });
+              })
+              .catch(() => toast.showToast("error", t("customers.detail.saveFailed"))),
+        },
+      });
       await queryClient.invalidateQueries({
         queryKey: ["customer", customer.id],
       });

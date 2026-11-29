@@ -77,7 +77,7 @@ export type Locale = "ar" | "en";
 
 export const LOCALE_STORAGE_KEY = "saturn.locale";
 
-const DICTIONARIES: Record<Locale, Record<string, string>> = {
+export const DICTIONARIES: Record<Locale, Record<string, string>> = {
   ar: Object.assign({}, ar, ...DOMAIN_DICTS.map((d) => d.ar)),
   en: Object.assign({}, en, ...DOMAIN_DICTS.map((d) => d.en)),
 };

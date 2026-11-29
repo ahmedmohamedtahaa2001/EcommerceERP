@@ -5,17 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   disconnectShopify,
   getShopifyConnection,
-  importShopifyOrders,
   listShopifyImports,
-  listShopifyProductSyncs,
   retryShopifyImport,
   saveShopifyConnection,
-  syncShopifyProducts,
-  syncShopifyStock,
   testShopifyConnection,
   type ShopifyOrderImport,
 } from "../../lib/api/shopify";
 import { problemMessage } from "../../lib/api/problem-message";
+import { runSync } from "../../lib/api/sync";
 import { useSession } from "../../lib/auth/store";
 import { formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
@@ -161,61 +158,14 @@ function ShopifyConnectionCard() {
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("shopify.saveFailed"))),
   });
-  const productSyncRuns = useQuery({
-    queryKey: ["shopify-product-syncs"],
-    queryFn: listShopifyProductSyncs,
-    enabled: canWrite && query.data?.connection !== null && query.data?.connection !== undefined,
-  });
-  const syncProducts = useMutation({
-    mutationFn: syncShopifyProducts,
-    onSuccess: async (run) => {
-      toast.showToast(
-        run.status === "success" ? "success" : "error",
-        run.status === "success"
-          ? t("shopify.sync.done")
-          : `${t("shopify.sync.failed")}${run.error ? `: ${run.error}` : ""}`,
-      );
-      await queryClient.invalidateQueries({ queryKey: ["shopify-product-syncs"] });
+  const syncAll = useMutation({
+    mutationFn: runSync,
+    onSuccess: async (r) => {
+      toast.showToast("success", r.started ? t("sync.started") : t("sync.alreadyRunning"));
+      await queryClient.invalidateQueries({ queryKey: ["sync-status"] });
     },
     onError: (error) =>
-      toast.showToast("error", problemMessage(error, t("state.error"))),
-  });
-  const lastRun = productSyncRuns.data?.runs[0];
-  const syncStock = useMutation({
-    mutationFn: syncShopifyStock,
-    onSuccess: async (report) => {
-      toast.showToast(
-        report.status === "success" ? "success" : "error",
-        report.status === "success"
-          ? t("shopify.stock.done", {
-              locations: report.locations,
-              adjusted: report.adjusted,
-              unchanged: report.unchanged,
-            })
-          : `${t("shopify.stock.failed")}${report.error ? `: ${report.error}` : ""}`,
-      );
-      await queryClient.invalidateQueries({ queryKey: ["locations"] });
-    },
-    onError: (error) =>
-      toast.showToast("error", problemMessage(error, t("state.error"))),
-  });
-  const importOrders = useMutation({
-    mutationFn: importShopifyOrders,
-    onSuccess: async (report) => {
-      toast.showToast(
-        report.status === "success" ? "success" : "error",
-        report.status === "success"
-          ? t("shopify.orders.done", {
-              fetched: report.fetched,
-              imported: report.imported,
-              failed: report.failed,
-            })
-          : `${t("shopify.orders.failed")}${report.error ? `: ${report.error}` : ""}`,
-      );
-      await queryClient.invalidateQueries();
-    },
-    onError: (error) =>
-      toast.showToast("error", problemMessage(error, t("state.error"))),
+      toast.showToast("error", problemMessage(error, t("sync.failed"))),
   });
   const testConnection = useMutation({
     mutationFn: testShopifyConnection,
@@ -418,9 +368,18 @@ function ShopifyConnectionCard() {
           connection.lastTestError !== null) ? (
           <div className="flex flex-col gap-1 text-body2 text-ink-700">
             {connection.scopes !== null ? (
-              <span dir="ltr">
-                {t("shopify.admin.scopes")}: {connection.scopes}
-              </span>
+              <details className="min-w-0">
+                <summary className="cursor-pointer select-none">
+                  {t("shopify.admin.scopes")} ({connection.scopes.split(",").filter(Boolean).length})
+                </summary>
+                <ul dir="ltr" className="mt-2 flex flex-wrap gap-1">
+                  {connection.scopes.split(",").filter(Boolean).map((scope) => (
+                    <li key={scope} className="rounded-sm bg-ink-100 px-1.5 py-0.5 font-mono text-caption text-ink-700">
+                      {scope.trim()}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             ) : null}
             {connection.lastTestError !== null ? (
               <Tag tone="alert">
@@ -446,46 +405,14 @@ function ShopifyConnectionCard() {
             </Button>
             <Button
               size="sm"
-              loading={syncProducts.isPending}
-              onClick={() => syncProducts.mutate()}
+              loading={syncAll.isPending}
+              onClick={() => syncAll.mutate()}
             >
-              {t("shopify.sync.button")}
-            </Button>
-            <Button
-              variant="outlined"
-              size="sm"
-              loading={syncStock.isPending}
-              onClick={() => syncStock.mutate()}
-            >
-              {t("shopify.stock.button")}
-            </Button>
-            <Button
-              variant="outlined"
-              size="sm"
-              loading={importOrders.isPending}
-              onClick={() => importOrders.mutate()}
-            >
-              {t("shopify.orders.button")}
+              {t("sync.now")}
             </Button>
           </div>
         ) : null}
-        {lastRun ? (
-          <div className="text-caption text-ink-600">
-            {t("shopify.sync.lastRun")}: {formatRelative(lastRun.finishedAt)} ·{" "}
-            {lastRun.status === "success"
-              ? t("shopify.sync.summary", {
-                  fetched: lastRun.fetched,
-                  created: lastRun.createdProducts,
-                  updated: lastRun.updatedProducts,
-                  pushed: lastRun.pushed,
-                  archived: lastRun.archived,
-                })
-              : `${t("shopify.sync.failed")}: ${lastRun.error ?? ""}`}
-            {lastRun.problems.length > 0
-              ? ` · ${t("shopify.sync.problems", { count: lastRun.problems.length })}`
-              : ""}
-          </div>
-        ) : null}
+        <p className="text-caption text-ink-600">{t("sync.auto")}</p>
       </div>
 
       {canWrite ? (

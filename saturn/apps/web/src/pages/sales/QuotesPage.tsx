@@ -17,7 +17,7 @@ import {
 } from "../../lib/api/sales";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatDate, formatMoney } from "../../lib/format";
-import { Button, Card, EmptyState, Input, Modal, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, Input, Modal, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 const STATUS_TONE: Record<QuoteStatus, "neutral" | "warning" | "info" | "success" | "alert" | "secondary"> = {
   draft: "neutral",
@@ -89,7 +89,9 @@ export function QuotesPage() {
         ))}
       </div>
       <Card className="p-0">
-        {list.isLoading ? (
+        {list.isError && list.data === undefined ? (
+<ErrorState error={list.error} onRetry={() => void list.refetch()} />
+) : list.isLoading ? (
           <Skeleton className="m-4 h-40" />
         ) : (list.data?.quotes ?? []).length === 0 ? (
           <EmptyState title={t("q.empty")} description={t("q.emptyHint")} />

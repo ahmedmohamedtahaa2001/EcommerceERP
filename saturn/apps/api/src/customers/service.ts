@@ -153,6 +153,10 @@ export class CustomerService {
     return { customer, addresses };
   }
 
+  async summary(tenantId: string) {
+    return this.deps.store.summary(tenantId);
+  }
+
   async list(
     tenantId: string,
     filter: {

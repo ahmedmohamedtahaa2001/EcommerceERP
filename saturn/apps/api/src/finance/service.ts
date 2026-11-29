@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 import { withOrg } from "../supabase/with-org";
+import { loadOrderProfits, type FeeEstimates, type OrderProfit } from "./order-profit";
 
 /**
  * Money views: the orders-to-cash chain, cash still with the courier, real
@@ -322,6 +323,115 @@ export class FinanceService {
         unitsReturned: num(r.returned),
         missingCostUnits: num(r.missing),
       }));
+    });
+  }
+
+  /** The business's fee estimates for orders no courier statement covers yet. */
+  private async estimates(c: PoolClient, tenantId: string): Promise<FeeEstimates> {
+    const r = await c.query<{ value: { shippingMinor?: number; codFeePercent?: number } }>(
+      `select value from tenant_settings where organization_id = $1 and key = 'finance.estimates'`,
+      [tenantId],
+    );
+    const v = r.rows[0]?.value ?? {};
+    return { shippingMinor: v.shippingMinor ?? 0, codFeePercent: v.codFeePercent ?? 0 };
+  }
+
+  /** Real profit per order (newest first), for a date range. */
+  async orderProfits(tenantId: string, range: { from: string; to: string }, limit = 200): Promise<{ orders: OrderProfit[]; estimates: FeeEstimates }> {
+    return this.run(tenantId, async (c) => {
+      const estimates = await this.estimates(c, tenantId);
+      const orders = await loadOrderProfits(c, tenantId, { from: range.from, to: range.to, limit: Math.min(Math.max(limit, 1), 1000) }, estimates);
+      return { orders, estimates };
+    });
+  }
+
+  /**
+   * Product costs from CSV text: a header row naming the SKU and cost columns
+   * (sku / الكود and cost / unit_cost / التكلفة), costs in pounds. Each known
+   * SKU gets its cost through setVariantCost (unchanged costs add no history).
+   */
+  async importCosts(
+    tenantId: string,
+    actorId: string | null,
+    csv: unknown,
+  ): Promise<{ updated: number; unchanged: number; unknownSkus: string[]; invalidRows: number[] }> {
+    if (typeof csv !== "string" || csv.trim() === "") throw new FinanceValidationError("csv is required.");
+    const lines = csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    if (lines.length > 20_001) throw new FinanceValidationError("At most 20,000 rows per import.");
+    // Splits on , ; or tab, keeping quoted cells ("1,250.50") whole.
+    const split = (line: string) => {
+      const cells: string[] = [];
+      let cell = "";
+      let quoted = false;
+      for (const ch of line) {
+        if (ch === '"') quoted = !quoted;
+        else if (!quoted && (ch === "," || ch === ";" || ch === "\t")) {
+          cells.push(cell.trim());
+          cell = "";
+        } else cell += ch;
+      }
+      cells.push(cell.trim());
+      return cells;
+    };
+    const header = split(lines[0] ?? "").map((h) => h.toLowerCase());
+    const skuCol = header.findIndex((h) => ["sku", "الكود", "كود", "variant sku"].includes(h));
+    const costCol = header.findIndex((h) => ["cost", "unit_cost", "unit cost", "cost per item", "التكلفة", "تكلفة"].includes(h));
+    if (skuCol < 0 || costCol < 0) {
+      throw new FinanceValidationError("The first row must name the SKU column (sku) and the cost column (cost).");
+    }
+    const bySku = await this.run(tenantId, async (c) => {
+      const r = await c.query<{ id: string; sku: string }>(
+        `select id, sku from variants where organization_id = $1 and sku is not null`,
+        [tenantId],
+      );
+      return new Map(r.rows.map((row) => [row.sku.toLowerCase(), row.id]));
+    });
+    const result = { updated: 0, unchanged: 0, unknownSkus: [] as string[], invalidRows: [] as number[] };
+    for (let i = 1; i < lines.length; i += 1) {
+      const cells = split(lines[i] ?? "");
+      const sku = cells[skuCol] ?? "";
+      if (!sku && !(cells[costCol] ?? "")) continue;
+      // Accepts "450", "450.50", "1,250.00" or "EGP 450"; anything else is invalid.
+      const rawCost = (cells[costCol] ?? "").replace(/(EGP|LE|ج\.?م|جنيه|\s)/gi, "").replace(/,(?=\d{3}\b)/g, "");
+      const cost = /^\d+(\.\d{1,2})?$/.test(rawCost) ? Number(rawCost) : NaN;
+      if (!sku || !Number.isFinite(cost)) {
+        result.invalidRows.push(i + 1);
+        continue;
+      }
+      const variantId = bySku.get(sku.toLowerCase());
+      if (!variantId) {
+        if (result.unknownSkus.length < 200) result.unknownSkus.push(sku);
+        continue;
+      }
+      const before = await this.currentCostOf(tenantId, variantId);
+      const minor = Math.round(cost * 100);
+      if (before === minor) {
+        result.unchanged += 1;
+        continue;
+      }
+      await this.setVariantCost(tenantId, actorId, variantId, minor);
+      result.updated += 1;
+    }
+    return result;
+  }
+
+  private async currentCostOf(tenantId: string, variantId: string): Promise<number | null> {
+    return this.run(tenantId, async (c) => {
+      const r = await c.query<{ unit_cost_minor: string }>(
+        `select unit_cost_minor from variant_costs where organization_id = $1 and variant_id = $2
+          order by effective_from desc limit 1`,
+        [tenantId, variantId],
+      );
+      return r.rows[0] ? Number(r.rows[0].unit_cost_minor) : null;
+    });
+  }
+
+  /** Real profit of one order, or null (cancelled or unknown). */
+  async orderProfit(tenantId: string, orderId: string): Promise<OrderProfit | null> {
+    return this.run(tenantId, async (c) => {
+      const estimates = await this.estimates(c, tenantId);
+      const rows = await loadOrderProfits(c, tenantId, { orderId, limit: 1 }, estimates);
+      return rows[0] ?? null;
     });
   }
 

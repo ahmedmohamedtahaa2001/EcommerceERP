@@ -16,7 +16,7 @@ import {
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
 import { formatDate, formatNumber, formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, Skeleton, Tabs, Tag, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, Skeleton, Tabs, Tag, useToast, ErrorState } from "../../components/ui";
 
 const SOURCES = ["facebook_ad", "instagram_ad", "tiktok_ad", "google", "website", "referral", "returning", "other"];
 const toLocalInput = (iso: string | null) => (iso ? iso.slice(0, 16) : "");
@@ -129,7 +129,9 @@ export function LeadsPage() {
             </div>
           </Card>
           <Card className="overflow-x-auto p-0">
-            {leadsQuery.isLoading ? (
+            {leadsQuery.isError && leadsQuery.data === undefined ? (
+<ErrorState error={leadsQuery.error} onRetry={() => void leadsQuery.refetch()} />
+) : leadsQuery.isLoading ? (
               <Skeleton className="m-4 h-32" />
             ) : (leadsQuery.data?.leads ?? []).length === 0 ? (
               <EmptyState title={t("leads.empty")} />
@@ -219,7 +221,9 @@ export function LeadsPage() {
         </>
       ) : (
         <Card className="p-0">
-          {scoreQuery.isLoading ? (
+          {scoreQuery.isError && scoreQuery.data === undefined ? (
+<ErrorState error={scoreQuery.error} onRetry={() => void scoreQuery.refetch()} />
+) : scoreQuery.isLoading ? (
             <Skeleton className="m-4 h-32" />
           ) : (scoreQuery.data?.scorecards ?? []).length === 0 ? (
             <EmptyState title={t("leads.noScores")} />

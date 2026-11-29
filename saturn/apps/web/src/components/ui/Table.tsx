@@ -22,7 +22,7 @@ export function Table({
   ariaLabel,
 }: TableProps) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="relative w-full overflow-x-auto">
       <table
         aria-label={ariaLabel}
         className={`w-full border-collapse text-body2 text-ink-800 ${className}`}

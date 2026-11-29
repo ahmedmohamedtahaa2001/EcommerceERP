@@ -112,7 +112,21 @@ export function AdjustmentsPage() {
         reason,
       }),
     onSuccess: async () => {
-      toast.showToast("success", t("adjustments.success"));
+      // Undo records the opposite adjustment (history stays complete).
+      const undo = { variantId: variantId as string, locationId, bucket, delta: -quantity, reason: "CORRECTION" };
+      toast.showToast("success", t("adjustments.success"), {
+        action: {
+          label: t("toast.undo"),
+          onClick: () =>
+            void createAdjustment(undo)
+              .then(async () => {
+                toast.showToast("success", t("toast.undone"));
+                await queryClient.invalidateQueries({ queryKey: ["balances"] });
+                await queryClient.invalidateQueries({ queryKey: ["movements"] });
+              })
+              .catch((e) => toast.showToast("error", problemMessage(e, t("adjustments.failed")))),
+        },
+      });
       await queryClient.invalidateQueries({ queryKey: ["balances"] });
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
       setConfirmOpen(false);

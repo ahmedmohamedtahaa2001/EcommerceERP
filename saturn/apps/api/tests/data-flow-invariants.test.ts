@@ -39,6 +39,11 @@ const AUDIT_KNOWN_GAPS = new Set<string>([
 
 /** Modules with mutations that do not emit an outbox event yet (ROADMAP P0-S2-T09). */
 const OUTBOX_BASELINE = new Set<string>([
+  // Console error reports are audited and logged; nothing consumes them as events.
+  "client-errors/routes.ts",
+  // A sync run is audited and stored in sync_runs; each step emits the events
+  // for what it changes (imported orders, products), so the run needs none.
+  "sync/routes.ts",
   "api-keys/routes.ts",
   "auth/routes.ts",
   // Supabase backend bootstrap; emits once the Supabase outbox port lands.

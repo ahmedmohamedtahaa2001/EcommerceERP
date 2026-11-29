@@ -18,8 +18,15 @@ export function MorningReportPage() {
   const t = useT();
   const { showToast } = useToast();
   const settings = useQuery({ queryKey: ["digest-settings"], queryFn: getDigestSettings });
-  const preview = useQuery({ queryKey: ["digest-preview"], queryFn: previewDigest });
   const [form, setForm] = useState<DigestSettings | null>(null);
+  // The preview is the real message, in the report's language (not the
+  // console's), and follows the language picker before saving.
+  const reportLang = form?.lang ?? settings.data?.lang;
+  const preview = useQuery({
+    queryKey: ["digest-preview", reportLang],
+    queryFn: () => previewDigest(reportLang),
+    enabled: reportLang !== undefined,
+  });
   const [emails, setEmails] = useState("");
   const [phones, setPhones] = useState("");
   useEffect(() => {
@@ -95,7 +102,7 @@ export function MorningReportPage() {
         <Card className="p-4">
           <h2 className="mb-2 font-semibold">{t("mr.preview")}</h2>
           {preview.isLoading ? <Skeleton className="h-60" /> : (
-            <pre className="whitespace-pre-wrap rounded bg-ink-100 p-3 font-sans text-body2 leading-relaxed">{preview.data?.text}</pre>
+            <pre dir={reportLang === "ar" ? "rtl" : "ltr"} lang={reportLang} className="whitespace-pre-wrap rounded bg-ink-100 p-3 text-start font-sans text-body2 leading-relaxed">{preview.data?.text}</pre>
           )}
         </Card>
       </div>

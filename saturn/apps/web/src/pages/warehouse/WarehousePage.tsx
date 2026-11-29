@@ -13,10 +13,11 @@ import {
   type WarehouseProgress,
 } from "../../lib/api/warehouse";
 import { photoToDataUrl } from "../../lib/media/photo";
+import { BarcodeScanner, cameraScanSupported } from "../../components/BarcodeScanner";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
-import { Button, Card, EmptyState, Input, PageHeader, Skeleton, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, Input, PageHeader, Skeleton, useToast, ErrorState } from "../../components/ui";
 
 function pct(v: number | null): string {
   return v === null ? "—" : `${formatNumber(Math.round(v * 1000) / 10)}%`;
@@ -37,6 +38,7 @@ export function WarehousePage() {
   const [packOrderId, setPackOrderId] = useState("");
   const [barcodes, setBarcodes] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [handoverIds, setHandoverIds] = useState("");
 
   const ids = (text: string) => text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
@@ -119,12 +121,14 @@ export function WarehousePage() {
             {t("warehouse.batchSelected", { count: selected.length })}
           </Button>
         </div>
-        {queue.isLoading ? (
+        {queue.isError && queue.data === undefined ? (
+<ErrorState error={queue.error} onRetry={() => void queue.refetch()} />
+) : queue.isLoading ? (
           <Skeleton className="m-4 h-24" />
         ) : (queue.data?.orders ?? []).length === 0 ? (
           <EmptyState title={t("warehouse.queueEmpty")} />
         ) : (
-          <table className="w-full text-start text-body2">
+          <div className="overflow-x-auto"><table className="w-full text-start text-body2">
             <thead className="text-ink-600">
               <tr>
                 <th className="w-10 p-3" aria-label={t("warehouse.select")} />
@@ -164,7 +168,7 @@ export function WarehousePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
 
@@ -207,8 +211,23 @@ export function WarehousePage() {
         <Card className="space-y-3 p-4">
           <h2 className="font-semibold">{t("warehouse.packTitle")}</h2>
           <Input label={t("warehouse.orderId")} value={packOrderId} onChange={(e) => setPackOrderId(e.target.value)} />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-body2 font-semibold">{t("warehouse.barcodes")}</span>
+            <Button
+              size="sm"
+              variant="outlined"
+              onClick={() => (cameraScanSupported() ? setScanning(true) : toast.showToast("info", t("scan.unsupported")))}
+            >
+              {t("scan.button")}
+            </Button>
+          </div>
+          <BarcodeScanner
+            open={scanning}
+            onClose={() => setScanning(false)}
+            onScan={(code) => setBarcodes((b) => (b.trim() ? `${b.trim()}\n${code}` : code))}
+          />
           <label className="block text-body2">
-            <span className="font-semibold">{t("warehouse.barcodes")}</span>
+            <span className="sr-only">{t("warehouse.barcodes")}</span>
             <textarea value={barcodes} onChange={(e) => setBarcodes(e.target.value)} rows={3} className="mt-1 w-full rounded border border-ink-300 p-2 font-mono" />
           </label>
           <label className="block text-body2">
@@ -235,12 +254,14 @@ export function WarehousePage() {
 
       <Card className="p-0">
         <h2 className="p-4 font-semibold">{t("warehouse.metricsTitle")}{metrics.data ? ` · ${t("warehouse.cutoff")} ${metrics.data.cutoff}` : ""}</h2>
-        {metrics.isLoading ? (
+        {metrics.isError && metrics.data === undefined ? (
+<ErrorState error={metrics.error} onRetry={() => void metrics.refetch()} />
+) : metrics.isLoading ? (
           <Skeleton className="m-4 h-24" />
         ) : (metrics.data?.workers ?? []).length === 0 ? (
           <EmptyState title={t("warehouse.noMetrics")} />
         ) : (
-          <table className="w-full text-start text-body2">
+          <div className="overflow-x-auto"><table className="w-full text-start text-body2">
             <thead className="text-ink-600">
               <tr>
                 <th className="p-3 text-start">{t("warehouse.col.worker")}</th>
@@ -263,7 +284,7 @@ export function WarehousePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
     </div>

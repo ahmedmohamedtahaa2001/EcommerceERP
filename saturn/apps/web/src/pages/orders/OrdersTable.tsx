@@ -25,6 +25,12 @@ export interface OrdersTableProps {
   emptyTitle: string;
   emptyDescription: string;
   footer?: ReactNode;
+  /** When set, rows get a checkbox for bulk actions. */
+  selection?: {
+    selected: ReadonlySet<string>;
+    toggle: (id: string) => void;
+    toggleAll: (ids: string[]) => void;
+  } | undefined;
 }
 
 const SKELETON_ROWS = 8;
@@ -106,6 +112,7 @@ export function OrdersTable({
   emptyTitle,
   emptyDescription,
   footer,
+  selection,
 }: OrdersTableProps) {
   const t = useT();
   const navigate = useNavigate();
@@ -171,6 +178,17 @@ export function OrdersTable({
         <Table ariaLabel={t("orders.title")}>
           <THead>
             <tr>
+              {selection ? (
+                <TH>
+                  <input
+                    type="checkbox"
+                    aria-label={t("orders.bulk.selectAll")}
+                    className="h-4 w-4 cursor-pointer accent-primary"
+                    checked={rows.length > 0 && rows.every((r) => selection.selected.has(r.id))}
+                    onChange={() => selection.toggleAll(rows.map((r) => r.id))}
+                  />
+                </TH>
+              ) : null}
               {COLUMN_HEADERS.map((key) => (
                 <TH key={key}>{t(key)}</TH>
               ))}
@@ -179,6 +197,19 @@ export function OrdersTable({
           <tbody>
             {rows.map((row) => (
               <Row key={row.id} onActivate={() => openDetail(row)}>
+                {selection ? (
+                  <TD>
+                    <input
+                      type="checkbox"
+                      aria-label={t("orders.bulk.select", { order: row.orderNumber })}
+                      className="h-4 w-4 cursor-pointer accent-primary"
+                      checked={selection.selected.has(row.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={() => selection.toggle(row.id)}
+                    />
+                  </TD>
+                ) : null}
                 <TD>
                   <Link
                     to={`/orders/${encodeURIComponent(row.id)}`}

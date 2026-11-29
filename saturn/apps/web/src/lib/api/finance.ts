@@ -179,3 +179,77 @@ export const replyConfirmation = (taskId: string, text: string) =>
   );
 export const getConfirmationsReport = (r: { from?: string; to?: string }) =>
   apiFetch<ConfirmationsReport>(`/v1/reports/confirmations${range(r)}`);
+
+export interface OrderProfit {
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  createdAt: string;
+  customerName: string | null;
+  currency: string;
+  paymentMethod: string | null;
+  revenueMinor: number;
+  refundsMinor: number;
+  productCostMinor: number;
+  shippingMinor: number;
+  codFeeMinor: number;
+  profitMinor: number;
+  marginPercent: number | null;
+  feesEstimated: boolean;
+  linesMissingCost: number;
+}
+export interface FeeEstimates {
+  shippingMinor: number;
+  codFeePercent: number;
+}
+export const getOrderProfits = (r: Range) =>
+  apiFetch<{ orders: OrderProfit[]; estimates: FeeEstimates }>(`/v1/finance/profit/by-order${range(r)}`);
+export const getOrderProfit = (orderId: string) => apiFetch<OrderProfit>(`/v1/orders/${orderId}/profit`);
+export const importUnitCosts = (csv: string) =>
+  apiFetch<{ updated: number; unchanged: number; unknownSkus: string[]; invalidRows: number[] }>(
+    "/v1/finance/unit-costs/import",
+    { method: "POST", body: { csv } },
+  );
+export const getFeeEstimates = async (): Promise<FeeEstimates> => {
+  const r = await apiFetch<{ value: FeeEstimates | null }>("/v1/settings/operations/finance.estimates");
+  return r.value ?? { shippingMinor: 0, codFeePercent: 0 };
+};
+export const saveFeeEstimates = (value: FeeEstimates) =>
+  apiFetch("/v1/settings/operations/finance.estimates", { method: "PUT", body: { value } });
+
+export interface CodOrderRow {
+  orderId: string;
+  orderNumber: string;
+  customerName: string | null;
+  trackingNumber: string | null;
+  currency: string;
+  deliveredAt: string;
+  daysWaiting: number;
+  expectedMinor: number;
+  paidMinor: number;
+  feesMinor: number;
+  differenceMinor: number;
+  status: "paid" | "short" | "over" | "unpaid";
+}
+export interface CodReport {
+  summary: {
+    orders: number;
+    expectedMinor: number;
+    paidMinor: number;
+    feesMinor: number;
+    netMinor: number;
+    unpaidOrders: number;
+    unpaidMinor: number;
+    shortOrders: number;
+    shortMinor: number;
+  };
+  orders: CodOrderRow[];
+  unmatched: Array<{ trackingNumber: string; amountMinor: number; feeMinor: number; importedAt: string }>;
+}
+export const getCodReport = (r: { from?: string; to?: string }) =>
+  apiFetch<CodReport>(`/v1/settlements/report${range(r)}`);
+export const importSettlement = (carrier: string, content: string) =>
+  apiFetch<{ imported: number; matched: number; unmatched: number; duplicate: boolean; totalDeductionMinor: number }>(
+    "/v1/settlements/import",
+    { method: "POST", body: { carrier, content } },
+  );

@@ -28,6 +28,9 @@ import { formatDate } from "../../lib/format";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
+import { OrderProfitCard } from "../finance/ProfitWidgets";
+import { useSession } from "../../lib/auth/store";
+import { NewTicket } from "../support/SupportPage";
 import { ValidateOrderDialog } from "./ValidateOrderDialog";
 import { StartReturnDialog } from "./StartReturnDialog";
 
@@ -42,6 +45,8 @@ export function OrderDetailPage() {
   const [validateOpen, setValidateOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const canSeeProfit = (useSession().session?.user.permissions ?? []).includes("finance:read");
   const [cancelNote, setCancelNote] = useState("");
   const [validationResult, setValidationResult] =
     useState<OrderValidationResult | null>(null);
@@ -181,6 +186,9 @@ export function OrderDetailPage() {
                   {t("orders.moveTo.cancelled")}
                 </Button>
               ) : null}
+              <Button variant="ghost" onClick={() => setTicketOpen(true)}>
+                {t("cs.openTicket")}
+              </Button>
             </div>
           ) : null
         }
@@ -210,6 +218,7 @@ export function OrderDetailPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="flex flex-col gap-4 lg:col-span-2">
             <OrderDetailsCard detail={detail} />
+            {canSeeProfit ? <OrderProfitCard orderId={id} /> : null}
             <OrderWarehouseCard orderId={id} />
             <OrderShippingCard orderId={id} />
           </div>
@@ -280,6 +289,17 @@ export function OrderDetailPage() {
         validating={validateMutation.isPending}
         result={validationResult}
       />
+      {ticketOpen && detail ? (
+        <NewTicket
+          onClose={() => setTicketOpen(false)}
+          prefill={{
+            orderId: detail.order.id,
+            orderNumber: detail.order.orderNumber,
+            customerId: detail.order.customerId,
+            customerName: detail.customer.fullName ?? detail.customer.phone,
+          }}
+        />
+      ) : null}
     </div>
   );
 }

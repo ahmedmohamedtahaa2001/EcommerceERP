@@ -1,12 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { apiFetch } from "../../lib/api/client";
+import { listCustomers, type CustomerRecord } from "../../lib/api/customers";
+import type { OrderListItem } from "../../lib/api/orders";
 import { problemMessage } from "../../lib/api/problem-message";
+import { listMembers } from "../../lib/api/users";
+import { useSession } from "../../lib/auth/store";
 import {
   PRIORITIES,
   TICKET_STATUSES,
+  assignTicket,
   createTicket,
+  listMacros,
+  renderMacro,
   getCsMetrics,
   getTicket,
   listTickets,
@@ -14,9 +22,9 @@ import {
   setTicketPriority,
   setTicketStatus,
 } from "../../lib/api/support";
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import { formatNumber, formatRelative } from "../../lib/format";
-import { Button, Card, Drawer, EmptyState, Input, Modal, PageHeader, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
+import { Button, Card, Drawer, EmptyState, ErrorState, Input, Modal, PageHeader, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
 
 const PRIORITY_TONE = { critical: "alert", high: "warning", normal: "info", low: "neutral" } as const;
 const mins = (m: number | null, t: (k: string, p?: Record<string, string | number>) => string) =>
@@ -32,6 +40,7 @@ export function SupportPage() {
   const [filter, setFilter] = useState<"active" | "mine" | "resolved" | "all">("active");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState("");
   const metrics = useQuery({ queryKey: ["cs-metrics"], queryFn: getCsMetrics, refetchInterval: 60_000 });
   const list = useQuery({
     queryKey: ["tickets", filter],
@@ -39,6 +48,15 @@ export function SupportPage() {
       listTickets(filter === "mine" ? { status: "active", mine: true } : filter === "all" ? {} : { status: filter }),
   });
   const m = metrics.data;
+  const tickets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const all = list.data?.tickets ?? [];
+    if (!q) return all;
+    return all.filter((tk) =>
+      [tk.subject, tk.customerName, tk.customerPhone, tk.orderNumber, tk.ownerName]
+        .some((v) => v?.toLowerCase().includes(q)),
+    );
+  }, [list.data, search]);
 
   return (
     <div className="space-y-6">
@@ -54,15 +72,29 @@ export function SupportPage() {
           hint={m && m.resolutionHours.p90 !== null ? `P90 ${t("cs.hours", { n: formatNumber(m.resolutionHours.p90) })}` : undefined} />
         <StatCard loading={metrics.isLoading} label={t("cs.fcr")} value={m?.firstContactResolutionRate == null ? "—" : `${formatNumber(m.firstContactResolutionRate)}%`} />
       </section>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="w-full sm:w-72">
+          <Input
+            label={t("cs.search")}
+            hideLabel
+            type="search"
+            placeholder={t("cs.searchPlaceholder")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
         {(["active", "mine", "resolved", "all"] as const).map((f) => (
           <Button key={f} size="sm" variant={filter === f ? "primary" : "outlined"} onClick={() => setFilter(f)}>{t(`cs.filter.${f}`)}</Button>
         ))}
       </div>
       <Card className="p-0">
-        {list.isLoading ? <Skeleton className="m-4 h-40" /> : (list.data?.tickets ?? []).length === 0 ? <EmptyState title={t("cs.empty")} /> : (
+        {list.isLoading ? <Skeleton className="m-4 h-40" /> : list.isError ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : tickets.length === 0 ? (
+          <EmptyState title={search.trim() ? t("cs.noMatch") : t("cs.empty")} />
+        ) : (
           <ul className="divide-y divide-ink-200">
-            {list.data!.tickets.map((tk) => (
+            {tickets.map((tk) => (
               <li key={tk.id}>
                 <button type="button" onClick={() => setOpenId(tk.id)} className="flex w-full flex-wrap items-center justify-between gap-2 p-3 text-start hover:bg-ink-100/60">
                   <div className="min-w-0">
@@ -88,6 +120,7 @@ export function SupportPage() {
       {m && m.agents.length > 0 ? (
         <Card className="p-4">
           <h2 className="mb-2 font-semibold">{t("cs.agents")}</h2>
+          <div className="overflow-x-auto">
           <table className="w-full text-body2">
             <thead className="text-ink-600"><tr>
               <th className="p-2 text-start">{t("cs.col.agent")}</th><th className="p-2 text-start">{t("cs.col.handled")}</th>
@@ -102,6 +135,7 @@ export function SupportPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </Card>
       ) : null}
       {openId ? <TicketPanel id={openId} onClose={() => setOpenId(null)} /> : null}
@@ -112,10 +146,16 @@ export function SupportPage() {
 
 function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT();
+  const { locale } = useLocale();
   const qc = useQueryClient();
   const { showToast } = useToast();
+  const { session } = useSession();
+  const me = session?.user.id ?? null;
+  const canSeeTeam = (session?.user.permissions ?? []).includes("users:read");
   const [text, setText] = useState("");
   const q = useQuery({ queryKey: ["ticket", id], queryFn: () => getTicket(id) });
+  const team = useQuery({ queryKey: ["team-members"], queryFn: listMembers, enabled: canSeeTeam, staleTime: 300_000 });
+  const macros = useQuery({ queryKey: ["macros"], queryFn: listMacros, staleTime: 300_000 });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["ticket", id] });
     void qc.invalidateQueries({ queryKey: ["tickets"] });
@@ -123,19 +163,64 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
   };
   const onError = (e: unknown) => showToast("error", problemMessage(e, t("cs.error")));
   const reply = useMutation({ mutationFn: (internal: boolean) => replyTicket(id, text, internal), onSuccess: () => { setText(""); refresh(); }, onError });
-  const status = useMutation({ mutationFn: (s: string) => setTicketStatus(id, s), onSuccess: refresh, onError });
-  const priority = useMutation({ mutationFn: (p: string) => setTicketPriority(id, p), onSuccess: refresh, onError });
+  // Status and priority changes can be undone from their toast.
+  const undoable = (label: string, undo: () => Promise<unknown>) => {
+    refresh();
+    showToast("success", label, {
+      action: {
+        label: t("toast.undo"),
+        onClick: () => void undo().then(() => { showToast("success", t("toast.undone")); refresh(); }).catch(onError),
+      },
+    });
+  };
+  const status = useMutation({
+    mutationFn: (s: string) => setTicketStatus(id, s),
+    onSuccess: (_r, s) => {
+      const before = q.data?.status;
+      undoable(t("cs.statusChanged", { status: t(`cs.status.${s}`) }), () => (before ? setTicketStatus(id, before) : Promise.resolve()));
+    },
+    onError,
+  });
+  const priority = useMutation({
+    mutationFn: (p: string) => setTicketPriority(id, p),
+    onSuccess: (_r, p) => {
+      const before = q.data?.priority;
+      undoable(t("cs.priorityChanged", { priority: t(`cs.priority.${p}`) }), () => (before ? setTicketPriority(id, before) : Promise.resolve()));
+    },
+    onError,
+  });
+  const assign = useMutation({
+    mutationFn: (ownerId: string) => assignTicket(id, ownerId),
+    onSuccess: () => { showToast("success", t("cs.assigned")); refresh(); },
+    onError,
+  });
+  const applyMacro = async (key: string) => {
+    const macro = macros.data?.macros.find((m) => m.key === key);
+    if (!macro) return;
+    try {
+      const r = await renderMacro(key, locale === "ar" ? "ar" : "en", q.data?.orderNumber ?? undefined);
+      setText((prev) => (prev ? `${prev}\n${r.text}` : r.text));
+    } catch {
+      // A variable the ticket can't fill: insert the template to edit by hand.
+      const template = locale === "ar" ? macro.ar : macro.en;
+      setText((prev) => (prev ? `${prev}\n${template}` : template));
+    }
+  };
   const tk = q.data;
+  const closed = tk ? ["resolved", "closed"].includes(tk.status) : false;
+  const members = (team.data?.members ?? []).filter((m) => m.active);
   return (
     <Drawer open onClose={onClose} title={tk?.subject ?? t("cs.ticket")}>
-      {!tk ? <Skeleton className="h-60" /> : (
+      {q.isError ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : !tk ? <Skeleton className="h-60" /> : (
         <div className="flex flex-col gap-4">
           <div className="text-body2 text-ink-700">
             {tk.customerId ? <Link className="text-info underline" to={`/customers/${tk.customerId}`}>{tk.customerName ?? tk.customerPhone}</Link> : t("cs.unknown")}
             {tk.orderId ? <> · <Link className="text-info underline" to={`/orders/${tk.orderId}`}>{tk.orderNumber}</Link></> : null}
             {tk.reopenedCount > 0 ? ` · ${t("cs.reopenedN", { n: tk.reopenedCount })}` : ""}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1 text-caption">
               {t("cs.statusLabel")}
               <select value={tk.status} onChange={(e) => status.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
@@ -144,22 +229,55 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
             </label>
             <label className="flex items-center gap-1 text-caption">
               {t("cs.priorityLabel")}
-              <select value={tk.priority} disabled={["resolved", "closed"].includes(tk.status)} onChange={(e) => priority.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
+              <select value={tk.priority} disabled={closed} onChange={(e) => priority.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
                 {PRIORITIES.map((p) => <option key={p} value={p}>{t(`cs.priority.${p}`)}</option>)}
               </select>
             </label>
           </div>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-ink-100/60 p-2 text-body2">
+            <span className="text-ink-700">
+              {t("cs.owner")}: <span className="font-semibold text-ink-900">{tk.ownerName ?? t("cs.unassigned")}</span>
+            </span>
+            {me && tk.ownerId !== me && !closed ? (
+              <Button size="sm" variant="outlined" loading={assign.isPending} onClick={() => assign.mutate(me)}>{t("cs.assignToMe")}</Button>
+            ) : null}
+            {canSeeTeam && members.length > 0 && !closed ? (
+              <label className="flex items-center gap-1 text-caption">
+                {t("cs.assignTo")}
+                <select
+                  value=""
+                  onChange={(e) => e.target.value && assign.mutate(e.target.value)}
+                  className="h-8 rounded border border-ink-300 bg-surface px-1"
+                >
+                  <option value="" disabled>{t("form.choose")}</option>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>{m.fullName ?? m.email}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
           <ol className="flex flex-col gap-2">
             {tk.messages.map((m) => (
               <li key={m.id} className={`rounded-lg p-2 text-body2 ${m.internal ? "border border-dashed border-warning bg-warning/5" : m.direction === "inbound" ? "bg-ink-100" : "ms-8 bg-primary/10"}`}>
-                <div className="whitespace-pre-wrap">{m.body}</div>
+                <div className="whitespace-pre-wrap break-anywhere">{m.body}</div>
                 <div className="mt-1 text-caption text-ink-500">
                   {m.internal ? t("cs.internalNote") : m.direction === "inbound" ? t("cs.customer") : t("cs.us")} · {formatRelative(m.createdAt)}
                 </div>
               </li>
             ))}
           </ol>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("cs.replyPlaceholder")}
+          {(macros.data?.macros ?? []).length > 0 ? (
+            <label className="flex flex-col gap-1 text-caption text-ink-700">
+              {t("cs.savedReplies")}
+              <select value="" onChange={(e) => void applyMacro(e.target.value)} className="h-9 rounded border border-ink-300 bg-surface px-2 text-body2">
+                <option value="" disabled>{t("cs.pickSavedReply")}</option>
+                {macros.data!.macros.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <label htmlFor={`reply-${id}`} className="sr-only">{t("cs.replyPlaceholder")}</label>
+          <textarea id={`reply-${id}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("cs.replyPlaceholder")}
             className="rounded border border-ink-300 bg-surface p-2 text-body2" />
           <div className="flex flex-wrap gap-2">
             <Button disabled={!text.trim() || reply.isPending} onClick={() => reply.mutate(false)}>{t("cs.sendReply")}</Button>
@@ -171,32 +289,112 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-function NewTicket({ onClose }: { onClose: () => void }) {
+export interface TicketPrefill {
+  orderId?: string;
+  orderNumber?: string;
+  customerId?: string;
+  customerName?: string | null;
+}
+
+/** Looks up an order by its number (e.g. OP-10012) in this business. */
+async function findOrder(orderNumber: string): Promise<OrderListItem | null> {
+  const r = await apiFetch<{ orders: OrderListItem[] }>("/v1/orders", {
+    searchParams: { orderNumber: orderNumber.trim().toUpperCase(), limit: 1 },
+  });
+  return r.orders[0] ?? null;
+}
+
+/**
+ * New ticket, linked to its customer and order whenever they're known: pick
+ * the customer by name or phone, and/or type the order number (its customer
+ * is used when none is picked). Opened from an order page, both are filled in.
+ */
+export function NewTicket({ onClose, prefill }: { onClose: () => void; prefill?: TicketPrefill }) {
   const t = useT();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(prefill?.orderNumber ? t("cs.aboutOrder", { order: prefill.orderNumber }) : "");
   const [body, setBody] = useState("");
   const [type, setType] = useState("general");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [customer, setCustomer] = useState<Pick<CustomerRecord, "id" | "fullName" | "phone"> | null>(
+    prefill?.customerId ? { id: prefill.customerId, fullName: prefill.customerName ?? null, phone: "" } : null,
+  );
+  const [orderNumber, setOrderNumber] = useState(prefill?.orderNumber ?? "");
+  const matches = useQuery({
+    queryKey: ["customer-search", customerQuery.trim()],
+    queryFn: () => listCustomers({ q: customerQuery.trim() }),
+    enabled: customer === null && customerQuery.trim().length >= 2,
+    staleTime: 30_000,
+  });
   const create = useMutation({
-    mutationFn: () => createTicket({ subject, body, type, unknownCustomer: true }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["tickets"] }); showToast("success", t("cs.created")); onClose(); },
-    onError: (e) => showToast("error", problemMessage(e, t("cs.error"))),
+    mutationFn: async () => {
+      let orderId = prefill?.orderNumber === orderNumber ? prefill?.orderId : undefined;
+      let customerId = customer?.id;
+      if (orderNumber.trim() && !orderId) {
+        const order = await findOrder(orderNumber);
+        if (!order) throw new Error("order-not-found");
+        orderId = order.id;
+        customerId ??= order.customerId;
+      }
+      return createTicket({
+        subject,
+        body,
+        type,
+        ...(customerId ? { customerId } : { unknownCustomer: true }),
+        ...(orderId ? { orderId } : {}),
+      });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["tickets"] });
+      showToast("success", t("cs.created"));
+      onClose();
+    },
+    onError: (e) =>
+      showToast("error", e instanceof Error && e.message === "order-not-found" ? t("cs.orderNotFound", { order: orderNumber }) : problemMessage(e, t("cs.error"))),
   });
   return (
     <Modal open onClose={onClose} title={t("cs.new")}
-      footer={<><Button variant="outlined" onClick={onClose}>{t("cs.cancel")}</Button><Button loading={create.isPending} disabled={!subject || !body} onClick={() => create.mutate()}>{t("cs.create")}</Button></>}>
+      footer={<><Button variant="outlined" onClick={onClose}>{t("cs.cancel")}</Button><Button loading={create.isPending} disabled={!subject.trim() || !body.trim()} onClick={() => create.mutate()}>{t("cs.create")}</Button></>}>
       <div className="flex flex-col gap-3">
         <Input label={t("cs.subject")} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        <div className="flex flex-col gap-1 text-body2">
+          <span className="font-semibold text-ink-800">{t("cs.customerLabel")}</span>
+          {customer ? (
+            <div className="flex items-center justify-between gap-2 rounded border border-ink-300 bg-ink-100/60 px-3 py-2">
+              <span>{customer.fullName ?? customer.phone}{customer.phone && customer.fullName ? ` · ${customer.phone}` : ""}</span>
+              <Button size="sm" variant="ghost" onClick={() => setCustomer(null)}>{t("cs.change")}</Button>
+            </div>
+          ) : (
+            <>
+              <Input label={t("cs.customerLabel")} hideLabel type="search" placeholder={t("cs.customerSearch")} value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+              {(matches.data?.customers ?? []).length > 0 ? (
+                <ul className="max-h-40 overflow-y-auto rounded border border-ink-200" aria-label={t("cs.customerLabel")}>
+                  {matches.data!.customers.slice(0, 8).map((c) => (
+                    <li key={c.id}>
+                      <button type="button" className="w-full px-3 py-2 text-start hover:bg-ink-100" onClick={() => setCustomer(c)}>
+                        {c.fullName ?? c.phone} <span className="text-caption text-ink-500" dir="ltr">{c.phone}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : customerQuery.trim().length >= 2 && matches.isSuccess ? (
+                <p className="text-caption text-ink-500">{t("cs.noCustomer")}</p>
+              ) : null}
+            </>
+          )}
+        </div>
+        <Input label={t("cs.orderLabel")} placeholder="OP-10012" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} />
         <label className="flex flex-col gap-1 text-body2">
           {t("cs.typeLabel")}
           <select value={type} onChange={(e) => setType(e.target.value)} className="h-10 rounded border border-ink-300 bg-surface px-2">
             {["general", "wismo", "delivery_issue", "complaint", "refund_request"].map((x) => <option key={x} value={x}>{t(`cs.type.${x}`)}</option>)}
           </select>
         </label>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} placeholder={t("cs.bodyPlaceholder")}
+        <label htmlFor="new-ticket-body" className="sr-only">{t("cs.bodyPlaceholder")}</label>
+        <textarea id="new-ticket-body" value={body} onChange={(e) => setBody(e.target.value)} rows={4} placeholder={t("cs.bodyPlaceholder")}
           className="rounded border border-ink-300 bg-surface p-2 text-body2" />
-        <p className="text-caption text-ink-500">{t("cs.fromCustomerHint")}</p>
+        <p className="text-caption text-ink-500">{customer || orderNumber.trim() ? t("cs.linkedHint") : t("cs.fromCustomerHint")}</p>
       </div>
     </Modal>
   );

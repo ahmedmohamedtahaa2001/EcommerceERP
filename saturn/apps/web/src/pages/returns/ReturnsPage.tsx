@@ -13,16 +13,7 @@ import {
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
-import {
-  Button,
-  Card,
-  EmptyState,
-  PageHeader,
-  Select,
-  Skeleton,
-  Tabs,
-  useToast,
-} from "../../components/ui";
+import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast, ErrorState } from "../../components/ui";
 
 type Tab = "returns" | "refunds" | "summary";
 
@@ -146,7 +137,9 @@ export function ReturnsPage() {
 
       {tab === "returns" ? (
         <Card className="p-0">
-          {returnsQuery.isLoading ? (
+          {returnsQuery.isError && returnsQuery.data === undefined ? (
+<ErrorState error={returnsQuery.error} onRetry={() => void returnsQuery.refetch()} />
+) : returnsQuery.isLoading ? (
             <Skeleton className="m-4 h-32" />
           ) : (returnsQuery.data?.returns ?? []).length === 0 ? (
             <EmptyState title={t("returns.emptyReturns")} />
@@ -191,7 +184,9 @@ export function ReturnsPage() {
         </Card>
       ) : (
         <Card className="p-0">
-          {refundsQuery.isLoading ? (
+          {refundsQuery.isError && refundsQuery.data === undefined ? (
+<ErrorState error={refundsQuery.error} onRetry={() => void refundsQuery.refetch()} />
+) : refundsQuery.isLoading ? (
             <Skeleton className="m-4 h-32" />
           ) : (refundsQuery.data?.refunds ?? []).length === 0 ? (
             <EmptyState title={t("returns.emptyRefunds")} />

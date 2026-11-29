@@ -21,7 +21,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatNumber, formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
 
 type Tab = "bottlenecks" | "live" | "timings" | "team" | "transitions" | "sla";
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -94,6 +94,7 @@ function Bottlenecks({ onOpen }: { onOpen: (s: SlaStage) => void }) {
   const q = useQuery({ queryKey: ["ff-bottlenecks"], queryFn: getBottlenecks, refetchInterval: 60_000 });
   const csv = useMutation({ mutationFn: () => downloadBreaches(locale), onSuccess: (f) => save(f, "sla-breaches.csv"),
     onError: (e) => showToast("error", problemMessage(e, t("ff.error"))) });
+  if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (q.isLoading || !q.data) return <Skeleton className="h-60" />;
   const breached = q.data.cards.reduce((s, c) => s + c.breached, 0);
   return (
@@ -137,6 +138,7 @@ function Live({ stage, onClear }: { stage: SlaStage | null; onClear: () => void 
   const t = useT();
   const q = useQuery({ queryKey: ["ff-live"], queryFn: getLive, refetchInterval: 60_000 });
   const rows = (q.data?.orders ?? []).filter((o) => !stage || o.stage === stage);
+  if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   if (q.isLoading) return <Skeleton className="h-60" />;
   return (
     <Card className="p-0">
