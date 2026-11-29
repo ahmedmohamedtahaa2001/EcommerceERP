@@ -1,7 +1,18 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { createBatch, getWarehouseMetrics, handover, packOrder, pickLine } from "../../lib/api/warehouse";
+import { Link } from "react-router-dom";
+
+import {
+  createBatch,
+  getWarehouseMetrics,
+  getWarehouseQueue,
+  handover,
+  packOrder,
+  pickLine,
+  type WarehouseProgress,
+} from "../../lib/api/warehouse";
+import { photoToDataUrl } from "../../lib/media/photo";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
@@ -30,14 +41,38 @@ export function WarehousePage() {
 
   const ids = (text: string) => text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
   const onError = (e: unknown) => toast.showToast("error", problemMessage(e, t("warehouse.actionFailed")));
-  const onOk = (msg: string) => () => toast.showToast("success", msg);
+  const queryClient = useQueryClient();
+  // Every warehouse action changes the queue and the worker results.
+  const onOk = (msg: string) => () => {
+    toast.showToast("success", msg);
+    void queryClient.invalidateQueries({ queryKey: ["warehouse-metrics"] });
+    void queryClient.invalidateQueries({ queryKey: ["warehouse-queue"] });
+  };
+  const [selected, setSelected] = useState<string[]>([]);
+  const queue = useQuery({ queryKey: ["warehouse-queue"], queryFn: getWarehouseQueue });
+  const toggle = (orderNumber: string) =>
+    setSelected((s) => (s.includes(orderNumber) ? s.filter((x) => x !== orderNumber) : [...s, orderNumber]));
+  const progressLabel = (o: WarehouseProgress): string => {
+    if (o.packedAt) return t("warehouse.progress.packed");
+    if (o.inBatch) return t("warehouse.progress.picked", { picked: o.pickedUnits, units: o.units });
+    return t("warehouse.progress.ready");
+  };
+  const onPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setPhotoUrl(await photoToDataUrl(file));
+    } catch {
+      toast.showToast("error", t("warehouse.photoInvalid"));
+    }
+  };
 
   const batch = useMutation({
-    mutationFn: () => createBatch(ids(orderIds)),
+    mutationFn: (refs?: string[]) => createBatch(refs ?? ids(orderIds)),
     onSuccess: (r) => {
       setBatchId(r.batchId);
       setItems(r.items);
       setPickQty({});
+      setSelected([]);
       onOk(t("warehouse.batchCreated"))();
     },
     onError,
@@ -52,12 +87,17 @@ export function WarehousePage() {
   });
   const pack = useMutation({
     mutationFn: () => packOrder(packOrderId, ids(barcodes), photoUrl),
-    onSuccess: onOk(t("warehouse.packed")),
+    onSuccess: () => {
+      setPackOrderId("");
+      setBarcodes("");
+      setPhotoUrl("");
+      onOk(t("warehouse.packed"))();
+    },
     onError,
   });
   const hand = useMutation({
     mutationFn: () => handover(ids(handoverIds)),
-    onSuccess: (r) => toast.showToast("success", t("warehouse.handedOver", { count: r.handedOver })),
+    onSuccess: (r) => onOk(t("warehouse.handedOver", { count: r.handedOver }))(),
     onError,
   });
 
@@ -67,11 +107,72 @@ export function WarehousePage() {
     <div className="space-y-6">
       <PageHeader title={t("warehouse.title")} description={t("warehouse.description")} />
 
+      <Card className="p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+          <h2 className="font-semibold">{t("warehouse.queueTitle")}</h2>
+          <Button
+            size="sm"
+            disabled={selected.length === 0}
+            loading={batch.isPending}
+            onClick={() => batch.mutate(selected)}
+          >
+            {t("warehouse.batchSelected", { count: selected.length })}
+          </Button>
+        </div>
+        {queue.isLoading ? (
+          <Skeleton className="m-4 h-24" />
+        ) : (queue.data?.orders ?? []).length === 0 ? (
+          <EmptyState title={t("warehouse.queueEmpty")} />
+        ) : (
+          <table className="w-full text-start text-body2">
+            <thead className="text-ink-600">
+              <tr>
+                <th className="w-10 p-3" aria-label={t("warehouse.select")} />
+                <th className="p-3 text-start">{t("warehouse.col.order")}</th>
+                <th className="p-3 text-start">{t("warehouse.col.customer")}</th>
+                <th className="p-3 text-start">{t("warehouse.col.units")}</th>
+                <th className="p-3 text-start">{t("warehouse.col.progress")}</th>
+                <th className="p-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {(queue.data?.orders ?? []).map((o) => (
+                <tr key={o.orderId} className="border-t border-ink-200">
+                  <td className="p-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`${t("warehouse.select")} ${o.orderNumber}`}
+                      disabled={o.inBatch}
+                      checked={selected.includes(o.orderNumber)}
+                      onChange={() => toggle(o.orderNumber)}
+                      className="h-4 w-4 cursor-pointer accent-primary"
+                    />
+                  </td>
+                  <td className="p-3 font-semibold">
+                    <Link className="text-primary hover:underline" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link>
+                  </td>
+                  <td className="p-3">{o.customerName ?? "—"}</td>
+                  <td className="p-3">{formatNumber(o.units)}</td>
+                  <td className="p-3">{progressLabel(o)}</td>
+                  <td className="p-3 text-end">
+                    {o.inBatch && !o.packedAt ? (
+                      <Button size="sm" variant="outlined" onClick={() => setPackOrderId(o.orderNumber)}>
+                        {t("warehouse.packThis")}
+                      </Button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-4">
           <h2 className="font-semibold">{t("warehouse.batchTitle")}</h2>
           <Input label={t("warehouse.orderIds")} value={orderIds} onChange={(e) => setOrderIds(e.target.value)} />
-          <Button loading={batch.isPending} onClick={() => batch.mutate()}>{t("warehouse.createBatch")}</Button>
+          <Button loading={batch.isPending} onClick={() => batch.mutate(undefined)}>{t("warehouse.createBatch")}</Button>
           {items.length > 0 ? (
             <ul className="divide-y divide-ink-200 rounded border border-ink-200" aria-label={t("warehouse.currentBatch")}>
               {items.map((i) => {
@@ -110,7 +211,21 @@ export function WarehousePage() {
             <span className="font-semibold">{t("warehouse.barcodes")}</span>
             <textarea value={barcodes} onChange={(e) => setBarcodes(e.target.value)} rows={3} className="mt-1 w-full rounded border border-ink-300 p-2 font-mono" />
           </label>
-          <Input label={t("warehouse.photoUrl")} value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
+          <label className="block text-body2">
+            <span className="font-semibold">{t("warehouse.photo")}</span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => void onPhoto(e.target.files?.[0])}
+              className="mt-1 block w-full cursor-pointer text-body2 file:me-3 file:cursor-pointer file:rounded file:border-0 file:bg-primary-lightest file:px-3 file:py-2 file:font-semibold file:text-primary-dark"
+            />
+          </label>
+          {photoUrl.startsWith("data:image/") ? (
+            <img src={photoUrl} alt={t("warehouse.photoPreview")} className="h-28 w-auto rounded border border-ink-200 object-cover" />
+          ) : (
+            <Input label={t("warehouse.photoUrl")} value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
+          )}
           <Button loading={pack.isPending} onClick={() => pack.mutate()}>{t("warehouse.packAction")}</Button>
           <h2 className="pt-2 font-semibold">{t("warehouse.handoverTitle")}</h2>
           <Input label={t("warehouse.orderIds")} value={handoverIds} onChange={(e) => setHandoverIds(e.target.value)} />

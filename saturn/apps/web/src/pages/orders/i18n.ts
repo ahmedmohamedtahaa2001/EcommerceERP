@@ -9,6 +9,13 @@
  */
 export const dict = {
   ar: {
+    "orders.warehouse.title": "المخزن",
+    "orders.warehouse.batched": "في دفعة تجميع",
+    "orders.warehouse.picked": "تم التجميع",
+    "orders.warehouse.packed": "تم التغليف",
+    "orders.warehouse.handedOver": "سُلّم للمندوب",
+    "orders.warehouse.units": "{picked} من {units} قطعة",
+    "orders.warehouse.photo": "صورة التغليف",
     "reason.DUPLICATE_SUSPECTED": "اشتباه طلب مكرر",
 
     "newOrder.back": "رجوع إلى الطلبات",
@@ -158,6 +165,13 @@ export const dict = {
     "exceptions.toast.failed": "تعذر إتمام العملية — حاول مرة أخرى",
   },
   en: {
+    "orders.warehouse.title": "Warehouse",
+    "orders.warehouse.batched": "In a pick batch",
+    "orders.warehouse.picked": "Picked",
+    "orders.warehouse.packed": "Packed",
+    "orders.warehouse.handedOver": "Handed to courier",
+    "orders.warehouse.units": "{picked} of {units} units",
+    "orders.warehouse.photo": "Packing photo",
     "reason.DUPLICATE_SUSPECTED": "Suspected duplicate order",
 
     "newOrder.back": "Back to orders",

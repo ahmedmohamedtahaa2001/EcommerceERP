@@ -42,8 +42,94 @@ export function assertUuid(value: string, what: string): void {
 export const HANDOVER_CUTOFF_KEY = "warehouse.handoverCutoff";
 export const DEFAULT_HANDOVER_CUTOFF = "18:00";
 
+/** Where one order stands on the warehouse floor. */
+export interface WarehouseProgress {
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  customerName: string | null;
+  units: number;
+  inBatch: boolean;
+  pickedUnits: number;
+  packedAt: string | null;
+  photoUrl: string | null;
+  handedOverAt: string | null;
+}
+
+const PROGRESS_SELECT = `
+  select o.id as order_id, o.order_number, o.status, c.full_name as customer_name,
+         coalesce((select sum(ol.quantity) from order_lines ol
+                    where ol.organization_id = o.organization_id and ol.order_id = o.id), 0)::int as units,
+         exists(select 1 from pick_lines pl
+                 where pl.organization_id = o.organization_id and pl.order_id = o.id) as in_batch,
+         coalesce((select sum(pl.picked_quantity) from pick_lines pl
+                    where pl.organization_id = o.organization_id and pl.order_id = o.id), 0)::int as picked_units,
+         pr.packed_at, pr.photo_url, pr.handed_over_at
+    from orders o
+    left join customers c on c.id = o.customer_id
+    left join pack_records pr on pr.organization_id = o.organization_id and pr.order_id = o.id`;
+
+interface ProgressRow {
+  order_id: string;
+  order_number: string;
+  status: string;
+  customer_name: string | null;
+  units: number;
+  in_batch: boolean;
+  picked_units: number;
+  packed_at: Date | null;
+  photo_url: string | null;
+  handed_over_at: Date | null;
+}
+
+function toProgress(r: ProgressRow): WarehouseProgress {
+  return {
+    orderId: r.order_id,
+    orderNumber: r.order_number,
+    status: r.status,
+    customerName: r.customer_name,
+    units: r.units,
+    inBatch: r.in_batch,
+    pickedUnits: r.picked_units,
+    packedAt: r.packed_at?.toISOString() ?? null,
+    photoUrl: r.photo_url,
+    handedOverAt: r.handed_over_at?.toISOString() ?? null,
+  };
+}
+
 export class WarehouseService {
   constructor(private readonly pool: Pool) {}
+
+  /**
+   * Orders waiting on the warehouse floor (ready to pick, or picked/packed
+   * but not yet handed to the courier), oldest first.
+   */
+  async queue(tenantId: string): Promise<WarehouseProgress[]> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<ProgressRow>(
+        `${PROGRESS_SELECT}
+          where o.organization_id = $1
+            and o.status = any($2::text[])
+            and (pr.handed_over_at is null)
+          order by o.created_at asc
+          limit 200`,
+        [tenantId, [...PICKABLE, "label_created"]],
+      );
+      return r.rows.map(toProgress);
+    });
+  }
+
+  /** One order's warehouse progress, or null when the order doesn't exist. */
+  async progress(tenantId: string, orderId: string): Promise<WarehouseProgress | null> {
+    if (!UUID.test(orderId)) return null;
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<ProgressRow>(
+        `${PROGRESS_SELECT} where o.organization_id = $1 and o.id = $2`,
+        [tenantId, orderId],
+      );
+      return r.rows[0] ? toProgress(r.rows[0]) : null;
+    });
+  }
 
   /**
    * Groups orders that are ready to pick into one batch (MR-13). Accepts

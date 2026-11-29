@@ -104,6 +104,39 @@ export function syncShopifyProducts(): Promise<ShopifyProductSyncRun> {
   return apiFetch("/v1/integrations/shopify/product-sync", { method: "POST" });
 }
 
+/** Result of `POST /v1/integrations/shopify/orders/backfill`. */
+export interface ShopifyOrderBackfillReport {
+  status: "success" | "failed";
+  fetched: number;
+  imported: number;
+  failed: number;
+  error: string | null;
+  finishedAt: string;
+}
+
+/** Imports the store's existing orders (safe to rerun: no duplicates). */
+export function importShopifyOrders(): Promise<ShopifyOrderBackfillReport> {
+  return apiFetch("/v1/integrations/shopify/orders/backfill", { method: "POST" });
+}
+
+/** Result of `POST /v1/integrations/shopify/stock/sync`. */
+export interface ShopifyStockSyncReport {
+  status: "success" | "failed";
+  locations: number;
+  locationsCreated: number;
+  adjusted: number;
+  unchanged: number;
+  unlinked: number;
+  failed: number;
+  error: string | null;
+  finishedAt: string;
+}
+
+/** Mirrors Shopify locations and available stock into SATURN. */
+export function syncShopifyStock(): Promise<ShopifyStockSyncReport> {
+  return apiFetch("/v1/integrations/shopify/stock/sync", { method: "POST" });
+}
+
 export function listShopifyProductSyncs(): Promise<{
   runs: ShopifyProductSyncRun[];
 }> {

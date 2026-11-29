@@ -10,6 +10,7 @@ import { recordAudit } from "../../audit/record";
 import type { AuditWriter } from "../../audit/types";
 import type { ShopifyProductSync } from "./product-sync";
 import type { ShopifyOrderBackfill } from "./order-backfill";
+import type { ShopifyStockSync } from "./stock-sync";
 import {
   ShopifyImportNotFoundError,
   ShopifyNotConnectedError,
@@ -32,9 +33,10 @@ export function registerShopifyRoutes(
     audit: AuditWriter;
     productSync?: ShopifyProductSync;
     orderBackfill?: ShopifyOrderBackfill;
+    stockSync?: ShopifyStockSync;
   },
 ): void {
-  const { service, requestAuth, audit, productSync, orderBackfill } = options;
+  const { service, requestAuth, audit, productSync, orderBackfill, stockSync } = options;
 
   /**
    * Shopify `orders/create` webhook. Public, but every call must carry a
@@ -262,6 +264,27 @@ export function registerShopifyRoutes(
       const report = await orderBackfill.run(tenantId);
       await recordAudit(request, audit, {
         action: "shopify.orders_backfilled",
+        objectType: "shopify_connection",
+        objectId: tenantId,
+        after: report,
+      });
+      return report;
+    },
+  );
+
+  /** Mirrors Shopify locations and available stock into SATURN (safe to rerun). */
+  app.post(
+    "/v1/integrations/shopify/stock/sync",
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
+    async (request, reply) => {
+      if (!stockSync) {
+        reply.status(503);
+        return { error: "stock sync is not configured" };
+      }
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const report = await stockSync.run(tenantId, actor.kind === "user" ? actor.id : null);
+      await recordAudit(request, audit, {
+        action: "shopify.stock_synced",
         objectType: "shopify_connection",
         objectId: tenantId,
         after: report,

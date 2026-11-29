@@ -151,8 +151,16 @@ export function mapShopifyOrder(
   const line2 = clean(shipping.address2);
   const city = clean(shipping.city);
 
+  const rawEmail = clean(payload.email)?.toLowerCase();
+  const email =
+    rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : undefined;
+
   return {
-    customer: name ? { phone, fullName: name } : { phone },
+    customer: {
+      phone,
+      ...(name ? { fullName: name } : {}),
+      ...(email ? { email } : {}),
+    },
     address: {
       line1,
       ...(line2 ? { line2 } : {}),

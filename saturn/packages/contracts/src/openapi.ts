@@ -472,6 +472,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "post",
+    path: "/v1/integrations/shopify/stock/sync",
+    summary: "Mirror Shopify locations and available stock into SATURN (safe to rerun)",
+    tag: "Inventory",
+    scope: "inventory:write",
+  },
+  {
+    method: "post",
     path: "/v1/integrations/shopify/product-sync",
     summary: "Run a full two-way product sync with the connected Shopify store",
     tag: "Catalog",
@@ -1969,6 +1976,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     summary: "Per-worker warehouse metrics",
     tag: "Warehouse",
     scope: "reports:read",
+  },
+  {
+    method: "get",
+    path: "/v1/warehouse/queue",
+    summary: "Orders on the warehouse floor with their batch, pick and pack progress",
+    tag: "Warehouse",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/warehouse/orders/:id/progress",
+    summary: "One order's warehouse progress (batched, picked, packed, handed over)",
+    tag: "Warehouse",
+    scope: "orders:read",
   },
   {
     method: "get",

@@ -316,12 +316,25 @@ export class PgOrderStore implements OrderStore {
     governorateCode: string | null,
   ): Promise<OrderWithDetails> {
     return withOrg(this.pool, tenantId, async (client) => {
+      // An email belongs to one customer per business (unique index), so a
+      // second phone number sharing it keeps the order but not the email.
+      let email = request.customer.email ?? null;
+      if (email) {
+        const taken = await client.query(
+          `select 1 from customers
+            where organization_id = $1 and lower(email) = lower($2) and phone <> $3`,
+          [tenantId, email, request.customer.phone],
+        );
+        if ((taken.rowCount ?? 0) > 0) email = null;
+      }
+
       // Upsert the customer by (tenant, phone) — their identity key.
       const customerResult = await client.query<{ id: string }>(
-        `insert into customers (id, organization_id, phone, full_name)
-         values ($1, $2, $3, $4)
+        `insert into customers (id, organization_id, phone, full_name, email)
+         values ($1, $2, $3, $4, $5)
          on conflict (organization_id, phone) do update
            set full_name = coalesce(excluded.full_name, customers.full_name),
+               email = coalesce(customers.email, excluded.email),
                updated_at = now()
          returning id`,
         [
@@ -329,6 +342,7 @@ export class PgOrderStore implements OrderStore {
           tenantId,
           request.customer.phone,
           request.customer.fullName ?? null,
+          email,
         ],
       );
       const customerId = customerResult.rows[0]!.id;

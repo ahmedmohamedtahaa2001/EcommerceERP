@@ -50,3 +50,27 @@ export function getWarehouseMetrics(params: { from?: string; to?: string }) {
   if (params.to) search.set("to", params.to);
   return apiFetch<{ cutoff: string; workers: WorkerMetrics[] }>(`/v1/warehouse/metrics?${search}`);
 }
+
+/** Where one order stands on the warehouse floor. */
+export interface WarehouseProgress {
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  customerName: string | null;
+  units: number;
+  inBatch: boolean;
+  pickedUnits: number;
+  packedAt: string | null;
+  photoUrl: string | null;
+  handedOverAt: string | null;
+}
+
+/** `GET /v1/warehouse/queue`: orders ready to pick or not yet handed over. */
+export function getWarehouseQueue(): Promise<{ orders: WarehouseProgress[] }> {
+  return apiFetch("/v1/warehouse/queue");
+}
+
+/** `GET /v1/warehouse/orders/:id/progress`. */
+export function getWarehouseProgress(orderId: string): Promise<WarehouseProgress> {
+  return apiFetch(`/v1/warehouse/orders/${encodeURIComponent(orderId)}/progress`);
+}

@@ -127,7 +127,7 @@ EcommerceERP/
 
 | Integration | What it does | How to connect |
 |---|---|---|
-| **Shopify** | Imports products, imports existing orders, and receives new orders by webhook (signed and verified). Customers are created from orders. | Console → **Integrations** → Shopify. Enter the store domain, the client ID and secret, and the webhook signing secret (the client secret). |
+| **Shopify** | Imports products, **stock and locations**, and existing orders (buttons on the Integrations page), and receives new orders by webhook (signed and verified). Customers, with their emails, are created from orders. | Console → **Integrations** → Shopify. Enter the store domain, the client ID and secret, and the webhook signing secret (the client secret). |
 | **Bosta** | Creates shipments, follows the delivery status, and moves orders with it. | Console → **Integrations** → Bosta. Enter the API key. |
 | **n8n** | Workflow automation through webhooks. | See `n8n-workflows/` |
 | **AI agents** | Natural-language operations through MCP, with permissions and audit. | `saturn/apps/mcp` |

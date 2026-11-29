@@ -27,6 +27,7 @@ import {
 import { formatDate } from "../../lib/format";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
+import { OrderWarehouseCard } from "./OrderWarehouseCard";
 import { ValidateOrderDialog } from "./ValidateOrderDialog";
 import { StartReturnDialog } from "./StartReturnDialog";
 
@@ -209,6 +210,7 @@ export function OrderDetailPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="flex flex-col gap-4 lg:col-span-2">
             <OrderDetailsCard detail={detail} />
+            <OrderWarehouseCard orderId={id} />
             <OrderShippingCard orderId={id} />
           </div>
           <Card className="p-6">

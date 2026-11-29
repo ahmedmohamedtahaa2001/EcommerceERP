@@ -43,7 +43,7 @@ export function AdjustmentsPage() {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
 
-  const [locationId, setLocationId] = useState("");
+  const [pickedLocationId, setLocationId] = useState("");
   const [bucket, setBucket] = useState<StockBucket>("on_hand");
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState("");
@@ -54,6 +54,9 @@ export function AdjustmentsPage() {
     queryFn: listLocations,
   });
   const locations = locationsQuery.data?.locations ?? [];
+  // Default to the first location so a single-warehouse business can save
+  // without touching the dropdown.
+  const locationId = pickedLocationId || (locations[0]?.id ?? "");
   const enumsQuery = useQuery({
     queryKey: ["enums"],
     queryFn: getEnums,

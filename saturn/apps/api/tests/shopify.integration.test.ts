@@ -79,6 +79,14 @@ describe("Shopify order mapping", () => {
     ).toBe("prepaid");
   });
 
+  it("keeps a valid customer email, lower-cased, and drops an invalid one", () => {
+    expect(
+      mapShopifyOrder(order({ email: " Mona.Ali@Example.com " })).customer.email,
+    ).toBe("mona.ali@example.com");
+    expect(mapShopifyOrder(order({ email: "not-an-email" })).customer.email).toBeUndefined();
+    expect(mapShopifyOrder(order({ email: null })).customer.email).toBeUndefined();
+  });
+
   it("falls back to the order's phone and explains what is missing", () => {
     const noShippingPhone = order({
       phone: "01012345678",

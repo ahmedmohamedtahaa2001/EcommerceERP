@@ -14,7 +14,7 @@ import { capacityIsValid, parseCapacity } from "./capacity-form";
 import { listGovernorates } from "../../lib/api/meta";
 import type { Bin, Location, LocationType } from "../../lib/api/inventory";
 import type { Governorate } from "../../lib/api/meta";
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import { ApiError } from "../../lib/api/client";
 import {
   Button,
@@ -40,6 +40,7 @@ const LOCATION_TYPES: LocationType[] = ["warehouse", "3pl", "shop", "transit"];
 
 export function LocationsPage() {
   const t = useT();
+  const { locale } = useLocale();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -70,6 +71,10 @@ export function LocationsPage() {
     staleTime: Infinity,
   });
   const governorates = governoratesQuery.data?.governorates ?? [];
+  const governorateName = (code: string): string => {
+    const g = governorates.find((item) => item.code === code);
+    return g ? (locale === "ar" ? g.nameAr : g.nameEn) : code;
+  };
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteLocation(id),
@@ -144,7 +149,7 @@ export function LocationsPage() {
                     <span className="flex flex-wrap items-center gap-2 text-caption text-ink-600">
                       <Tag tone="neutral">{typeLabel(location.type)}</Tag>
                       {location.governorateCode !== null ? (
-                        <span>{location.governorateCode}</span>
+                        <span>{governorateName(location.governorateCode)}</span>
                       ) : null}
                       {location.code !== null ? (
                         <span className="font-mono">{location.code}</span>
@@ -213,7 +218,9 @@ export function LocationsPage() {
                       {t("locations.col.governorate")}
                     </dt>
                     <dd className="mt-1 text-ink-900">
-                      {selected.governorateCode ?? t("locations.noCode")}
+                      {selected.governorateCode !== null
+                        ? governorateName(selected.governorateCode)
+                        : t("locations.noCode")}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
@@ -363,6 +370,7 @@ function CreateLocationModal({
   onCreated: () => void;
 }) {
   const t = useT();
+  const { locale } = useLocale();
   const toast = useToast();
   const [type, setType] = useState<LocationType>("warehouse");
   const [name, setName] = useState("");
@@ -397,7 +405,7 @@ function CreateLocationModal({
     { value: "", label: t("locationForm.governorateOptional") },
     ...governorates.map((governorate) => ({
       value: governorate.code,
-      label: governorate.nameAr,
+      label: locale === "ar" ? governorate.nameAr : governorate.nameEn,
     })),
   ];
 

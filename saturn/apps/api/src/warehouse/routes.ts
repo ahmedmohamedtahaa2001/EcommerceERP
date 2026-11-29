@@ -112,6 +112,30 @@ export function registerWarehouseRoutes(
   );
 
   app.get(
+    "/v1/warehouse/queue",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = who(request);
+      return { orders: await warehouse.queue(tenantId) };
+    },
+  );
+
+  app.get(
+    "/v1/warehouse/orders/:id/progress",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request, reply) => {
+      const { tenantId } = who(request);
+      const { id } = request.params as { id: string };
+      const progress = await warehouse.progress(tenantId, id);
+      if (!progress) {
+        reply.status(404);
+        return { error: "Order not found." };
+      }
+      return progress;
+    },
+  );
+
+  app.get(
     "/v1/warehouse/metrics",
     { preHandler: requirePermission(requestAuth, "reports:read") },
     async (request, reply) => {

@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 
 import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
-import type { ShopifyOrderPayload } from "./inbound";
+import { mapShopifyOrder, type ShopifyOrderPayload } from "./inbound";
 import type { ShopifyService } from "./service";
 import { ShopifySettingsError } from "./service";
 
@@ -174,7 +174,9 @@ export class ShopifyOrderBackfill {
         } = await this.graphql(shop, token, cursor);
         for (const order of data.orders.nodes) {
           report.fetched += 1;
-          const imported = await this.shopify.importPayload(tenantId, toWebhookPayload(order));
+          const payload = toWebhookPayload(order);
+          const imported = await this.shopify.importPayload(tenantId, payload);
+          if (imported.status === "imported") await this.fillMissingEmail(tenantId, payload);
           if (imported.status === "imported") report.imported += 1;
           else report.failed += 1;
         }
@@ -192,6 +194,32 @@ export class ShopifyOrderBackfill {
       report.finishedAt = new Date().toISOString();
     }
     return report;
+  }
+
+  /**
+   * Orders imported before emails were kept left their customer without one;
+   * a rerun fills it in, unless another customer of the business already
+   * uses that email (it is unique per business).
+   */
+  private async fillMissingEmail(tenantId: string, payload: ShopifyOrderPayload): Promise<void> {
+    let customer: { phone: string; email?: string | undefined };
+    try {
+      customer = mapShopifyOrder(payload).customer;
+    } catch {
+      return;
+    }
+    if (!customer.email) return;
+    await withOrg(this.pool, tenantId, (client) =>
+      client.query(
+        `update customers set email = $3, updated_at = now()
+          where organization_id = $1 and phone = $2 and email is null
+            and not exists (
+              select 1 from customers other
+               where other.organization_id = $1 and lower(other.email) = lower($3)
+            )`,
+        [tenantId, customer.phone, customer.email],
+      ),
+    );
   }
 
   private query = ORDERS_QUERY;

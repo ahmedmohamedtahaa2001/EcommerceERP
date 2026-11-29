@@ -5,11 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   disconnectShopify,
   getShopifyConnection,
+  importShopifyOrders,
   listShopifyImports,
   listShopifyProductSyncs,
   retryShopifyImport,
   saveShopifyConnection,
   syncShopifyProducts,
+  syncShopifyStock,
   testShopifyConnection,
   type ShopifyOrderImport,
 } from "../../lib/api/shopify";
@@ -179,6 +181,42 @@ function ShopifyConnectionCard() {
       toast.showToast("error", problemMessage(error, t("state.error"))),
   });
   const lastRun = productSyncRuns.data?.runs[0];
+  const syncStock = useMutation({
+    mutationFn: syncShopifyStock,
+    onSuccess: async (report) => {
+      toast.showToast(
+        report.status === "success" ? "success" : "error",
+        report.status === "success"
+          ? t("shopify.stock.done", {
+              locations: report.locations,
+              adjusted: report.adjusted,
+              unchanged: report.unchanged,
+            })
+          : `${t("shopify.stock.failed")}${report.error ? `: ${report.error}` : ""}`,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["locations"] });
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("state.error"))),
+  });
+  const importOrders = useMutation({
+    mutationFn: importShopifyOrders,
+    onSuccess: async (report) => {
+      toast.showToast(
+        report.status === "success" ? "success" : "error",
+        report.status === "success"
+          ? t("shopify.orders.done", {
+              fetched: report.fetched,
+              imported: report.imported,
+              failed: report.failed,
+            })
+          : `${t("shopify.orders.failed")}${report.error ? `: ${report.error}` : ""}`,
+      );
+      await queryClient.invalidateQueries();
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("state.error"))),
+  });
   const testConnection = useMutation({
     mutationFn: testShopifyConnection,
     onSuccess: async (result) => {
@@ -397,7 +435,7 @@ function ShopifyConnectionCard() {
           </div>
         ) : null}
         {canWrite && adminAuth.authType !== "" ? (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outlined"
               size="sm"
@@ -412,6 +450,22 @@ function ShopifyConnectionCard() {
               onClick={() => syncProducts.mutate()}
             >
               {t("shopify.sync.button")}
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              loading={syncStock.isPending}
+              onClick={() => syncStock.mutate()}
+            >
+              {t("shopify.stock.button")}
+            </Button>
+            <Button
+              variant="outlined"
+              size="sm"
+              loading={importOrders.isPending}
+              onClick={() => importOrders.mutate()}
+            >
+              {t("shopify.orders.button")}
             </Button>
           </div>
         ) : null}

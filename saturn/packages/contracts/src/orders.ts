@@ -22,6 +22,7 @@ export const createOrderAddressSchema = z.object({
 export const createOrderCustomerSchema = z.object({
   phone: z.string().min(1),
   fullName: z.string().optional(),
+  email: z.string().email().optional(),
 });
 
 export const createOrderPaymentSchema = z.object({

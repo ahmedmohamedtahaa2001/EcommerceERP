@@ -53,6 +53,7 @@ import type { BostaService } from "./integrations/bosta/service";
 import type { ShopifyService } from "./integrations/shopify/service";
 import type { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import type { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
+import type { ShopifyStockSync } from "./integrations/shopify/stock-sync";
 import type { OrderLifecycleService } from "./orders/lifecycle-service";
 import type { UserAdminService } from "./users/service";
 import type { BulkService } from "./bulk/service";
@@ -150,6 +151,7 @@ export interface BuildAppOptions {
   shopify?: ShopifyService;
   productSync?: ShopifyProductSync;
   orderBackfill?: ShopifyOrderBackfill;
+  stockSync?: ShopifyStockSync;
   bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
   carrierEvents?: ProcessedEvents;
@@ -475,6 +477,7 @@ ${Object.entries(buildOpenApiDocument().paths)
         audit: options.audit,
         ...(options.productSync ? { productSync: options.productSync } : {}),
         ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
+        ...(options.stockSync ? { stockSync: options.stockSync } : {}),
       });
     }
     if (options.bosta) {

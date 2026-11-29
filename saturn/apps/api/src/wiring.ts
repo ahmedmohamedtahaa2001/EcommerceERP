@@ -107,6 +107,7 @@ import { ShopifyService } from "./integrations/shopify/service";
 import { AdminTokenManager } from "./integrations/shopify/admin-token";
 import { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
+import { ShopifyStockSync } from "./integrations/shopify/stock-sync";
 import { CartRecoveryService } from "./cart-recovery/service";
 import { ShopifyCheckoutSource } from "./cart-recovery/shopify-source";
 import { BostaService } from "./integrations/bosta/service";
@@ -402,6 +403,7 @@ export function buildFullApp(
     shopify: shopifyService,
     productSync: new ShopifyProductSync(pool, new AdminTokenManager(pool)),
     orderBackfill: new ShopifyOrderBackfill(pool, new AdminTokenManager(pool), shopifyService),
+    stockSync: new ShopifyStockSync(pool, new AdminTokenManager(pool), inventory, adjustments),
     bosta,
     orderLifecycle,
     carrierEvents: new PgProcessedEventStore(pool),
