@@ -91,9 +91,11 @@ function toLock(r: LockRow): WorkLock {
 }
 
 const LIVE = `l.heartbeat_at > now() - make_interval(secs => ${LOCK_TTL_SECONDS})`;
+// app_member_name, not a join on users: users_read hides coworkers from
+// people without users:read, and they are the ones who need to see the name.
 const SELECT_LOCK = `select l.object_type, l.object_id, l.user_id, l.started_at, l.heartbeat_at,
-                            coalesce(u.full_name, u.email) as user_name
-                       from work_locks l left join users u on u.id = l.user_id`;
+                            app_member_name(l.organization_id, l.user_id) as user_name
+                       from work_locks l`;
 
 function check(type: unknown, id: unknown): asserts type is WorkLockType {
   if (!isWorkLockType(type)) {
