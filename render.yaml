@@ -1,0 +1,44 @@
+# Render Blueprint: SATURN free demo (README section 18).
+# Dashboard → New → Blueprint → this repo. Values marked `sync: false` are
+# asked for once when the Blueprint is created; they are never stored here.
+services:
+  - type: web
+    name: saturn-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./saturn/Dockerfile
+    dockerContext: ./saturn
+    healthCheckPath: /healthz
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - saturn/**
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: require
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      - key: REDIS_URL
+        sync: false
+      - key: SATURN_AUTH
+        value: local
+      - key: OPERIX_SECRETS_KEY
+        sync: false
+      - key: NODE_ENV
+        value: production
+      - key: BOSTA_API_KEY
+        sync: false
+      - key: BOSTA_BASE_URL
+        sync: false
+      - key: POSTA_API_KEY
+        value: unused
+      - key: POSTA_BASE_URL
+        value: unused
+      - key: JT_API_KEY
+        value: unused
+      - key: JT_BASE_URL
+        value: unused

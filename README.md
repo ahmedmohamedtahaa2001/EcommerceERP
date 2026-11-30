@@ -520,7 +520,9 @@ Every step needs a person (account sign-ups, secrets) or a code change. The **Wh
 | 0.3 | Open Supabase → project `nhalhrwoiyqurndsbujz` and make sure it isn't paused. Copy the **Session pooler** connection string (port **5432**, not the transaction pooler on 6543, which breaks `LISTEN/NOTIFY`). | You |
 | 0.4 | Generate the secrets key, `openssl rand -base64 32`, and keep it somewhere safe. Saved Shopify and Bosta credentials are encrypted with it. | You |
 
-#### Phase 1: code changes to make the app deployable (Claude, one commit)
+#### Phase 1: code changes to make the app deployable (done)
+
+Done: `saturn/apps/api/src/web-console.ts` (enabled by `WEB_DIST_DIR`), `saturn/Dockerfile`, `saturn/.dockerignore` and `render.yaml` at the repository root. The image was built and run locally against Postgres and Redis. The console, login and API calls worked, using about 170 MB of memory.
 
 | # | Change | Why |
 |---|---|---|

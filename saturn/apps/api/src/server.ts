@@ -1,6 +1,7 @@
 import Redis from "ioredis";
 
 import { createOperixPool } from "./supabase/pool";
+import { registerWebConsole } from "./web-console";
 import { buildFullApp } from "./wiring";
 
 // Any PostgreSQL 15+ holding the Operix schema (Supabase or not):
@@ -12,6 +13,11 @@ const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
 });
 
 const app = buildFullApp(pool, redis);
+
+// Deployed builds serve the web console from this same server (see Dockerfile).
+if (process.env.WEB_DIST_DIR) {
+  registerWebConsole(app, process.env.WEB_DIST_DIR);
+}
 
 app.addHook("onClose", async () => {
   await pool.end();
