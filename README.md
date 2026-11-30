@@ -10,7 +10,7 @@
 
 [![SATURN CI](https://github.com/ahmedmohamedtahaa2001/EcommerceERP/actions/workflows/saturn-ci.yml/badge.svg)](https://github.com/ahmedmohamedtahaa2001/EcommerceERP/actions/workflows/saturn-ci.yml)
 
-[Why SATURN](#1-why-saturn) · [Quick start](#3-quick-start) · [Modules](#5-modules--features) · [Shopify two-way sync](#6-shopify-two-way-sync) · [Money & profit](#7-money-profit--cod) · [Sync engine](#8-the-sync-engine--live-updates) · [Tech stack](#11-tech-stack) · [Daily use](#13-how-to-use-it-day-to-day) · [Configuration](#14-configuration) · [Development](#15-development)
+[Why SATURN](#1-why-saturn) · [Quick start](#3-quick-start) · [Modules](#5-modules--features) · [Shopify two-way sync](#6-shopify-two-way-sync) · [Money & profit](#7-money-profit--cod) · [Sync engine](#8-the-sync-engine--live-updates) · [Tech stack](#11-tech-stack) · [Daily use](#13-how-to-use-it-day-to-day) · [Configuration](#14-configuration) · [Free hosting](#18-free-demo-hosting-zero-cost) · [Development](#15-development)
 
 </div>
 
@@ -35,9 +35,10 @@
 15. [Development](#15-development)
 16. [API](#16-api)
 17. [Integrations & tools](#17-integrations--tools) — including [n8n automations](#n8n-automations)
-18. [Known limits & roadmap](#18-known-limits--roadmap)
-19. [Troubleshooting](#19-troubleshooting)
-20. [Brand & license](#20-brand--license)
+18. [Free demo hosting (zero cost)](#18-free-demo-hosting-zero-cost)
+19. [Known limits & roadmap](#19-known-limits--roadmap)
+20. [Troubleshooting](#20-troubleshooting)
+21. [Brand & license](#21-brand--license)
 
 ---
 
@@ -473,7 +474,136 @@ The JSON files in `n8n-workflows/` are older drafts of the first two workflows; 
 
 **Importable templates:** `saturn/automations/n8n/` has six more workflows (01–06). They cover the Shopify product sync both ways, a scheduled full sync, chat → lead, overdue exception → Telegram, and a daily stalled-work report. Each file opens with the same 📘 guide note, and setup is in [that folder's README](saturn/automations/n8n/README.md).
 
-## 18. Known limits & roadmap
+## 18. Free demo hosting (zero cost)
+
+This section explains how to put SATURN online for free so you can show it to the business owner. Later the same build moves to a paid Hostinger VPS.
+
+### Why not Netlify or Cloudflare Pages alone
+
+Those platforms can serve the web console, which is plain static files. They cannot run the API. The API needs a server that keeps running:
+
+- **Timers:** the hourly Shopify sync, the Bosta refresh every 10 minutes, confirmation follow-ups and background jobs.
+- **Live updates:** a Postgres connection that stays open (`LISTEN/NOTIFY`) and pushes server-sent events to every open screen.
+- **Redis:** keeps sign-in sessions and rate limits.
+- **Native module:** password hashing (`@node-rs/argon2`) is a compiled module, which edge runtimes such as Workers cannot load.
+
+Serverless functions run for one request and then stop, so the API needs a real Node server.
+
+### The free stack
+
+| Part | Service | Free limits | Notes |
+|---|---|---|---|
+| Database | **Supabase** (already used: project `nhalhrwoiyqurndsbujz`) | 500 MB, 2 active projects | Pauses after **7 days** with no database activity. Restore it in one click from the dashboard. |
+| Redis | **Upstash** | 256 MB, 500K commands per month | Plenty for a demo. Use the `rediss://` (TLS) URL. |
+| API and console, **one URL** | **Render** free web service | 512 MB RAM, 0.1 CPU, 750 hours per month | Free HTTPS URL `https://<name>.onrender.com`. **Sleeps after 15 minutes without traffic.** The first visit after that takes about a minute. |
+| Email (optional) | Any free SMTP provider, such as Brevo | — | Mailpit is local only. Leave email unset if you don't need it for the demo. |
+| Automations | Your n8n server | — | Point the workflow **Settings** nodes at the Render URL. |
+
+**What sleeping means:** the hourly and Bosta syncs only run while the service is awake. Before the demo, open the URL 2–3 minutes early, then press the sync button. Render asks users not to keep free services awake with pings, so don't.
+
+**Other free options:**
+- **Oracle Cloud Always Free VM:** stays on and runs `saturn/docker-compose.yml` unchanged. It needs a card, the free Arm size was cut in 2026 (reportedly to 2 cores and 12 GB), and creating the VM often fails for lack of capacity.
+- **Cloudflare named Tunnel from your Mac:** free, and every feature works, but the Mac must stay on. Quick tunnels (`trycloudflare.com`) do **not** support server-sent events, so live updates break; use a named tunnel on your own domain instead.
+- **Koyeb:** sleeps after 1 hour and asks for a card.
+- **Railway:** a one-time $5 trial only.
+
+### Step-by-step
+
+Every step needs a person (account sign-ups, secrets) or a code change. The **Who** column says which.
+
+#### Phase 0: accounts (you, about 15 minutes)
+
+| # | Step | Who |
+|---|---|---|
+| 0.1 | Sign up at [render.com](https://render.com) with GitHub. Give Render's GitHub app access to the `EcommerceERP` repository. | You |
+| 0.2 | Sign up at [upstash.com](https://upstash.com). Create a **Redis** database in the region closest to Frankfurt (`eu-central-1`), the same region as Supabase. Copy the **`rediss://…` URL**. | You |
+| 0.3 | Open Supabase → project `nhalhrwoiyqurndsbujz` and make sure it isn't paused. Copy the **Session pooler** connection string (port **5432**, not the transaction pooler on 6543, which breaks `LISTEN/NOTIFY`). | You |
+| 0.4 | Generate the secrets key, `openssl rand -base64 32`, and keep it somewhere safe. Saved Shopify and Bosta credentials are encrypted with it. | You |
+
+#### Phase 1: code changes to make the app deployable (Claude, one commit)
+
+| # | Change | Why |
+|---|---|---|
+| 1.1 | The API also serves the built console (`apps/web/dist`) and falls back to `index.html` for client-side routes. | One URL with no cross-site (CORS) setup. The console already calls the API on the same origin when `VITE_API_URL` is empty. |
+| 1.2 | `saturn/Dockerfile`: Node 24, pnpm, `pnpm install --frozen-lockfile`, build the console, start the API on `$PORT`. It copies `supabase/migrations` too. | Render builds it. The same image runs later on the Hostinger VPS. |
+| 1.3 | `render.yaml` (Blueprint): one free web service, health check `/healthz`, the environment variables below. | One-click setup on Render. |
+| 1.4 | Check memory use under 512 MB. If `tsx` on-the-fly compilation is too heavy, compile the API once at build time. | The free instance has 512 MB. |
+
+#### Phase 2: database (you run it, or Claude runs it from this Mac)
+
+```sh
+cd saturn
+# Apply any new migrations (for example 20261130000100_work_locks.sql)
+DATABASE_URL='<supabase session pooler URL>' DATABASE_SSL=require \
+  pnpm db:migrate:operix
+
+# Create the demo business and its owner (once)
+DATABASE_URL='<same URL>' DATABASE_SSL=require \
+BOOTSTRAP_BUSINESS_NAME='<store name>' BOOTSTRAP_EMAIL='<owner email>' \
+BOOTSTRAP_PASSWORD='<at least 12 characters>' \
+  pnpm --filter @saturn/api bootstrap:owner
+```
+
+Free Render services have no shell or pre-deploy command, so you run migrations and the bootstrap from your own machine.
+
+#### Phase 3: deploy on Render (you, about 10 minutes)
+
+1. Render dashboard → **New → Blueprint** → choose the repository (it reads `render.yaml`). Or use **New → Web Service** → Docker, root directory `saturn`, plan **Free**.
+2. Set the environment variables:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Supabase session pooler URL (port 5432) |
+| `DATABASE_SSL` | `require` |
+| `DATABASE_POOL_MAX` | `5` (the free Supabase pooler has few connections) |
+| `REDIS_URL` | Upstash `rediss://…` URL |
+| `SATURN_AUTH` | `local` |
+| `OPERIX_SECRETS_KEY` | The key from step 0.4 |
+| `NODE_ENV` | `production` |
+| `BOSTA_API_KEY`, `BOSTA_BASE_URL` | Your real Bosta key and URL |
+| `POSTA_API_KEY`, `POSTA_BASE_URL`, `JT_API_KEY`, `JT_BASE_URL` | Production refuses to start when any carrier variable is empty. If you don't use Posta or J&T, put `unused` here. They are only called once connected. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | Optional |
+
+3. Deploy. When the log shows the server listening, open `https://<name>.onrender.com/healthz`, then the console, and sign in with the owner from Phase 2.
+
+#### Phase 4: connect the outside world (you and Claude)
+
+| # | Step |
+|---|---|
+| 4.1 | **Integrations** page: connect Shopify and Bosta. The credentials are encrypted with `OPERIX_SECRETS_KEY`. |
+| 4.2 | Shopify webhooks: point them at `https://<name>.onrender.com/v1/…`. A sleeping service misses webhooks. The hourly and change-triggered syncs catch up when it wakes. |
+| 4.3 | Bosta webhook: same URL base, with `BOSTA_WEBHOOK_SECRET`. |
+| 4.4 | n8n: create a SATURN API key (**Administration → API keys**). Add it to the n8n credential and set the Render URL in each workflow's **Settings** node. |
+| 4.5 | **Administration → Team**: add the manager and the warehouse users for the demo. |
+
+#### Phase 5: check every module on the live URL (Claude, with a browser)
+
+Go through each area in [Modules & features](#5-modules--features) on the live URL and record the result:
+- [ ] Sign in, language switch (English and Arabic, right-to-left layout)
+- [ ] Dashboard "Needs attention today"
+- [ ] Orders: list, filters, bulk actions, order page, profit card
+- [ ] Sync button: products, costs, stock, orders, customers, order status
+- [ ] Live updates: two browsers, change in one, see it in the other
+- [ ] Warehouse: pick batch, pack with scan and photo, courier handover
+- [ ] Inventory: availability, adjustments with Undo, transfers, purchasing
+- [ ] Customers and customer service: tickets, saved replies, timeline
+- [ ] Money: profit per order, COD reconciliation import
+- [ ] Returns, exceptions, approvals, alerts
+- [ ] Roles: a manager and a warehouse user see only what they should
+
+#### Phase 6: demo day
+
+1. Open the URL **3 minutes before** the meeting so the service wakes.
+2. Press **Sync** once so the data is fresh.
+3. If the Supabase project was paused (after 7 quiet days), restore it in the Supabase dashboard first. It takes a few minutes.
+
+#### Phase 7: move to Hostinger (when you buy hosting)
+
+- Buy a **Hostinger VPS (KVM)**. Shared or "web hosting" plans can't run Postgres, Redis or the background jobs.
+- Run the same Dockerfile there, with `docker compose` adding Postgres and Redis (or keep Supabase and Upstash). Put a reverse proxy with automatic HTTPS, such as Caddy, in front, and point your domain at it.
+- Move the data with the procedure in [`docs/operix-database.md`](docs/operix-database.md). Then update the Shopify, Bosta and n8n URLs to the new domain.
+
+## 19. Known limits & roadmap
 
 - **Bosta live:** shipment creation and delivery tracking need a Bosta account connected. The fulfil-with-tracking and delivered push to Shopify was verified with a test shipment.
 - **Store currency:** the test store is set to **USD**, so amounts show `$`. Set the store currency in Shopify (Settings → General) for EGP.
@@ -485,7 +615,7 @@ The JSON files in `n8n-workflows/` are older drafts of the first two workflows; 
   - Deployment with a fixed domain.
   - Automated end-to-end browser tests in CI.
 
-## 19. Troubleshooting
+## 20. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -496,7 +626,7 @@ The JSON files in `n8n-workflows/` are older drafts of the first two workflows; 
 | Port 5432 or 1025 already in use | Stop old containers (`start.sh` stops the previous `ops-hub-*` ones automatically) |
 | A page says "SATURN was updated" | Reload. A new version was deployed. |
 
-## 20. Brand & license
+## 21. Brand & license
 
 - **SATURN**, the Commerce Operating System. In Arabic: **ساترن**.
 - **Tagline:** *Your Business. In Perfect Orbit.*
