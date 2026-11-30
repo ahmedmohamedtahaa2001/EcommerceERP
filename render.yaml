@@ -26,8 +26,9 @@ services:
         sync: false
       - key: SATURN_AUTH
         value: local
+      # Render generates a random base64 256-bit (32-byte) key once, at creation.
       - key: OPERIX_SECRETS_KEY
-        sync: false
+        generateValue: true
       - key: NODE_ENV
         value: production
       - key: BOSTA_API_KEY
