@@ -85,6 +85,9 @@ import type { DuplicateDetectionService } from "./orders/duplicate-detection-ser
 import type { OrderService } from "./orders/service";
 import { RequestMetrics } from "./observability/request-metrics";
 import { registerObservabilityRoutes } from "./observability/routes";
+import { installWorkLockGuard } from "./work-locks/guard";
+import { registerWorkLockRoutes } from "./work-locks/routes";
+import type { WorkLockService } from "./work-locks/service";
 
 export const REDACT_PATHS = [
   "req.headers.authorization",
@@ -178,6 +181,8 @@ export interface BuildAppOptions {
   /** Whole-system sync, live events and the activity trail. */
   sync?: SyncWiring;
   customerTimeline?: CustomerTimelineService;
+  /** "Someone is working on this": one person at a time on a ticket, problem or COD task. */
+  workLocks?: WorkLockService;
 }
 
 declare module "fastify" {
@@ -235,6 +240,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         url: routeOptions.url,
       });
     });
+  }
+
+  // Must come before the routes it guards are registered.
+  if (options.workLocks) {
+    installWorkLockGuard(app, options.workLocks);
   }
 
   // Fastify's default JSON parser rejects an empty body outright
@@ -605,12 +615,24 @@ ${Object.entries(buildOpenApiDocument().paths)
         );
       }
       registerOperationRoutes(app, {
-        services: options.operations,
+        services: options.workLocks
+          ? { ...options.operations, workLocks: options.workLocks }
+          : options.operations,
         requestAuth,
         audit: options.audit,
         ...(options.sandboxTenantId !== undefined
           ? { sandboxTenantId: options.sandboxTenantId }
           : {}),
+      });
+    }
+    if (options.workLocks) {
+      if (!options.audit) {
+        throw new Error("work lock take-overs must be audited.");
+      }
+      registerWorkLockRoutes(app, {
+        workLocks: options.workLocks,
+        requestAuth,
+        audit: options.audit,
       });
     }
     if (options.notifications) {

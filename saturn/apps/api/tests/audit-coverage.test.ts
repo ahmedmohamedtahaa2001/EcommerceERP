@@ -15,6 +15,9 @@ const EXEMPT = new Set<string>([
   // Supabase backend: the audit row is written by the `bootstrap_organization`
   // RPC in the same transaction; no organization exists before the call.
   "supabase/routes.ts:POST /v1/auth/bootstrap",
+  // A work-lock heartbeat only moves the lock's timestamp, every ~40s per
+  // open item; starting, stopping and taking over a lock are audited.
+  "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
 ]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {

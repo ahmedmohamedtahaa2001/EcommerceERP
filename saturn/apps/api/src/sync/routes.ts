@@ -32,6 +32,8 @@ const NOT_A_CHANGE = [
   /^\/v1\/sync\//,
   /^\/v1\/events\//,
   /^\/v1\/webhooks\//,
+  // Keeping a work lock alive changes nothing anyone else needs to refetch.
+  /^\/v1\/work-locks\/heartbeat$/,
   /^\/v1\/integrations\/shopify\/(product-sync|stock\/sync|orders\/backfill)$/,
 ];
 

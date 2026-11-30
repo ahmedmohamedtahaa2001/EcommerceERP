@@ -16,6 +16,8 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
+import { WorkLockControl } from "../../components/work-lock/WorkLockControl";
+import { useWorkLocks, type WorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { Button, Card, EmptyState, PageHeader, Skeleton, StatCard, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 /**
@@ -34,6 +36,7 @@ export function ConfirmationsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const qc = useQueryClient();
   const { showToast } = useToast();
+  const locks = useWorkLocks("cod_task");
 
   const list = useQuery({ queryKey: ["confirmations", view], queryFn: () => listConfirmations(view) });
   const report = useQuery({
@@ -53,6 +56,8 @@ export function ConfirmationsPage() {
       setSelected(new Set());
       refresh();
       showToast("success", t("confirm.bulkSent", { n: r.results.filter((x) => x.sent).length }));
+      const skipped = r.results.filter((x) => !x.sent).length;
+      if (skipped > 0) showToast("warning", t("confirm.bulkSkipped", { n: skipped }));
     },
     onError: (e) => showToast("error", problemMessage(e, t("confirm.error"))),
   });
@@ -159,6 +164,7 @@ export function ConfirmationsPage() {
                 <ConfirmationRowView
                   key={row.taskId}
                   row={row}
+                  locks={locks}
                   view={view}
                   canWrite={canWrite}
                   selected={selected.has(row.taskId)}
@@ -183,6 +189,7 @@ export function ConfirmationsPage() {
 
 function ConfirmationRowView({
   row,
+  locks,
   view,
   canWrite,
   selected,
@@ -190,6 +197,7 @@ function ConfirmationRowView({
   onChanged,
 }: {
   row: ConfirmationRow;
+  locks: WorkLocks;
   view: "open" | "resolved";
   canWrite: boolean;
   selected: boolean;
@@ -231,7 +239,9 @@ function ConfirmationRowView({
     },
     onError,
   });
-  const busy = send.isPending || resolve.isPending || answer.isPending;
+  // Someone else is on this customer (e.g. calling them): actions wait for them.
+  const blocked = locks.lockedByOther(row.taskId) !== undefined;
+  const busy = blocked || send.isPending || resolve.isPending || answer.isPending;
   const open = view === "open";
 
   return (
@@ -242,6 +252,7 @@ function ConfirmationRowView({
             type="checkbox"
             aria-label={t("confirm.select", { order: row.orderNumber })}
             checked={selected}
+            disabled={blocked && !selected}
             onChange={onToggle}
           />
         </TD>
@@ -282,6 +293,7 @@ function ConfirmationRowView({
       {canWrite && open ? (
         <TD>
           <div className="flex flex-wrap items-center gap-2">
+            <WorkLockControl locks={locks} id={row.taskId} />
             <Button size="sm" variant="outlined" disabled={busy} onClick={() => send.mutate()}>
               {row.sends > 0 ? t("confirm.resend") : t("confirm.send")}
             </Button>

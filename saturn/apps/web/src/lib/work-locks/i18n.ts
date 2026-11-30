@@ -1,0 +1,31 @@
+/** "Someone is working on this" — shared by tickets, problems and COD tasks. Keys are global and unique. */
+export const dict = {
+  ar: {
+    "lock.start": "ابدأ الشغل",
+    "lock.stop": "خلّصت",
+    "lock.mine": "إنت شغّال عليها",
+    "lock.byOther": "{name} شغّال عليها",
+    "lock.byOtherSince": "{name} شغّال عليها من {since}",
+    "lock.blocked": "مقفولة عليه — مش هتقدر تعدّل لحد ما يخلّص أو يقفل الصفحة.",
+    "lock.takeOver": "خدها منه",
+    "lock.takeOverConfirm": "{name} شغّال عليها دلوقتي. متأكد إنك عايز تاخدها؟",
+    "lock.tookOver": "بقيت إنت اللي شغّال عليها.",
+    "lock.lost": "{name} خد منك الشغل ده.",
+    "lock.lostAnon": "الشغل ده مبقاش معاك.",
+    "lock.error": "معرفناش نحجزها، جرّب تاني.",
+  },
+  en: {
+    "lock.start": "Start working",
+    "lock.stop": "Done",
+    "lock.mine": "You're working on this",
+    "lock.byOther": "{name} is working on this",
+    "lock.byOtherSince": "{name} is working on this · since {since}",
+    "lock.blocked": "Locked to them — you can't change it until they finish or close it.",
+    "lock.takeOver": "Take over",
+    "lock.takeOverConfirm": "{name} is working on this right now. Take it over?",
+    "lock.tookOver": "You're now working on this.",
+    "lock.lost": "{name} took this over from you.",
+    "lock.lostAnon": "You're no longer working on this.",
+    "lock.error": "Couldn't claim it. Try again.",
+  },
+};

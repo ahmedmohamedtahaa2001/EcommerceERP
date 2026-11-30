@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 05 – Overdue problem → Telegram\n\n## What it does\nWhen an order problem (exception: failed delivery, hold, return…) passes its due time, SATURN fires `exception.overdue`; this posts it to the managers' Telegram chat with a link to SATURN → **Exceptions**.\n\n## How it works\n1. **ERP webhook (exception.overdue)** – SATURN's outbound webhook calls `POST /webhook/erp-exception-overdue`.\n2. **Telegram alert** – sends `⚠️ Overdue problem on order <number>: <reason>` + link (retries 3×).\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `TELEGRAM_BOT_TOKEN` – from @BotFather; add the bot to the managers' group\n  - `TELEGRAM_CHAT_ID` – group id (starts with `-100…`; add @get_id_bot to the group to see it)\n  - `ERP_WEB_URL` – SATURN console URL, e.g. `https://app.your-domain.com`\n- **An outbound webhook in SATURN.** There is no screen for it yet; create it with an owner API key (scope **settings:write**):\n  `curl -X POST $ERP_API_URL/v1/webhook-subscriptions -H \"X-API-Key: <owner key>\" -H 'content-type: application/json' -d '{\"name\":\"n8n overdue\",\"url\":\"https://<n8n-host>/webhook/erp-exception-overdue\",\"events\":[\"exception.overdue\"],\"secret\":\"<random>\"}'`\n- ⚠️ This workflow does not yet check SATURN's `x-saturn-signature` header (HMAC-SHA256 of the body with the secret) – keep the URL private.\n\n## How to run it\n1. Import and set the env vars.\n2. **Test:** **Execute workflow**, then\n   `curl -X POST https://<n8n-host>/webhook-test/erp-exception-overdue -H 'content-type: application/json' -d '{\"data\":{\"orderNumber\":\"#1001\",\"reasonCode\":\"DELIVERY_FAILED\"}}'` → message in Telegram.\n3. Toggle **Active**, then create the webhook subscription above.\n\n## Troubleshooting\n- No message → bot not in the group, or wrong `TELEGRAM_CHAT_ID`.\n- Deliveries and retries of SATURN's webhooks: `GET /v1/webhook-deliveries`.\n",
+        "height": 696,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "erp-exception-overdue",
         "responseMode": "onReceived",

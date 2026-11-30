@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 01 – Shopify product changed → SATURN sync\n\n## What it does\nWhen a product is created, edited or deleted **in Shopify**, SATURN runs a full product sync so the catalogue matches. Failures are emailed to you.\n\n## How it works\n1. **Shopify products webhook** – Shopify calls `POST /webhook/shopify-products?token=…`. n8n answers 200 at once (Shopify needs a fast reply).\n2. **Token matches?** – drops calls whose `token` is not `SHOPIFY_WEBHOOK_TOKEN`.\n3. **Run ERP product sync** – `POST /v1/integrations/shopify/product-sync`. If a sync is already running SATURN answers 409, so the node retries every 10 s, up to 5 times.\n4. **Sync succeeded?** – anything but `status: success` (or an HTTP error) → **Alert: sync failed** email.\nLoops are safe: a change SATURN pushes to Shopify comes back here, but content hashes match so nothing is rewritten.\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `ERP_API_URL` – SATURN API base, e.g. `https://api.your-domain.com`\n  - `ERP_API_KEY` – scopes **products:read, products:write**\n  - `SHOPIFY_WEBHOOK_TOKEN` – a long random string\n  - `ALERT_FROM_EMAIL`, `ALERT_EMAIL` – sender and receiver of failure emails\n- **SATURN API key** – create it in the SATURN console → **API keys**. \n- **SMTP credential** selected on *Alert: sync failed* (the imported id is a placeholder).\n- **n8n on a public HTTPS address** so Shopify can reach the webhook.\n- **Shopify webhooks** (admin → Settings → Notifications → Webhooks, format JSON): *Product creation*, *Product update*, *Product deletion* → `https://<n8n-host>/webhook/shopify-products?token=<SHOPIFY_WEBHOOK_TOKEN>`.\n\n## How to run it\n1. Import the file (Workflows → Import from file), set the env vars and SMTP credential.\n2. **Test:** click **Execute workflow**, then call the *test* URL:\n   `curl -X POST \"https://<n8n-host>/webhook-test/shopify-products?token=<token>\" -H 'content-type: application/json' -d '{}'`\n   *Run ERP product sync* should return `status: success`.\n3. Toggle **Active**, then add the Shopify webhooks (production URL `/webhook/…`).\n\n## Troubleshooting\n- Nothing runs → token in the Shopify URL ≠ `SHOPIFY_WEBHOOK_TOKEN`.\n- 401/403 → wrong key or missing `products:write`.\n- `$env` errors → see the env-access note above.\n",
+        "height": 850,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "shopify-products",
         "responseMode": "onReceived",
@@ -30,7 +45,10 @@
               "id": "Token matches?",
               "leftValue": "={{ $json.query.token }}",
               "rightValue": "={{ $env.SHOPIFY_WEBHOOK_TOKEN }}",
-              "operator": "equals"
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"
@@ -87,7 +105,10 @@
               "id": "Sync succeeded?",
               "leftValue": "={{ $json.status }}",
               "rightValue": "success",
-              "operator": "equals"
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"

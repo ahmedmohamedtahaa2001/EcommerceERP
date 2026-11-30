@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 02 – SATURN product changed → Shopify push\n\n## What it does\nPushes **one** SATURN product to Shopify when something calls this webhook with its id, with retries and an email on failure.\nSATURN already pushes every saved change to Shopify by itself; use this only if you want n8n to own the push (retries/alerts in one place).\n\n## How it works\n1. **ERP change webhook** – `POST /webhook/erp-product-changed` with `{ \"productId\": \"…\" }`. Answers 200 at once.\n2. **Has productId?** – ignores calls without an id.\n3. **Push product to Shopify** – `POST /v1/integrations/shopify/products/<productId>/push`; retries every 10 s, up to 5 times.\n4. **Push succeeded?** – failure → **Alert: push failed** email.\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `ERP_API_URL` – SATURN API base\n  - `ERP_API_KEY` – scopes **products:read, products:write**\n  - `ALERT_FROM_EMAIL`, `ALERT_EMAIL`\n- **SATURN API key** – create it in the SATURN console → **API keys**. \n- **SMTP credential** selected on *Alert: push failed*.\n- Something that calls the webhook (SATURN's change hook or another tool). ⚠️ The webhook has **no token check** – keep the URL private.\n\n## How to run it\n1. Import, set env vars and the SMTP credential.\n2. **Test:** **Execute workflow**, then\n   `curl -X POST https://<n8n-host>/webhook-test/erp-product-changed -H 'content-type: application/json' -d '{\"productId\":\"<uuid>\"}'`\n3. Toggle **Active**; callers use `/webhook/erp-product-changed`.\n\n## Troubleshooting\n- 404 from SATURN → the product id does not exist in SATURN.\n- Email alert with `status` ≠ success → read the body: usually a Shopify validation error (missing SKU/price).\n",
+        "height": 762,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "erp-product-changed",
         "responseMode": "onReceived",
@@ -30,7 +45,11 @@
               "id": "Has productId?",
               "leftValue": "={{ $json.body.productId }}",
               "rightValue": "",
-              "operator": "isNotEmpty"
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
             }
           ],
           "combinator": "and"
@@ -87,7 +106,10 @@
               "id": "Push succeeded?",
               "leftValue": "={{ $json.status }}",
               "rightValue": "success",
-              "operator": "equals"
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"

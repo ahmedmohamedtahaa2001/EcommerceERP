@@ -239,6 +239,11 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "A Bosta tracking number is digits only, e.g. 5141234567.",
   ],
   ["variant-not-found", "المنتج غير موجود.", "Product variant not found."],
+  [
+    "work-locked",
+    "{name} شغّال عليها دلوقتي، استنى لما يخلّص.",
+    "{name} is working on this right now. Wait until they're done.",
+  ],
 ];
 
 export const dict = {

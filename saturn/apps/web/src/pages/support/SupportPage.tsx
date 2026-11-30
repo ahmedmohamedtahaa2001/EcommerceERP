@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -24,6 +24,8 @@ import {
 } from "../../lib/api/support";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatNumber, formatRelative } from "../../lib/format";
+import { WorkLockBadge, WorkLockControl } from "../../components/work-lock/WorkLockControl";
+import { useWorkLocks, type WorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { Button, Card, Drawer, EmptyState, ErrorState, Input, Modal, PageHeader, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
 
 const PRIORITY_TONE = { critical: "alert", high: "warning", normal: "info", low: "neutral" } as const;
@@ -41,6 +43,7 @@ export function SupportPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
+  const locks = useWorkLocks("ticket");
   const metrics = useQuery({ queryKey: ["cs-metrics"], queryFn: getCsMetrics, refetchInterval: 60_000 });
   const list = useQuery({
     queryKey: ["tickets", filter],
@@ -103,6 +106,7 @@ export function SupportPage() {
                       <span className="font-semibold">{tk.subject ?? t(`cs.type.${tk.type}`)}</span>
                       {!tk.answered && !["resolved", "closed"].includes(tk.status) ? <Tag tone="warning">{t("cs.unanswered")}</Tag> : null}
                       {tk.breached ? <Tag tone="alert">{t("cs.overSla")}</Tag> : null}
+                      <WorkLockBadge locks={locks} id={tk.id} />
                     </div>
                     <div className="text-caption text-ink-500">
                       {tk.customerName ?? tk.customerPhone ?? t("cs.unknown")}
@@ -138,13 +142,13 @@ export function SupportPage() {
           </div>
         </Card>
       ) : null}
-      {openId ? <TicketPanel id={openId} onClose={() => setOpenId(null)} /> : null}
+      {openId ? <TicketPanel id={openId} locks={locks} onClose={() => setOpenId(null)} /> : null}
       {creating ? <NewTicket onClose={() => setCreating(false)} /> : null}
     </div>
   );
 }
 
-function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
+function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onClose: () => void }) {
   const t = useT();
   const { locale } = useLocale();
   const qc = useQueryClient();
@@ -153,6 +157,13 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const me = session?.user.id ?? null;
   const canSeeTeam = (session?.user.permissions ?? []).includes("users:read");
   const [text, setText] = useState("");
+  // Opening a ticket is working on it: claim it (unless someone else has it), let go on close.
+  const { claim, release } = locks;
+  useEffect(() => {
+    void claim(id, { quiet: true });
+    return () => release(id);
+  }, [id, claim, release]);
+  const blocked = locks.lockedByOther(id) !== undefined;
   const q = useQuery({ queryKey: ["ticket", id], queryFn: () => getTicket(id) });
   const team = useQuery({ queryKey: ["team-members"], queryFn: listMembers, enabled: canSeeTeam, staleTime: 300_000 });
   const macros = useQuery({ queryKey: ["macros"], queryFn: listMacros, staleTime: 300_000 });
@@ -215,6 +226,10 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : !tk ? <Skeleton className="h-60" /> : (
         <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <WorkLockControl locks={locks} id={id} showStart={false} />
+            {blocked ? <p className="text-caption text-ink-600">{t("lock.blocked")}</p> : null}
+          </div>
           <div className="text-body2 text-ink-700">
             {tk.customerId ? <Link className="text-info underline" to={`/customers/${tk.customerId}`}>{tk.customerName ?? tk.customerPhone}</Link> : t("cs.unknown")}
             {tk.orderId ? <> · <Link className="text-info underline" to={`/orders/${tk.orderId}`}>{tk.orderNumber}</Link></> : null}
@@ -223,13 +238,13 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1 text-caption">
               {t("cs.statusLabel")}
-              <select value={tk.status} onChange={(e) => status.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
+              <select value={tk.status} disabled={blocked} onChange={(e) => status.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
                 {TICKET_STATUSES.map((s) => <option key={s} value={s}>{t(`cs.status.${s}`)}</option>)}
               </select>
             </label>
             <label className="flex items-center gap-1 text-caption">
               {t("cs.priorityLabel")}
-              <select value={tk.priority} disabled={closed} onChange={(e) => priority.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
+              <select value={tk.priority} disabled={closed || blocked} onChange={(e) => priority.mutate(e.target.value)} className="h-8 rounded border border-ink-300 bg-surface px-1">
                 {PRIORITIES.map((p) => <option key={p} value={p}>{t(`cs.priority.${p}`)}</option>)}
               </select>
             </label>
@@ -238,10 +253,10 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
             <span className="text-ink-700">
               {t("cs.owner")}: <span className="font-semibold text-ink-900">{tk.ownerName ?? t("cs.unassigned")}</span>
             </span>
-            {me && tk.ownerId !== me && !closed ? (
+            {me && tk.ownerId !== me && !closed && !blocked ? (
               <Button size="sm" variant="outlined" loading={assign.isPending} onClick={() => assign.mutate(me)}>{t("cs.assignToMe")}</Button>
             ) : null}
-            {canSeeTeam && members.length > 0 && !closed ? (
+            {canSeeTeam && members.length > 0 && !closed && !blocked ? (
               <label className="flex items-center gap-1 text-caption">
                 {t("cs.assignTo")}
                 <select
@@ -277,11 +292,11 @@ function TicketPanel({ id, onClose }: { id: string; onClose: () => void }) {
             </label>
           ) : null}
           <label htmlFor={`reply-${id}`} className="sr-only">{t("cs.replyPlaceholder")}</label>
-          <textarea id={`reply-${id}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("cs.replyPlaceholder")}
+          <textarea id={`reply-${id}`} value={text} disabled={blocked} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("cs.replyPlaceholder")}
             className="rounded border border-ink-300 bg-surface p-2 text-body2" />
           <div className="flex flex-wrap gap-2">
-            <Button disabled={!text.trim() || reply.isPending} onClick={() => reply.mutate(false)}>{t("cs.sendReply")}</Button>
-            <Button variant="outlined" disabled={!text.trim() || reply.isPending} onClick={() => reply.mutate(true)}>{t("cs.addNote")}</Button>
+            <Button disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(false)}>{t("cs.sendReply")}</Button>
+            <Button variant="outlined" disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(true)}>{t("cs.addNote")}</Button>
           </div>
         </div>
       )}

@@ -10,14 +10,21 @@ import {
 } from "../auth/context";
 import { resolveRange } from "../finance/service";
 import type { ConfirmationService } from "./service";
+import type { WorkLockService } from "../work-locks/service";
 
 const MAX_BULK = 200;
 
 export function registerConfirmationRoutes(
   app: FastifyInstance,
-  options: { confirmations: ConfirmationService; requestAuth: RequestAuthenticator; audit: AuditWriter },
+  options: {
+    confirmations: ConfirmationService;
+    requestAuth: RequestAuthenticator;
+    audit: AuditWriter;
+    /** Skips, in bulk sends, tasks someone else is working on. */
+    workLocks?: WorkLockService;
+  },
 ): void {
-  const { confirmations, requestAuth, audit } = options;
+  const { confirmations, requestAuth, audit, workLocks } = options;
   const read = { preHandler: requirePermission(requestAuth, "orders:read") };
   const write = { preHandler: requirePermission(requestAuth, "orders:write") };
 
@@ -43,7 +50,8 @@ export function registerConfirmationRoutes(
 
   /** Sends the request to many customers at once; one failure doesn't stop the rest. */
   app.post("/v1/confirmations/bulk-send", write, async (request, reply) => {
-    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const principal = requirePrincipal(request);
+    const { actor, tenantId } = actorAndTenant(principal);
     const { taskIds } = (request.body ?? {}) as { taskIds?: unknown };
     if (!Array.isArray(taskIds) || taskIds.length === 0 || taskIds.length > MAX_BULK
         || !taskIds.every((id) => typeof id === "string")) {
@@ -53,6 +61,13 @@ export function registerConfirmationRoutes(
     const results: { taskId: string; sent: boolean; error?: string }[] = [];
     for (const taskId of taskIds as string[]) {
       try {
+        const holder = workLocks && actor.kind === "user"
+          ? await workLocks.heldByOther(tenantId, actor.id, "cod_task", taskId)
+          : null;
+        if (holder) {
+          results.push({ taskId, sent: false, error: `${holder.userName} is working on this right now.` });
+          continue;
+        }
         await confirmations.send(tenantId, taskId);
         results.push({ taskId, sent: true });
       } catch (error) {

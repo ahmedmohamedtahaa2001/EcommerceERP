@@ -79,6 +79,7 @@ export type OperationsServices = Omit<
   recipes?: import("../recipes/service").RecipeService;
   pool?: import("pg").Pool;
   channels?: import("../channels/service").ChannelImportService;
+  workLocks?: import("../work-locks/service").WorkLockService;
 };
 
 export interface OperationsRouteOptions {
@@ -164,7 +165,12 @@ export function registerOperationRoutes(
     registerCartRecoveryRoutes(app, { cartRecovery: services.cartRecovery, requestAuth, audit });
   }
   if (services.confirmations) {
-    registerConfirmationRoutes(app, { confirmations: services.confirmations, requestAuth, audit });
+    registerConfirmationRoutes(app, {
+      confirmations: services.confirmations,
+      ...(services.workLocks ? { workLocks: services.workLocks } : {}),
+      requestAuth,
+      audit,
+    });
   }
   if (services.dashboard) {
     registerDashboardRoutes(app, { dashboard: services.dashboard, requestAuth });

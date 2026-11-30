@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 06 – Daily stalled work → Telegram\n\n## What it does\nEvery workday at 09:00 sends managers the **stalled inquiries** report: leads nobody has moved, who holds each one, the stage and how many days it has been idle (first 15 rows).\n\n## How it works\n1. **Every workday 09:00** – cron `0 9 * * 0-4` = **Sunday to Thursday** (Egyptian work week), n8n instance timezone.\n2. **Stalled leads report** – `GET /v1/report-library/stalled-leads`.\n3. **Send to managers** – Telegram message `🧱 Stalled inquiries: N` + `• rep — customer (stage, Nd)` lines.\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `ERP_API_URL`, `ERP_API_KEY` (scope **reports:read**)\n  - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`\n- **SATURN API key** – create it in the SATURN console → **API keys**. \n- The bot added to the managers' group.\n\n## How to run it\n1. Import and set the env vars.\n2. **Test:** click **Execute workflow** → the report is sent now.\n3. Toggle **Active**. Change the days/time in the trigger's cron if your week differs.\n\n## Troubleshooting\n- Message says 0 → nothing is stalled (good), or the key belongs to another organisation.\n- 403 → the key is missing `reports:read`.\n- SATURN also sends its own morning report (Reports → Morning report) without n8n.\n",
+        "height": 674,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {

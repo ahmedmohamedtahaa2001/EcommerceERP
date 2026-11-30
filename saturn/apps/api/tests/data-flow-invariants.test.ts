@@ -26,6 +26,9 @@ const AUDIT_EXEMPT = new Set<string>([
   // Supabase backend: audited inside the `bootstrap_organization` RPC, in the
   // same transaction; no organization exists before the call.
   "supabase/routes.ts:POST /v1/auth/bootstrap",
+  // A work-lock heartbeat only moves the lock's timestamp, every ~40s per
+  // open item; starting, stopping and taking over a lock are audited.
+  "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
 ]);
 
 /**
@@ -56,6 +59,10 @@ const OUTBOX_BASELINE = new Set<string>([
   // Confirmation outcomes move the order through the lifecycle, which records
   // order events; a dedicated confirmation event can come with real WhatsApp.
   "confirmations/routes.ts",
+  // Work locks are short-lived coordination ("who is on this right now"),
+  // audited when started, stopped or taken over; consoles hear about them
+  // through the live change stream. Nothing downstream needs them as events.
+  "work-locks/routes.ts",
   // Credential changes are audited (field names only, never values); nothing
   // downstream consumes them as events.
   "connections/routes.ts",
@@ -122,6 +129,9 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   // resolve/reply refuse a second answer ("already answered"); send is a
   // deliberate resend, so repeating it is the intended behaviour.
   "confirmations/routes.ts",
+  // Idempotent by design: claiming an item you hold just renews it, and a
+  // heartbeat or a repeated release changes nothing more.
+  "work-locks/routes.ts",
   // Create fails on a duplicate (provider, label) with 409; PATCH and test are
   // naturally repeatable; the webhook dedupes by the confirmation's own state.
   "connections/routes.ts",

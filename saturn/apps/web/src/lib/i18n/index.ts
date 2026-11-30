@@ -34,6 +34,7 @@ import { dict as supportDict } from "../../pages/support/i18n";
 import { dict as recipesDict } from "../../pages/automations/i18n";
 import { dict as purchasingDict } from "../../pages/purchasing/i18n";
 import { dict as alertsDict } from "../../pages/alerts/i18n";
+import { dict as workLocksDict } from "../work-locks/i18n";
 
 const DOMAIN_DICTS = [
   financeDict,
@@ -64,6 +65,7 @@ const DOMAIN_DICTS = [
   integrationsDict,
   bostaDict,
   trackingDict,
+  workLocksDict,
 ] as const;
 
 /**

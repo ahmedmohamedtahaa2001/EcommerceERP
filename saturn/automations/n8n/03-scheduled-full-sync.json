@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 03 – Scheduled full Shopify sync (safety net)\n\n## What it does\nEvery 6 hours runs a full SATURN ⇄ Shopify product reconcile, so a webhook Shopify failed to deliver can't leave the catalogues out of step. Failures are emailed.\n\n## How it works\n1. **Every 6 hours** (n8n instance timezone).\n2. **Run ERP product sync** – `POST /v1/integrations/shopify/product-sync`; 409 (sync already running) → retries every 10 s, up to 5 times.\n3. **Sync succeeded?** – failure → **Alert: sync failed** email.\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `ERP_API_URL`, `ERP_API_KEY` (scopes **products:read, products:write**)\n  - `ALERT_FROM_EMAIL`, `ALERT_EMAIL`\n- **SATURN API key** – create it in the SATURN console → **API keys**. \n- **SMTP credential** selected on *Alert: sync failed*.\n\n## How to run it\n1. Import, set env vars and the SMTP credential.\n2. **Test:** click **Execute workflow** – the sync runs once now; check `status: success`.\n3. Toggle **Active**. Change the interval in *Every 6 hours* if you want it more often.\n\n## Troubleshooting\n- Repeated 409 → a sync is stuck; check SATURN's sync status.\n- Timeouts → large catalogue; raise the node timeout (120 s now).\n",
+        "height": 652,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -62,7 +77,10 @@
               "id": "Sync succeeded?",
               "leftValue": "={{ $json.status }}",
               "rightValue": "success",
-              "operator": "equals"
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
             }
           ],
           "combinator": "and"

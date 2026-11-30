@@ -3,6 +3,21 @@
   "nodes": [
     {
       "parameters": {
+        "content": "# 📘 04 – Chat message → SATURN lead\n\n## What it does\nTurns a sales chat (WhatsApp, Instagram, website chat…) into a **lead** in SATURN with what matters from the conversation. SATURN then routes it: returning customer → same rep, otherwise round-robin; unanswered leads get reassigned.\n\n## How it works\n1. **Chat tool webhook** – `POST /webhook/chat-to-lead`, header `x-token: <CHAT_WEBHOOK_TOKEN>`, JSON body:\n   `channel` (default whatsapp), `source`, `product`, `summary`, `quantity`, `nextStep`, `nextStepAt` (ISO date).\n2. **Token matches?** – drops calls with a wrong/missing `x-token`.\n3. **Create lead in ERP** – `POST /v1/leads` (retries 3×).\n\n## What it needs\n- **n8n environment variables** (set on the n8n server/container, *not* n8n → Variables — these nodes read `$env`, and Variables are `$vars`). n8n 2.x blocks `$env` by default: also set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and restart n8n.\n  - `ERP_API_URL`, `ERP_API_KEY` (scope **orders:write**)\n  - `CHAT_WEBHOOK_TOKEN` – a long random string you also give the chat tool\n- **SATURN API key** – create it in the SATURN console → **API keys**. \n- Your chat tool (or a chatbot) able to send an HTTP POST with a header.\n- n8n on a public HTTPS address.\n\n## How to run it\n1. Import and set the env vars.\n2. **Test:** **Execute workflow**, then\n   `curl -X POST https://<n8n-host>/webhook-test/chat-to-lead -H 'content-type: application/json' -H 'x-token: <token>' -d '{\"channel\":\"whatsapp\",\"source\":\"ad-nov\",\"product\":\"Black hoodie\",\"summary\":\"Wants 3 in L\",\"quantity\":3,\"nextStep\":\"Send price\",\"nextStepAt\":\"2026-12-01T10:00:00Z\"}'`\n   The lead appears in SATURN → **Leads**.\n3. Toggle **Active** and point the chat tool at `/webhook/chat-to-lead`.\n\n## Troubleshooting\n- No lead and no error → wrong `x-token` (the false branch ends quietly).\n- 422 from SATURN → a field has the wrong type (e.g. `nextStepAt` not a date).\n",
+        "height": 740,
+        "width": 760,
+        "color": 4
+      },
+      "name": "📘 Guide – read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -840,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "chat-to-lead",
         "responseMode": "onReceived",

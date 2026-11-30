@@ -134,6 +134,7 @@ import { TenantSettingsService } from "./settings/service";
 import { OutboundWebhookService } from "./webhooks/outbound-service";
 import { InboxService } from "./inbox/service";
 import { systemClock } from "@saturn/shared";
+import { WorkLockService } from "./work-locks/service";
 
 /**
  * Builds the whole application from a pool and a Redis client. `server.ts`
@@ -429,6 +430,7 @@ export function buildFullApp(
     ...options,
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
     customerTimeline: new CustomerTimelineService(pool),
+    workLocks: new WorkLockService(pool),
     observability: options.observability ?? {
       analytics: new ModuleAnalyticsService(pool),
     },

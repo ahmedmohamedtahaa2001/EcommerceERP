@@ -34,7 +34,7 @@
 14. [Configuration](#14-configuration)
 15. [Development](#15-development)
 16. [API](#16-api)
-17. [Integrations & tools](#17-integrations--tools)
+17. [Integrations & tools](#17-integrations--tools) — including [n8n automations](#n8n-automations)
 18. [Known limits & roadmap](#18-known-limits--roadmap)
 19. [Troubleshooting](#19-troubleshooting)
 20. [Brand & license](#20-brand--license)
@@ -301,7 +301,7 @@ EcommerceERP/
 │  ├─ start.sh                 # one-command local run
 │  └─ RUNNING.md               # manual run guide
 ├─ supabase/migrations/        # the database schema (portable PostgreSQL)
-├─ n8n-workflows/              # automation workflows
+├─ n8n-workflows/              # early n8n drafts (live workflows: see "n8n automations")
 ├─ docs/                       # database guide and project docs
 └─ ROADMAP.md                  # phases and task board
 ```
@@ -412,11 +412,66 @@ A pre-push hook runs lint, typecheck and tests.
 | **Shopify** (Admin GraphQL 2025-01, webhooks) | Two-way: products, costs, stock, orders and history, order status (cancel, fulfil with tracking, delivered), customers |
 | **Bosta** (plus Egypt Post and J&T statement formats) | Shipments, tracking, delivery status (webhook and polling), COD statements |
 | **WhatsApp / Telegram / email** | Confirmations, automatic messages, morning report |
-| **n8n** | Workflow automation (e.g. Shopify order flow) via webhooks |
+| **n8n** | Four automations: order intake, abandoned carts, delivery & COD follow-up, approvals & morning report. See [n8n automations](#n8n-automations) |
 | **MCP server** | AI agents (Claude and others) use SATURN with the caller's permissions, fully audited |
 | **Outbound webhooks and outbox** | Domain events for external systems |
 | **Supabase** (optional) | Hosted PostgreSQL and Auth on the same schema |
 | **Cloudflare Tunnel** (dev) | A public URL for Shopify webhooks during local development |
+
+### n8n automations
+
+Four workflows run on the n8n server and keep SATURN's daily processes moving. **SATURN holds all the business logic.** n8n only does three things: it runs things on a schedule, calls SATURN's API, and sends notifications. Each workflow has a **📘 Guide – read me first** note on its canvas with the same instructions as this section.
+
+| Workflow | Runs | What it does |
+|---|---|---|
+| **SATURN – Shopify Order Intake** | Every new Shopify order (`orders/create`) | Waits for SATURN to import the order, then sends the customer a WhatsApp message (`confirmed` if paid, `received` if COD). Raises `NEW_ORDER`, `PAYMENT_ISSUE`, `SHOPIFY_IMPORT_MISSING`, `CUSTOMER_PHONE_MISSING` and `LOW_STOCK` alerts |
+| **SATURN – Abandoned Cart Recovery** | Every 15 min, plus 09:00 | Runs SATURN cart recovery (WhatsApp reminders) and alerts when sends fail. Sends a daily summary of carts, recoveries and money won back |
+| **SATURN – Delivery & COD Follow-up** | Every 2 h (08:00–22:00), plus 10:30 | Syncs Bosta delivery statuses. Alerts on shipments that can't be matched to an order and on overdue exceptions. Sends a daily COD report listing orders delivered but unpaid for 7+ days, with tracking numbers to chase |
+| **SATURN – Approvals & Morning Report** | Every 30 min (08:00–22:00), plus 08:30 | Posts each new approval request with an **Open in SATURN** button. Sends the morning report: work queues, late orders, failed deliveries, unpaid COD, tickets, low stock, waiting approvals, reorder suggestions |
+
+**How notifications work.** Every problem is raised as a SATURN alert (`POST /v1/alerts`), so it shows up on the **Alerts** page. SATURN ignores the same alert for 24 h. Only **new** warning and critical alerts are also posted to the managers' Telegram group. If SATURN itself is unreachable, Telegram gets one message a day, not one every run.
+
+**Approvals are decided in SATURN.** `POST /v1/approvals/:id/decide` refuses API keys on purpose. n8n only announces requests; a person approves or rejects them in the console, and the decision goes into the audit trail.
+
+#### What they need
+
+1. **SATURN on a public HTTPS address** that the n8n server can reach. The approvals workflow also needs the **web console on HTTPS**, because Telegram buttons only accept https links.
+2. **An API key.** Create one in the console under **API keys**. Give it the scopes these workflows use: `orders:read`, `orders:write`, `inventory:read`, `finance:read`.
+3. **An n8n credential named `SATURN API key`.** Use the type *Custom Auth (templated)* with `{"headers":{"x-api-key":"{{api_key}}"}}`, then select it on every HTTP Request node.
+4. **A Telegram bot** credential, with the bot added to the managers' group. You get the group's chat ID (it starts with `-100…`) by adding `@get_id_bot` to the group.
+5. **A Shopify access-token credential** with `read_orders`, for order intake.
+6. **These connections inside SATURN:**
+   - WhatsApp, with the `confirmed` and `received` templates and an approved `cart_recovery_template` (**Connections**)
+   - Bosta (**Integrations**)
+   - Courier COD statements imported regularly (**COD reconciliation**)
+   - The approval thresholds `APPROVAL_THRESHOLD_MINOR`, `PO_APPROVAL_THRESHOLD_MINOR` and `REFUND_APPROVAL_THRESHOLD_MINOR`, set in the server environment
+7. **The Settings node in each workflow** filled in:
+
+| Workflow | Settings fields |
+|---|---|
+| Order Intake | `saturnUrl`, `telegramChatId`, `lowStockThreshold` (5), `importWaitSeconds` (45) |
+| Cart Recovery | `saturnUrl`, `telegramChatId`, `firstDelayMinutes` (60), `followUpHours` (24), `maxSends` (2), `dryRun` (false) |
+| Delivery & COD | `saturnUrl`, `telegramChatId`, `codOverdueDays` (7), `codLookbackDays` (45) |
+| Approvals & Report | `saturnUrl`, `saturnWebUrl`, `telegramChatId` |
+
+#### How to run them
+
+1. Open the workflow in n8n. Fill in **Settings** and select the credentials; nodes without one show a red warning.
+2. **Test it:**
+   - **Order intake:** click **Execute workflow**, then place a test order in Shopify.
+   - **Scheduled workflows:** click **Execute workflow** and choose the trigger to test. Each scheduled workflow has two triggers, and each one runs its own branch.
+   - **Cart recovery:** set `dryRun` to `true` for the first test.
+3. Check that every node is green, the alerts appear on SATURN's **Alerts** page, and the Telegram messages arrive.
+4. Turn the workflow on with **Active / Publish**. Watch **Executions** for the first day.
+
+**Common problems:**
+- A 401/403 from SATURN means a wrong key or a missing scope.
+- No Telegram messages means the bot is not in the group, or the chat ID is wrong.
+- Many `SHOPIFY_IMPORT_MISSING` alerts means SATURN's own Shopify webhook isn't arriving, or a SKU is missing.
+
+The JSON files in `n8n-workflows/` are older drafts of the first two workflows; the versions on the n8n server replace them.
+
+**Importable templates:** `saturn/automations/n8n/` has six more workflows (01–06). They cover the Shopify product sync both ways, a scheduled full sync, chat → lead, overdue exception → Telegram, and a daily stalled-work report. Each file opens with the same 📘 guide note, and setup is in [that folder's README](saturn/automations/n8n/README.md).
 
 ## 18. Known limits & roadmap
 

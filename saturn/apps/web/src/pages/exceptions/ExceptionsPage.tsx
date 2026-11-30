@@ -25,6 +25,9 @@ import {
   Tag,
 } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
+import { problemMessage } from "../../lib/api/problem-message";
+import { WorkLockControl } from "../../components/work-lock/WorkLockControl";
+import { useWorkLocks, type WorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { AssignDialog } from "./AssignDialog";
 import { ResolveDialog } from "./ResolveDialog";
 
@@ -42,16 +45,20 @@ function reasonLabel(code: string, t: (key: string) => string): string {
 
 function ExceptionRow({
   exception,
+  locks,
   onAssign,
   onResolve,
 }: {
   exception: OrderException;
+  locks: WorkLocks;
   onAssign: (exception: OrderException) => void;
   onResolve: (exception: OrderException) => void;
 }) {
   const t = useT();
   const overdue = isOverdue(exception.dueAt);
   const duplicate = exception.reasonCode === "DUPLICATE_SUSPECTED";
+  // Someone else is working on this problem: its actions wait for them.
+  const blocked = locks.lockedByOther(exception.id) !== undefined;
 
   return (
     <TR>
@@ -114,15 +121,17 @@ function ExceptionRow({
       </TD>
       <TD>
         {exception.status === "open" ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <WorkLockControl locks={locks} id={exception.id} />
             <Button
               variant="outlined"
               size="sm"
+              disabled={blocked}
               onClick={() => onAssign(exception)}
             >
               {t("action.assign")}
             </Button>
-            <Button size="sm" onClick={() => onResolve(exception)}>
+            <Button size="sm" disabled={blocked} onClick={() => onResolve(exception)}>
               {t("action.resolve")}
             </Button>
           </div>
@@ -141,6 +150,7 @@ export function ExceptionsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("open");
+  const locks = useWorkLocks("exception");
   const [assignTarget, setAssignTarget] = useState<OrderException | null>(null);
   const [resolveTarget, setResolveTarget] = useState<OrderException | null>(
     null,
@@ -166,7 +176,7 @@ export function ExceptionsPage() {
         t("exceptions.toast.assigned", { owner: exception.ownerId ?? "" }),
       );
     },
-    onError: () => toast.showToast("error", t("exceptions.toast.failed")),
+    onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
   });
 
   const resolveMutation = useMutation({
@@ -177,7 +187,7 @@ export function ExceptionsPage() {
       setResolveTarget(null);
       toast.showToast("success", t("exceptions.toast.resolved"));
     },
-    onError: () => toast.showToast("error", t("exceptions.toast.failed")),
+    onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
   });
 
   const rows = query.data?.exceptions ?? [];
@@ -261,6 +271,7 @@ export function ExceptionsPage() {
                   <ExceptionRow
                     key={exception.id}
                     exception={exception}
+                    locks={locks}
                     onAssign={setAssignTarget}
                     onResolve={setResolveTarget}
                   />
