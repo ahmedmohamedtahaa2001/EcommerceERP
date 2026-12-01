@@ -31,7 +31,18 @@ function toPublicUser(user: UserRecord): AuthUser {
     tenantId: user.tenantId,
     role: user.role,
     ...(user.permissions !== undefined ? { permissions: user.permissions } : {}),
+    ...(user.platformAdmin ? { platformAdmin: true } : {}),
   };
+}
+
+/**
+ * Who may hold a session: an active member of a business, or a platform
+ * administrator (who belongs to none). A removed or deactivated member has
+ * no active membership.
+ */
+function maySignIn(user: UserRecord): boolean {
+  if (user.platformAdmin) return true;
+  return !(user.tenantId === null || (user.role === null && user.permissions === undefined));
 }
 
 export class AuthService implements AuthProvider {
@@ -54,8 +65,8 @@ export class AuthService implements AuthProvider {
       await this.deps.limiter.recordFailure(email);
       throw new InvalidCredentialsError();
     }
-    // A removed or deactivated member has no active membership: same answer as a wrong password.
-    if (user.tenantId === null || (user.role === null && user.permissions === undefined)) {
+    // A removed or deactivated member: same answer as a wrong password.
+    if (!maySignIn(user)) {
       throw new InvalidCredentialsError();
     }
 
@@ -84,7 +95,7 @@ export class AuthService implements AuthProvider {
     }
 
     const user = await this.deps.users.findById(session.userId);
-    if (!user || user.tenantId === null || (user.role === null && user.permissions === undefined)) {
+    if (!user || !maySignIn(user)) {
       throw new UnauthorizedError();
     }
 

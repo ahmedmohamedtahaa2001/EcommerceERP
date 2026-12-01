@@ -10,7 +10,7 @@ import { IconButton } from "../components/ui/IconButton";
 import { SearchBar } from "../components/ui/SearchBar";
 import { logout, useSession } from "../lib/auth/store";
 import { useLocale, useT } from "../lib/i18n";
-import { BellIcon, ChevronDownIcon, LogOutIcon } from "./icons";
+import { BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon } from "./icons";
 
 export interface TopbarProps {
   onToggleSidebar: () => void;
@@ -52,6 +52,9 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
 
   const user = session?.user;
   const displayName = user?.fullName ?? user?.email ?? t("app.name");
+  const workspace = user?.workspace ?? null;
+  const store = workspace?.store ?? null;
+  const canManageStore = user?.permissions?.includes("settings:write") ?? false;
 
   const handleLogout = async (): Promise<void> => {
     await logout();
@@ -116,16 +119,57 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
             className="flex items-center gap-2 rounded-pill py-1 ps-1 pe-2 hover:bg-ink-100"
           >
             <Avatar name={displayName} size="sm" />
-            <span className="hidden text-body2 font-semibold text-ink-800 lg:inline">
-              {displayName}
+            <span className="hidden min-w-0 flex-col items-start leading-tight lg:flex">
+              <span className="text-body2 font-semibold text-ink-800">
+                {displayName}
+              </span>
+              {store !== null ? (
+                <span dir="ltr" className="max-w-[14rem] truncate text-caption text-ink-600">
+                  {store.shopDomain}
+                </span>
+              ) : workspace !== null ? (
+                <span className="max-w-[14rem] truncate text-caption text-ink-600">
+                  {workspace.businessName}
+                </span>
+              ) : null}
             </span>
             <ChevronDownIcon size={16} />
           </button>
           {menuOpen ? (
             <div
               role="menu"
-              className="absolute end-0 top-full z-40 mt-2 w-48 rounded-lg bg-surface p-1.5 shadow-md"
+              className="absolute end-0 top-full z-40 mt-2 w-72 rounded-lg bg-surface p-1.5 shadow-md"
             >
+              <dl className="flex flex-col gap-2 border-b border-ink-200 px-3 pt-2 pb-3 text-body2">
+                <AccountRow label={t("topbar.account.signedInAs")} value={user?.email ?? ""} ltr />
+                {workspace !== null ? (
+                  <>
+                    <AccountRow label={t("topbar.account.business")} value={workspace.businessName} />
+                    <AccountRow
+                      label={t("topbar.account.store")}
+                      value={
+                        store === null
+                          ? t("topbar.account.noStore")
+                          : store.active
+                            ? store.shopDomain
+                            : `${store.shopDomain} (${t("topbar.account.storePaused")})`
+                      }
+                      ltr={store !== null}
+                      muted={store === null}
+                    />
+                  </>
+                ) : null}
+              </dl>
+              {canManageStore && workspace !== null ? (
+                <MenuButton
+                  icon={<SettingsIcon size={16} />}
+                  label={store === null ? t("topbar.account.connectStore") : t("topbar.account.manageStore")}
+                  onSelect={() => {
+                    setMenuOpen(false);
+                    void navigate("/integrations");
+                  }}
+                />
+              ) : null}
               <MenuButton
                 icon={<LogOutIcon size={16} />}
                 label={t("action.logout")}
@@ -139,6 +183,31 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
         </div>
       </div>
     </header>
+  );
+}
+
+function AccountRow({
+  label,
+  value,
+  ltr = false,
+  muted = false,
+}: {
+  label: string;
+  value: string;
+  ltr?: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-caption text-ink-600">{label}</dt>
+      <dd
+        dir={ltr ? "ltr" : "auto"}
+        className={`truncate font-semibold ${muted ? "text-ink-500" : "text-ink-900"} ${ltr ? "text-start" : ""}`}
+        title={value}
+      >
+        {value}
+      </dd>
+    </div>
   );
 }
 

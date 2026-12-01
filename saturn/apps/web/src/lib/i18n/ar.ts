@@ -174,6 +174,13 @@ export const ar: Record<string, string> = {
 
   "topbar.searchPlaceholder": "ابحث عن طلب أو منتج أو رقم هاتف…",
   "topbar.notifications": "الإشعارات",
+  "topbar.account.signedInAs": "مسجل الدخول باسم",
+  "topbar.account.business": "النشاط التجاري",
+  "topbar.account.store": "المتجر",
+  "topbar.account.storePaused": "متوقف",
+  "topbar.account.noStore": "لا يوجد متجر مربوط بعد",
+  "topbar.account.connectStore": "اربط متجرك",
+  "topbar.account.manageStore": "إعدادات المتجر",
   "topbar.toggleLocale": "English",
   "topbar.localeLabel": "العربية",
 

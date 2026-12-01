@@ -173,6 +173,13 @@ export const en: Record<string, string> = {
 
   "topbar.searchPlaceholder": "Search orders, products, or phone…",
   "topbar.notifications": "Notifications",
+  "topbar.account.signedInAs": "Signed in as",
+  "topbar.account.business": "Business",
+  "topbar.account.store": "Store",
+  "topbar.account.storePaused": "paused",
+  "topbar.account.noStore": "No store linked yet",
+  "topbar.account.connectStore": "Link your store",
+  "topbar.account.manageStore": "Store settings",
   "topbar.toggleLocale": "العربية",
   "topbar.localeLabel": "English",
 

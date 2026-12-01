@@ -6,6 +6,8 @@ export interface ShopifyConnection {
   hasWebhookSecret: boolean;
   /** `dev_dashboard` | `legacy_token` | null (null = Admin API not configured). */
   authType: "dev_dashboard" | "legacy_token" | null;
+  /** The Dev Dashboard app's client ID (public; the secret is never returned). */
+  clientId: string | null;
   hasClientCredentials: boolean;
   hasAdminToken: boolean;
   /** The scopes Shopify reported the token carries. */
@@ -29,24 +31,12 @@ export interface ShopifyOrderImport {
   updatedAt: string;
 }
 
-/** `GET /v1/integrations/shopify`: the linked store (never its secret) and the webhook path. */
+/** `GET /v1/integrations/shopify`: the linked store (never its secrets) and the webhook path. */
 export function getShopifyConnection(): Promise<{
   connection: ShopifyConnection | null;
   webhookPath: string;
 }> {
   return apiFetch("/v1/integrations/shopify");
-}
-
-/** `PUT /v1/integrations/shopify`. Leave `webhookSecret` empty to keep the saved one. */
-export function saveShopifyConnection(body: {
-  shopDomain: string;
-  webhookSecret?: string;
-  active?: boolean;
-  adminAuth?:
-    | { authType: "dev_dashboard"; clientId: string; clientSecret?: string }
-    | { authType: "legacy_token"; legacyToken: string };
-}): Promise<{ connection: ShopifyConnection }> {
-  return apiFetch("/v1/integrations/shopify", { method: "PUT", body });
 }
 
 /**
@@ -61,10 +51,6 @@ export function testShopifyConnection(): Promise<{
   return apiFetch("/v1/integrations/shopify/test-connection", {
     method: "POST",
   });
-}
-
-export function disconnectShopify(): Promise<void> {
-  return apiFetch<void>("/v1/integrations/shopify", { method: "DELETE" });
 }
 
 export function listShopifyImports(

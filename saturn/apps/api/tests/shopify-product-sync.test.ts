@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mapShopifyProduct } from "../src/integrations/shopify/product-sync";
+import { mapShopifyProduct, planProductPull } from "../src/integrations/shopify/product-sync";
 
 const base = {
   id: "gid://shopify/Product/1",
@@ -84,5 +84,28 @@ describe("mapShopifyProduct", () => {
     expect(b.hash).toBe(a.hash);
     const c = mapShopifyProduct({ ...base, title: "Linen Shirt v2" }, [] as never)!;
     expect(c.hash).not.toBe(a.hash);
+  });
+});
+
+describe("planProductPull", () => {
+  const now = new Date("2026-12-01T12:00:00Z");
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
+
+  it("lists the whole catalog on the first run", () => {
+    expect(planProductPull({ pulledAt: null, fullAt: null }, now)).toEqual({ full: true, query: null });
+  });
+
+  it("pulls only changes, with ten minutes of overlap, after a recent full listing", () => {
+    const plan = planProductPull({ pulledAt: hoursAgo(1), fullAt: hoursAgo(5) }, now);
+    expect(plan.full).toBe(false);
+    expect(plan.query).toBe("updated_at:>='2026-12-01T10:50:00.000Z'");
+  });
+
+  it("lists everything again once the last full listing is a day old", () => {
+    expect(planProductPull({ pulledAt: hoursAgo(1), fullAt: hoursAgo(24) }, now).full).toBe(true);
+  });
+
+  it("lists everything when asked", () => {
+    expect(planProductPull({ pulledAt: hoursAgo(1), fullAt: hoursAgo(1) }, now, true).full).toBe(true);
   });
 });

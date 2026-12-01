@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { SaturnLogo } from "../../layout/SaturnLogo";
+import { SaturnVersion } from "../../layout/SaturnVersion";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import {
@@ -105,6 +106,7 @@ function BrandMark() {
         <span className="text-heading5 font-extrabold tracking-[0.16em] text-white">
           {t("app.name")}
         </span>
+        <SaturnVersion className="text-white" />
         <span className="text-caption font-semibold text-secondary-light">
           {t("login.brandTagline")}
         </span>

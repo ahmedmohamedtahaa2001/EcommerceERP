@@ -22,6 +22,10 @@ services:
         value: require
       - key: DATABASE_POOL_MAX
         value: "5"
+      # LISTEN, sync and background-job locks, kept apart from request
+      # traffic. 5 + 5 stays under Supabase's free session-pooler limit (15).
+      - key: DATABASE_CONTROL_POOL_MAX
+        value: "5"
       - key: REDIS_URL
         sync: false
       - key: SATURN_AUTH

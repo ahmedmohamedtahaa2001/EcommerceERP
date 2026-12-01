@@ -4,6 +4,7 @@ import { Navigate } from "react-router-dom";
 import { useSession } from "../lib/auth/store";
 import { useT } from "../lib/i18n";
 import { SaturnLogo } from "./SaturnLogo";
+import { SaturnVersion } from "./SaturnVersion";
 
 export interface ProtectedRouteProps {
   children: ReactNode;
@@ -25,6 +26,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
         role="status"
       >
         <SaturnLogo size={48} />
+        <SaturnVersion className="text-ink-600" />
         <p className="text-body2 font-semibold text-ink-600">
           {t("state.loading")}
         </p>

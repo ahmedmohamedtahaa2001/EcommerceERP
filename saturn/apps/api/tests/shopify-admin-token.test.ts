@@ -198,11 +198,12 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     expect(saved.scopes).toBe("read_orders read_products");
     expect(saved.lastTestAt).not.toBeNull();
     expect(saved.lastTestError).toBeNull();
-    // No secret, token or client id ever appears in the view.
+    // No secret or token ever appears in the view. The client ID is not a
+    // secret: the console shows it so people can see which app is linked.
     const json = JSON.stringify(saved);
     expect(json).not.toContain("good");
     expect(json).not.toContain("at_new");
-    expect(json).not.toContain("cid");
+    expect(saved.clientId).toBe("cid");
   });
 
   it("rejects a badly shaped legacy token locally, before any request", async () => {
@@ -594,5 +595,36 @@ describe.skipIf(!runDbTests)("AdminTokenManager (DB)", () => {
     await expect(
       manager.getAccessToken(tenant, new Date()),
     ).rejects.toBeInstanceOf(ShopifyAdminAuthError);
+  });
+});
+
+describe("Shopify Admin token manager: concurrent callers", () => {
+  it("shares one lookup between concurrent callers for a business", async () => {
+    let lookups = 0;
+    const pool = {
+      connect: async () => ({
+        query: async (text: string) => {
+          if (text.includes("shopify_connections")) {
+            lookups += 1;
+            await new Promise((r) => setTimeout(r, 10));
+            return {
+              rows: [{
+                shop_domain: "x.myshopify.com", auth_type: "legacy_token", client_id: null,
+                client_secret: null, admin_token: "shpat_x", token: null, token_expires_at: null,
+              }],
+            };
+          }
+          return { rows: [] };
+        },
+        release: () => undefined,
+      }),
+    } as unknown as Pool;
+    const manager = new AdminTokenManager(pool, (async () => new Response("{}")) as typeof fetch);
+    const tenant = "00000000-0000-4000-8000-00000000c702";
+    const [a, b] = await Promise.all([manager.getAccessToken(tenant), manager.getAccessToken(tenant)]);
+    expect([a, b]).toEqual(["shpat_x", "shpat_x"]);
+    expect(lookups).toBe(1);
+    await manager.getAccessToken(tenant);
+    expect(lookups).toBe(2); // not cached once settled
   });
 });

@@ -329,6 +329,19 @@ export const NAV_SECTIONS: readonly NavSection[] = [
   },
 ] as const;
 
+/** The whole menu of a platform administrator (who belongs to no business). */
+export const PLATFORM_NAV_SECTIONS: readonly NavSection[] = [
+  {
+    labelKey: "nav.section.platform",
+    items: [{ labelKey: "nav.platform", to: "/platform", icon: "settings" }],
+  },
+] as const;
+
+/** The menu for this session: the platform menu for an administrator, else the business menu. */
+export function navSectionsFor(platformAdmin: boolean | undefined): readonly NavSection[] {
+  return platformAdmin ? PLATFORM_NAV_SECTIONS : NAV_SECTIONS;
+}
+
 /** Keeps only the items the person's permissions allow, and drops sections left empty. */
 export function visibleNavSections(
   sections: readonly NavSection[],

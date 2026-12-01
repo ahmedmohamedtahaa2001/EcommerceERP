@@ -113,6 +113,9 @@ const OUTBOX_BASELINE = new Set<string>([
   "stock/reservation-routes.ts",
   "stock/routes.ts",
   "users/routes.ts",
+  // Super-admin actions (create a business, change its store link, manage its
+  // accounts) are audited in that business's log; nothing consumes them as events.
+  "platform-admin/routes.ts",
   "warehouse/routes.ts",
   "webhooks/routes.ts",
 ]);
@@ -135,6 +138,9 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   // Create fails on a duplicate (provider, label) with 409; PATCH and test are
   // naturally repeatable; the webhook dedupes by the confirmation's own state.
   "connections/routes.ts",
+  // Super-admin POSTs refuse a repeat: a second store or account with the same
+  // owner email is a 409, and a failed store creation is undone completely.
+  "platform-admin/routes.ts",
   // Accept creates the order with a fixed key per quote (quote-<id>), so a repeat is a no-op;
   // send/lost/decide refuse a second transition. Creating a quote twice makes two drafts by design.
   "quotes/routes.ts",

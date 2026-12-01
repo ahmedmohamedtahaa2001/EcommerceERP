@@ -22,6 +22,11 @@ export interface RouteDefinition {
   public?: boolean;
   /** Required API-key scope, when the route is scope-guarded. */
   scope?: string;
+  /**
+   * Platform-administrator (super admin) session only. No API-key scope
+   * applies: keys belong to one business and are always refused here.
+   */
+  platformAdmin?: true;
 }
 
 export const ROUTE_REGISTRY: RouteDefinition[] = [
@@ -352,6 +357,58 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     tag: "Catalog",
     scope: "products:write",
   },
+  // Platform administration: super-admin sessions only, never API keys.
+  {
+    method: "get",
+    path: "/v1/platform/stores",
+    summary: "List every business with its linked Shopify store (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "post",
+    path: "/v1/platform/stores",
+    summary:
+      "Create a business with its owner account and Shopify store link, verified with Shopify (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "get",
+    path: "/v1/platform/stores/:id",
+    summary: "A business, its store link (no secrets) and its accounts (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "put",
+    path: "/v1/platform/stores/:id/shopify",
+    summary:
+      "Change a business's Shopify store link; blank secrets keep the saved ones (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "post",
+    path: "/v1/platform/stores/:id/members",
+    summary: "Add an account to a business (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "patch",
+    path: "/v1/platform/stores/:id/members/:memberId",
+    summary: "Change an account's role or activate/deactivate it (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "put",
+    path: "/v1/platform/stores/:id/members/:memberId/password",
+    summary: "Set a new password for an account (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
   {
     method: "get",
     path: "/v1/users",
@@ -427,25 +484,10 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     scope: "settings:read",
   },
   {
-    method: "put",
-    path: "/v1/integrations/shopify",
-    summary:
-      "Link or update the Shopify store, including Admin API credentials (verified with Shopify before saving)",
-    tag: "Settings",
-    scope: "settings:write",
-  },
-  {
     method: "post",
     path: "/v1/integrations/shopify/test-connection",
     summary:
       "Re-check the saved Shopify Admin API connection and record the result",
-    tag: "Settings",
-    scope: "settings:write",
-  },
-  {
-    method: "delete",
-    path: "/v1/integrations/shopify",
-    summary: "Unlink the Shopify store",
     tag: "Settings",
     scope: "settings:write",
   },

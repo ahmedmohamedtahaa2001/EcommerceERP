@@ -90,3 +90,19 @@ export function actorAndTenant(principal: Principal): {
   }
   return { actor: { kind: "user", id: user.id }, tenantId: user.tenantId };
 }
+
+/**
+ * Fastify `preHandler` for `/v1/platform/*`: only a signed-in platform
+ * administrator passes. API keys never do, whatever their scopes, because
+ * keys belong to one business and these routes span all of them.
+ */
+export function requirePlatformAdmin(authenticator: RequestAuthenticator) {
+  return async (request: FastifyRequest): Promise<void> => {
+    const principal = await authenticator.authenticate(request);
+    request.principal = principal;
+    if (principal.kind !== "user" || principal.user.platformAdmin !== true) {
+      throw new ForbiddenError("platform administration");
+    }
+    request.currentUser = principal.user;
+  };
+}

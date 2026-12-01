@@ -1,11 +1,11 @@
 import { CommandPalette } from "./CommandPalette";
 import { useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useT } from "../lib/i18n";
 import { Breadcrumbs, type Crumb } from "../components/ui/Breadcrumbs";
 import { Sidebar } from "./Sidebar";
-import { NAV_SECTIONS, requiredPermissionFor } from "./nav-model";
+import { NAV_SECTIONS, PLATFORM_NAV_SECTIONS, requiredPermissionFor } from "./nav-model";
 import { useSession } from "../lib/auth/store";
 import { EmptyState } from "../components/ui";
 import { Topbar } from "./Topbar";
@@ -46,7 +46,8 @@ export function AppShell() {
   // Everyone's changes and every sync show up here without a reload, with a
   // short notice saying what changed.
   const onLiveEvent = useActivityToasts();
-  useLiveUpdates(onLiveEvent);
+  const { session } = useSession();
+  useLiveUpdates(onLiveEvent, session?.user.platformAdmin !== true);
 
   return (
     <div className="flex min-h-dvh bg-bg" dir="inherit">
@@ -110,7 +111,7 @@ function crumbsFromPath(path: string, t: (key: string) => string): Crumb[] {
 }
 
 function findNavLabel(path: string): string | null {
-  for (const section of NAV_SECTIONS) {
+  for (const section of [...NAV_SECTIONS, ...PLATFORM_NAV_SECTIONS]) {
     for (const item of section.items) {
       if (item.to === path) {
         return item.labelKey;
@@ -129,6 +130,16 @@ function Guarded() {
   const t = useT();
   const { pathname } = useLocation();
   const { session } = useSession();
+  const isPlatformPath = pathname === "/platform" || pathname.startsWith("/platform/");
+  // A platform administrator belongs to no business: only the Platform area
+  // means anything to them. Everyone else never sees it.
+  if (session?.user.platformAdmin) {
+    if (!isPlatformPath) return <Navigate to="/platform" replace />;
+    return <Outlet />;
+  }
+  if (isPlatformPath) {
+    return <EmptyState title={t("access.deniedTitle")} description={t("access.deniedBody")} />;
+  }
   const needed = requiredPermissionFor(pathname);
   const permissions = session?.user.permissions;
   if (needed && permissions && !permissions.includes(needed)) {

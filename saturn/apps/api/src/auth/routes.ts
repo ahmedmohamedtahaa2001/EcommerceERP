@@ -7,6 +7,7 @@ import { legacyPermissionsFrom } from "../supabase/permissions";
 import { UnauthorizedError, ValidationError } from "./errors";
 import { bearerToken } from "./http";
 import type { AuthProvider } from "./service";
+import type { Workspace, WorkspaceLookup } from "./workspace";
 
 /**
  * The client uses this list to show only the modules a person may use. On the
@@ -26,7 +27,21 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   service: AuthProvider,
   audit?: AuditWriter,
+  workspaceLookup?: WorkspaceLookup,
 ): void {
+  /** The account's business and linked store; a failed lookup never blocks sign-in. */
+  const workspaceFor = async (
+    tenantId: string | null,
+  ): Promise<{ workspace?: Workspace | null }> => {
+    if (!workspaceLookup || tenantId === null) return {};
+    try {
+      return { workspace: await workspaceLookup(tenantId) };
+    } catch (error) {
+      app.log.warn({ err: error }, "workspace lookup failed");
+      return {};
+    }
+  };
+
   app.post("/v1/auth/login", async (request, reply) => {
     const body = request.body;
     if (typeof body !== "object" || body === null) {
@@ -70,7 +85,10 @@ export function registerAuthRoutes(
     return {
       token: result.token,
       expiresAt: result.expiresAt.toISOString(),
-      user: withPermissions(result.user),
+      user: {
+        ...withPermissions(result.user),
+        ...(await workspaceFor(result.user.tenantId)),
+      },
     };
   });
 
@@ -90,6 +108,8 @@ export function registerAuthRoutes(
 
     const user = await service.authenticate(token);
     reply.header("cache-control", "no-store");
-    return { user: withPermissions(user) };
+    return {
+      user: { ...withPermissions(user), ...(await workspaceFor(user.tenantId)) },
+    };
   });
 }

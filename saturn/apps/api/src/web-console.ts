@@ -9,7 +9,8 @@ import type { FastifyInstance } from "fastify";
  * Enabled by `WEB_DIST_DIR`; local development keeps using Vite instead.
  *
  * - an existing file is sent as is (`/assets/*` cached for a year: the names
- *   carry a content hash);
+ *   carry a content hash), or its build-time `.br` / `.gz` copy when the
+ *   browser accepts one (see apps/web/scripts/precompress.mjs);
  * - any other path without a file extension gets `index.html`, so client-side
  *   routes such as `/orders/123` load on refresh;
  * - `/v1/*` and missing files keep the API's JSON 404.
@@ -39,6 +40,23 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
+/** The build-time compressed copy of `file` the client accepts, if any. */
+export async function precompressed(
+  file: string,
+  acceptEncoding: string | string[] | undefined,
+): Promise<{ path: string; encoding: "br" | "gzip" } | null> {
+  const accepted = (Array.isArray(acceptEncoding) ? acceptEncoding.join(",") : acceptEncoding ?? "")
+    .split(",")
+    .map((part) => part.trim().split(";")[0]!.toLowerCase());
+  if (accepted.includes("br") && (await isFile(`${file}.br`))) {
+    return { path: `${file}.br`, encoding: "br" };
+  }
+  if (accepted.includes("gzip") && (await isFile(`${file}.gz`))) {
+    return { path: `${file}.gz`, encoding: "gzip" };
+  }
+  return null;
+}
+
 export function registerWebConsole(app: FastifyInstance, dir: string): void {
   const root = resolve(dir);
   const indexPath = resolve(root, "index.html");
@@ -62,10 +80,16 @@ export function registerWebConsole(app: FastifyInstance, dir: string): void {
       const candidate = resolve(root, `.${path}`);
       if (candidate.startsWith(root + sep) && (await isFile(candidate))) {
         const type = CONTENT_TYPES[extname(candidate).toLowerCase()] ?? "application/octet-stream";
-        reply.header(
-          "cache-control",
-          path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
-        );
+        const isAsset = path.startsWith("/assets/");
+        reply.header("cache-control", isAsset ? "public, max-age=31536000, immutable" : "no-cache");
+        if (isAsset) {
+          reply.header("vary", "accept-encoding");
+          const encoded = await precompressed(candidate, request.headers["accept-encoding"]);
+          if (encoded) {
+            reply.header("content-encoding", encoded.encoding);
+            return reply.type(type).send(await readFile(encoded.path));
+          }
+        }
         return reply.type(type).send(await readFile(candidate));
       }
 

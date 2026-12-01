@@ -1,19 +1,17 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
-  disconnectShopify,
   getShopifyConnection,
   listShopifyImports,
   retryShopifyImport,
-  saveShopifyConnection,
   testShopifyConnection,
   type ShopifyOrderImport,
 } from "../../lib/api/shopify";
 import { problemMessage } from "../../lib/api/problem-message";
 import { runSync } from "../../lib/api/sync";
-import { useSession } from "../../lib/auth/store";
+import { SESSION_QUERY_KEY, useSession } from "../../lib/auth/store";
 import { formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { BostaCard } from "./BostaCard";
@@ -21,12 +19,9 @@ import {
   Button,
   Card,
   Checkbox,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
-  Input,
   PageHeader,
-  Select,
   Skeleton,
   Table,
   Tag,
@@ -97,6 +92,22 @@ export function buildAdminAuth(
   return undefined;
 }
 
+/** One saved value in the connection summary; secrets show only whether they are saved. */
+function SummaryRow({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-caption text-ink-600">{label}</dt>
+      <dd
+        dir="auto"
+        className={`truncate font-medium ${ok === false ? "text-alert" : ok ? "text-success" : "text-ink-900"}`}
+      >
+        {ok ? "✓ " : ""}
+        {value}
+      </dd>
+    </div>
+  );
+}
+
 function ShopifyConnectionCard() {
   const t = useT();
   const toast = useToast();
@@ -106,58 +117,13 @@ function ShopifyConnectionCard() {
     queryKey: ["shopify-connection"],
     queryFn: getShopifyConnection,
   });
-  const [shopDomain, setShopDomain] = useState("");
-  const [secret, setSecret] = useState("");
-  const [active, setActive] = useState(true);
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [adminAuth, setAdminAuth] = useState<AdminAuthState>({
-    authType: "",
-    clientId: "",
-    clientSecret: "",
-    legacyToken: "",
-  });
-
   const connection = query.data?.connection ?? null;
-  useEffect(() => {
-    if (connection) {
-      setShopDomain(connection.shopDomain);
-      setActive(connection.active);
-      setAdminAuth((current) => ({
-        ...current,
-        authType: connection.authType ?? "",
-        ...(connection.authType === "dev_dashboard"
-          ? {
-              clientId: connection.hasClientCredentials ? current.clientId : "",
-            }
-          : {}),
-      }));
-    }
-  }, [connection]);
-
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["shopify-connection"] });
-  const adminBody = buildAdminAuth(adminAuth);
-  const save = useMutation({
-    mutationFn: () =>
-      saveShopifyConnection({
-        shopDomain,
-        active,
-        ...(secret.trim() ? { webhookSecret: secret.trim() } : {}),
-        ...(adminBody ? { adminAuth: adminBody } : {}),
-      }),
-    onSuccess: async () => {
-      setSecret("");
-      setAdminAuth((current) => ({
-        ...current,
-        clientSecret: "",
-        legacyToken: "",
-      }));
-      toast.showToast("success", t("shopify.saved"));
-      await refresh();
-    },
-    onError: (error) =>
-      toast.showToast("error", problemMessage(error, t("shopify.saveFailed"))),
-  });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["shopify-connection"] }),
+      // The account menu shows the linked store from the session.
+      queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY }),
+    ]);
   const syncAll = useMutation({
     mutationFn: runSync,
     onSuccess: async (r) => {
@@ -179,35 +145,10 @@ function ShopifyConnectionCard() {
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("state.error"))),
   });
-  const disconnect = useMutation({
-    mutationFn: disconnectShopify,
-    onSuccess: async () => {
-      setConfirmDisconnect(false);
-      setShopDomain("");
-      setSecret("");
-      toast.showToast("success", t("shopify.disconnected"));
-      await refresh();
-    },
-    onError: (error) => {
-      setConfirmDisconnect(false);
-      toast.showToast("error", problemMessage(error, t("state.error")));
-    },
-  });
-
   if (query.isLoading) return <Skeleton className="h-64 w-full" />;
   if (query.isError) {
     return <ErrorState error={query.error} onRetry={query.refetch} />;
   }
-
-  const url = webhookUrl(window.location.origin, query.data?.webhookPath ?? "");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.showToast("success", t("shopify.copied"));
-    } catch {
-      toast.showToast("error", t("shopify.copyFailed"));
-    }
-  };
 
   return (
     <Card className="flex flex-col gap-4 p-4">
@@ -223,145 +164,50 @@ function ShopifyConnectionCard() {
       </div>
       <p className="text-body2 text-ink-600">{t("shopify.intro")}</p>
 
-      <ol className="flex list-decimal flex-col gap-1 ps-5 text-body2 text-ink-700">
-        <li>{t("shopify.step1")}</li>
-        <li>{t("shopify.step2")}</li>
-        <li>
-          {t("shopify.step3")}
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <code
-              dir="ltr"
-              className="block overflow-x-auto whitespace-nowrap rounded bg-ink-100 px-3 py-2 font-mono text-caption text-ink-900"
-            >
-              {url}
-            </code>
-            <Button variant="outlined" size="sm" onClick={() => void copy()}>
-              {t("shopify.copy")}
-            </Button>
-          </div>
-        </li>
-        <li>{t("shopify.step4")}</li>
-        <li>{t("shopify.step5")}</li>
-      </ol>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          label={t("shopify.shopDomain")}
-          value={shopDomain}
-          onChange={(event) => setShopDomain(event.target.value)}
-          placeholder="my-store.myshopify.com"
-          dir="ltr"
-          disabled={!canWrite}
-        />
-        <Input
-          label={t("shopify.secret")}
-          type="password"
-          autoComplete="off"
-          value={secret}
-          onChange={(event) => setSecret(event.target.value)}
-          placeholder={
-            connection?.hasWebhookSecret ? t("shopify.secretKept") : ""
-          }
-          hint={t("shopify.secretHint")}
-          dir="ltr"
-          disabled={!canWrite}
-        />
-      </div>
       {connection !== null ? (
-        <Checkbox
-          label={t("shopify.active")}
-          checked={active}
-          onChange={setActive}
-          disabled={!canWrite}
-        />
+        <dl className="grid gap-x-6 gap-y-3 rounded border border-ink-200 p-4 text-body2 sm:grid-cols-2">
+          <SummaryRow label={t("shopify.shopDomain")} value={connection.shopDomain} />
+          <SummaryRow
+            label={t("shopify.secret")}
+            value={connection.hasWebhookSecret ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+            ok={connection.hasWebhookSecret}
+          />
+          <SummaryRow
+            label={t("shopify.admin.authType")}
+            value={
+              connection.authType === "dev_dashboard"
+                ? t("shopify.admin.authType.devDashboard")
+                : connection.authType === "legacy_token"
+                  ? t("shopify.admin.authType.legacyToken")
+                  : t("shopify.admin.authType.notConfigured")
+            }
+          />
+          {connection.authType === "dev_dashboard" ? (
+            <>
+              <SummaryRow label={t("shopify.admin.clientId")} value={connection.clientId ?? "—"} />
+              <SummaryRow
+                label={t("shopify.admin.clientSecret")}
+                value={connection.hasClientCredentials ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+                ok={connection.hasClientCredentials}
+              />
+            </>
+          ) : null}
+          {connection.authType === "legacy_token" ? (
+            <SummaryRow
+              label={t("shopify.admin.legacyToken")}
+              value={connection.hasAdminToken ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+              ok={connection.hasAdminToken}
+            />
+          ) : null}
+        </dl>
       ) : null}
 
-      <div className="mt-1 flex flex-col gap-3 border-t border-ink-200 pt-4">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-body1 font-bold text-ink-900">
-            {t("shopify.admin.title")}
-          </h3>
-          <p className="text-body2 text-ink-600">{t("shopify.admin.intro")}</p>
-        </div>
-        <Select
-          label={t("shopify.admin.authType")}
-          value={adminAuth.authType}
-          onChange={(event) =>
-            setAdminAuth((current) => ({
-              ...current,
-              authType: event.target.value as AdminAuthState["authType"],
-            }))
-          }
-          disabled={!canWrite}
-          options={[
-            { value: "", label: t("shopify.admin.authType.notConfigured") },
-            {
-              value: "dev_dashboard",
-              label: t("shopify.admin.authType.devDashboard"),
-            },
-            {
-              value: "legacy_token",
-              label: t("shopify.admin.authType.legacyToken"),
-            },
-          ]}
-        />
-        {adminAuth.authType === "dev_dashboard" ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              label={t("shopify.admin.clientId")}
-              value={adminAuth.clientId}
-              onChange={(event) =>
-                setAdminAuth((current) => ({
-                  ...current,
-                  clientId: event.target.value,
-                }))
-              }
-              dir="ltr"
-              autoComplete="off"
-              disabled={!canWrite}
-            />
-            <Input
-              label={t("shopify.admin.clientSecret")}
-              type="password"
-              autoComplete="off"
-              value={adminAuth.clientSecret}
-              onChange={(event) =>
-                setAdminAuth((current) => ({
-                  ...current,
-                  clientSecret: event.target.value,
-                }))
-              }
-              placeholder={
-                connection?.hasClientCredentials
-                  ? t("shopify.admin.clientSecretKept")
-                  : ""
-              }
-              dir="ltr"
-              disabled={!canWrite}
-            />
-          </div>
-        ) : null}
-        {adminAuth.authType === "legacy_token" ? (
-          <Input
-            label={t("shopify.admin.legacyToken")}
-            type="password"
-            autoComplete="off"
-            value={adminAuth.legacyToken}
-            onChange={(event) =>
-              setAdminAuth((current) => ({
-                ...current,
-                legacyToken: event.target.value,
-              }))
-            }
-            placeholder={
-              connection?.hasAdminToken
-                ? t("shopify.admin.legacyTokenKept")
-                : ""
-            }
-            dir="ltr"
-            disabled={!canWrite}
-          />
-        ) : null}
+      {/* Linking and changing the store is for the SATURN administrator. */}
+      <p className="rounded border border-ink-200 bg-ink-100 px-3 py-2 text-body2 text-ink-700">
+        {connection === null ? t("shopify.managed.notLinked") : t("shopify.managed.linked")}
+      </p>
+
+      <div className="flex flex-col gap-3">
         {connection !== null &&
         (connection.scopes !== null ||
           connection.lastTestAt !== null ||
@@ -393,7 +239,7 @@ function ShopifyConnectionCard() {
             ) : null}
           </div>
         ) : null}
-        {canWrite && adminAuth.authType !== "" ? (
+        {canWrite && connection?.authType ? (
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outlined"
@@ -415,35 +261,6 @@ function ShopifyConnectionCard() {
         <p className="text-caption text-ink-600">{t("sync.auto")}</p>
       </div>
 
-      {canWrite ? (
-        <div className="flex flex-wrap justify-end gap-2">
-          {connection !== null ? (
-            <Button variant="ghost" onClick={() => setConfirmDisconnect(true)}>
-              {t("shopify.disconnect")}
-            </Button>
-          ) : null}
-          <Button
-            loading={save.isPending}
-            disabled={
-              shopDomain.trim() === "" ||
-              (connection === null && secret.trim() === "")
-            }
-            onClick={() => save.mutate()}
-          >
-            {connection === null ? t("shopify.connect") : t("action.save")}
-          </Button>
-        </div>
-      ) : null}
-
-      <ConfirmDialog
-        open={confirmDisconnect}
-        onClose={() => setConfirmDisconnect(false)}
-        onConfirm={() => disconnect.mutate()}
-        title={t("shopify.disconnectTitle")}
-        body={t("shopify.disconnectBody")}
-        confirmLabel={t("shopify.disconnect")}
-        loading={disconnect.isPending}
-      />
     </Card>
   );
 }

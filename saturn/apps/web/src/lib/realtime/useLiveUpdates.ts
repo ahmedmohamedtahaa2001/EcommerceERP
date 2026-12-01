@@ -41,10 +41,15 @@ export function parseSse(buffer: string): { events: LiveEvent[]; rest: string } 
  * screen — throttled, so a burst of 500 changes is one refetch. Reconnects
  * with backoff; after a reconnect it refreshes once to catch anything missed.
  */
-export function useLiveUpdates(onEvent?: (event: LiveEvent) => void): void {
+export function useLiveUpdates(
+  onEvent?: (event: LiveEvent) => void,
+  /** False for a session with no business (platform administrator): nothing to stream. */
+  enabled = true,
+): void {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    if (!enabled) return;
     let stopped = false;
     let controller: AbortController | null = null;
     let backoff = 1_000;
@@ -116,5 +121,5 @@ export function useLiveUpdates(onEvent?: (event: LiveEvent) => void): void {
       controller?.abort();
       if (refreshTimer) clearTimeout(refreshTimer);
     };
-  }, [queryClient, onEvent]);
+  }, [queryClient, onEvent, enabled]);
 }

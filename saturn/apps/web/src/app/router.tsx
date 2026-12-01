@@ -71,6 +71,14 @@ const lazyImports = {
     import("../pages/reports/ReportsPage").then((m) => ({
       Component: m.ReportsPage,
     })),
+  PlatformPage: () =>
+    import("../pages/platform/PlatformPage").then((m) => ({
+      Component: m.PlatformPage,
+    })),
+  PlatformStorePage: () =>
+    import("../pages/platform/PlatformStorePage").then((m) => ({
+      Component: m.PlatformStorePage,
+    })),
   UsersPage: () =>
     import("../pages/users/UsersPage").then((m) => ({
       Component: m.UsersPage,
@@ -268,6 +276,8 @@ export const router = createBrowserRouter([
       { path: "exports", lazy: lazyImports.ExportsPage },
       { path: "bulk", lazy: lazyImports.BulkPage },
       { path: "users", lazy: lazyImports.UsersPage },
+      { path: "platform", lazy: lazyImports.PlatformPage },
+      { path: "platform/:storeId", lazy: lazyImports.PlatformStorePage },
       { path: "reports", lazy: lazyImports.ReportsPage },
       { path: "customers/insights", lazy: lazyImports.CustomerInsightsPage },
       { path: "support", lazy: lazyImports.SupportPage },

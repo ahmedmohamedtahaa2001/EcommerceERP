@@ -38,6 +38,11 @@ export interface SyncRun {
 
 export interface SyncDeps {
   pool: Pool;
+  /**
+   * Holds the per-business advisory lock for the whole run. A separate small
+   * pool, so long syncs never take connections from user requests.
+   */
+  lockPool?: Pool | undefined;
   events: EventBus;
   audit: AuditWriter;
   productSync?: ShopifyProductSync | undefined;
@@ -113,7 +118,7 @@ export class SyncService {
     requestedBy: string | null,
   ): Promise<SyncRun | null> {
     return runAsServer(async () => {
-      const lockClient = await this.deps.pool.connect();
+      const lockClient = await (this.deps.lockPool ?? this.deps.pool).connect();
       let locked = false;
       try {
         const lock = await lockClient.query<{ ok: boolean }>(

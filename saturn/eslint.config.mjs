@@ -17,7 +17,7 @@ export default tseslint.config(
   },
   {
     // Fixture servers and scripts run under Node, not the browser.
-    files: ["fixtures/**/*.mjs", "scripts/**/*.mjs"],
+    files: ["fixtures/**/*.mjs", "scripts/**/*.mjs", "apps/web/scripts/**/*.mjs"],
     languageOptions: {
       globals: {
         process: "readonly",

@@ -11,6 +11,7 @@ interface UserRow {
   organization_id: string | null;
   role: string | null;
   permissions: string[];
+  platform_admin: boolean;
 }
 
 export class PgUserDirectory implements UserDirectory {
@@ -33,7 +34,8 @@ export class PgUserDirectory implements UserDirectory {
               coalesce((select array_agg(rp.permission_key order by rp.permission_key)
                           from roles r join role_permissions rp on rp.role_id = r.id
                          where r.organization_id = m.organization_id and r.name = m.role),
-                       '{}') as permissions
+                       '{}') as permissions,
+              exists(select 1 from platform_admins pa where pa.user_id = u.id) as platform_admin
          from users u
          left join lateral (
            select organization_id, role
@@ -61,6 +63,7 @@ export class PgUserDirectory implements UserDirectory {
       role: isRole(row.role) ? row.role : null,
       // The role's permissions from the database: route guards use these.
       ...(row.organization_id !== null ? { permissions: row.permissions } : {}),
+      ...(row.platform_admin ? { platformAdmin: true } : {}),
       passwordHash: row.password_hash,
     };
   }

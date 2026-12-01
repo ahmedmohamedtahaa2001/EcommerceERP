@@ -1,0 +1,367 @@
+import { randomUUID } from "node:crypto";
+
+import { DomainError } from "@saturn/shared";
+import type { Pool } from "pg";
+
+import type { PasswordHasher } from "../auth/types";
+import type {
+  ShopifyConnectionView,
+  ShopifyService,
+} from "../integrations/shopify/service";
+import { runAsServer } from "../supabase/request-context";
+import { MemberNotFoundError, UserValidationError } from "../users/errors";
+import type { TeamMember, UserAdminService } from "../users/service";
+
+const MAX_BUSINESS_NAME = 120;
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_LENGTH = 200;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class PlatformError extends DomainError {
+  constructor(
+    code: string,
+    message: string,
+    readonly statusCode: number,
+  ) {
+    super(code, message);
+  }
+}
+
+export class StoreNotFoundError extends PlatformError {
+  constructor() {
+    super("store-not-found", "Store not found.", 404);
+  }
+}
+
+/** One business and the Shopify store it is linked to, for the platform list. */
+export interface StoreSummary {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  activeMembers: number;
+  store: {
+    shopDomain: string;
+    active: boolean;
+    authType: string | null;
+    lastTestAt: string | null;
+    lastTestError: string | null;
+  } | null;
+}
+
+export interface StoreDetail {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  /** Where to point the store's Shopify order webhooks. */
+  webhookPath: string;
+  connection: ShopifyConnectionView | null;
+  members: TeamMember[];
+}
+
+/** The Shopify link as the platform form sends it; blank secrets keep the saved ones. */
+export interface StoreLinkInput {
+  shopDomain?: unknown;
+  webhookSecret?: unknown;
+  clientId?: unknown;
+  clientSecret?: unknown;
+  active?: unknown;
+}
+
+export interface PlatformAdminDeps {
+  pool: Pool;
+  shopify: ShopifyService;
+  users: UserAdminService;
+  hasher: PasswordHasher;
+}
+
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+}
+
+function requireStoreId(id: string): void {
+  if (!UUID_PATTERN.test(id)) throw new StoreNotFoundError();
+}
+
+function requirePassword(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    value.length < MIN_PASSWORD_LENGTH ||
+    value.length > MAX_PASSWORD_LENGTH
+  ) {
+    throw new UserValidationError(
+      `password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters.`,
+    );
+  }
+  return value;
+}
+
+/** The body `ShopifyService.saveConnection` takes, for a Dev Dashboard app. */
+function toConnectionInput(link: StoreLinkInput) {
+  return {
+    shopDomain: link.shopDomain,
+    webhookSecret: link.webhookSecret,
+    ...(link.active !== undefined ? { active: link.active } : {}),
+    adminAuth: {
+      authType: "dev_dashboard",
+      clientId: link.clientId,
+      // Blank means "keep the saved secret" when the store is already linked.
+      ...(typeof link.clientSecret === "string" && link.clientSecret.trim() !== ""
+        ? { clientSecret: link.clientSecret }
+        : {}),
+    },
+  };
+}
+
+/**
+ * What the platform administrator (super admin) does across businesses:
+ * create a business with its owner account and Shopify store link, change
+ * that link, and manage the business's accounts.
+ *
+ * Everything runs in the service context, because the administrator is a
+ * member of no business and RLS would show them nothing. The routes allow
+ * only platform administrators in, and every query here names the business
+ * it touches. The routes write each change to that business's audit log, so
+ * its owner can see what the administrator did.
+ */
+export class PlatformAdminService {
+  constructor(private readonly deps: PlatformAdminDeps) {}
+
+  listStores(): Promise<StoreSummary[]> {
+    return runAsServer(async () => {
+      const r = await this.deps.pool.query<{
+        id: string;
+        name: string;
+        slug: string;
+        created_at: Date;
+        active_members: number;
+        shop_domain: string | null;
+        active: boolean | null;
+        auth_type: string | null;
+        last_test_at: Date | null;
+        last_test_error: string | null;
+      }>(
+        `select o.id, o.name, o.slug, o.created_at,
+                (select count(*)::int from memberships m
+                  where m.organization_id = o.id and m.active) as active_members,
+                s.shop_domain, s.active, s.auth_type, s.last_test_at, s.last_test_error
+           from organizations o
+           left join shopify_connections s on s.organization_id = o.id
+          order by o.created_at desc`,
+      );
+      return r.rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+        createdAt: row.created_at.toISOString(),
+        activeMembers: row.active_members,
+        store:
+          row.shop_domain === null
+            ? null
+            : {
+                shopDomain: row.shop_domain,
+                active: row.active ?? false,
+                authType: row.auth_type,
+                lastTestAt: row.last_test_at?.toISOString() ?? null,
+                lastTestError: row.last_test_error,
+              },
+      }));
+    });
+  }
+
+  getStore(storeId: string): Promise<StoreDetail> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      const r = await this.deps.pool.query<{
+        id: string;
+        name: string;
+        slug: string;
+        created_at: Date;
+      }>(`select id, name, slug, created_at from organizations where id = $1`, [storeId]);
+      const org = r.rows[0];
+      if (!org) throw new StoreNotFoundError();
+      const [connection, members] = await Promise.all([
+        this.deps.shopify.getConnection(storeId),
+        this.deps.users.list(storeId),
+      ]);
+      return {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        createdAt: org.created_at.toISOString(),
+        webhookPath: `/v1/webhooks/shopify/${org.id}/orders`,
+        connection,
+        members,
+      };
+    });
+  }
+
+  /**
+   * Creates a business, its owner account and its Shopify link, all or
+   * nothing: Shopify checks the credentials before anything is kept, and a
+   * refusal (or any other failure) removes what was created.
+   */
+  createStore(
+    input: {
+      businessName?: unknown;
+      owner?: { email?: unknown; fullName?: unknown; password?: unknown };
+      shopify?: StoreLinkInput;
+    },
+  ): Promise<StoreDetail> {
+    return runAsServer(async () => {
+      const businessName =
+        typeof input.businessName === "string" ? input.businessName.trim() : "";
+      if (businessName === "" || businessName.length > MAX_BUSINESS_NAME) {
+        throw new UserValidationError(
+          `businessName is required (at most ${MAX_BUSINESS_NAME} characters).`,
+        );
+      }
+      const base = slugify(businessName);
+      if (base === "") {
+        throw new UserValidationError("businessName must contain letters or digits.");
+      }
+      if (!input.owner || typeof input.owner !== "object") {
+        throw new UserValidationError("owner (email, password) is required.");
+      }
+      requirePassword(input.owner.password);
+      if (!input.shopify || typeof input.shopify !== "object") {
+        throw new UserValidationError(
+          "shopify (shopDomain, webhookSecret, clientId, clientSecret) is required.",
+        );
+      }
+      const link = input.shopify;
+      for (const field of ["shopDomain", "webhookSecret", "clientId", "clientSecret"] as const) {
+        const value = link[field];
+        if (typeof value !== "string" || value.trim() === "") {
+          throw new UserValidationError(`shopify.${field} is required.`);
+        }
+      }
+
+      const storeId = randomUUID();
+      await this.deps.pool.query(
+        // A taken identifier gets a short unique suffix.
+        `insert into organizations (id, slug, name)
+         values ($1,
+                 case when exists (select 1 from organizations where slug = $2)
+                      then $2 || '-' || $4 else $2 end,
+                 $3)`,
+        [storeId, base, businessName, storeId.slice(0, 6)],
+      );
+      let ownerUserId: string | null = null;
+      try {
+        const owner = await this.deps.users.invite(storeId, {
+          email: input.owner.email,
+          fullName: input.owner.fullName,
+          role: "owner",
+          password: input.owner.password,
+        });
+        ownerUserId = owner.userId;
+        await this.deps.shopify.saveConnection(storeId, {
+          ...toConnectionInput(link),
+          active: true,
+        });
+      } catch (error) {
+        await this.removeUnfinishedStore(storeId, ownerUserId);
+        throw error;
+      }
+
+      return this.getStore(storeId);
+    });
+  }
+
+  /** Changes the store link; blank secrets keep the saved ones. Verified with Shopify first. */
+  updateStoreLink(
+    storeId: string,
+    link: StoreLinkInput,
+  ): Promise<{ before: StoreDetail; after: StoreDetail }> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      const before = await this.getStore(storeId);
+      await this.deps.shopify.saveConnection(storeId, toConnectionInput(link));
+      return { before, after: await this.getStore(storeId) };
+    });
+  }
+
+  /** Adds an account (any role) to a business. */
+  addMember(
+    storeId: string,
+    input: { email?: unknown; fullName?: unknown; role?: unknown; password?: unknown },
+  ): Promise<TeamMember> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      await this.requireStore(storeId);
+      return this.deps.users.invite(storeId, {
+        email: input.email,
+        fullName: input.fullName,
+        role: input.role,
+        password: input.password,
+      });
+    });
+  }
+
+  /** Changes an account's role or activates/deactivates it (a business keeps one active owner). */
+  updateMember(
+    adminUserId: string,
+    storeId: string,
+    membershipId: string,
+    change: { role?: unknown; active?: unknown },
+  ): Promise<{ before: TeamMember; after: TeamMember }> {
+    requireStoreId(storeId);
+    return runAsServer(() =>
+      this.deps.users.update(storeId, adminUserId, membershipId, change),
+    );
+  }
+
+  /** Sets a new password for an account of this business. */
+  setMemberPassword(
+    storeId: string,
+    membershipId: string,
+    password: unknown,
+  ): Promise<{ email: string }> {
+    requireStoreId(storeId);
+    if (!UUID_PATTERN.test(membershipId)) throw new MemberNotFoundError();
+    const value = requirePassword(password);
+    return runAsServer(async () => {
+      const hash = await this.deps.hasher.hash(value);
+      const r = await this.deps.pool.query<{ email: string }>(
+        `update users u set password_hash = $3, updated_at = now()
+           from memberships m
+          where m.id = $2 and m.organization_id = $1 and u.id = m.user_id
+          returning u.email`,
+        [storeId, membershipId, hash],
+      );
+      if (r.rows.length === 0) throw new MemberNotFoundError();
+      return { email: r.rows[0]!.email };
+    });
+  }
+
+  private async requireStore(storeId: string): Promise<void> {
+    const r = await this.deps.pool.query(`select 1 from organizations where id = $1`, [storeId]);
+    if ((r.rowCount ?? 0) === 0) throw new StoreNotFoundError();
+  }
+
+  /** Undoes a half-created business (only ever one created moments ago). */
+  private async removeUnfinishedStore(storeId: string, ownerUserId: string | null): Promise<void> {
+    const client = await this.deps.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query(`delete from memberships where organization_id = $1`, [storeId]);
+      if (ownerUserId) {
+        await client.query(`delete from users where id = $1`, [ownerUserId]);
+      }
+      await client.query(`delete from organizations where id = $1`, [storeId]);
+      await client.query("commit");
+    } catch {
+      await client.query("rollback").catch(() => undefined);
+    } finally {
+      client.release();
+    }
+  }
+}

@@ -13,8 +13,6 @@ import type { ShopifyOrderBackfill } from "./order-backfill";
 import type { ShopifyStockSync } from "./stock-sync";
 import {
   ShopifyImportNotFoundError,
-  ShopifyNotConnectedError,
-  ShopifySettingsError,
   type ShopifyService,
 } from "./service";
 
@@ -104,35 +102,8 @@ export function registerShopifyRoutes(
     },
   );
 
-  app.put(
-    "/v1/integrations/shopify",
-    { preHandler: requirePermission(requestAuth, "settings:write") },
-    async (request) => {
-      const body = request.body;
-      if (typeof body !== "object" || body === null || Array.isArray(body)) {
-        throw new ShopifySettingsError("A JSON object body is required.");
-      }
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const before = await service.getConnection(tenantId);
-      const after = await service.saveConnection(
-        tenantId,
-        body as {
-          shopDomain?: unknown;
-          webhookSecret?: unknown;
-          active?: unknown;
-          adminAuth?: unknown;
-        },
-      );
-      await recordAudit(request, audit, {
-        action: before ? "shopify.connection_updated" : "shopify.connected",
-        objectType: "shopify_connection",
-        objectId: tenantId,
-        before,
-        after,
-      });
-      return { connection: after };
-    },
-  );
+  // Linking, changing and unlinking the store are platform-administrator
+  // actions (`/v1/platform/stores/:id/shopify`); members only read it here.
 
   app.post(
     "/v1/integrations/shopify/test-connection",
@@ -147,26 +118,6 @@ export function registerShopifyRoutes(
         after: result,
       });
       return result;
-    },
-  );
-
-  app.delete(
-    "/v1/integrations/shopify",
-    { preHandler: requirePermission(requestAuth, "settings:write") },
-    async (request, reply) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const before = await service.getConnection(tenantId);
-      if (!(await service.deleteConnection(tenantId))) {
-        throw new ShopifyNotConnectedError();
-      }
-      await recordAudit(request, audit, {
-        action: "shopify.disconnected",
-        objectType: "shopify_connection",
-        objectId: tenantId,
-        before,
-      });
-      reply.status(204);
-      return null;
     },
   );
 
@@ -210,7 +161,8 @@ export function registerShopifyRoutes(
         return { error: "product sync is not configured" };
       }
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const report = await productSync.runFullSync(tenantId);
+      // A person asked for it: list the whole catalog, archiving deleted products.
+      const report = await productSync.runFullSync(tenantId, { full: true });
       await recordAudit(request, audit, {
         action: "shopify.product_sync_run",
         objectType: "shopify_product_sync",

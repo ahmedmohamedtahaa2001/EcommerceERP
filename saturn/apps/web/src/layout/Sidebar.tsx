@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import type { ReactNode } from "react";
 import { SaturnLogo } from "./SaturnLogo";
+import { SaturnVersion } from "./SaturnVersion";
 
 import { useT } from "../lib/i18n";
 import {
@@ -23,7 +24,7 @@ import {
   UsersIcon,
 } from "./icons";
 import type { NavIconKey } from "./nav-model";
-import { NAV_SECTIONS, visibleNavSections } from "./nav-model";
+import { navSectionsFor, visibleNavSections } from "./nav-model";
 import { useSession } from "../lib/auth/store";
 
 const ICONS: Record<NavIconKey, ReactNode> = {
@@ -71,7 +72,7 @@ export function Sidebar({
   const { session } = useSession();
   const collapsed = desktopCollapsed && !mobileOpen;
   const sections = visibleNavSections(
-    NAV_SECTIONS,
+    navSectionsFor(session?.user.platformAdmin),
     session?.user.permissions ?? [],
   );
 
@@ -84,8 +85,11 @@ export function Sidebar({
       <div className="flex h-16 items-center gap-2 px-4">
         <SaturnLogo size={30} className="shrink-0" />
         {collapsed ? null : (
-          <span className="text-subtitle2 font-extrabold tracking-[0.14em]">
-            {t("app.name")}
+          <span className="flex flex-col gap-0.5">
+            <span className="text-subtitle2 font-extrabold leading-tight tracking-[0.14em]">
+              {t("app.name")}
+            </span>
+            <SaturnVersion className="text-secondary-light" />
           </span>
         )}
       </div>

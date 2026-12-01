@@ -11,6 +11,7 @@ import { PgProfileLoader, SupabaseAuthService } from "./supabase/auth";
 import { authProvider, supabaseSettings } from "./supabase/config";
 import { registerSupabaseRoutes } from "./supabase/routes";
 import { PgUserDirectory } from "./auth/pg-directory";
+import { pgWorkspaceLookup } from "./auth/workspace";
 import { argon2Hasher } from "./auth/passwords";
 import { RedisRateLimiter } from "./auth/redis-rate-limiter";
 import { RedisSessionStore } from "./auth/redis-session-store";
@@ -135,6 +136,8 @@ import { OutboundWebhookService } from "./webhooks/outbound-service";
 import { InboxService } from "./inbox/service";
 import { systemClock } from "@saturn/shared";
 import { WorkLockService } from "./work-locks/service";
+import { PlatformAdminService } from "./platform-admin/service";
+import { advisoryJobLock, type JobLock } from "./jobs/exclusive";
 
 /**
  * Builds the whole application from a pool and a Redis client. `server.ts`
@@ -144,6 +147,11 @@ export function buildFullApp(
   pool: Pool,
   redis: Redis,
   options: BuildAppOptions = {},
+  /**
+   * Long-lived connections (the LISTEN connection, sync advisory locks).
+   * Kept apart so they never starve request traffic; defaults to `pool`.
+   */
+  controlPool: Pool = pool,
 ): FastifyInstance {
   const loginLimiter = new RedisRateLimiter(
     redis,
@@ -277,6 +285,10 @@ export function buildFullApp(
     }),
   };
 
+  // Stateless services shared by every consumer (one instance each).
+  const settings = new TenantSettingsService(pool);
+  const finance = new FinanceService(pool);
+  const shopifyTokens = new AdminTokenManager(pool);
   const shipmentStore = new PgShipmentStore(pool);
   const orderLifecycle = new OrderLifecycleService({
     store: orderStore,
@@ -293,7 +305,7 @@ export function buildFullApp(
     clock: systemClock,
     lifecycle: orderLifecycle,
     onDeliveryException: async (tenantId, shipment, carrierStatus, now) => {
-      const escalateAfter = await new TenantSettingsService(pool).get<number>(
+      const escalateAfter = await settings.get<number>(
         tenantId,
         ESCALATE_AFTER_KEY,
         DEFAULT_ESCALATE_AFTER_ATTEMPTS,
@@ -333,7 +345,7 @@ export function buildFullApp(
     refundApprovalThresholdMinor: Number(
       process.env.REFUND_APPROVAL_THRESHOLD_MINOR ?? 100000,
     ),
-    settings: new TenantSettingsService(pool),
+    settings,
   });
   const settlements = new SettlementService({
     pool,
@@ -346,7 +358,6 @@ export function buildFullApp(
   });
   const dlq = new DlqService({ pool, clock: systemClock });
   const routing = new RoutingService(pool);
-  const settings = new TenantSettingsService(pool);
   const approvals = new ApprovalService(pool);
   const quotes = new QuoteService({ pool, approvals, orders, settings });
   const leads = new LeadService(pool, settings);
@@ -395,26 +406,28 @@ export function buildFullApp(
 
   const bosta = new BostaService(
     pool,
-    new PgShipmentStore(pool),
+    shipmentStore,
     orderLifecycle,
   );
 
   // Whole-system sync: one orchestrator, one schedule, one live event bus.
-  const productSync = new ShopifyProductSync(pool, new AdminTokenManager(pool));
-  const shopifyOrderSync = new ShopifyOrderSync(pool, new AdminTokenManager(pool), orderStore, reservations);
-  const orderBackfill = new ShopifyOrderBackfill(pool, new AdminTokenManager(pool), shopifyService, fetch, shopifyOrderSync);
-  const stockSync = new ShopifyStockSync(pool, new AdminTokenManager(pool), inventory, adjustments);
-  const events = new EventBus(process.env.NODE_ENV === "test" ? null : pool);
+  const productSync = new ShopifyProductSync(pool, shopifyTokens);
+  const shopifyOrderSync = new ShopifyOrderSync(pool, shopifyTokens, orderStore, reservations);
+  const orderBackfill = new ShopifyOrderBackfill(pool, shopifyTokens, shopifyService, fetch, shopifyOrderSync);
+  const stockSync = new ShopifyStockSync(pool, shopifyTokens, inventory, adjustments);
+  const events =
+    process.env.NODE_ENV === "test" ? new EventBus(null) : new EventBus(controlPool, pool);
   const syncService = new SyncService({
     pool,
+    lockPool: controlPool,
     events,
     audit,
     productSync,
     stockSync,
     orderBackfill,
     shopifyOrderSync,
-    costSync: new ShopifyCostSync(pool, new AdminTokenManager(pool), new FinanceService(pool)),
-    customerSync: new ShopifyCustomerSync(pool, new AdminTokenManager(pool)),
+    costSync: new ShopifyCostSync(pool, shopifyTokens, finance),
+    customerSync: new ShopifyCustomerSync(pool, shopifyTokens),
     bosta,
   });
   const testing = process.env.NODE_ENV === "test";
@@ -426,6 +439,9 @@ export function buildFullApp(
   });
   const activity = new ActivityRecorder(testing ? null : pool);
 
+  const userAdmin = new UserAdminService(pool, argon2Hasher, systemClock);
+  const recipes = new RecipeService({ pool, messenger, settings });
+  const digest = new DigestService({ pool, messenger, settings });
   const app = buildApp({
     ...options,
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
@@ -443,7 +459,13 @@ export function buildFullApp(
     putaway: new PutawayService(pool),
     exports: new ExportService(pool, systemClock),
     bulk: new BulkService(pool),
-    userAdmin: new UserAdminService(pool, argon2Hasher, systemClock),
+    userAdmin,
+    platformAdmin: new PlatformAdminService({
+      pool,
+      shopify: shopifyService,
+      users: userAdmin,
+      hasher: argon2Hasher,
+    }),
     company: new CompanyService(pool),
     shopify: shopifyService,
     productSync,
@@ -472,6 +494,7 @@ export function buildFullApp(
     },
     outboundWebhooks,
     trackingPool: pool,
+    workspaceLookup: pgWorkspaceLookup(pool),
     reports,
     operations: {
       receiving,
@@ -492,12 +515,12 @@ export function buildFullApp(
       starterAutomations,
       leads,
       deliveryAnalytics: new DeliveryAnalyticsService(pool),
-      finance: new FinanceService(pool),
+      finance,
       dashboard: new DashboardService(pool),
       confirmations,
       cartRecovery: new CartRecoveryService({
         pool,
-        source: new ShopifyCheckoutSource(pool, new AdminTokenManager(pool)),
+        source: new ShopifyCheckoutSource(pool, shopifyTokens),
         messenger,
         clock: systemClock,
       }),
@@ -508,8 +531,8 @@ export function buildFullApp(
       fulfillment: new FulfillmentService(pool, settings),
       customerInsights: new CustomerInsightsService(pool, settings),
       support: new SupportService(pool),
-      recipes: new RecipeService({ pool, messenger, settings }),
-      digest: new DigestService({ pool, messenger, settings }),
+      recipes,
+      digest,
       pool,
       channels: new ChannelImportService(pool, orders),
       warehouse: new WarehouseService(pool),
@@ -526,7 +549,9 @@ export function buildFullApp(
   }
   // The whole-system sync now also refreshes Bosta deliveries; the Bosta
   // timer stays as the quick path for businesses that only use Bosta.
-  startBostaSync(app, bosta);
+  // One process at a time per job, across every API instance.
+  const jobLock = advisoryJobLock(controlPool);
+  startBostaSync(app, bosta, jobLock);
   if (process.env.NODE_ENV !== "test") {
     syncScheduler.setLogger(app.log);
     app.addHook("onReady", async () => {
@@ -539,10 +564,10 @@ export function buildFullApp(
       await events.close();
     });
   }
-  startConfirmationFollowUps(app, confirmations!);
-  startLeadResponseSweep(app, leads);
-  startRecipes(app, new RecipeService({ pool, messenger, settings }));
-  startMorningDigest(app, new DigestService({ pool, messenger, settings }));
+  startConfirmationFollowUps(app, confirmations!, jobLock);
+  startLeadResponseSweep(app, leads, jobLock);
+  startRecipes(app, recipes, jobLock);
+  startMorningDigest(app, digest, jobLock);
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => {
       try {
@@ -564,6 +589,7 @@ export function buildFullApp(
 function startBostaSync(
   app: ReturnType<typeof buildApp>,
   bosta: BostaService,
+  lock: JobLock,
 ): void {
   const minutes = Number(process.env.BOSTA_SYNC_MINUTES ?? 10);
   if (
@@ -577,14 +603,16 @@ function startBostaSync(
     if (running) return;
     running = true;
     try {
-      for (const tenantId of await bosta.connectedTenants()) {
-        try {
-          const summary = await bosta.sync(tenantId);
-          app.log.info({ tenantId, ...summary }, "bosta sync finished");
-        } catch (error) {
-          app.log.warn({ tenantId, err: error }, "bosta sync failed");
+      await lock("bosta-sync", async () => {
+        for (const tenantId of await bosta.connectedTenants()) {
+          try {
+            const summary = await bosta.sync(tenantId);
+            app.log.info({ tenantId, ...summary }, "bosta sync finished");
+          } catch (error) {
+            app.log.warn({ tenantId, err: error }, "bosta sync failed");
+          }
         }
-      }
+      });
     } catch (error) {
       app.log.warn({ err: error }, "bosta sync could not list businesses");
     } finally {
@@ -607,6 +635,7 @@ function startBostaSync(
 function startConfirmationFollowUps(
   app: ReturnType<typeof buildApp>,
   confirmations: ConfirmationService,
+  lock: JobLock,
 ): void {
   const minutes = Number(process.env.CONFIRMATION_FOLLOWUP_MINUTES ?? 5);
   if (process.env.NODE_ENV === "test" || !Number.isFinite(minutes) || minutes <= 0) return;
@@ -615,11 +644,13 @@ function startConfirmationFollowUps(
     if (running) return;
     running = true;
     try {
-      const summary = await confirmations.runFollowUps({
-        gapHours: Number(process.env.CONFIRMATION_FOLLOWUP_HOURS ?? 4),
-        maxSends: Number(process.env.CONFIRMATION_MAX_SENDS ?? 3),
-      });
-      if (summary.sent + summary.escalated + summary.failed > 0) {
+      const summary = await lock("confirmation-follow-ups", () =>
+        confirmations.runFollowUps({
+          gapHours: Number(process.env.CONFIRMATION_FOLLOWUP_HOURS ?? 4),
+          maxSends: Number(process.env.CONFIRMATION_MAX_SENDS ?? 3),
+        }),
+      );
+      if (summary && summary.sent + summary.escalated + summary.failed > 0) {
         app.log.info(summary, "confirmation follow-ups");
       }
     } catch (error) {
@@ -637,17 +668,20 @@ function startConfirmationFollowUps(
  * Lead SLA (Botopia): a lead nobody answered within LEAD_RESPONSE_MINUTES
  * (default 30; 0 turns it off) goes to the next on-shift agent. Not under tests.
  */
-function startLeadResponseSweep(app: ReturnType<typeof buildApp>, leads: LeadService): void {
+function startLeadResponseSweep(
+  app: ReturnType<typeof buildApp>,
+  leads: LeadService,
+  lock: JobLock,
+): void {
   const minutes = Number(process.env.LEAD_RESPONSE_MINUTES ?? 30);
   if (process.env.NODE_ENV === "test" || !Number.isFinite(minutes) || minutes <= 0) return;
   let running = false;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    leads
-      .reassignUnanswered(minutes)
+    lock("lead-response-sweep", () => leads.reassignUnanswered(minutes))
       .then((moved) => {
-        if (moved.length > 0) app.log.info({ moved: moved.length }, "unanswered leads reassigned");
+        if (moved && moved.length > 0) app.log.info({ moved: moved.length }, "unanswered leads reassigned");
       })
       .catch((error: unknown) => app.log.warn({ err: error }, "lead response sweep failed"))
       .finally(() => {
@@ -659,16 +693,19 @@ function startLeadResponseSweep(app: ReturnType<typeof buildApp>, leads: LeadSer
 }
 
 /** Sends each business's morning report at its chosen hour (checked every 10 minutes). Not under tests. */
-function startMorningDigest(app: ReturnType<typeof buildApp>, digest: DigestService): void {
+function startMorningDigest(
+  app: ReturnType<typeof buildApp>,
+  digest: DigestService,
+  lock: JobLock,
+): void {
   if (process.env.NODE_ENV === "test" || process.env.DIGEST_DISABLED === "1") return;
   let running = false;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    digest
-      .runDue()
+    lock("morning-digest", () => digest.runDue())
       .then((n) => {
-        if (n > 0) app.log.info({ sent: n }, "morning reports sent");
+        if (n && n > 0) app.log.info({ sent: n }, "morning reports sent");
       })
       .catch((error: unknown) => app.log.warn({ err: error }, "morning report failed"))
       .finally(() => {
@@ -680,16 +717,19 @@ function startMorningDigest(app: ReturnType<typeof buildApp>, digest: DigestServ
 }
 
 /** Runs automation recipes every 2 minutes (RECIPES_DISABLED=1 turns it off). Not under tests. */
-function startRecipes(app: ReturnType<typeof buildApp>, recipes: RecipeService): void {
+function startRecipes(
+  app: ReturnType<typeof buildApp>,
+  recipes: RecipeService,
+  lock: JobLock,
+): void {
   if (process.env.NODE_ENV === "test" || process.env.RECIPES_DISABLED === "1") return;
   let running = false;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    recipes
-      .runAll()
+    lock("automation-recipes", () => recipes.runAll())
       .then((r) => {
-        if (r.runs > 0) app.log.info(r, "automation recipes ran");
+        if (r && r.runs > 0) app.log.info(r, "automation recipes ran");
       })
       .catch((error: unknown) => app.log.warn({ err: error }, "automation recipes failed"))
       .finally(() => {

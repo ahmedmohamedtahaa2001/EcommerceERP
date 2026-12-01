@@ -24,6 +24,8 @@ export const dict = {
     "shopify.shopDomain": "عنوان المتجر",
     "shopify.secret": "مفتاح التوقيع (Webhook signing secret)",
     "shopify.secretKept": "محفوظ — اتركه فارغًا للإبقاء عليه",
+    "shopify.summary.saved": "محفوظ",
+    "shopify.summary.missing": "غير محفوظ",
     "shopify.secretHint":
       "يُستخدم للتأكد أن كل طلب مرسل فعلًا من متجرك. لا يُعرض مرة أخرى بعد الحفظ.",
     "shopify.active": "استقبال الطلبات من Shopify",
@@ -31,6 +33,10 @@ export const dict = {
     "shopify.saved": "تم حفظ ربط Shopify",
     "shopify.saveFailed": "تعذر حفظ ربط Shopify",
     "shopify.disconnect": "إلغاء الربط",
+    "shopify.managed.linked":
+      "ربط المتجر وبياناته (العنوان، مفتاح التوقيع، Client ID و Client secret) يديرها مسؤول منصة SATURN. تواصل معه لأي تغيير.",
+    "shopify.managed.notLinked":
+      "لم يُربط متجر بعد. مسؤول منصة SATURN هو من يربط متجرك.",
     "shopify.disconnectTitle": "إلغاء ربط Shopify؟",
     "shopify.disconnectBody":
       "لن تُستقبل طلبات Shopify الجديدة حتى تربط المتجر مرة أخرى. الطلبات المستوردة سابقًا تبقى كما هي.",
@@ -112,6 +118,8 @@ export const dict = {
     "shopify.shopDomain": "Store address",
     "shopify.secret": "Webhook signing secret",
     "shopify.secretKept": "Saved — leave empty to keep it",
+    "shopify.summary.saved": "Saved",
+    "shopify.summary.missing": "Not saved",
     "shopify.secretHint":
       "Used to check every order really comes from your store. It isn't shown again after saving.",
     "shopify.active": "Receive orders from Shopify",
@@ -119,6 +127,10 @@ export const dict = {
     "shopify.saved": "Shopify link saved",
     "shopify.saveFailed": "Couldn't save the Shopify link",
     "shopify.disconnect": "Disconnect",
+    "shopify.managed.linked":
+      "The store link and its credentials (address, webhook secret, client ID and client secret) are managed by your SATURN administrator. Contact them for any change.",
+    "shopify.managed.notLinked":
+      "No store is linked yet. Your SATURN administrator links your store.",
     "shopify.disconnectTitle": "Disconnect Shopify?",
     "shopify.disconnectBody":
       "New Shopify orders won't be received until you link the store again. Orders already imported stay as they are.",

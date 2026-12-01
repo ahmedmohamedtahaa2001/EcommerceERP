@@ -12,6 +12,7 @@ import { buildOpenApiDocument } from "@saturn/contracts";
 import { registerAuditRoutes } from "./audit/routes";
 import type { AuditReader, AuditWriter } from "./audit/types";
 import { registerAuthRoutes } from "./auth/routes";
+import type { WorkspaceLookup } from "./auth/workspace";
 import { registerCatalogRoutes } from "./catalog/routes";
 import type { CatalogImportService } from "./catalog/import-service";
 import type { CatalogService } from "./catalog/service";
@@ -45,6 +46,8 @@ import { registerPutawayRoutes } from "./putaway/routes";
 import { registerExportRoutes } from "./exports/routes";
 import { registerBulkRoutes } from "./bulk/routes";
 import { registerUserRoutes } from "./users/routes";
+import { registerPlatformAdminRoutes } from "./platform-admin/routes";
+import type { PlatformAdminService } from "./platform-admin/service";
 import { registerCompanyRoutes } from "./company/routes";
 import type { CompanyService } from "./company/service";
 import { registerShopifyRoutes } from "./integrations/shopify/routes";
@@ -153,6 +156,8 @@ export interface BuildAppOptions {
   exports?: ExportService;
   bulk?: BulkService;
   userAdmin?: UserAdminService;
+  /** Super-admin routes (`/v1/platform/*`): businesses, accounts, store links. */
+  platformAdmin?: PlatformAdminService;
   company?: CompanyService;
   shopify?: ShopifyService;
   productSync?: ShopifyProductSync;
@@ -169,6 +174,8 @@ export interface BuildAppOptions {
   /** Pool used by the public tracking route (it reads across tenants by
    * order number and then verifies the phone). */
   trackingPool?: Pool;
+  /** Adds the account's business and linked store to login and `/v1/auth/me`. */
+  workspaceLookup?: WorkspaceLookup;
   /** The tenant treated as the sandbox by `POST /v1/sandbox/reset`. */
   sandboxTenantId?: string;
   /** Per-principal rate limiting. */
@@ -352,7 +359,7 @@ ${Object.entries(buildOpenApiDocument().paths)
     }
 
     if (options.auth) {
-      registerAuthRoutes(app, options.auth, options.audit);
+      registerAuthRoutes(app, options.auth, options.audit, options.workspaceLookup);
     }
     if (options.apiKeys) {
       if (!options.audit) {
@@ -518,6 +525,16 @@ ${Object.entries(buildOpenApiDocument().paths)
       }
       registerBostaRoutes(app, {
         service: options.bosta,
+        requestAuth,
+        audit: options.audit,
+      });
+    }
+    if (options.platformAdmin) {
+      if (!options.audit) {
+        throw new Error("platform administration must be audited.");
+      }
+      registerPlatformAdminRoutes(app, {
+        service: options.platformAdmin,
         requestAuth,
         audit: options.audit,
       });

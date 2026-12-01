@@ -43,7 +43,14 @@ export class EventBus {
   private listenClient: PoolClient | null = null;
   private closed = false;
 
-  constructor(private readonly pool: Pool | null) {}
+  /**
+   * @param pool holds the long-lived LISTEN connection.
+   * @param publishPool sends NOTIFY (short queries); defaults to `pool`.
+   */
+  constructor(
+    private readonly pool: Pool | null,
+    private readonly publishPool: Pool | null = pool,
+  ) {}
 
   /** Opens the LISTEN connection (reconnecting if it drops). */
   async start(): Promise<void> {
@@ -141,9 +148,9 @@ export class EventBus {
 
   /** Sends an event to every process; falls back to local delivery. */
   async publish(event: SystemEvent): Promise<void> {
-    if (this.pool && this.listenClient) {
+    if (this.publishPool && this.listenClient) {
       try {
-        await this.pool.query("select pg_notify($1, $2)", [CHANNEL, JSON.stringify(event)]);
+        await this.publishPool.query("select pg_notify($1, $2)", [CHANNEL, JSON.stringify(event)]);
         return;
       } catch {
         // fall through to local delivery

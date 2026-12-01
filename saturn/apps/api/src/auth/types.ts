@@ -16,6 +16,11 @@ export interface AuthUser {
    * `role_permissions`. When set, route guards use these instead of `role`.
    */
   permissions?: readonly string[];
+  /**
+   * Platform administrator (super admin): belongs to no business, creates
+   * businesses, their accounts and their store links (`/v1/platform/*`).
+   */
+  platformAdmin?: boolean;
 }
 
 export interface UserRecord extends AuthUser {

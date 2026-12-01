@@ -30,10 +30,25 @@ export class AdminTokenManager {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async getAccessToken(
-    tenantId: string,
-    now: Date = new Date(),
-  ): Promise<string> {
+  /** Lookups in progress, per business; concurrent callers share one. */
+  private readonly inFlight = new Map<string, Promise<string>>();
+
+  /**
+   * The current token. Read from the database every time (a disconnected
+   * store is noticed at once), but concurrent callers for one business share
+   * a single lookup, so two syncs never both renew the token.
+   */
+  getAccessToken(tenantId: string, now: Date = new Date()): Promise<string> {
+    const pending = this.inFlight.get(tenantId);
+    if (pending) return pending;
+    const lookup = this.lookup(tenantId, now).finally(() => {
+      this.inFlight.delete(tenantId);
+    });
+    this.inFlight.set(tenantId, lookup);
+    return lookup;
+  }
+
+  private async lookup(tenantId: string, now: Date): Promise<string> {
     const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ConnectionRow>(
         `select shop_domain, auth_type, client_id, client_secret, admin_token,

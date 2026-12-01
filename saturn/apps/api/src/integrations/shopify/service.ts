@@ -37,13 +37,18 @@ export class ShopifyImportNotFoundError extends DomainError {
   }
 }
 
-/** The connection as shown to people: no secret, client id or token is ever returned. */
+/**
+ * The connection as shown to people. No secret or token is ever returned.
+ * The client ID is: it is a public app identifier, and the settings screen
+ * needs it so a saved connection reopens filled in.
+ */
 export interface ShopifyConnectionView {
   shopDomain: string;
   active: boolean;
   hasWebhookSecret: boolean;
   /** `dev_dashboard` | `legacy_token` | null (null = webhook-only connection). */
   authType: "dev_dashboard" | "legacy_token" | null;
+  clientId: string | null;
   hasClientCredentials: boolean;
   hasAdminToken: boolean;
   /** The scopes Shopify reported the token carries. */
@@ -218,6 +223,7 @@ export class ShopifyService {
         active: row.active,
         hasWebhookSecret: row.webhook_secret !== "",
         authType: (row.auth_type as ShopifyConnectionView["authType"]) ?? null,
+        clientId: row.client_id,
         hasClientCredentials:
           row.client_id !== null && row.client_secret !== null,
         hasAdminToken: row.admin_token !== null,

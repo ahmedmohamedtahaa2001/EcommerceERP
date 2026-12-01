@@ -15,6 +15,10 @@ const MAX_SKU_LENGTH = 100;
 const MAX_PROBLEMS = 200;
 const DEFAULT_OPTION = "Title";
 const DEFAULT_OPTION_VALUE = "Default Title";
+/** A complete listing (which also archives products deleted in Shopify) at least this often. */
+const FULL_RECONCILE_MS = 24 * 60 * 60_000;
+/** Incremental pulls look this far behind the last pull, for clock skew between Shopify and us. */
+const PULL_OVERLAP_MS = 10 * 60_000;
 
 /** Runs in progress, per tenant, so two syncs never race on the same catalog. */
 const running = new Set<string>();
@@ -53,6 +57,32 @@ export interface ProductSyncReport {
 
 interface ConnectionRow {
   shop_domain: string;
+  products_pulled_at: Date | null;
+  products_full_at: Date | null;
+}
+
+export interface ProductSyncOptions {
+  /** Force a complete listing (default: only when the last one is over a day old). */
+  full?: boolean;
+}
+
+/**
+ * Whether a run lists the whole catalog, and the Shopify search filter for an
+ * incremental one (products changed since the last pull, with overlap).
+ */
+export function planProductPull(
+  marks: { pulledAt: Date | null; fullAt: Date | null },
+  now: Date,
+  forceFull = false,
+): { full: boolean; query: string | null } {
+  const full =
+    forceFull ||
+    marks.pulledAt === null ||
+    marks.fullAt === null ||
+    now.getTime() - marks.fullAt.getTime() >= FULL_RECONCILE_MS;
+  if (full) return { full: true, query: null };
+  const since = new Date(marks.pulledAt!.getTime() - PULL_OVERLAP_MS);
+  return { full: false, query: `updated_at:>='${since.toISOString()}'` };
 }
 
 interface MappedVariant {
@@ -102,9 +132,9 @@ interface ShopifyProductNode {
 }
 
 const PRODUCTS_QUERY = `
-  query syncProducts($cursor: String) {
+  query syncProducts($cursor: String, $q: String) {
     shop { currencyCode }
-    products(first: 100, after: $cursor) {
+    products(first: 100, after: $cursor, query: $q) {
       pageInfo { hasNextPage endCursor }
       nodes {
         id title descriptionHtml vendor productType tags status updatedAt
@@ -345,13 +375,30 @@ export class ShopifyProductSync {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  /** Full reconcile: pull everything from Shopify, then push pending ERP changes. */
-  async runFullSync(tenantId: string): Promise<ProductSyncReport> {
+  /**
+   * Reconcile with Shopify, then push pending ERP changes.
+   *
+   * Pulls only products Shopify changed since the last pull, plus a complete
+   * listing (which archives products deleted in Shopify) when forced or once
+   * a day. Pages are applied as they arrive, so memory stays flat for large
+   * catalogs. ERP-side edits are pushed as they happen (`pushProduct`); this
+   * run also pushes any linked product edited since its last sync, as a
+   * backstop.
+   */
+  async runFullSync(tenantId: string, options: ProductSyncOptions = {}): Promise<ProductSyncReport> {
     return this.execute(tenantId, "full", async (ctx) => {
       const { shop, token } = ctx;
-      const fetched: ShopifyProductNode[] = [];
+      const pullStartedAt = new Date();
+      const plan = planProductPull(
+        { pulledAt: ctx.marks.products_pulled_at, fullAt: ctx.marks.products_full_at },
+        pullStartedAt,
+        options.full === true,
+      );
       let currency = "EGP";
       let cursor: string | null = null;
+      let failed = 0;
+      const seen = new Set<string>();
+      const pendingPush = new Set<string>();
       for (;;) {
         const data: {
           shop: { currencyCode: string };
@@ -359,48 +406,79 @@ export class ShopifyProductSync {
             pageInfo: { hasNextPage: boolean; endCursor: string | null };
             nodes: ShopifyProductNode[];
           };
-        } = await graphql(shop, token, PRODUCTS_QUERY, { cursor }, this.fetchImpl);
+        } = await graphql(shop, token, PRODUCTS_QUERY, { cursor, q: plan.query }, this.fetchImpl);
         currency = data.shop.currencyCode;
-        fetched.push(...data.products.nodes);
+        ctx.report.fetched += data.products.nodes.length;
+        for (const node of data.products.nodes) {
+          seen.add(node.id);
+          const mapped = mapShopifyProduct(node, ctx.report.problems);
+          if (!mapped) continue;
+          try {
+            const outcome = await this.pullOne(tenantId, mapped, currency, ctx.report.problems);
+            if (outcome.pushProductId) pendingPush.add(outcome.pushProductId);
+            ctx.report.createdProducts += outcome.createdProduct ? 1 : 0;
+            ctx.report.updatedProducts += outcome.updatedProduct ? 1 : 0;
+            ctx.report.createdVariants += outcome.createdVariants;
+            ctx.report.updatedVariants += outcome.updatedVariants;
+          } catch (error) {
+            failed += 1;
+            this.addProblem(ctx.report.problems, {
+              code: "product-failed",
+              shopifyProductId: node.id,
+              detail: errorMessage(error),
+            });
+          }
+        }
         if (!data.products.pageInfo.hasNextPage) break;
         cursor = data.products.pageInfo.endCursor;
       }
-      ctx.report.fetched = fetched.length;
 
-      const seen = new Set<string>();
-      const pendingPush = new Set<string>();
-      for (const node of fetched) {
-        seen.add(node.id);
-        const mapped = mapShopifyProduct(node, ctx.report.problems);
-        if (!mapped) continue;
-        try {
-          const outcome = await this.pullOne(tenantId, mapped, currency, ctx.report.problems);
-          if (outcome.pushProductId) pendingPush.add(outcome.pushProductId);
-          ctx.report.createdProducts += outcome.createdProduct ? 1 : 0;
-          ctx.report.updatedProducts += outcome.updatedProduct ? 1 : 0;
-          ctx.report.createdVariants += outcome.createdVariants;
-          ctx.report.updatedVariants += outcome.updatedVariants;
-        } catch (error) {
-          this.addProblem(ctx.report.problems, {
-            code: "product-failed",
-            shopifyProductId: node.id,
-            detail: errorMessage(error),
-          });
-        }
+      if (plan.full) {
+        ctx.report.archived = await this.archiveUnlisted(tenantId, seen, ctx.report.problems);
       }
 
-      ctx.report.archived = await this.archiveUnlisted(tenantId, seen, ctx.report.problems);
-
-      const unlinked = await withOrg(this.pool, tenantId, async (client) => {
-        const r = await client.query<{ id: string }>(
+      const toPush = await withOrg(this.pool, tenantId, async (client) => {
+        const unlinked = await client.query<{ id: string }>(
           `select p.id from products p
             left join shopify_product_links l on l.product_id = p.id
             where l.id is null and p.status <> 'archived'`,
         );
-        return r.rows.map((row) => row.id);
+        if (plan.full) return unlinked.rows.map((row) => row.id);
+        // Not listed in an incremental pull, so pullOne did not compare them:
+        // linked products edited in the ERP since their last sync.
+        const edited = await client.query<{ product_id: string; shopify_product_id: string }>(
+          `select l.product_id, l.shopify_product_id
+             from shopify_product_links l
+             join products p on p.id = l.product_id and p.organization_id = l.organization_id
+            where l.organization_id = $1
+              and (p.updated_at > l.synced_at
+                   or exists (select 1 from variants v
+                               where v.organization_id = l.organization_id
+                                 and v.product_id = l.product_id
+                                 and v.updated_at > l.synced_at))`,
+          [tenantId],
+        );
+        return [
+          ...unlinked.rows.map((row) => row.id),
+          ...edited.rows.filter((row) => !seen.has(row.shopify_product_id)).map((row) => row.product_id),
+        ];
       });
-      for (const id of [...pendingPush, ...unlinked]) {
+      for (const id of new Set([...pendingPush, ...toPush])) {
         await this.pushOne(ctx, id);
+      }
+
+      // Advance the pull mark only when every listed product was applied, so
+      // a product that failed is retried by the next run.
+      if (failed === 0) {
+        await withOrg(this.pool, tenantId, async (client) => {
+          await client.query(
+            `update shopify_connections
+                set products_pulled_at = $2,
+                    products_full_at = case when $3 then $2 else products_full_at end
+              where organization_id = $1`,
+            [tenantId, pullStartedAt, plan.full],
+          );
+        });
       }
       return ctx;
     });
@@ -483,7 +561,7 @@ export class ShopifyProductSync {
       });
       const connection = await this.loadConnection(tenantId);
       const token = await this.tokens.getAccessToken(tenantId);
-      const ctx: RunContext = { tenantId, shop: connection.shop_domain, token, report };
+      const ctx: RunContext = { tenantId, shop: connection.shop_domain, token, report, marks: connection };
       await work(ctx);
       report.status = "success";
     } catch (error) {
@@ -519,7 +597,7 @@ export class ShopifyProductSync {
   private async loadConnection(tenantId: string): Promise<ConnectionRow> {
     const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ConnectionRow>(
-        `select shop_domain from shopify_connections
+        `select shop_domain, products_pulled_at, products_full_at from shopify_connections
           where organization_id = $1 and active and auth_type is not null`,
         [tenantId],
       );
@@ -967,6 +1045,8 @@ interface RunContext {
   shop: string;
   token: string;
   report: ProductSyncReport;
+  /** When products were last pulled (incrementally / completely). */
+  marks: ConnectionRow;
 }
 
 function emptyReport(runId: string, kind: "full" | "push", startedAt: Date): ProductSyncReport {

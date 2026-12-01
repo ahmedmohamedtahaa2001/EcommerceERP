@@ -15,6 +15,27 @@ export interface AuthUser {
   role: string | null;
   /** Every permission the role grants. Absent on sessions saved before this field existed. */
   permissions?: string[];
+  /**
+   * The business this account belongs to and its linked store, from the
+   * server (so it is the same on every device). Absent on older servers.
+   */
+  workspace?: Workspace | null;
+  /**
+   * Platform administrator (super admin): belongs to no business and works
+   * only in the Platform area (businesses, their accounts and store links).
+   */
+  platformAdmin?: boolean;
+}
+
+/** Matches `Workspace` in apps/api/src/auth/workspace.ts. */
+export interface Workspace {
+  businessName: string;
+  store: {
+    platform: "shopify";
+    shopDomain: string;
+    active: boolean;
+    connectedAt: string;
+  } | null;
 }
 
 /** `POST /v1/auth/login` → 200. */

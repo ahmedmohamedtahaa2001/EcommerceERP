@@ -180,3 +180,78 @@ describe("login rate limiting", () => {
     expect(allowedAgain.statusCode).toBe(200);
   });
 });
+
+describe("account workspace (business + linked store)", () => {
+  function appWith(lookup: (tenantId: string) => Promise<unknown>) {
+    const c = new FakeClock();
+    const auth = new AuthService({
+      users: new FakeDirectory([user]),
+      passwords: new FakeHasher(),
+      sessions: new FakeSessions(c),
+      limiter: new FakeLoginLimiter(c),
+      clock: c,
+      sessionTtlSeconds: SESSION_TTL_SECONDS,
+    });
+    return buildApp({
+      logger: false,
+      auth,
+      workspaceLookup: lookup as never,
+    });
+  }
+
+  it("returns the account's store on login and on every /me (any device)", async () => {
+    const seen: string[] = [];
+    const workspace = {
+      businessName: "Je-X",
+      store: {
+        platform: "shopify",
+        shopDomain: "jex.myshopify.com",
+        active: true,
+        connectedAt: "2026-11-30T10:00:00.000Z",
+      },
+    };
+    const withStore = appWith(async (tenantId) => {
+      seen.push(tenantId);
+      return workspace;
+    });
+    try {
+      const loginRes = await withStore.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        payload: { email: user.email, password: "correct-horse" },
+      });
+      const { token, user: loggedIn } = loginRes.json<{
+        token: string;
+        user: { workspace: unknown };
+      }>();
+      expect(loggedIn.workspace).toEqual(workspace);
+
+      const me = await withStore.inject({
+        method: "GET",
+        url: "/v1/auth/me",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(me.json<{ user: { workspace: unknown } }>().user.workspace).toEqual(workspace);
+      expect(seen).toEqual([user.tenantId, user.tenantId]);
+    } finally {
+      await withStore.close();
+    }
+  });
+
+  it("still signs in when the lookup fails", async () => {
+    const broken = appWith(async () => {
+      throw new Error("db down");
+    });
+    try {
+      const res = await broken.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        payload: { email: user.email, password: "correct-horse" },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json<{ user: Record<string, unknown> }>().user).not.toHaveProperty("workspace");
+    } finally {
+      await broken.close();
+    }
+  });
+});

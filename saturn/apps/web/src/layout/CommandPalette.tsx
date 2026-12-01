@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { useSession } from "../lib/auth/store";
 import { useT } from "../lib/i18n";
-import { NAV_SECTIONS, visibleNavSections } from "./nav-model";
+import { navSectionsFor, visibleNavSections } from "./nav-model";
 
 interface Command {
   id: string;
@@ -55,7 +55,7 @@ export function CommandPalette() {
       setOpen(false);
       void navigate(to);
     };
-    const pages = visibleNavSections(NAV_SECTIONS, permissions).flatMap((section) =>
+    const pages = visibleNavSections(navSectionsFor(session?.user.platformAdmin), permissions).flatMap((section) =>
       section.items.map((item) => ({
         id: `page:${item.to}`,
         label: t(item.labelKey),

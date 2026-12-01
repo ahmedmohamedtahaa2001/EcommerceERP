@@ -80,18 +80,30 @@ describe("withOrg", () => {
       }),
     );
     expect(result).toBe("ok");
-    expect(f.queries.map((q) => q.text)).toEqual([
-      "begin",
-      "select set_config('request.jwt.claims', $1, true)",
-      "set local role ops_app",
-      "select 1",
-      "commit",
-    ]);
-    expect(JSON.parse(f.queries[1]!.values![0] as string)).toEqual({
-      sub: USER,
-      role: "authenticated",
-    });
+    const texts = f.queries.map((q) => q.text);
+    // Begin, claims and role travel in one round trip.
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toBe(
+      `begin; select set_config('request.jwt.claims', '${JSON.stringify({
+        sub: USER,
+        role: "authenticated",
+      })}', true); set local role ops_app`,
+    );
+    expect(texts.slice(1)).toEqual(["select 1", "commit"]);
     expect(f.released()).toBe(true);
+  });
+
+  it("sends only begin when the connection already acts as the user", async () => {
+    const { CONNECTION_USER } = await import("../src/supabase/pool");
+    const f = fakePool();
+    const client = await (f.pool as { connect: () => Promise<Record<symbol, unknown>> }).connect();
+    client[CONNECTION_USER] = USER;
+    await runWithUser(USER, () =>
+      withOrg(f.pool, ORG, async (c) => {
+        await c.query("select 1");
+      }),
+    );
+    expect(f.queries.map((q) => q.text)).toEqual(["begin", "select 1", "commit"]);
   });
 
   it("runs in the service context when there is no request user", async () => {
