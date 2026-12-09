@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
-import type { PasswordHasher } from "../auth/types";
+import type { PasswordHasher, SessionStore } from "../auth/types";
 import type {
   ShopifyConnectionView,
   ShopifyService,
@@ -75,6 +75,8 @@ export interface PlatformAdminDeps {
   shopify: ShopifyService;
   users: UserAdminService;
   hasher: PasswordHasher;
+  /** Ends the member's open sessions after a password reset. */
+  sessions?: Pick<SessionStore, "deleteAllForUser">;
 }
 
 function slugify(name: string): string {
@@ -348,15 +350,18 @@ export class PlatformAdminService {
     const value = requirePassword(password);
     return runAsServer(async () => {
       const hash = await this.deps.hasher.hash(value);
-      const r = await this.deps.pool.query<{ email: string }>(
+      const r = await this.deps.pool.query<{ id: string; email: string }>(
         `update users u set password_hash = $3, updated_at = now()
            from memberships m
           where m.id = $2 and m.organization_id = $1 and u.id = m.user_id
-          returning u.email`,
+          returning u.id, u.email`,
         [storeId, membershipId, hash],
       );
-      if (r.rows.length === 0) throw new MemberNotFoundError();
-      return { email: r.rows[0]!.email };
+      const row = r.rows[0];
+      if (!row) throw new MemberNotFoundError();
+      // Whoever knew the old password is signed out everywhere.
+      await this.deps.sessions?.deleteAllForUser(row.id);
+      return { email: row.email };
     });
   }
 

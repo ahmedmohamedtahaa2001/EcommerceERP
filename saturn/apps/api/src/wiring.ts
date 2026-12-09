@@ -169,12 +169,13 @@ export function buildFullApp(
           clock: systemClock,
         })
       : null;
+  const sessionStore = new RedisSessionStore(redis);
   const auth: AuthProvider =
     supabaseAuth ??
     new AuthService({
       users: new PgUserDirectory(pool),
       passwords: argon2Hasher,
-      sessions: new RedisSessionStore(redis),
+      sessions: sessionStore,
       limiter: loginLimiter,
       clock: systemClock,
       sessionTtlSeconds: SESSION_TTL_SECONDS,
@@ -469,6 +470,7 @@ export function buildFullApp(
       shopify: shopifyService,
       users: userAdmin,
       hasher: argon2Hasher,
+      sessions: sessionStore,
     }),
     company: new CompanyService(pool),
     shopify: shopifyService,

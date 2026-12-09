@@ -46,3 +46,10 @@ export class LastOwnerError extends UserAdminError {
     super("last-owner", "A business must keep at least one active owner.", 422);
   }
 }
+
+/** Only an owner may hand out the owner role or change an owner's access. */
+export class OwnerOnlyError extends UserAdminError {
+  constructor() {
+    super("owner-only", "Only an owner can grant the owner role or change an owner's access.", 403);
+  }
+}

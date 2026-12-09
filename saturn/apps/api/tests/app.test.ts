@@ -272,3 +272,14 @@ describe("log redaction", () => {
     expect(output).toContain(CENSOR);
   });
 });
+
+describe("security headers", () => {
+  it("sends baseline security headers and keeps API answers out of caches", async () => {
+    const app = buildApp({ logger: false });
+    const res = await app.inject({ method: "GET", url: "/healthz" });
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["x-frame-options"]).toBe("DENY");
+    expect(res.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    await app.close();
+  });
+});

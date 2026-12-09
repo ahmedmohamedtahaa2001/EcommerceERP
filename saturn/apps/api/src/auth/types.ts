@@ -43,6 +43,8 @@ export interface SessionStore {
   create(session: SessionRecord, ttlSeconds: number): Promise<void>;
   get(token: string): Promise<SessionRecord | null>;
   delete(token: string): Promise<void>;
+  /** Ends every session of one user (password reset, removal). */
+  deleteAllForUser(userId: string): Promise<void>;
 }
 
 export interface RateLimiter {

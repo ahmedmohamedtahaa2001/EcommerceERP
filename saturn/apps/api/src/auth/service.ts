@@ -46,7 +46,19 @@ function maySignIn(user: UserRecord): boolean {
 }
 
 export class AuthService implements AuthProvider {
+  /** A real hash checked for unknown emails, so they take as long as known ones. */
+  private dummyDigest: Promise<string> | null = null;
+
   constructor(private readonly deps: AuthServiceDeps) {}
+
+  private async burnVerify(password: string): Promise<void> {
+    this.dummyDigest ??= this.deps.passwords.hash(randomBytes(16).toString("hex"));
+    try {
+      await this.deps.passwords.verify(await this.dummyDigest, password);
+    } catch {
+      // Timing only: the answer is "invalid credentials" either way.
+    }
+  }
 
   async login(rawEmail: string, password: string): Promise<LoginResult> {
     const email = rawEmail.trim().toLowerCase();
@@ -57,9 +69,9 @@ export class AuthService implements AuthProvider {
     }
 
     const user = await this.deps.users.findByEmail(email);
-    const valid = user
-      ? await this.deps.passwords.verify(user.passwordHash, password)
-      : false;
+    let valid = false;
+    if (user) valid = await this.deps.passwords.verify(user.passwordHash, password);
+    else await this.burnVerify(password);
 
     if (!user || !valid) {
       await this.deps.limiter.recordFailure(email);

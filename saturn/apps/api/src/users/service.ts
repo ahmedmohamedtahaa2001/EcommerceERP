@@ -9,6 +9,7 @@ import {
   EmailAlreadyRegisteredError,
   LastOwnerError,
   MemberNotFoundError,
+  OwnerOnlyError,
   SelfChangeError,
   UserValidationError,
 } from "./errors";
@@ -109,6 +110,8 @@ export class UserAdminService {
       role: unknown;
       password: unknown;
     },
+    /** Whether the caller is an owner; only owners may create owners. */
+    options: { actorIsOwner?: boolean } = {},
   ): Promise<TeamMember> {
     const email =
       typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
@@ -116,6 +119,7 @@ export class UserAdminService {
       throw new UserValidationError("email must be a valid address.");
     }
     const role = requireRole(input.role);
+    if (role === "owner" && options.actorIsOwner === false) throw new OwnerOnlyError();
     if (
       typeof input.password !== "string" ||
       input.password.length < MIN_PASSWORD_LENGTH ||
@@ -177,6 +181,8 @@ export class UserAdminService {
     actorUserId: string,
     membershipId: string,
     change: { role?: unknown; active?: unknown },
+    /** Whether the caller is an owner; only owners may make or change owners. */
+    options: { actorIsOwner?: boolean } = {},
   ): Promise<{ before: TeamMember; after: TeamMember }> {
     const role =
       change.role === undefined ? undefined : requireRole(change.role);
@@ -206,6 +212,9 @@ export class UserAdminService {
       }
       if (row.user_id === actorUserId) {
         throw new SelfChangeError();
+      }
+      if (options.actorIsOwner === false && (before.role === "owner" || newRole === "owner")) {
+        throw new OwnerOnlyError();
       }
 
       const losesOwnership =

@@ -4,6 +4,7 @@ import {
   actorAndTenant,
   requirePermission,
   requirePrincipal,
+  type Principal,
   type RequestAuthenticator,
 } from "../auth/context";
 import { recordAudit } from "../audit/record";
@@ -16,6 +17,11 @@ function asObject(body: unknown): Record<string, unknown> {
     throw new UserValidationError("A JSON object body is required.");
   }
   return body as Record<string, unknown>;
+}
+
+/** API keys are never owners: they cannot mint or change owners. */
+function isOwner(principal: Principal): boolean {
+  return principal.kind === "user" && principal.user.role === "owner";
 }
 
 export function registerUserRoutes(
@@ -42,13 +48,18 @@ export function registerUserRoutes(
     { preHandler: requirePermission(requestAuth, "users:write") },
     async (request, reply) => {
       const body = asObject(request.body);
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const member = await service.invite(tenantId, {
-        email: body.email,
-        fullName: body.fullName,
-        role: body.role,
-        password: body.password,
-      });
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
+      const member = await service.invite(
+        tenantId,
+        {
+          email: body.email,
+          fullName: body.fullName,
+          role: body.role,
+          password: body.password,
+        },
+        { actorIsOwner: isOwner(principal) },
+      );
       await recordAudit(request, audit, {
         action: "user.invited",
         objectType: "membership",
@@ -66,11 +77,15 @@ export function registerUserRoutes(
     async (request) => {
       const { id } = request.params as { id: string };
       const body = asObject(request.body);
-      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
-      const { before, after } = await service.update(tenantId, actor.id, id, {
-        role: body.role,
-        active: body.active,
-      });
+      const principal = requirePrincipal(request);
+      const { actor, tenantId } = actorAndTenant(principal);
+      const { before, after } = await service.update(
+        tenantId,
+        actor.id,
+        id,
+        { role: body.role, active: body.active },
+        { actorIsOwner: isOwner(principal) },
+      );
       if (before.role !== after.role || before.active !== after.active) {
         await recordAudit(request, audit, {
           action: "user.updated",

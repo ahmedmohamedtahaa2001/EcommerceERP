@@ -15,6 +15,7 @@ import {
   EmailAlreadyRegisteredError,
   LastOwnerError,
   MemberNotFoundError,
+  OwnerOnlyError,
   SelfChangeError,
   UserValidationError,
 } from "../src/users/errors";
@@ -230,6 +231,20 @@ describe.skipIf(!runDbTests)("Team management against Postgres", () => {
     await expect(
       admin.update(tenantId, ownerId, ownerMembership, { role: "viewer" }),
     ).rejects.toBeInstanceOf(SelfChangeError);
+  });
+
+  it("lets only an owner create an owner or change an owner's access", async () => {
+    const notOwner = { actorIsOwner: false };
+    await expect(
+      admin.invite(
+        tenantId,
+        { email: "team-would-be-owner@example.com", role: "owner", password: "would-be-owner-pw" },
+        notOwner,
+      ),
+    ).rejects.toBeInstanceOf(OwnerOnlyError);
+    await expect(
+      admin.update(tenantId, randomUUID(), ownerMembership, { active: false }, notOwner),
+    ).rejects.toBeInstanceOf(OwnerOnlyError);
   });
 
   it("keeps at least one active owner", async () => {

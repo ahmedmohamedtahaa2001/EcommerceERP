@@ -233,8 +233,19 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   // callback-style hook so everything after it runs inside the scope.
   app.addHook("onRequest", (_request, _reply, done) => openRequestScope(done));
 
+  const hsts = process.env.NODE_ENV === "production";
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
+    // Baseline security headers for the API and the console it serves.
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("x-frame-options", "DENY");
+    reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header("cross-origin-opener-policy", "same-origin");
+    if (hsts) reply.header("strict-transport-security", "max-age=31536000; includeSubDomains");
+    // API answers carry business data: never cached by browsers or proxies.
+    if (request.url.startsWith("/v1/") && !reply.hasHeader("cache-control")) {
+      reply.header("cache-control", "no-store");
+    }
   });
 
   if (options.sync) {

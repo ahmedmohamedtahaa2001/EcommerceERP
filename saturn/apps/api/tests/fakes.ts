@@ -80,6 +80,10 @@ export class FakeSessions implements SessionStore {
   async delete(token: string): Promise<void> {
     this.sessions.delete(token);
   }
+
+  async deleteAllForUser(userId: string): Promise<void> {
+    for (const [token, s] of this.sessions) if (s.userId === userId) this.sessions.delete(token);
+  }
 }
 
 /** Rate limiter with the real blocking behavior, used by auth tests. */

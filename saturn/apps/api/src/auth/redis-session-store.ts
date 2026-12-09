@@ -20,12 +20,25 @@ export class RedisSessionStore implements SessionStore {
       tenantId: session.tenantId,
       expiresAt: session.expiresAt.toISOString(),
     };
-    await this.redis.set(
-      this.prefix + session.token,
-      JSON.stringify(stored),
-      "EX",
-      ttlSeconds,
-    );
+    // A per-user index of tokens, so all of one user's sessions can end at once.
+    const index = this.userIndex(session.userId);
+    await this.redis
+      .multi()
+      .set(this.prefix + session.token, JSON.stringify(stored), "EX", ttlSeconds)
+      .sadd(index, session.token)
+      .expire(index, ttlSeconds)
+      .exec();
+  }
+
+  async deleteAllForUser(userId: string): Promise<void> {
+    const index = this.userIndex(userId);
+    const tokens = await this.redis.smembers(index);
+    const keys = tokens.map((t) => this.prefix + t);
+    await this.redis.del(...keys, index);
+  }
+
+  private userIndex(userId: string): string {
+    return `${this.prefix}user:${userId}`;
   }
 
   async get(token: string): Promise<SessionRecord | null> {
