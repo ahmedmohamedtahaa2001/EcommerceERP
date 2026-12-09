@@ -37,9 +37,11 @@ export class SupportService {
           `select t.*, cu.full_name as customer_name, cu.phone as customer_phone, o.order_number,
                   coalesce(u.full_name, u.email) as owner_name
              from tickets t
-             left join customers cu on cu.id = t.customer_id
-             left join orders o on o.id = t.order_id
+             left join customers cu on cu.id = t.customer_id and cu.organization_id = t.organization_id
+             left join orders o on o.id = t.order_id and o.organization_id = t.organization_id
              left join users u on u.id = t.owner_id
+               and exists (select 1 from memberships m
+                            where m.user_id = u.id and m.organization_id = t.organization_id)
             where t.organization_id = $1 and t.id = $2`,
           [tenantId, id],
         )
@@ -87,11 +89,15 @@ export class SupportService {
         `select t.id, t.subject, t.type, t.priority, t.status, t.sla_due_at, t.created_at, t.first_response_at,
                 t.escalated, cu.full_name as customer_name, cu.phone as customer_phone, o.order_number,
                 coalesce(u.full_name, u.email) as owner_name,
-                (select m.body from ticket_messages m where m.ticket_id = t.id order by m.created_at limit 1) as first_message
+                (select m.body from ticket_messages m
+                  where m.organization_id = t.organization_id and m.ticket_id = t.id
+                  order by m.created_at limit 1) as first_message
            from tickets t
-           left join customers cu on cu.id = t.customer_id
-           left join orders o on o.id = t.order_id
+           left join customers cu on cu.id = t.customer_id and cu.organization_id = t.organization_id
+           left join orders o on o.id = t.order_id and o.organization_id = t.organization_id
            left join users u on u.id = t.owner_id
+             and exists (select 1 from memberships m
+                          where m.user_id = u.id and m.organization_id = t.organization_id)
           where t.organization_id = $1
             and ($2::text is null or ($2 = 'active' and t.status not in ('resolved','closed')) or t.status = $2)
             and ($3::text is null or t.priority = $3)

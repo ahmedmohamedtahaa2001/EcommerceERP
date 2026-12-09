@@ -74,7 +74,7 @@ afterAll(async () => {
 
 describe.skipIf(!runDbTests)("Outbound webhooks against Postgres", () => {
   it("signs deliveries with HMAC-SHA256 the receiver can verify", async () => {
-    const service = new OutboundWebhookService(pool);
+    const service = new OutboundWebhookService(pool, { allowPrivateUrls: true }); // posts to a local test server
     const sub = await service.createSubscription(tenantId, {
       name: "storefront",
       url: `${baseUrl}/hook`,
@@ -106,7 +106,7 @@ describe.skipIf(!runDbTests)("Outbound webhooks against Postgres", () => {
   });
 
   it("retries a failed delivery with exponential backoff, then marks it failed", async () => {
-    const service = new OutboundWebhookService(pool);
+    const service = new OutboundWebhookService(pool, { allowPrivateUrls: true }); // posts to a local test server
     const sub = await service.createSubscription(tenantId, {
       name: "flaky",
       url: `${baseUrl}/flaky`,
@@ -136,7 +136,7 @@ describe.skipIf(!runDbTests)("Outbound webhooks against Postgres", () => {
   });
 
   it("replays a failed delivery successfully after the target recovers", async () => {
-    const service = new OutboundWebhookService(pool);
+    const service = new OutboundWebhookService(pool, { allowPrivateUrls: true }); // posts to a local test server
     const sub = await service.createSubscription(tenantId, {
       name: "replay",
       url: `${baseUrl}/replay`,
@@ -162,7 +162,7 @@ describe.skipIf(!runDbTests)("Outbound webhooks against Postgres", () => {
   });
 
   it("does not deliver to subscriptions that did not subscribe to the event", async () => {
-    const service = new OutboundWebhookService(pool);
+    const service = new OutboundWebhookService(pool, { allowPrivateUrls: true }); // posts to a local test server
     await service.createSubscription(tenantId, {
       name: "other",
       url: `${baseUrl}/other`,

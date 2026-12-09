@@ -398,6 +398,8 @@ export function buildFullApp(
         host: process.env.SMTP_HOST ?? "localhost",
         port: Number(process.env.SMTP_PORT ?? 1025),
         from: process.env.SMTP_FROM ?? "saturn@localhost",
+        user: process.env.SMTP_USER,
+        password: process.env.SMTP_PASSWORD,
       }),
       new MessengerWhatsAppSender(messenger),
     ],

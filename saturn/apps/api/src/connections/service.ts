@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import nodemailer from "nodemailer";
 import type { Pool } from "pg";
 
+import { isPrivateAddress } from "../net/public-url";
 import { withOrg } from "../supabase/with-org";
 import {
   defaultProviderFetch,
@@ -71,22 +72,7 @@ interface Row {
 const COLUMNS = `id, provider, label, config, secrets_enc, secret_hints, active, status,
                  last_tested_at, last_error, updated_at`;
 
-/** Private, loopback, link-local and metadata addresses a test must never call. */
-export function isPrivateAddress(ip: string): boolean {
-  if (isIP(ip) === 6) {
-    const v = ip.toLowerCase();
-    if (v.startsWith("::ffff:")) return isPrivateAddress(v.slice(7));
-    return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80");
-  }
-  const [a, b] = ip.split(".").map(Number) as [number, number];
-  return (
-    a === 10 || a === 127 || a === 0 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
-}
+export { isPrivateAddress } from "../net/public-url";
 
 export class ConnectionService {
   constructor(
@@ -296,7 +282,12 @@ export class ConnectionService {
     if (provider.id === "custom_http") {
       let host: string;
       try {
-        host = new URL(values.config.base_url ?? "").hostname;
+        // The host actually called: an absolute health_path replaces base_url's.
+        const base = new URL(values.config.base_url ?? "");
+        host = new URL(values.config.health_path ?? "", base).hostname;
+        if (host !== base.hostname && (await this.isPrivateHost(base.hostname))) {
+          return { ok: false, detail: "That address is on a private network; only public APIs can be tested." };
+        }
       } catch {
         return { ok: false, detail: "Base URL is not a valid URL." };
       }

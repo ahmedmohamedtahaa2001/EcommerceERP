@@ -739,6 +739,23 @@ ${Object.entries(buildOpenApiDocument().paths)
         });
       return;
     }
+    // Postgres rejected a malformed value (e.g. "abc" where an id belongs,
+    // 22P02) or an out-of-range number (22003): the caller's input, not a fault.
+    const pgCode = (error as { code?: unknown }).code;
+    if ((pgCode === "22P02" || pgCode === "22003") && error.statusCode === undefined) {
+      reply
+        .status(400)
+        .type("application/problem+json")
+        .send({
+          type: problemType("invalid-request"),
+          title: "Bad Request",
+          status: 400,
+          detail: "A value in the request is not valid (for example, an id).",
+          instance: request.url,
+          requestId: request.id,
+        });
+      return;
+    }
     const status = error.statusCode ?? 500;
     const exposed = status < 500;
     // A custom error handler replaces Fastify's own logging: without this,

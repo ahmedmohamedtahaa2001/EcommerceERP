@@ -1,5 +1,5 @@
 import { withOrg } from "../supabase/with-org";
-import net from "node:net";
+import nodemailer, { type Transporter } from "nodemailer";
 
 import type { Pool } from "pg";
 
@@ -25,21 +25,34 @@ export class NotificationError extends Error {
   }
 }
 
+/** A single plain address: no spaces, no line breaks, one "@". */
+const EMAIL_ADDRESS = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+
 /**
- * Minimal SMTP client (Mailpit in development). It speaks just enough of
- * SMTP to hand a message to a local mail server: EHLO, MAIL FROM, RCPT TO,
- * DATA, QUIT.
+ * Email through any SMTP server (Mailpit in development) via nodemailer:
+ * headers are encoded safely, TLS is used when the server offers it (or
+ * from the start on port 465), and SMTP_USER/SMTP_PASSWORD log in.
  */
 export class SmtpSender implements NotificationSender {
   readonly channel = "email" as const;
+  private readonly transport: Transporter;
 
   constructor(
     private readonly options: {
       host: string;
       port: number;
       from: string;
+      user?: string | undefined;
+      password?: string | undefined;
     },
-  ) {}
+  ) {
+    this.transport = nodemailer.createTransport({
+      host: options.host,
+      port: options.port,
+      secure: options.port === 465,
+      ...(options.user ? { auth: { user: options.user, pass: options.password ?? "" } } : {}),
+    });
+  }
 
   async send(input: {
     tenantId: string;
@@ -47,63 +60,15 @@ export class SmtpSender implements NotificationSender {
     subject?: string;
     body: string;
   }): Promise<void> {
-    const message = [
-      `From: ${this.options.from}`,
-      `To: ${input.to}`,
-      `Subject: ${input.subject ?? "SATURN"}`,
-      "Content-Type: text/plain; charset=utf-8",
-      "",
-      input.body,
-    ].join("\r\n");
-
-    await new Promise<void>((resolve, reject) => {
-      const socket = net.createConnection(
-        { host: this.options.host, port: this.options.port },
-        () => {
-          socket.write("EHLO saturn\r\n");
-        },
-      );
-      let buffer = "";
-      const steps = [
-        () => socket.write(`MAIL FROM:<${this.options.from}>\r\n`),
-        () => socket.write(`RCPT TO:<${input.to}>\r\n`),
-        () => socket.write("DATA\r\n"),
-        () => {
-          socket.write(message.replace(/\r?\n/g, "\r\n"));
-          socket.write("\r\n.\r\n");
-        },
-        () => socket.write("QUIT\r\n"),
-      ];
-      let step = -1;
-      socket.on("data", (chunk) => {
-        buffer += chunk.toString("utf8");
-        if (!buffer.endsWith("\r\n")) return;
-        if (buffer.startsWith("220") && step === -1) {
-          step = 0;
-          steps[0]!();
-          buffer = "";
-          return;
-        }
-        if (buffer.startsWith("250") || buffer.startsWith("354")) {
-          step++;
-          if (step < steps.length) {
-            steps[step]!();
-            buffer = "";
-            return;
-          }
-          socket.end();
-          resolve();
-          return;
-        }
-        if (buffer.startsWith("5")) {
-          socket.destroy();
-          reject(new Error(`SMTP error: ${buffer.trim()}`));
-          return;
-        }
-        buffer = "";
-      });
-      socket.on("error", reject);
-      socket.on("close", () => resolve());
+    const to = input.to.trim();
+    if (!EMAIL_ADDRESS.test(to)) {
+      throw new NotificationError("The recipient is not a valid email address.");
+    }
+    await this.transport.sendMail({
+      from: this.options.from,
+      to,
+      subject: (input.subject ?? "SATURN").replace(/[\r\n]+/g, " "),
+      text: input.body,
     });
   }
 }

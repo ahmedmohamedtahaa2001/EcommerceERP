@@ -1,3 +1,4 @@
+import { UserValidationError } from "../users/errors";
 import { paginationOf, toPage } from "../platform/list-contract";
 import type { FastifyInstance } from "fastify";
 
@@ -33,7 +34,7 @@ export function registerOutboundWebhookRoutes(
         ? body.events.filter((e): e is string => typeof e === "string")
         : [];
       if (!name || !url || events.length === 0) {
-        throw new Error("name, url and events are required.");
+        throw new UserValidationError("name, url and events are required.");
       }
       const sub = await service.createSubscription(tenantId, {
         name,

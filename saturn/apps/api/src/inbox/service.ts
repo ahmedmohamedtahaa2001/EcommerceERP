@@ -130,6 +130,18 @@ export class InboxService {
     );
 
     return withOrg(this.deps.pool, tenantId, async (client) => {
+      // Every referenced record must belong to this business: the foreign
+      // keys alone don't check that, and API keys don't run under RLS.
+      const refs = await client.query<{ customer_ok: boolean; order_ok: boolean; shipment_ok: boolean }>(
+        `select ($2::uuid is null or exists (select 1 from customers where organization_id = $1 and id = $2)) as customer_ok,
+                ($3::uuid is null or exists (select 1 from orders where organization_id = $1 and id = $3)) as order_ok,
+                ($4::uuid is null or exists (select 1 from shipments where organization_id = $1 and id = $4)) as shipment_ok`,
+        [tenantId, input.customerId ?? null, input.orderId ?? null, input.shipmentId ?? null],
+      );
+      const ok = refs.rows[0]!;
+      if (!ok.customer_ok || !ok.order_ok || !ok.shipment_ok) {
+        throw new InboxError("The customer, order or shipment was not found.");
+      }
       const r = await client.query<Record<string, unknown>>(
         `insert into tickets
            (id, organization_id, customer_id, order_id, shipment_id, type, priority, status, sla_due_at, subject)

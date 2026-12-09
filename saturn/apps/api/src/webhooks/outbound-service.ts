@@ -1,5 +1,6 @@
 import { withOrg } from "../supabase/with-org";
 import { fetchWithTimeout } from "../integrations/fetch-timeout";
+import { assertPublicUrl, readCapped, type Resolve } from "../net/public-url";
 import { keysetClause, type KeysetFilter } from "../platform/service";
 import crypto from "node:crypto";
 import type { Pool } from "pg";
@@ -64,12 +65,26 @@ function toSubscription(row: Record<string, unknown>): WebhookSubscription {
 }
 
 export class OutboundWebhookService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    /**
+     * `allowPrivateUrls` is for tests that post to a local server; it must
+     * never be set in a deployment (it would allow calls to internal hosts).
+     */
+    private readonly options: { allowPrivateUrls?: boolean; resolve?: Resolve } = {},
+  ) {}
+
+  /** Refuses URLs that would make the server call an internal address. */
+  private async checkUrl(url: string): Promise<void> {
+    if (this.options.allowPrivateUrls) return;
+    await assertPublicUrl(url, this.options.resolve ? { resolve: this.options.resolve } : {});
+  }
 
   async createSubscription(
     tenantId: string,
     input: { name: string; url: string; events: string[]; secret?: string },
   ): Promise<WebhookSubscription> {
+    await this.checkUrl(input.url);
     const secret = input.secret ?? crypto.randomBytes(24).toString("hex");
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
@@ -185,8 +200,12 @@ export class OutboundWebhookService {
     let error: string | null = null;
 
     try {
+      // Checked again: the host's DNS answer may have changed since saving.
+      await this.checkUrl(sub.url);
       const res = await fetchWithTimeout(sub.url, {
         method: "POST",
+        // A redirect could point at an internal address: never follow one.
+        redirect: "manual",
         headers: {
           "content-type": "application/json",
           "x-saturn-signature": signature,
@@ -196,7 +215,8 @@ export class OutboundWebhookService {
         body,
       });
       status = res.status;
-      responseBody = await res.text();
+      // Only the start of the answer is kept (it is shown to the user).
+      responseBody = await readCapped(res);
       if (!res.ok) {
         error = `HTTP ${res.status}`;
       }

@@ -100,6 +100,17 @@ describe("health endpoints", () => {
     await app.close();
   });
 
+  it("answers 400, not 500, when Postgres rejects a malformed id", async () => {
+    const app = buildApp({ logger: false });
+    app.get("/boom", async () => {
+      throw Object.assign(new Error('invalid input syntax for type uuid: "abc"'), { code: "22P02" });
+    });
+    const response = await app.inject({ method: "GET", url: "/boom" });
+    expect(response.statusCode).toBe(400);
+    expect(response.body).not.toContain("invalid input syntax");
+    await app.close();
+  });
+
   it("keeps serving when the rate-limit store is down (fails open)", async () => {
     const app = buildApp({
       logger: false,

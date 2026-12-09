@@ -374,6 +374,30 @@ describe("API key authentication on guarded routes", () => {
   });
 });
 
+describe("API key scope ceiling", () => {
+  it("refuses a key that would get permissions its creator lacks", async () => {
+    const token = await loginAs(owner);
+    const created = await createKey(token, { name: "minter", scopes: ["api_keys:write"] });
+    const minter = created.body as unknown as CreatedKey;
+
+    const escalated = await app.inject({
+      method: "POST",
+      url: "/v1/api-keys",
+      headers: { "x-api-key": minter.secret },
+      payload: { name: "stronger", scopes: ["users:write"] },
+    });
+    expect(escalated.statusCode).toBe(403);
+
+    const same = await app.inject({
+      method: "POST",
+      url: "/v1/api-keys",
+      headers: { "x-api-key": minter.secret },
+      payload: { name: "copy", scopes: ["api_keys:write"] },
+    });
+    expect(same.statusCode).toBe(201);
+  });
+});
+
 describe("API key IP allow-list", () => {
   it("ignores an address the client puts in front of the proxy's own", async () => {
     const token = await loginAs(owner);

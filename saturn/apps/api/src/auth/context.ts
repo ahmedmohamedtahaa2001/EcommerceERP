@@ -65,6 +65,13 @@ export function requirePermission(
   };
 }
 
+/** Whether the caller (staff user or API key) itself holds `permission`. */
+export function principalCan(principal: Principal, permission: Permission): boolean {
+  return principal.kind === "user"
+    ? userCan(principal.user, permission)
+    : principal.apiKey.scopes.includes(permission);
+}
+
 /** The principal set by `requirePermission`; throws when it is absent. */
 export function requirePrincipal(request: FastifyRequest): Principal {
   if (!request.principal) {
