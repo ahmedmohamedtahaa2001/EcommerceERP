@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../lib/i18n";
 import { IconButton } from "./IconButton";
+import { useDialog } from "./useDialog";
 
 export interface ModalProps {
   open: boolean;
@@ -17,19 +18,8 @@ export function Modal({ open, onClose, title, children, footer }: ModalProps) {
   const t = useT();
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useDialog(open, onClose, panelRef, closeRef);
 
   if (!open) {
     return null;
@@ -43,6 +33,7 @@ export function Modal({ open, onClose, title, children, footer }: ModalProps) {
         onClick={onClose}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}

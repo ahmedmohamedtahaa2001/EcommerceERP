@@ -20,9 +20,4 @@ export function formatKpi(
 }
 
 /** The day a report is about, as YYYY-MM-DD in the viewer's calendar. */
-export function isoDay(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+export { isoDay } from "../../lib/format";

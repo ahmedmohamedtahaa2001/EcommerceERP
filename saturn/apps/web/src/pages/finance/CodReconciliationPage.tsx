@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getCodReport, importSettlement, type CodOrderRow } from "../../lib/api/finance";
 import { problemMessage } from "../../lib/api/problem-message";
-import { formatDate, formatMoney, formatNumber } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, isoDay } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
 
 const DAY = 86_400_000;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+// Local calendar day: a UTC date is yesterday's after midnight in Cairo.
+const iso = isoDay;
 const TONE = { paid: "success", short: "alert", over: "warning", unpaid: "warning" } as const;
 
 /**

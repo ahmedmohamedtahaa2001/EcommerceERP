@@ -13,6 +13,17 @@ export type LiveEvent =
 const REFRESH_EVERY_MS = 1_500;
 const MAX_BACKOFF_MS = 30_000;
 
+/**
+ * Queries a teammate's change never affects: the signed-in session and
+ * rarely-edited reference data. Refetching them on every event only costs
+ * requests (and refetching the session could sign the user out on a blip).
+ */
+const NOT_LIVE = new Set(["session", "company", "governorates", "api-keys", "connections"]);
+
+export function isLiveQuery(queryKey: readonly unknown[]): boolean {
+  return !NOT_LIVE.has(String(queryKey[0]));
+}
+
 /** Splits a server-sent-events buffer into complete events plus the rest. */
 export function parseSse(buffer: string): { events: LiveEvent[]; rest: string } {
   const events: LiveEvent[] = [];
@@ -63,8 +74,10 @@ export function useLiveUpdates(
       refreshTimer = setTimeout(() => {
         refreshTimer = null;
         lastRefresh = Date.now();
-        // Marks everything stale; only queries on screen refetch now.
-        void queryClient.invalidateQueries();
+        // Marks live data stale; only queries on screen refetch now.
+        void queryClient.invalidateQueries({
+          predicate: (query) => isLiveQuery(query.queryKey),
+        });
       }, wait);
     };
 

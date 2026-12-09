@@ -20,11 +20,12 @@ import { filenameFromDisposition } from "../../lib/api/download";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useLocale, useT } from "../../lib/i18n";
-import { formatNumber, formatRelative } from "../../lib/format";
+import { formatNumber, formatRelative, isoDay } from "../../lib/format";
 import { Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
 
 type Tab = "bottlenecks" | "live" | "timings" | "team" | "transitions" | "sla";
-const day = (d: Date) => d.toISOString().slice(0, 10);
+// Local calendar day: a UTC date is yesterday's after midnight in Cairo.
+const day = isoDay;
 const hrs = (h: number | null, t: (k: string, p?: Record<string, string | number>) => string) =>
   h === null ? "—" : h >= 48 ? t("ff.days", { n: formatNumber(Math.round(h / 24)) }) : t("ff.hours", { n: formatNumber(h) });
 

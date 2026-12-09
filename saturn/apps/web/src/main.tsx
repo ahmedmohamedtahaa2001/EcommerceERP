@@ -4,7 +4,26 @@ import { RouterProvider } from "react-router-dom";
 
 import { AppProviders } from "./app/providers";
 import { router } from "./app/router";
+import { isChunkLoadError, makeReference, reportClientError } from "./lib/errors/report";
 import "./styles/globals.css";
+
+// Errors outside React rendering (event handlers, timers, `void promise`
+// calls) never reach the error boundaries: report them too, at most a few
+// per page load so a loop cannot flood the server.
+let reportsLeft = 5;
+function reportGlobal(error: unknown): void {
+  if (reportsLeft <= 0 || isChunkLoadError(error)) return;
+  reportsLeft -= 1;
+  const err = error instanceof Error ? error : new Error(String(error));
+  void reportClientError({
+    reference: makeReference(),
+    kind: "crash",
+    message: err.message.slice(0, 500),
+    stack: err.stack?.slice(0, 4000),
+  });
+}
+window.addEventListener("error", (event) => reportGlobal(event.error ?? event.message));
+window.addEventListener("unhandledrejection", (event) => reportGlobal(event.reason));
 
 const container = document.getElementById("root");
 if (container === null) {

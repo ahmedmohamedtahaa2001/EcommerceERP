@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { setTokenProvider, setUnauthorizedHandler } from "../api/client";
+import { ApiError, setTokenProvider, setUnauthorizedHandler } from "../api/client";
 import {
   login as loginApi,
   logout as logoutApi,
@@ -96,9 +96,14 @@ export async function fetchSession(): Promise<Session | null> {
   try {
     const response = await me();
     return { token: stored.token, user: response.user };
-  } catch {
-    clearSession();
-    return null;
+  } catch (error) {
+    // Only a refused token ends the session. A network blip or a 5xx during
+    // a deploy must not log the user out: rethrow so the last session stays.
+    if (error instanceof ApiError && error.status === 401) {
+      clearSession();
+      return null;
+    }
+    throw error;
   }
 }
 

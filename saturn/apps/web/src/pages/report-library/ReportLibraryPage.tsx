@@ -5,11 +5,12 @@ import { exportLibraryReport, listLibrary, runLibraryReport, type LibraryReport 
 import { filenameFromDisposition } from "../../lib/api/download";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useLocale, useT } from "../../lib/i18n";
-import { formatDate, formatMoney, formatNumber } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, isoDay } from "../../lib/format";
 import { Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, Table, TD, TH, THead, TR, useToast } from "../../components/ui";
 
 const CATEGORIES: LibraryReport["category"][] = ["sales", "delivery", "customers", "stock", "team", "money"];
-const day = (d: Date) => d.toISOString().slice(0, 10);
+// Local calendar day: a UTC date is yesterday's after midnight in Cairo.
+const day = isoDay;
 
 /**
  * Report library (Bosla comparison): reports named by the question they

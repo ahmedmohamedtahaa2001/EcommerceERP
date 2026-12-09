@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+
+import { renderArabic } from "../../test/render";
 
 import { DataTable, type Column } from "./DataTable";
 import type { QueryState } from "./DataTable";
@@ -35,7 +37,7 @@ const errorState: QueryState = {
 function renderTable(
   overrides: Partial<Parameters<typeof DataTable<Row>>[0]> = {},
 ) {
-  return render(
+  return renderArabic(
     <DataTable<Row>
       columns={columns}
       rows={rows}

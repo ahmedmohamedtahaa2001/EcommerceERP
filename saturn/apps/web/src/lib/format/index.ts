@@ -90,3 +90,11 @@ export function formatRelative(iso: string, locale?: Locale): string {
 export function formatPhone(e164: string): string {
   return e164;
 }
+
+/** A calendar day as YYYY-MM-DD in the viewer's time zone (never UTC). */
+export function isoDay(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}

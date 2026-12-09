@@ -6,6 +6,7 @@ import { ActionToastNotifier } from "../components/ActionToastNotifier";
 import type { ReactNode } from "react";
 
 import { ToastProvider } from "../components/ui/Toast";
+import { ApiError } from "../lib/api/client";
 import {
   I18nContext,
   applyDocumentLocale,
@@ -52,7 +53,11 @@ export function AppProviders({ children }: AppProvidersProps) {
             // Ops console: stale after 30s, one quiet retry, no refetch on
             // window focus (users keep the tab open while working).
             staleTime: 30_000,
-            retry: 1,
+            // A 4xx answer (forbidden, not found, invalid) will not change on
+            // a retry; only network errors and 5xx get one more try.
+            retry: (failureCount, error) =>
+              failureCount < 1 &&
+              !(error instanceof ApiError && error.status >= 400 && error.status < 500),
             refetchOnWindowFocus: false,
           },
         },

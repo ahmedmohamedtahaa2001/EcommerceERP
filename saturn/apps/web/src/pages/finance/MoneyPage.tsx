@@ -12,11 +12,12 @@ import {
 } from "../../lib/api/finance";
 import { listGovernorates } from "../../lib/api/meta";
 import { useLocale, useT } from "../../lib/i18n";
-import { formatMoney, formatNumber } from "../../lib/format";
+import { formatMoney, formatNumber, isoDay } from "../../lib/format";
 import { Card, ErrorState, PageHeader, Skeleton, StatCard, Table, TD, TH, THead, TR } from "../../components/ui";
 
 const DAY = 86_400_000;
-const day = (d: Date) => d.toISOString().slice(0, 10);
+// Local calendar day: a UTC date is yesterday's after midnight in Cairo.
+const day = isoDay;
 
 /** Lines that are money leaving you, shown with a minus. */
 const OUTGOING = new Set<MoneyChainLine["key"]>(["courier_fees", "product_cost", "business_costs"]);

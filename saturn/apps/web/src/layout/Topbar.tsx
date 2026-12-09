@@ -8,6 +8,8 @@ import { Avatar } from "../components/ui/Avatar";
 import { Badge } from "../components/ui/Badge";
 import { IconButton } from "../components/ui/IconButton";
 import { SearchBar } from "../components/ui/SearchBar";
+import { useQueryClient } from "@tanstack/react-query";
+
 import { logout, useSession } from "../lib/auth/store";
 import { useLocale, useT } from "../lib/i18n";
 import { BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon } from "./icons";
@@ -50,6 +52,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [menuOpen]);
 
+  const queryClient = useQueryClient();
   const user = session?.user;
   const displayName = user?.fullName ?? user?.email ?? t("app.name");
   const workspace = user?.workspace ?? null;
@@ -58,6 +61,8 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
 
   const handleLogout = async (): Promise<void> => {
     await logout();
+    // Drop the previous user's session and data from memory before /login.
+    queryClient.clear();
     void navigate("/login");
   };
 
