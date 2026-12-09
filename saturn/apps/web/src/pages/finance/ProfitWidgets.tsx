@@ -87,7 +87,7 @@ export function OrderProfitTable({ range }: { range: { from?: string; to?: strin
                     <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">−{money(o.productCostMinor, o.currency)}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">
                       {o.shippingMinor ? `−${money(o.shippingMinor, o.currency)}` : "—"}
-                      {o.feesEstimated ? <span title={t("pp.estimated")} className="ms-1 text-warning">*</span> : null}
+                      {o.feesEstimated ? <span title={t("pp.estimated")} className="ms-1 text-warning-dark">*</span> : null}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">{o.codFeeMinor ? `−${money(o.codFeeMinor, o.currency)}` : "—"}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end"><ProfitValue p={o} /></td>
@@ -131,7 +131,7 @@ export function OrderProfitCard({ orderId }: { orderId: string }) {
           <span><ProfitValue p={p} />{p.marginPercent !== null ? <span className="ms-2 text-caption text-ink-500">({formatNumber(p.marginPercent)}%)</span> : null}</span>
         </div>
       </div>
-      {p.linesMissingCost > 0 ? <p className="mt-2 text-caption text-warning">{t("pp.missingCostNote", { n: p.linesMissingCost })}</p> : null}
+      {p.linesMissingCost > 0 ? <p className="mt-2 text-caption text-warning-dark">{t("pp.missingCostNote", { n: p.linesMissingCost })}</p> : null}
       {p.feesEstimated ? <p className="mt-2 text-caption text-ink-500">* {t("pp.estimatedNote")}</p> : null}
     </Card>
   );

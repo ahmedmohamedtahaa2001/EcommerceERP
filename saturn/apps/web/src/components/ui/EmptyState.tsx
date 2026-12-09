@@ -22,7 +22,7 @@ export function EmptyState({
       className={`flex flex-col items-center justify-center gap-2 px-6 py-16 text-center ${className}`}
     >
       <div
-        className="mb-2 flex h-12 w-12 items-center justify-center rounded-pill bg-ink-100 text-ink-400"
+        className="mb-2 flex h-14 w-14 items-center justify-center rounded-xl bg-gradient-to-b from-primary-lightest to-surface text-primary shadow-sm"
         aria-hidden="true"
       >
         {icon ?? (

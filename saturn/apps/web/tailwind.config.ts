@@ -39,18 +39,22 @@ export default {
         success: {
           DEFAULT: "var(--flora-success)",
           light: "var(--flora-success-light)",
+          dark: "var(--flora-success-dark)",
         },
         warning: {
           DEFAULT: "var(--flora-warning)",
           light: "var(--flora-warning-light)",
+          dark: "var(--flora-warning-dark)",
         },
         alert: {
           DEFAULT: "var(--flora-alert)",
           light: "var(--flora-alert-light)",
+          dark: "var(--flora-alert-dark)",
         },
         info: {
           DEFAULT: "var(--flora-info)",
           light: "var(--flora-info-light)",
+          dark: "var(--flora-info-dark)",
         },
       },
       fontFamily: {

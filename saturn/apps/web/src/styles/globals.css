@@ -37,6 +37,12 @@
   --flora-alert-light: #ffcdd2;
   --flora-info: #1565c0;
   --flora-info-light: #bbdefb;
+
+  /* Readable text on the matching light fills (WCAG AA). */
+  --flora-success-dark: #1b5e20;
+  --flora-warning-dark: #8a5300;
+  --flora-alert-dark: #a11b1b;
+  --flora-info-dark: #0d47a1;
 }
 
 body {

@@ -685,7 +685,7 @@ function ImagesCard({ product, canWrite }: { product: Product; canWrite: boolean
                       ★
                     </button>
                   ) : (
-                    <span className="text-caption text-warning" title={t("images.main")}>
+                    <span className="text-caption text-warning-dark" title={t("images.main")}>
                       ★
                     </span>
                   )}

@@ -67,7 +67,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-ink-200 bg-surface px-4 shadow-xs">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-ink-200 bg-surface/85 px-4 backdrop-blur-md">
       <IconButton aria-label={t("action.toggleMenu")} onClick={onToggleSidebar}>
         <svg
           width="20"
@@ -94,6 +94,19 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
         placeholder={t("topbar.searchPlaceholder")}
         className="hidden max-w-md flex-1 md:block"
       />
+      <button
+        type="button"
+        onClick={() =>
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }))
+        }
+        className="hidden items-center gap-1.5 rounded-md border border-ink-300 bg-surface px-2 py-1 text-caption font-semibold text-ink-600 shadow-xs hover:bg-ink-100 lg:inline-flex"
+        title={t("topbar.jumpTo")}
+      >
+        {t("topbar.jumpTo")}
+        <kbd className="rounded border border-ink-300 bg-ink-100 px-1 font-sans text-[11px] text-ink-700">
+          {navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl K"}
+        </kbd>
+      </button>
 
       <div className="ms-auto flex items-center gap-1">
         <LocaleToggleButton />

@@ -290,7 +290,7 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         webhook.registered ? (
           <p className="text-body2 text-success">{t("platform.store.webhookRegistered")}</p>
         ) : (
-          <p className="text-body2 text-warning">
+          <p className="text-body2 text-warning-dark">
             {t("platform.store.webhookNotRegistered", { error: webhook.error ?? "" })}
           </p>
         )

@@ -6,7 +6,12 @@ export const en: Record<string, string> = {
   "app.title": "SATURN — Commerce OS",
   "app.name": "SATURN",
 
+  "topbar.jumpTo": "Jump to",
   "nav.section.operations": "Operations",
+  "nav.section.overview": "Overview",
+  "nav.section.sales": "Sales",
+  "nav.section.fulfillment": "Fulfillment",
+  "nav.section.automation": "Automation",
   "nav.section.inventory": "Inventory",
   "nav.section.catalog": "Catalog",
   "nav.section.customers": "Customers",

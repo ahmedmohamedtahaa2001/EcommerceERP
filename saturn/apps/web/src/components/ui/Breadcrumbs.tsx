@@ -64,8 +64,10 @@ export function Breadcrumbs({ items, className = "" }: BreadcrumbsProps) {
 
 /** Page-level header block used on every page (UI_PLAN §6). */
 export interface PageHeaderProps {
-  title: string;
-  description?: string | undefined;
+  title: ReactNode;
+  description?: ReactNode | undefined;
+  /** A line of badges or facts under the title (status, dates, owner). */
+  meta?: ReactNode | undefined;
   actions?: ReactNode | undefined;
   className?: string;
 }
@@ -73,6 +75,7 @@ export interface PageHeaderProps {
 export function PageHeader({
   title,
   description,
+  meta,
   actions,
   className = "",
 }: PageHeaderProps) {
@@ -81,15 +84,18 @@ export function PageHeader({
       className={`flex flex-wrap items-start justify-between gap-3 ${className}`}
     >
       <div>
-        <h1 className="text-heading5 font-bold text-ink-900">{title}</h1>
+        <h1 className="text-heading5 font-bold tracking-tight text-ink-900 md:text-heading4">{title}</h1>
         {description !== undefined ? (
           <p className="mt-1 max-w-2xl text-body2 text-ink-600">
             {description}
           </p>
         ) : null}
+        {meta !== undefined ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-body2 text-ink-600">{meta}</div>
+        ) : null}
       </div>
       {actions !== undefined ? (
-        <div className="flex items-center gap-2">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
       ) : null}
     </header>
   );

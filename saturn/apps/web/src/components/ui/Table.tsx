@@ -37,7 +37,7 @@ export function Table({
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="sticky top-0 z-10 bg-ink-100 text-start">
+    <thead className="sticky top-0 z-10 bg-ink-100/80 text-start backdrop-blur">
       {children}
     </thead>
   );
@@ -51,7 +51,7 @@ export function TH({
   return (
     <th
       scope="col"
-      className={`border-b border-ink-300 px-4 py-3 text-start text-caption font-bold text-ink-600 ${className}`}
+      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-start text-[11px] font-bold uppercase tracking-wider text-ink-500 ${className}`}
       {...rest}
     >
       {children}
@@ -69,7 +69,7 @@ export function TR({
   const { zebra } = useContext(TableContext);
   return (
     <tr
-      className={`${zebra ? "odd:bg-ink-100/60" : ""} border-b border-ink-200 transition-colors hover:bg-ink-100/80 ${className}`}
+      className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200 transition-colors last:border-b-0 hover:bg-primary-lightest/40 ${className}`}
     >
       {children}
     </tr>

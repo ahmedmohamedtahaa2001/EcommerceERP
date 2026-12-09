@@ -70,21 +70,16 @@ export function SettingsPage() {
   const dirty = Object.keys(patch).length > 0;
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-6">
-      <Card>
+    <div className="flex w-full max-w-4xl flex-col gap-6">
+      <PageHeader title={t("company.title")} description={t("company.description")} />
+      <Card className="overflow-hidden">
         <form
-          className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
             if (dirty) mutation.mutate(patch);
           }}
         >
-          <PageHeader
-            title={t("company.title")}
-            description={t("company.description")}
-          />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 p-6 sm:grid-cols-2">
             <Input
               label={t("company.name")}
               value={draft.name}
@@ -95,14 +90,14 @@ export function SettingsPage() {
               placeholder={t("company.namePlaceholder")}
             />
 
-            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+            <label className="flex flex-col gap-1 text-body2 font-semibold text-ink-800">
               {t("company.timezone")}
               <select
                 value={draft.timezone}
                 onChange={(event) =>
                   setDraft({ ...draft, timezone: event.target.value })
                 }
-                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-md border border-ink-300 bg-surface px-3 text-body2 font-normal text-ink-900 shadow-xs outline-none hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
                 aria-label={t("company.timezoneAria")}
               >
                 <option value="" disabled>
@@ -116,14 +111,14 @@ export function SettingsPage() {
               </select>
             </label>
 
-            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+            <label className="flex flex-col gap-1 text-body2 font-semibold text-ink-800">
               {t("company.defaultCurrency")}
               <select
                 value={draft.defaultCurrency}
                 onChange={(event) =>
                   setDraft({ ...draft, defaultCurrency: event.target.value })
                 }
-                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-md border border-ink-300 bg-surface px-3 text-body2 font-normal text-ink-900 shadow-xs outline-none hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
                 aria-label={t("company.currencyAria")}
               >
                 <option value="" disabled>
@@ -137,14 +132,14 @@ export function SettingsPage() {
               </select>
             </label>
 
-            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+            <label className="flex flex-col gap-1 text-body2 font-semibold text-ink-800">
               {t("company.country")}
               <select
                 value={draft.countryCode}
                 onChange={(event) =>
                   setDraft({ ...draft, countryCode: event.target.value })
                 }
-                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-md border border-ink-300 bg-surface px-3 text-body2 font-normal text-ink-900 shadow-xs outline-none hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
                 aria-label={t("company.countryAria")}
               >
                 <option value="" disabled>
@@ -160,7 +155,7 @@ export function SettingsPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-2 text-body2 text-ink-800">
+            <label className="flex flex-col gap-1 text-body2 font-semibold text-ink-800">
               {t("company.allowNegativeStock")}
               <select
                 value={String(draft.allowNegativeStock)}
@@ -171,7 +166,7 @@ export function SettingsPage() {
                       event.target.value === "true",
                   })
                 }
-                className="h-10 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
+                className="h-10 rounded-md border border-ink-300 bg-surface px-3 text-body2 font-normal text-ink-900 shadow-xs outline-none hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
                 aria-label={t("company.negativeStockAria")}
               >
                 <option value="true">
@@ -183,27 +178,32 @@ export function SettingsPage() {
               </select>
             </label>
 
-            <div>
-              <Button
-                type="submit"
-                disabled={!dirty}
-                className="w-full py-3 rounded-md bg-primary text-white font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-                aria-label={t("company.saveButtonAria")}
-              >
-                {t("company.save")}
-              </Button>
-            </div>
           </div>
 
-          {/* Error state below form */}
-          {mutation.isError && (
-            <div className="mt-4 p-3 rounded-md bg-error-light text-error font-medium">
-              {problemMessage(
-                mutation.error,
-                t("company.saveFailed"),
-              )}
+          {mutation.isError ? (
+            <div role="alert" className="mx-6 mb-4 rounded-md bg-alert-light/50 p-3 text-body2 font-semibold text-alert-dark">
+              {problemMessage(mutation.error, t("company.saveFailed"))}
             </div>
-          )}
+          ) : null}
+          <div className="flex items-center justify-end gap-3 border-t border-ink-200 bg-ink-100/50 px-6 py-3">
+            {dirty ? <span className="text-caption text-ink-600">{t("company.unsaved")}</span> : null}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!dirty}
+              onClick={() => setDraft(savedProfile)}
+            >
+              {t("action.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={!dirty}
+              loading={mutation.isPending}
+              aria-label={t("company.saveButtonAria")}
+            >
+              {t("company.save")}
+            </Button>
+          </div>
         </form>
       </Card>
     </div>

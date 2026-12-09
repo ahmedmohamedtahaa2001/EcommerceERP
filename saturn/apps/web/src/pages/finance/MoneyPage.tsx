@@ -193,7 +193,7 @@ export function MoneyPage() {
                   <TD>
                     {locale === "ar" ? r.nameAr || r.nameEn : r.nameEn || r.nameAr}
                     {r.missingCostUnits > 0 ? (
-                      <span className="ms-2 text-caption text-warning">{t("money.noCost")}</span>
+                      <span className="ms-2 text-caption text-warning-dark">{t("money.noCost")}</span>
                     ) : null}
                   </TD>
                   <TD>{formatNumber(r.unitsDelivered)}</TD>

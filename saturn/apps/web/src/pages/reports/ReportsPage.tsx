@@ -42,7 +42,7 @@ export function ReportsPage() {
   const kpiRows = kpis.data?.kpis ?? [];
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+    <div className="w-full space-y-6">
       <Breadcrumbs
         items={[
           { label: t("breadcrumbs.home"), to: "/" },

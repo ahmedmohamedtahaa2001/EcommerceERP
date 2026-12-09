@@ -14,6 +14,7 @@ import {
 } from "../../lib/api/orders";
 import { useToast } from "../../components/ui/Toast";
 import {
+  Breadcrumbs,
   Button,
   Card,
   ConfirmDialog,
@@ -24,7 +25,9 @@ import {
   StatusPill,
   Timeline,
 } from "../../components/ui";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatMoney, formatRelative } from "../../lib/format";
+import { Link } from "react-router-dom";
+import { OrderProgress } from "./OrderProgress";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
@@ -138,9 +141,37 @@ export function OrderDetailPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      <Breadcrumbs
+        items={[
+          { label: t("nav.orders"), to: "/orders" },
+          { label: detail ? detail.order.orderNumber : "…" },
+        ]}
+      />
       <PageHeader
         title={detail ? detail.order.orderNumber : t("state.loading")}
-        description={detail ? t("orders.detail.detailsTitle") : undefined}
+        meta={
+          detail ? (
+            <>
+              <StatusPill kind={{ type: "order", status: detail.order.status }} />
+              <span title={formatDate(detail.order.createdAt)}>
+                {t("orders.detail.placed", { when: formatRelative(detail.order.createdAt) })}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{t(`orders.channel.${detail.order.channel}`)}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-ink-900" dir="ltr">
+                {formatMoney(
+                  detail.lines.reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0),
+                  detail.order.currency,
+                )}
+              </span>
+              <span aria-hidden="true">·</span>
+              <Link to={`/customers/${detail.customer.id}`} className="font-semibold text-info hover:underline">
+                {detail.customer.fullName ?? detail.customer.phone}
+              </Link>
+            </>
+          ) : undefined
+        }
         actions={
           detail ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -194,11 +225,7 @@ export function OrderDetailPage() {
         }
       />
 
-      {detail ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusPill kind={{ type: "order", status: detail.order.status }} />
-        </div>
-      ) : null}
+      {detail ? <OrderProgress status={detail.order.status} /> : null}
 
       {orderQuery.isLoading ? (
         <div
@@ -215,14 +242,14 @@ export function OrderDetailPage() {
           onRetry={() => void orderQuery.refetch()}
         />
       ) : detail ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
           <div className="flex flex-col gap-4 lg:col-span-2">
             <OrderDetailsCard detail={detail} />
             {canSeeProfit ? <OrderProfitCard orderId={id} /> : null}
             <OrderWarehouseCard orderId={id} />
             <OrderShippingCard orderId={id} />
           </div>
-          <Card className="p-6">
+          <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-bold text-ink-900">
               {t("orders.detail.timeline.title")}
             </h2>

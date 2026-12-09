@@ -7,7 +7,12 @@ export const ar: Record<string, string> = {
   "app.title": "ساترن — نظام تشغيل التجارة",
   "app.name": "ساترن",
 
+  "topbar.jumpTo": "انتقال سريع",
   "nav.section.operations": "العمليات",
+  "nav.section.overview": "نظرة عامة",
+  "nav.section.sales": "المبيعات",
+  "nav.section.fulfillment": "التجهيز والتوصيل",
+  "nav.section.automation": "الأتمتة",
   "nav.section.inventory": "المخزون",
   "nav.section.catalog": "الكتالوج",
   "nav.section.customers": "العملاء",

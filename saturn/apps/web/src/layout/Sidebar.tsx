@@ -79,11 +79,12 @@ const ICONS: Record<NavIconKey, ReactNode> = {
   inbox: <InboxIcon />,
 };
 
-const FOLDED_KEY = "saturn.sidebar.folded";
+const EXPANDED_KEY = "saturn.sidebar.expanded";
 
-function readFolded(): Set<string> {
+/** Sections the person opened themselves (the current page's is always open). */
+function readExpanded(): Set<string> {
   try {
-    const raw = window.localStorage.getItem(FOLDED_KEY);
+    const raw = window.localStorage.getItem(EXPANDED_KEY);
     return new Set(raw ? (JSON.parse(raw) as string[]) : []);
   } catch {
     return new Set();
@@ -120,14 +121,14 @@ export function Sidebar({
   const { session } = useSession();
   const collapsed = desktopCollapsed && !mobileOpen;
   const { pathname } = useLocation();
-  const [folded, setFolded] = useState<Set<string>>(readFolded);
+  const [expanded, setExpanded] = useState<Set<string>>(readExpanded);
   const toggleSection = (key: string) =>
-    setFolded((current) => {
+    setExpanded((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       try {
-        window.localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+        window.localStorage.setItem(EXPANDED_KEY, JSON.stringify([...next]));
       } catch {
         // Private mode: folding still works for this visit.
       }
@@ -137,6 +138,12 @@ export function Sidebar({
     navSectionsFor(session?.user.platformAdmin),
     session?.user.permissions ?? [],
   );
+  // The most specific item wins, so /customers/insights lights up "Customer
+  // lifecycle" and not "Customers" too (while /customers/:id keeps Customers).
+  const current = sections
+    .flatMap((section) => section.items.map((item) => item.to))
+    .filter((to) => isUnder(pathname, to))
+    .sort((a, b) => b.length - a.length)[0];
 
   return (
     <aside
@@ -161,8 +168,8 @@ export function Sidebar({
         className="scroll-thin flex-1 overflow-y-auto px-2 pb-6"
       >
         {sections.map((section) => {
-          const holdsCurrent = section.items.some((item) => isUnder(pathname, item.to));
-          const open = collapsed || holdsCurrent || !folded.has(section.labelKey);
+          const holdsCurrent = section.items.some((item) => item.to === current);
+          const open = collapsed || holdsCurrent || expanded.has(section.labelKey);
           const listId = `nav-${section.labelKey.replace(/\W/g, "-")}`;
           return (
           <div key={section.labelKey} className="mt-3 first:mt-1">
@@ -181,7 +188,7 @@ export function Sidebar({
                 className="group flex w-full items-center justify-between rounded-md px-3 py-1 text-caption font-bold uppercase tracking-wide text-white/45 transition-colors hover:text-white/80 disabled:cursor-default disabled:hover:text-white/45"
               >
                 {t(section.labelKey)}
-                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent ? "opacity-0" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}>
+                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent ? "opacity-0" : "opacity-60 group-hover:opacity-100"}`}>
                   <ChevronDownIcon size={14} />
                 </span>
               </button>
@@ -194,13 +201,15 @@ export function Sidebar({
                     to={item.to}
                     end={item.to === "/"}
                     title={collapsed ? t(item.labelKey) : undefined}
-                    className={({ isActive }) =>
-                      `relative flex items-center gap-3 rounded-lg px-3 py-2 text-body2 transition-colors before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary before:transition-opacity ${
+                    aria-current={item.to === current ? "page" : undefined}
+                    className={() => {
+                      const isActive = item.to === current;
+                      return `relative flex items-center gap-3 rounded-lg px-3 py-2 text-body2 transition-colors before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary before:transition-opacity ${
                         isActive
                           ? `${ACTIVE_CLASSES} ${GOLD_INDICATOR}`
                           : "text-white/70 hover:bg-white/10 hover:text-white before:opacity-0"
-                      } ${collapsed ? "justify-center px-0" : ""}`
-                    }
+                      } ${collapsed ? "justify-center px-0" : ""}`;
+                    }}
                   >
                     <span className="shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px]">{ICONS[item.icon]}</span>
                     {collapsed ? null : <span>{t(item.labelKey)}</span>}

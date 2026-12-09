@@ -87,7 +87,7 @@ export function ValidateOrderDialog({
             <Skeleton className="h-4 w-2/3" />
           </div>
         ) : options.length === 0 ? (
-          <p role="status" className="text-body2 font-semibold text-warning">
+          <p role="status" className="text-body2 font-semibold text-warning-dark">
             {t("orders.detail.noLocations")}
           </p>
         ) : (
@@ -147,7 +147,7 @@ function ValidationAlert({ result }: { result: OrderValidationResult }) {
       role="alert"
       className="flex flex-col gap-1 rounded border border-warning bg-warning-light p-3 text-body2 text-ink-800"
     >
-      <span className="flex items-center gap-2 font-semibold text-warning">
+      <span className="flex items-center gap-2 font-semibold text-warning-dark">
         <svg
           width="18"
           height="18"

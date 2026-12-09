@@ -55,7 +55,7 @@ export function SearchBar({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           aria-label={label ?? placeholder}
-          className="h-10 w-full rounded-pill border border-ink-300 bg-surface ps-10 pe-4 text-body2 text-ink-900 placeholder:text-ink-500 focus:border-primary"
+          className="h-10 w-full rounded-md border border-ink-300 bg-surface ps-10 pe-4 text-body2 text-ink-900 shadow-xs outline-none transition-shadow placeholder:text-ink-500 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
         />
         {startSlot}
       </div>

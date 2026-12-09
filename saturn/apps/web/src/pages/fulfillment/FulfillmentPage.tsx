@@ -194,7 +194,7 @@ function Timings({ range }: { range: { from: string; to: string } }) {
               <TD>{formatNumber(s.orders)}</TD>
               <TD>{hrs(s.avgHours, t)}</TD>
               <TD>{hrs(s.p50Hours, t)}</TD>
-              <TD className={s.p90Hours !== null && s.p50Hours !== null && s.p90Hours > s.p50Hours * 3 ? "text-warning" : ""}>{hrs(s.p90Hours, t)}</TD>
+              <TD className={s.p90Hours !== null && s.p50Hours !== null && s.p90Hours > s.p50Hours * 3 ? "text-warning-dark" : ""}>{hrs(s.p90Hours, t)}</TD>
             </TR>
           ))}
         </tbody>

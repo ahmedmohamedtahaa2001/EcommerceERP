@@ -36,10 +36,10 @@ export function Input({
         id={inputId}
         aria-describedby={describedBy}
         aria-invalid={error !== undefined && error !== null ? true : undefined}
-        className={`h-11 rounded-sm border bg-surface px-3 text-body1 text-ink-900 placeholder:text-ink-500 disabled:cursor-not-allowed disabled:bg-ink-100 ${
+        className={`h-10 rounded-md border bg-surface px-3 text-body2 text-ink-900 shadow-xs outline-none transition-shadow placeholder:text-ink-500 disabled:cursor-not-allowed disabled:bg-ink-100 ${
           error !== undefined && error !== null
-            ? "border-alert"
-            : "border-ink-300 focus:border-primary"
+            ? "border-alert focus:ring-4 focus:ring-alert/15"
+            : "border-ink-300 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
         } ${className}`}
         {...rest}
       />

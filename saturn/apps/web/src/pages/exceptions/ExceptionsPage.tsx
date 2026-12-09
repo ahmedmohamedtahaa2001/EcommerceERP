@@ -90,7 +90,7 @@ function ExceptionRow({
       <TD>
         <div
           className={`flex items-center gap-1.5 text-caption ${
-            overdue ? "font-semibold text-warning" : "text-ink-500"
+            overdue ? "font-semibold text-warning-dark" : "text-ink-500"
           }`}
         >
           {overdue ? (

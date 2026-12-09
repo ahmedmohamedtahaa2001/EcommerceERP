@@ -257,7 +257,7 @@ function Suppliers() {
                   <TD className="font-semibold">{s.name}</TD>
                   <TD>{s.contactName ?? "—"} <span dir="ltr" className="text-caption text-ink-500">{s.contactPhone}</span></TD>
                   <TD>{t("po.days", { n: formatNumber(s.leadTimeDays) })}</TD>
-                  <TD className={s.actualLeadTimeDays > s.leadTimeDays ? "text-warning" : ""}>{s.actualLeadTimeDays ? t("po.days", { n: formatNumber(s.actualLeadTimeDays) }) : "—"}</TD>
+                  <TD className={s.actualLeadTimeDays > s.leadTimeDays ? "text-warning-dark" : ""}>{s.actualLeadTimeDays ? t("po.days", { n: formatNumber(s.actualLeadTimeDays) }) : "—"}</TD>
                   <TD>{formatNumber(s.moq)}</TD>
                   <TD>{t("po.days", { n: formatNumber(s.paymentTermsDays) })}</TD>
                   <TD><LinkProducts supplierId={s.id} /></TD>

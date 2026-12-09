@@ -27,77 +27,77 @@ const ORDER_VISUALS: Record<
   { tone: string; icon: string; labelKey: string }
 > = {
   pending: {
-    tone: "bg-ink-100 text-ink-700",
+    tone: "bg-ink-100 text-ink-700 ring-ink-300/60",
     icon: "clock",
     labelKey: "orderStatus.pending",
   },
   validated: {
-    tone: "bg-info-light text-info",
+    tone: "bg-info-light/50 text-info-dark ring-info/25",
     icon: "check",
     labelKey: "orderStatus.validated",
   },
   confirmed: {
-    tone: "bg-info-light text-info",
+    tone: "bg-info-light/50 text-info-dark ring-info/25",
     icon: "check",
     labelKey: "orderStatus.confirmed",
   },
   allocated: {
-    tone: "bg-primary-lightest text-primary-dark",
+    tone: "bg-primary-lightest text-primary-dark ring-primary/20",
     icon: "check",
     labelKey: "orderStatus.allocated",
   },
   on_hold: {
-    tone: "bg-warning-light text-warning",
+    tone: "bg-warning-light text-warning-dark ring-warning/40",
     icon: "pause",
     labelKey: "orderStatus.on_hold",
   },
   picking: {
-    tone: "bg-primary-lightest text-primary-dark",
+    tone: "bg-primary-lightest text-primary-dark ring-primary/20",
     icon: "progress",
     labelKey: "orderStatus.picking",
   },
   label_created: {
-    tone: "bg-primary-lightest text-primary-dark",
+    tone: "bg-primary-lightest text-primary-dark ring-primary/20",
     icon: "tag",
     labelKey: "orderStatus.label_created",
   },
   carrier_accepted: {
-    tone: "bg-primary-lightest text-primary-dark",
+    tone: "bg-primary-lightest text-primary-dark ring-primary/20",
     icon: "truck",
     labelKey: "orderStatus.carrier_accepted",
   },
   shipped: {
-    tone: "bg-info-light text-info",
+    tone: "bg-info-light/50 text-info-dark ring-info/25",
     icon: "truck",
     labelKey: "orderStatus.shipped",
   },
   out_for_delivery: {
-    tone: "bg-info-light text-info",
+    tone: "bg-info-light/50 text-info-dark ring-info/25",
     icon: "truck",
     labelKey: "orderStatus.out_for_delivery",
   },
   delivered: {
-    tone: "bg-success-light text-success",
+    tone: "bg-success-light/50 text-success-dark ring-success/25",
     icon: "check",
     labelKey: "orderStatus.delivered",
   },
   closed: {
-    tone: "bg-ink-100 text-ink-700",
+    tone: "bg-ink-100 text-ink-700 ring-ink-300/60",
     icon: "check",
     labelKey: "orderStatus.closed",
   },
   cancelled: {
-    tone: "bg-alert-light text-alert",
+    tone: "bg-alert-light/50 text-alert-dark ring-alert/25",
     icon: "x",
     labelKey: "orderStatus.cancelled",
   },
   returned: {
-    tone: "bg-alert-light text-alert",
+    tone: "bg-alert-light/50 text-alert-dark ring-alert/25",
     icon: "return",
     labelKey: "orderStatus.returned",
   },
   returned_to_sender: {
-    tone: "bg-alert-light text-alert",
+    tone: "bg-alert-light/50 text-alert-dark ring-alert/25",
     icon: "return",
     labelKey: "orderStatus.returned_to_sender",
   },
@@ -108,19 +108,19 @@ const EXCEPTION_VISUALS: Record<
   { tone: string; icon: string; labelKey: string }
 > = {
   open: {
-    tone: "bg-warning-light text-warning",
+    tone: "bg-warning-light text-warning-dark ring-warning/40",
     icon: "alert",
     labelKey: "exceptionStatus.open",
   },
   resolved: {
-    tone: "bg-success-light text-success",
+    tone: "bg-success-light/50 text-success-dark ring-success/25",
     icon: "check",
     labelKey: "exceptionStatus.resolved",
   },
 };
 
 const NEUTRAL_VISUAL: { tone: string; icon: string; labelKey: string } = {
-  tone: "bg-ink-100 text-ink-600",
+  tone: "bg-ink-100 text-ink-600 ring-ink-300/60",
   icon: "help",
   labelKey: "orderStatus.unknown",
 };
@@ -217,7 +217,7 @@ export function StatusPill({ kind }: { kind: StatusPillKind }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-pill px-2.5 py-1 text-caption font-bold ${visual.tone}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-pill px-2.5 py-0.5 text-caption font-bold ring-1 ring-inset ${visual.tone}`}
       data-status={kind.status}
     >
       <Icon name={visual.icon} className="h-3.5 w-3.5" />

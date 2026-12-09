@@ -312,7 +312,7 @@ function ReportStep({
             role="status"
             className="mt-4 flex items-start gap-2 rounded-lg border border-warning bg-warning-light p-3 text-body2 text-ink-800"
           >
-            <InfoIcon className="mt-0.5 shrink-0 text-warning" />
+            <InfoIcon className="mt-0.5 shrink-0 text-warning-dark" />
             {t("import.partialBanner", {
               created: formatNumber(result.createdCount),
               total: formatNumber(result.totalRows),
@@ -341,7 +341,7 @@ function ReportStep({
               <tbody>
                 {result.errors.map((rowError) => (
                   <TR key={rowError.row}>
-                    <TD className="font-mono font-bold text-warning" dir="ltr">
+                    <TD className="font-mono font-bold text-warning-dark" dir="ltr">
                       {rowError.row}
                     </TD>
                     <TD className="text-ink-800">{rowError.reason}</TD>

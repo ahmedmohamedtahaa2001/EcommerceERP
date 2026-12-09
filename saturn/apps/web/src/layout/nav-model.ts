@@ -50,9 +50,38 @@ export interface NavSection {
 /** Sidebar navigation structure (UI_PLAN §6), in display order. */
 export const NAV_SECTIONS: readonly NavSection[] = [
   {
-    labelKey: "nav.section.operations",
+    labelKey: "nav.section.overview",
     items: [
       { labelKey: "nav.dashboard", to: "/", icon: "dashboard" },
+      {
+        labelKey: "nav.analytics",
+        to: "/analytics",
+        icon: "chart",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.reports",
+        to: "/reports",
+        icon: "trend",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.morningReport",
+        to: "/reports/morning",
+        icon: "scroll",
+        permission: "settings:write",
+      },
+      {
+        labelKey: "nav.reportLibrary",
+        to: "/reports/library",
+        icon: "file",
+        permission: "reports:read",
+      },
+    ],
+  },
+  {
+    labelKey: "nav.section.sales",
+    items: [
       {
         labelKey: "nav.orders",
         to: "/orders",
@@ -63,12 +92,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         labelKey: "nav.confirmations",
         to: "/confirmations",
         icon: "phone",
-        permission: "orders:read",
-      },
-      {
-        labelKey: "nav.alerts",
-        to: "/alerts",
-        icon: "alert",
         permission: "orders:read",
       },
       {
@@ -84,27 +107,32 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "orders:read",
       },
       {
-        labelKey: "nav.fulfillment",
-        to: "/fulfillment",
-        icon: "trend",
+        labelKey: "nav.leads",
+        to: "/leads",
+        icon: "inbox",
         permission: "orders:read",
       },
+      {
+        labelKey: "nav.exceptions",
+        to: "/exceptions",
+        icon: "alert",
+        permission: "orders:read",
+      },
+      {
+        labelKey: "nav.alerts",
+        to: "/alerts",
+        icon: "alert",
+        permission: "orders:read",
+      },
+    ],
+  },
+  {
+    labelKey: "nav.section.fulfillment",
+    items: [
       {
         labelKey: "nav.toShip",
         to: "/shipping",
         icon: "package",
-        permission: "orders:read",
-      },
-      {
-        labelKey: "nav.performance",
-        to: "/performance",
-        icon: "trend",
-        permission: "reports:read",
-      },
-      {
-        labelKey: "nav.leads",
-        to: "/leads",
-        icon: "inbox",
         permission: "orders:read",
       },
       {
@@ -126,9 +154,9 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "orders:read",
       },
       {
-        labelKey: "nav.exceptions",
-        to: "/exceptions",
-        icon: "alert",
+        labelKey: "nav.fulfillment",
+        to: "/fulfillment",
+        icon: "trend",
         permission: "orders:read",
       },
     ],
@@ -227,17 +255,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
-    labelKey: "nav.section.data",
-    items: [
-      {
-        labelKey: "nav.exports",
-        to: "/exports",
-        icon: "download",
-        permission: "orders:read",
-      },
-    ],
-  },
-  {
     labelKey: "nav.section.money",
     items: [
       {
@@ -261,14 +278,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
-    labelKey: "nav.section.analytics",
+    labelKey: "nav.section.automation",
     items: [
-      {
-        labelKey: "nav.analytics",
-        to: "/analytics",
-        icon: "chart",
-        permission: "reports:read",
-      },
       {
         labelKey: "nav.recipes",
         to: "/automations",
@@ -276,40 +287,27 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "settings:write",
       },
       {
-        labelKey: "nav.morningReport",
-        to: "/reports/morning",
-        icon: "scroll",
+        labelKey: "nav.agents",
+        to: "/agents",
+        icon: "bot",
         permission: "settings:write",
       },
+    ],
+  },
+  {
+    labelKey: "nav.section.data",
+    items: [
       {
-        labelKey: "nav.reportLibrary",
-        to: "/reports/library",
-        icon: "file",
-        permission: "reports:read",
-      },
-      {
-        labelKey: "nav.reports",
-        to: "/reports",
-        icon: "trend",
-        permission: "reports:read",
+        labelKey: "nav.exports",
+        to: "/exports",
+        icon: "download",
+        permission: "orders:read",
       },
     ],
   },
   {
     labelKey: "nav.section.admin",
     items: [
-      {
-        labelKey: "nav.audit",
-        to: "/audit",
-        icon: "shield",
-        permission: "audit:read",
-      },
-      {
-        labelKey: "nav.apiKeys",
-        to: "/api-keys",
-        icon: "key",
-        permission: "api_keys:read",
-      },
       {
         labelKey: "nav.users",
         to: "/users",
@@ -335,16 +333,27 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "settings:write",
       },
       {
-        labelKey: "nav.agents",
-        to: "/agents",
-        icon: "bot",
-        permission: "settings:write",
+        labelKey: "nav.apiKeys",
+        to: "/api-keys",
+        icon: "key",
+        permission: "api_keys:read",
+      },
+      {
+        labelKey: "nav.audit",
+        to: "/audit",
+        icon: "shield",
+        permission: "audit:read",
+      },
+      {
+        labelKey: "nav.performance",
+        to: "/performance",
+        icon: "trend",
+        permission: "reports:read",
       },
     ],
   },
-] as const;
+];
 
-/** The whole menu of a platform administrator (who belongs to no business). */
 export const PLATFORM_NAV_SECTIONS: readonly NavSection[] = [
   {
     labelKey: "nav.section.platform",

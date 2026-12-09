@@ -4,6 +4,7 @@ import { CustomerTimeline } from "./CustomerTimeline";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  Breadcrumbs,
   Button,
   Card,
   EmptyState,
@@ -12,6 +13,8 @@ import {
   Modal,
   PageHeader,
   Skeleton,
+  StatCard,
+  StatusPill,
   Table,
   TD,
   TH,
@@ -22,8 +25,8 @@ import {
 } from "../../components/ui";
 import type { CustomerRecord } from "../../lib/api/customers";
 import { updateCustomer } from "../../lib/api/customers";
-import type { Order } from "../../lib/api/orders";
-import { formatDate } from "../../lib/format";
+import type { OrderListItem } from "../../lib/api/orders";
+import { formatDate, formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import {
   buildCustomerPayload,
@@ -62,106 +65,105 @@ export function CustomerDetailPage() {
     );
   }
 
+  const orderList = orders.data?.orders ?? [];
+  const sold = orderList.filter((o) => o.status !== "cancelled" && !o.status.startsWith("returned"));
+  const spentMinor = sold.reduce((sum, o) => sum + o.totalMinor, 0);
+  const currency = orderList[0]?.currency ?? "EGP";
+  const lastOrder = [...orderList].sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+  const returned = orderList.filter((o) => o.status.startsWith("returned")).length;
+
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
       <BackLink />
-      <PageHeader
-        title={customer.fullName ?? t("customers.noName")}
-        description={customer.phone}
-        actions={
-          <Button variant="ghost" onClick={() => setEditOpen(true)}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-4">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-dark text-heading6 font-bold text-white shadow-sm" aria-hidden="true">
+            {(customer.fullName ?? customer.phone).trim().slice(0, 1).toUpperCase()}
+          </span>
+          <PageHeader
+            title={customer.fullName ?? t("customers.noName")}
+            meta={
+              <>
+                <span dir="ltr" className="font-mono">{customer.phone}</span>
+                {customer.email ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <a href={`mailto:${customer.email}`} className="text-info hover:underline">{customer.email}</a>
+                  </>
+                ) : null}
+                <span aria-hidden="true">·</span>
+                <span>{t("customers.detail.since", { date: formatDate(customer.createdAt, undefined, { year: "numeric", month: "short" }) })}</span>
+                {sold.length > 1 ? <Tag tone="primary">{t("customers.detail.repeat")}</Tag> : null}
+              </>
+            }
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a href={`https://wa.me/${customer.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
+            <Button variant="outlined">{t("customers.detail.whatsapp")}</Button>
+          </a>
+          <Button variant="outlined" onClick={() => setEditOpen(true)}>
             {t("customers.detail.edit")}
           </Button>
-        }
-      />
+        </div>
+      </div>
 
-      <Card>
-        <h2 className="text-subtitle1 font-bold text-ink-900">
-          {t("customers.detail.profile")}
-        </h2>
-        <dl className="mt-3 grid grid-cols-2 gap-3 text-body2 sm:grid-cols-3">
-          <Field
-            label={t("customers.form.phone")}
-            value={customer.phone}
-            mono
-          />
-          <Field
-            label={t("customers.form.email")}
-            value={customer.email ?? "—"}
-          />
-          <Field
-            label={t("customers.detail.created")}
-            value={formatDate(customer.createdAt)}
-          />
-          <Field
-            label={t("customers.detail.updated")}
-            value={formatDate(customer.updatedAt)}
-          />
-        </dl>
-      </Card>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={t("customers.detail.kpi.orders")} value={formatNumber(orderList.length)} loading={orders.isLoading}
+          hint={returned > 0 ? t("customers.detail.kpi.returned", { count: returned }) : undefined} />
+        <StatCard label={t("customers.detail.kpi.spent")} value={<span dir="ltr">{formatMoney(spentMinor, currency)}</span>} loading={orders.isLoading} />
+        <StatCard label={t("customers.detail.kpi.average")} value={<span dir="ltr">{formatMoney(sold.length ? Math.round(spentMinor / sold.length) : 0, currency)}</span>} loading={orders.isLoading} />
+        <StatCard label={t("customers.detail.kpi.last")} value={lastOrder ? formatRelative(lastOrder.createdAt) : "—"} loading={orders.isLoading}
+          hint={lastOrder ? lastOrder.orderNumber : undefined} to={lastOrder ? `/orders/${lastOrder.id}` : undefined} />
+      </div>
 
-      <section
-        aria-labelledby="customer-addresses"
-        className="flex flex-col gap-2"
-      >
-        <h2
-          id="customer-addresses"
-          className="text-subtitle1 font-bold text-ink-900"
-        >
-          {t("customers.detail.addresses")}
-        </h2>
-        {addresses.length === 0 ? (
-          <p className="text-body2 text-ink-600">
-            {t("customers.detail.noAddresses")}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {addresses.map((address) => (
-              <li
-                key={address.id}
-                className="rounded-lg bg-surface p-3 text-body2 shadow-sm"
-              >
-                {[
-                  address.line1,
-                  address.line2,
-                  address.city,
-                  address.rawGovernorate,
-                ]
-                  .filter(Boolean)
-                  .join("، ")}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="flex flex-col gap-4 lg:col-span-2">
+          <section aria-labelledby="customer-orders" className="rounded-lg bg-surface shadow-sm">
+            <h2 id="customer-orders" className="px-4 pb-2 pt-4 text-subtitle2 font-bold text-ink-900">
+              {t("customers.detail.orders")}
+            </h2>
+            {orders.isLoading ? (
+              <Skeleton className="m-4 h-32" />
+            ) : orders.isError ? (
+              <ErrorState error={orders.error} onRetry={() => void orders.refetch()} />
+            ) : orderList.length === 0 ? (
+              <p className="px-4 pb-6 text-body2 text-ink-600">{t("customers.detail.noOrders")}</p>
+            ) : (
+              <OrdersTable orders={orderList} />
+            )}
+          </section>
+          <CustomerTimeline customerId={customer.id} />
+        </div>
 
-      <section
-        aria-labelledby="customer-orders"
-        className="flex flex-col gap-2"
-      >
-        <h2
-          id="customer-orders"
-          className="text-subtitle1 font-bold text-ink-900"
-        >
-          {t("customers.detail.orders")}
-        </h2>
-        {orders.isLoading ? (
-          <Skeleton className="h-32" />
-        ) : orders.isError ? (
-          <ErrorState
-            error={orders.error}
-            onRetry={() => void orders.refetch()}
-          />
-        ) : (orders.data?.orders ?? []).length === 0 ? (
-          <p className="text-body2 text-ink-600">
-            {t("customers.detail.noOrders")}
-          </p>
-        ) : (
-          <OrdersTable orders={orders.data?.orders ?? []} />
-        )}
-      </section>
-
-      <CustomerTimeline customerId={customer.id} />
+        <aside className="flex flex-col gap-4">
+          <Card className="p-4">
+            <h2 className="text-subtitle2 font-bold text-ink-900">{t("customers.detail.profile")}</h2>
+            <dl className="mt-3 flex flex-col gap-3 text-body2">
+              <Field label={t("customers.form.phone")} value={customer.phone} mono />
+              <Field label={t("customers.form.email")} value={customer.email ?? "—"} />
+              <Field label={t("customers.detail.created")} value={formatDate(customer.createdAt)} />
+              <Field label={t("customers.detail.updated")} value={formatDate(customer.updatedAt)} />
+            </dl>
+          </Card>
+          <Card className="p-4" aria-labelledby="customer-addresses">
+            <h2 id="customer-addresses" className="text-subtitle2 font-bold text-ink-900">
+              {t("customers.detail.addresses")}
+            </h2>
+            {addresses.length === 0 ? (
+              <p className="mt-2 text-body2 text-ink-600">{t("customers.detail.noAddresses")}</p>
+            ) : (
+              <ul className="mt-3 flex flex-col gap-2">
+                {addresses.map((address) => (
+                  <li key={address.id} className="rounded-md border border-ink-200 bg-ink-100/40 p-3 text-body2 text-ink-800">
+                    {[address.line1, address.line2, address.city, address.rawGovernorate].filter(Boolean).join("، ")}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </aside>
+      </div>
 
       <EditCustomerModal
         customer={customer}
@@ -174,13 +176,7 @@ export function CustomerDetailPage() {
 
 function BackLink() {
   const t = useT();
-  return (
-    <nav aria-label="breadcrumb" className="text-caption text-ink-600">
-      <Link to="/customers" className="hover:underline">
-        {t("customers.detail.back")}
-      </Link>
-    </nav>
-  );
+  return <Breadcrumbs items={[{ label: t("nav.customers"), to: "/customers" }, { label: t("customers.detail.profile") }]} />;
 }
 
 function Field({
@@ -205,7 +201,7 @@ function Field({
   );
 }
 
-function OrdersTable({ orders }: { orders: Order[] }) {
+function OrdersTable({ orders }: { orders: OrderListItem[] }) {
   const t = useT();
   return (
     <div className="rounded-lg bg-surface shadow-sm">
@@ -214,6 +210,7 @@ function OrdersTable({ orders }: { orders: Order[] }) {
           <tr>
             <TH>{t("customers.detail.orderNumber")}</TH>
             <TH>{t("customers.detail.status")}</TH>
+            <TH>{t("customers.detail.total")}</TH>
             <TH>{t("customers.detail.date")}</TH>
           </tr>
         </THead>
@@ -230,8 +227,9 @@ function OrdersTable({ orders }: { orders: Order[] }) {
                 </Link>
               </TD>
               <TD>
-                <Tag>{t(`orderStatus.${order.status}`)}</Tag>
+                <StatusPill kind={{ type: "order", status: order.status }} />
               </TD>
+              <TD dir="ltr" className="tabular-nums">{formatMoney(order.totalMinor, order.currency)}</TD>
               <TD className="text-ink-600">{formatDate(order.createdAt)}</TD>
             </TR>
           ))}

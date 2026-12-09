@@ -151,7 +151,7 @@ function UnitCostsCard() {
           <h2 className="text-heading6 font-semibold text-ink-900">{t("costs.unit.title")}</h2>
           <p className="text-body2 text-ink-600">{t("costs.unit.hint")}</p>
           {missing > 0 ? (
-            <p className="mt-1 text-body2 font-semibold text-warning">{t("costs.unit.missing", { n: formatNumber(missing) })}</p>
+            <p className="mt-1 text-body2 font-semibold text-warning-dark">{t("costs.unit.missing", { n: formatNumber(missing) })}</p>
           ) : null}
         </div>
         <input
