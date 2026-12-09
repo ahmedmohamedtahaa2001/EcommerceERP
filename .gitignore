@@ -30,3 +30,6 @@ Thumbs.db
 /Skills/
 /utils/
 /genz-portal/
+
+# Local test-account lists (passwords)
+*.local.md
