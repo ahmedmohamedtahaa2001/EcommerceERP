@@ -1,8 +1,9 @@
+import { currentUserId, runAsServer } from "../supabase/request-context";
 import { withOrg } from "../supabase/with-org";
 import { randomUUID } from "node:crypto";
 
 import { ROLES, type Role } from "@saturn/domain";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import type { PasswordHasher } from "../auth/types";
 import {
@@ -10,7 +11,9 @@ import {
   LastOwnerError,
   MemberNotFoundError,
   OwnerOnlyError,
+  RoleAboveYouError,
   SelfChangeError,
+  SelfRemoveError,
   UserValidationError,
 } from "./errors";
 
@@ -78,6 +81,34 @@ function requireRole(value: unknown): Role {
     throw new UserValidationError(`role must be one of: ${ROLES.join(", ")}.`);
   }
   return value as Role;
+}
+
+/**
+ * No signed-in user: background work or the platform administrator, who may
+ * manage every role. A member is held to the roles they fully cover.
+ */
+function serviceContext(): boolean {
+  return currentUserId() === null;
+}
+
+function requireEmail(value: unknown): string {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (email === "" || email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    throw new UserValidationError("email must be a valid address.");
+  }
+  return email;
+}
+
+function optionalFullName(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw new UserValidationError("fullName must be a string or null.");
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_NAME_LENGTH) {
+    throw new UserValidationError(`fullName must be at most ${MAX_NAME_LENGTH} characters.`);
+  }
+  return trimmed === "" ? null : trimmed;
 }
 
 export class UserAdminService {
@@ -180,7 +211,7 @@ export class UserAdminService {
     tenantId: string,
     actorUserId: string,
     membershipId: string,
-    change: { role?: unknown; active?: unknown },
+    change: { role?: unknown; active?: unknown; fullName?: unknown; email?: unknown },
     /** Whether the caller is an owner; only owners may make or change owners. */
     options: { actorIsOwner?: boolean } = {},
   ): Promise<{ before: TeamMember; after: TeamMember }> {
@@ -190,6 +221,9 @@ export class UserAdminService {
       throw new UserValidationError("active must be true or false.");
     }
     const active = change.active as boolean | undefined;
+    const fullName =
+      change.fullName === undefined ? undefined : optionalFullName(change.fullName);
+    const email = change.email === undefined ? undefined : requireEmail(change.email);
 
     return withOrg(this.pool, tenantId, async (client) => {
       const current = await client.query<MemberRow>(
@@ -207,14 +241,43 @@ export class UserAdminService {
       const newActive = active ?? before.active;
       const changesAccess =
         newRole !== before.role || newActive !== before.active;
-      if (!changesAccess) {
+      const changesDetails =
+        (fullName !== undefined && fullName !== before.fullName) ||
+        (email !== undefined && email !== before.email);
+      if (!changesAccess && !changesDetails) {
         return { before, after: before };
       }
-      if (row.user_id === actorUserId) {
+      if (changesAccess && row.user_id === actorUserId) {
         throw new SelfChangeError();
       }
-      if (options.actorIsOwner === false && (before.role === "owner" || newRole === "owner")) {
+      if (
+        options.actorIsOwner === false &&
+        row.user_id !== actorUserId &&
+        (before.role === "owner" || newRole === "owner")
+      ) {
         throw new OwnerOnlyError();
+      }
+      if (changesDetails && row.user_id !== actorUserId) {
+        const may = await client.query<{ ok: boolean }>(
+          `select ($3::boolean or app_covers_role($1, $2)) as ok`,
+          [tenantId, before.role, serviceContext()],
+        );
+        if (!may.rows[0]?.ok) throw new RoleAboveYouError();
+      }
+      if (changesDetails) {
+        await this.updateDetails(client, row.user_id, before, {
+          ...(fullName !== undefined ? { fullName } : {}),
+          ...(email !== undefined ? { email } : {}),
+        });
+      }
+      if (!changesAccess) {
+        const reread = await client.query<MemberRow>(
+          `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS}
+             from memberships m join users u on u.id = m.user_id
+            where m.organization_id = $1 and m.id = $2`,
+          [tenantId, membershipId],
+        );
+        return { before, after: toMember(reread.rows[0]!) };
       }
 
       const losesOwnership =
@@ -240,6 +303,126 @@ export class UserAdminService {
         [tenantId, membershipId, newRole, newActive],
       );
       return { before, after: toMember(updated.rows[0]!) };
+    });
+  }
+
+  /** Writes a new name or email on the member's account (email stays unique). */
+  private async updateDetails(
+    client: PoolClient,
+    userId: string,
+    before: TeamMember,
+    change: { fullName?: string | null; email?: string },
+  ): Promise<void> {
+    if (change.email !== undefined && change.email !== before.email) {
+      const taken = await client.query(
+        `select 1 from users where lower(email) = $1 and id <> $2`,
+        [change.email, userId],
+      );
+      if ((taken.rowCount ?? 0) > 0) throw new EmailAlreadyRegisteredError();
+    }
+    try {
+      const r = await client.query(
+        `update users
+            set full_name = case when $2 then $3 else full_name end,
+                email = coalesce($4, email),
+                updated_at = $5
+          where id = $1`,
+        [
+          userId,
+          change.fullName !== undefined,
+          change.fullName ?? null,
+          change.email ?? null,
+          this.clock.now(),
+        ],
+      );
+      if ((r.rowCount ?? 0) === 0) throw new MemberNotFoundError();
+    } catch (error) {
+      if ((error as { code?: string }).code === UNIQUE_VIOLATION) {
+        throw new EmailAlreadyRegisteredError();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Removes a member from this business. Their account is deleted too when
+   * it belongs to no other business, so the email can be used again. A
+   * member never removes themselves, only owners remove owners, a business
+   * keeps one active owner, and a signed-in member removes only roles they
+   * fully cover (the same rule the database applies to role changes).
+   */
+  async remove(
+    tenantId: string,
+    actorUserId: string,
+    membershipId: string,
+    options: { actorIsOwner?: boolean } = {},
+  ): Promise<TeamMember> {
+    if (!UUID_PATTERN.test(membershipId)) throw new MemberNotFoundError();
+    const removed = await withOrg(this.pool, tenantId, async (client) => {
+      const current = await client.query<MemberRow & { may_manage: boolean }>(
+        `select m.id, m.user_id, u.email, u.full_name, m.role, m.active, m.created_at${SCOPE_COLUMNS},
+                ($3::boolean or app_covers_role(m.organization_id, m.role)) as may_manage
+           from memberships m join users u on u.id = m.user_id
+          where m.organization_id = $1 and m.id = $2
+          for update of m`,
+        [tenantId, membershipId, serviceContext()],
+      );
+      const row = current.rows[0];
+      if (!row) throw new MemberNotFoundError();
+      const member = toMember(row);
+      if (row.user_id === actorUserId) throw new SelfRemoveError();
+      if (options.actorIsOwner === false && member.role === "owner") {
+        throw new OwnerOnlyError();
+      }
+      if (!row.may_manage) throw new RoleAboveYouError();
+      if (member.role === "owner" && member.active) {
+        const owners = await client.query<{ count: number }>(
+          `select count(*)::int as count from memberships
+            where organization_id = $1 and role = 'owner' and active and id <> $2`,
+          [tenantId, membershipId],
+        );
+        if (owners.rows[0]!.count === 0) throw new LastOwnerError();
+      }
+      await client.query(
+        `delete from user_locations where organization_id = $1 and user_id = $2`,
+        [tenantId, row.user_id],
+      );
+      await client.query(
+        `delete from memberships where organization_id = $1 and id = $2`,
+        [tenantId, membershipId],
+      );
+      return member;
+    });
+    // The account itself, once it belongs to no business (and is no
+    // platform administrator). Members cannot delete accounts under RLS, so
+    // this one statement runs in the service context, keyed by that user.
+    await runAsServer(() =>
+      this.pool.query(
+        `delete from users u
+          where u.id = $1
+            and not exists (select 1 from memberships m where m.user_id = u.id)
+            and not exists (select 1 from platform_admins p where p.user_id = u.id)`,
+        [removed.userId],
+      ),
+    );
+    return removed;
+  }
+
+  /**
+   * The roles the caller may hand out in this business: those whose every
+   * permission (and location reach) they hold themselves. The platform
+   * administrator (service context) may assign every role.
+   */
+  async assignableRoles(tenantId: string): Promise<Role[]> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ name: string }>(
+        `select r.name from roles r
+          where r.organization_id = $1 and r.is_system
+            and ($2::boolean or app_covers_role($1, r.name))`,
+        [tenantId, serviceContext()],
+      );
+      const allowed = new Set(r.rows.map((row) => row.name));
+      return ROLES.filter((role) => allowed.has(role));
     });
   }
 

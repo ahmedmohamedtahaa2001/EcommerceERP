@@ -1,6 +1,6 @@
 import type { AdminTokenManager } from "./admin-token";
 
-const API_VERSION = "2025-01";
+const API_VERSION = "2026-01";
 
 /** Where Shopify sends one business's new orders. */
 export function orderWebhookUrl(publicBaseUrl: string, tenantId: string): string {

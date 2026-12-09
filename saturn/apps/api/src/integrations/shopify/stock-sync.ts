@@ -7,7 +7,7 @@ import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
 import { ShopifySettingsError } from "./service";
 
-const API_VERSION = "2025-01";
+const API_VERSION = "2026-01";
 const LEVELS_PAGE = 250;
 /** Shopify accepts up to 250 quantities per inventorySetQuantities call. */
 const PUSH_BATCH = 100;

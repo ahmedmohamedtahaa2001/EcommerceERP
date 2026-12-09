@@ -42,7 +42,7 @@ export class ShopifyOutbound {
   constructor(private readonly config: ShopifyOutboundConfig) {}
 
   private get baseUrl(): string {
-    const version = this.config.apiVersion ?? "2025-01";
+    const version = this.config.apiVersion ?? "2026-01";
     return `https://${this.config.shop}/admin/api/${version}`;
   }
 

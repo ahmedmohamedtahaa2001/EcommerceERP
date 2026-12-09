@@ -18,7 +18,7 @@ const PRODUCT = {
   tags: [],
   status: "ACTIVE",
   updatedAt: "2026-12-01T09:00:00Z",
-  images: { nodes: [] },
+  media: { nodes: [] },
   variants: {
     nodes: [
       {

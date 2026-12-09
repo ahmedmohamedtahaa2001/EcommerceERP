@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import {
   actorAndTenant,
+  principalCan,
   requirePermission,
   requirePrincipal,
   type Principal,
@@ -38,8 +39,16 @@ export function registerUserRoutes(
     "/v1/users",
     { preHandler: requirePermission(requestAuth, "users:read") },
     async (request) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      return { members: await service.list(tenantId) };
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
+      const [members, assignableRoles] = await Promise.all([
+        service.list(tenantId),
+        // Only someone who may manage members can assign anything.
+        principalCan(principal, "users:write")
+          ? service.assignableRoles(tenantId)
+          : Promise.resolve([]),
+      ]);
+      return { members, assignableRoles };
     },
   );
 
@@ -83,19 +92,52 @@ export function registerUserRoutes(
         tenantId,
         actor.id,
         id,
-        { role: body.role, active: body.active },
+        {
+          role: body.role,
+          active: body.active,
+          ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
+          ...(body.email !== undefined ? { email: body.email } : {}),
+        },
         { actorIsOwner: isOwner(principal) },
       );
-      if (before.role !== after.role || before.active !== after.active) {
+      const snapshot = (m: typeof before) => ({
+        role: m.role,
+        active: m.active,
+        fullName: m.fullName,
+        email: m.email,
+      });
+      if (JSON.stringify(snapshot(before)) !== JSON.stringify(snapshot(after))) {
         await recordAudit(request, audit, {
           action: "user.updated",
           objectType: "membership",
           objectId: id,
-          before: { role: before.role, active: before.active },
-          after: { role: after.role, active: after.active },
+          before: snapshot(before),
+          after: snapshot(after),
         });
       }
       return after;
+    },
+  );
+
+  app.delete(
+    "/v1/users/:id",
+    { preHandler: requirePermission(requestAuth, "users:write") },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const principal = requirePrincipal(request);
+      const { actor, tenantId } = actorAndTenant(principal);
+      const removed = await service.remove(tenantId, actor.id, id, {
+        actorIsOwner: isOwner(principal),
+      });
+      await recordAudit(request, audit, {
+        action: "user.removed",
+        objectType: "membership",
+        objectId: id,
+        before: { email: removed.email, fullName: removed.fullName, role: removed.role },
+        after: null,
+      });
+      reply.status(204);
+      return null;
     },
   );
 

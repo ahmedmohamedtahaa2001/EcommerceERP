@@ -2,8 +2,10 @@ import { withOrg } from "../supabase/with-org";
 import { appendOutboxEvent } from "@saturn/events";
 import type { Pool } from "pg";
 
+import { CatalogHasHistoryError, LastVariantError } from "./errors";
 import type {
   ProductKind,
+  ProductListFilter,
   ProductRecord,
   ProductStatus,
   ProductStore,
@@ -39,6 +41,7 @@ interface VariantRow {
   weight_grams: number | null;
   dimensions: VariantDimensions;
   price_minor: number | null;
+  compare_at_price_minor: number | null;
   currency: string;
   attributes: Record<string, string>;
   images: string[];
@@ -76,6 +79,7 @@ function toVariant(row: VariantRow): VariantRecord {
     weightGrams: row.weight_grams,
     dimensions: row.dimensions,
     priceMinor: row.price_minor,
+    compareAtPriceMinor: row.compare_at_price_minor ?? null,
     currency: row.currency,
     attributes: row.attributes,
     images: row.images,
@@ -136,36 +140,84 @@ export class PgProductStore implements ProductStore {
 
   async list(
     tenantId: string,
-    filter: {
-      limit?: number;
-      cursor?: { createdAt: string; id: string } | null;
-    } = {},
+    filter: ProductListFilter = {},
   ): Promise<ProductRecord[]> {
     return withOrg(this.pool, tenantId, async (client) => {
-      const conditions = ["organization_id = $1"];
+      const conditions = ["p.organization_id = $1"];
       const params: unknown[] = [tenantId];
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);
-        conditions.push("(created_at, id) < ($2::timestamptz, $3::uuid)");
+        conditions.push(
+          `(p.created_at, p.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+        );
       }
+      if (filter.status) {
+        params.push(filter.status);
+        conditions.push(`p.status = $${params.length}`);
+      }
+      const search = filter.search?.trim();
+      if (search) {
+        params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+        const n = params.length;
+        conditions.push(
+          `(p.name_en ilike $${n} or p.name_ar ilike $${n}
+            or exists (select 1 from variants v
+                        where v.organization_id = p.organization_id and v.product_id = p.id
+                          and (v.sku ilike $${n} or v.barcode ilike $${n})))`,
+        );
+      }
+      let limit = "";
       if (filter.limit !== undefined) {
         params.push(filter.limit);
-        conditions.push(`true`);
-        const limitParam = params.length;
-        const result = await client.query<ProductRow>(
-          `select * from products where ${conditions.join(" and ")}
-            order by created_at desc, id desc
-            limit $${limitParam}`,
-          params,
-        );
-        return result.rows.map(toProduct);
+        limit = `limit $${params.length}`;
       }
       const result = await client.query<ProductRow>(
-        `select * from products where ${conditions.join(" and ")}
-          order by created_at desc, id desc`,
+        `select p.* from products p where ${conditions.join(" and ")}
+          order by p.created_at desc, p.id desc
+          ${limit}`,
         params,
       );
       return result.rows.map(toProduct);
+    });
+  }
+
+  async delete(
+    tenantId: string,
+    id: string,
+    beforeCommit?: (shopifyProductId: string | null) => Promise<void>,
+  ): Promise<ProductRecord | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const current = await client.query<ProductRow>(
+        `select * from products where organization_id = $1 and id = $2 for update`,
+        [tenantId, id],
+      );
+      const row = current.rows[0];
+      if (!row) return null;
+      const link = await client.query<{ shopify_product_id: string }>(
+        `select shopify_product_id from shopify_product_links where organization_id = $1 and product_id = $2`,
+        [tenantId, id],
+      );
+      try {
+        // Empty stock rows are not history; anything else blocks the delete.
+        await client.query(
+          `delete from stock_balances b using variants v
+            where b.organization_id = $1 and v.organization_id = $1 and b.variant_id = v.id
+              and v.product_id = $2 and b.quantity = 0`,
+          [tenantId, id],
+        );
+        await client.query(`delete from variants where organization_id = $1 and product_id = $2`, [tenantId, id]);
+        await client.query(`delete from products where organization_id = $1 and id = $2`, [tenantId, id]);
+      } catch (error) {
+        if (isForeignKeyViolation(error)) throw new CatalogHasHistoryError("product");
+        throw error;
+      }
+      await appendOutboxEvent(client, {
+        tenantId,
+        eventType: "product.deleted",
+        payload: { id, nameEn: row.name_en, shopifyProductId: link.rows[0]?.shopify_product_id ?? null },
+      });
+      await beforeCommit?.(link.rows[0]?.shopify_product_id ?? null);
+      return toProduct(row);
     });
   }
 
@@ -239,8 +291,8 @@ export class PgVariantStore implements VariantStore {
       client.query(
         `insert into variants
            (id, organization_id, product_id, sku, barcode, weight_grams, dimensions,
-            price_minor, currency, attributes, images, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb, $11::jsonb, $12, $13)`,
+            price_minor, currency, attributes, images, created_at, updated_at, compare_at_price_minor)
+         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::jsonb, $11::jsonb, $12, $13, $14)`,
         [
           record.id,
           record.tenantId,
@@ -255,6 +307,7 @@ export class PgVariantStore implements VariantStore {
           JSON.stringify(record.images),
           record.createdAt,
           record.updatedAt,
+          record.compareAtPriceMinor,
         ],
       ),
     );
@@ -309,6 +362,8 @@ export class PgVariantStore implements VariantStore {
         | "currency"
         | "attributes"
         | "images"
+        | "sku"
+        | "compareAtPriceMinor"
       >
     >,
     updatedAt: Date,
@@ -316,6 +371,8 @@ export class PgVariantStore implements VariantStore {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<VariantRow>(
         `update variants set
+           sku = coalesce($14, sku),
+           compare_at_price_minor = case when $15 then $16::integer else compare_at_price_minor end,
            barcode = case when $3 then $4 else barcode end,
            weight_grams = case when $5 then $6::integer else weight_grams end,
            dimensions = coalesce($7::jsonb, dimensions),
@@ -344,10 +401,50 @@ export class PgVariantStore implements VariantStore {
             : null,
           fields.images !== undefined ? JSON.stringify(fields.images) : null,
           updatedAt,
+          fields.sku ?? null,
+          "compareAtPriceMinor" in fields,
+          fields.compareAtPriceMinor ?? null,
         ],
       );
       const row = result.rows[0];
       return row ? toVariant(row) : null;
     });
   }
+
+  async delete(tenantId: string, id: string): Promise<VariantRecord | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const current = await client.query<VariantRow>(
+        `select * from variants where organization_id = $1 and id = $2 for update`,
+        [tenantId, id],
+      );
+      const row = current.rows[0];
+      if (!row) return null;
+      const siblings = await client.query<{ count: number }>(
+        `select count(*)::int as count from variants
+          where organization_id = $1 and product_id = $2 and id <> $3`,
+        [tenantId, row.product_id, id],
+      );
+      if (siblings.rows[0]!.count === 0) throw new LastVariantError();
+      try {
+        await client.query(
+          `delete from stock_balances where organization_id = $1 and variant_id = $2 and quantity = 0`,
+          [tenantId, id],
+        );
+        await client.query(`delete from variants where organization_id = $1 and id = $2`, [tenantId, id]);
+      } catch (error) {
+        if (isForeignKeyViolation(error)) throw new CatalogHasHistoryError("variant");
+        throw error;
+      }
+      // The product changed: the Shopify push (and its hourly backstop) sees it.
+      await client.query(
+        `update products set updated_at = now() where organization_id = $1 and id = $2`,
+        [tenantId, row.product_id],
+      );
+      return toVariant(row);
+    });
+  }
+}
+
+function isForeignKeyViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "23503";
 }

@@ -11,7 +11,7 @@ const base = {
   tags: ["summer"],
   status: "ACTIVE",
   updatedAt: "2026-11-01T10:00:00Z",
-  images: { nodes: [{ url: "https://cdn.example/1.jpg" }] },
+  media: { nodes: [{ id: "gid://shopify/MediaImage/1", image: { url: "https://cdn.example/1.jpg" } }] },
   variants: {
     nodes: [
       {

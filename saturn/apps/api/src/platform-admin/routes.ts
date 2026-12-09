@@ -126,6 +126,39 @@ export function registerPlatformAdminRoutes(
     store: await service.getStore(params(request).id),
   }));
 
+  app.patch("/v1/platform/stores/:id", guard, async (request) => {
+    const body = asObject(request.body);
+    const { id } = params(request);
+    const { before, after } = await service.renameStore(id, body.name);
+    // In the service context: the administrator is a member of no business,
+    // so RLS would refuse the entry in that business's log.
+    await runAsServer(() =>
+      recordAudit(
+        request,
+        audit,
+        {
+          action: "platform.store_renamed",
+          objectType: "organization",
+          objectId: id,
+          before: { name: before.name },
+          after: { name: after.name },
+        },
+        inStore(request, id),
+      ),
+    );
+    return { store: after };
+  });
+
+  // Not in the business's audit log: that log is deleted with the business.
+  // The service records the deletion in the platform audit log instead.
+  app.delete("/v1/platform/stores/:id", guard, async (request, reply) => {
+    const body = maybeObject(request.body) ?? {};
+    const { id } = params(request);
+    await service.deleteStore(adminId(request), id, body.confirmName, linkOptions(request));
+    reply.status(204);
+    return null;
+  });
+
   app.put("/v1/platform/stores/:id/shopify", guard, async (request) => {
     const body = asObject(request.body);
     const { id } = params(request);
@@ -207,6 +240,8 @@ export function registerPlatformAdminRoutes(
         {
           ...(body.role !== undefined ? { role: body.role } : {}),
           ...(body.active !== undefined ? { active: body.active } : {}),
+          ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
+          ...(body.email !== undefined ? { email: body.email } : {}),
         },
       );
       // In the service context: the administrator is a member of no business,
@@ -219,13 +254,50 @@ export function registerPlatformAdminRoutes(
             action: "platform.member_updated",
             objectType: "membership",
             objectId: memberId,
-            before: { role: before.role, active: before.active },
-            after: { role: after.role, active: after.active },
+            before: {
+              role: before.role,
+              active: before.active,
+              fullName: before.fullName,
+              email: before.email,
+            },
+            after: {
+              role: after.role,
+              active: after.active,
+              fullName: after.fullName,
+              email: after.email,
+            },
           },
           inStore(request, id),
         ),
       );
       return { member: after };
+    },
+  );
+
+  app.delete(
+    "/v1/platform/stores/:id/members/:memberId",
+    guard,
+    async (request, reply) => {
+      const { id, memberId } = params(request);
+      const removed = await service.removeMember(adminId(request), id, memberId);
+      // In the service context: the administrator is a member of no business,
+      // so RLS would refuse the entry in that business's log.
+      await runAsServer(() =>
+        recordAudit(
+          request,
+          audit,
+          {
+            action: "platform.member_removed",
+            objectType: "membership",
+            objectId: memberId,
+            before: { email: removed.email, fullName: removed.fullName, role: removed.role },
+            after: null,
+          },
+          inStore(request, id),
+        ),
+      );
+      reply.status(204);
+      return null;
     },
   );
 

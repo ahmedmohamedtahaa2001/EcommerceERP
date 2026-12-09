@@ -37,6 +37,8 @@ export interface VariantRecord {
   weightGrams: number | null;
   dimensions: VariantDimensions;
   priceMinor: number | null;
+  /** The "was" price Shopify shows struck through; null when there is none. */
+  compareAtPriceMinor: number | null;
   currency: string;
   attributes: Record<string, string>;
   images: readonly string[];
@@ -78,13 +80,16 @@ export interface CreateVariantRequest {
   weightGrams?: number | null;
   dimensions?: VariantDimensions;
   priceMinor?: number | null;
+  compareAtPriceMinor?: number | null;
   currency?: string;
   attributes?: Record<string, string>;
   images?: readonly string[];
 }
 
-/** `sku` is intentionally excluded: it is immutable once created. */
+/** A SKU may be renamed; it stays unique in the business. */
 export interface UpdateVariantRequest {
+  sku?: string;
+  compareAtPriceMinor?: number | null;
   barcode?: string | null;
   weightGrams?: number | null;
   dimensions?: VariantDimensions;
@@ -99,11 +104,18 @@ export interface ProductStore {
   getById(tenantId: string, id: string): Promise<ProductRecord | null>;
   list(
     tenantId: string,
-    filter?: {
-      limit?: number;
-      cursor?: { createdAt: string; id: string } | null;
-    },
+    filter?: ProductListFilter,
   ): Promise<ProductRecord[]>;
+  /**
+   * Deletes a product with its variants. `beforeCommit` runs inside the
+   * transaction with the Shopify product it was linked to, so a failure
+   * there (Shopify refusing the deletion) keeps the product.
+   */
+  delete(
+    tenantId: string,
+    id: string,
+    beforeCommit?: (shopifyProductId: string | null) => Promise<void>,
+  ): Promise<ProductRecord | null>;
   update(
     tenantId: string,
     id: string,
@@ -144,10 +156,22 @@ export interface VariantStore {
         | "currency"
         | "attributes"
         | "images"
+        | "sku"
+        | "compareAtPriceMinor"
       >
     >,
     updatedAt: Date,
   ): Promise<VariantRecord | null>;
+  /** Deletes a variant that has no orders or stock history; marks its product changed. */
+  delete(tenantId: string, id: string): Promise<VariantRecord | null>;
+}
+
+export interface ProductListFilter {
+  limit?: number;
+  cursor?: { createdAt: string; id: string } | null;
+  /** Matches either name, a SKU or a barcode. */
+  search?: string;
+  status?: ProductStatus;
 }
 
 export interface CatalogServiceDeps {

@@ -46,6 +46,7 @@ import { registerPutawayRoutes } from "./putaway/routes";
 import { registerExportRoutes } from "./exports/routes";
 import { registerBulkRoutes } from "./bulk/routes";
 import { registerUserRoutes } from "./users/routes";
+import type { ProductSalesService } from "./catalog/sales";
 import { registerPlatformAdminRoutes } from "./platform-admin/routes";
 import type { PlatformAdminService } from "./platform-admin/service";
 import { registerCompanyRoutes } from "./company/routes";
@@ -161,6 +162,7 @@ export interface BuildAppOptions {
   company?: CompanyService;
   shopify?: ShopifyService;
   productSync?: ShopifyProductSync;
+  productSales?: ProductSalesService;
   orderBackfill?: ShopifyOrderBackfill;
   stockSync?: ShopifyStockSync;
   /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
@@ -432,8 +434,11 @@ ${Object.entries(buildOpenApiDocument().paths)
           ? {
               onCatalogChange: (tenantId: string, productId: string) =>
                 productSync.pushProduct(tenantId, productId),
+              onProductDelete: (tenantId: string, shopifyProductId: string) =>
+                productSync.deleteRemoteProduct(tenantId, shopifyProductId),
             }
           : {}),
+        ...(options.productSales ? { sales: options.productSales } : {}),
       });
     }
     if (options.inventory) {

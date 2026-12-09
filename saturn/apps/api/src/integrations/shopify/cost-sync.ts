@@ -5,7 +5,7 @@ import { withOrg } from "../../supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
 
-const API_VERSION = "2025-01";
+const API_VERSION = "2026-01";
 
 export interface CostSyncReport {
   fromShopify: number;

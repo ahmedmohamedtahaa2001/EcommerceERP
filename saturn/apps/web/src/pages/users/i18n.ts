@@ -41,6 +41,23 @@ export const dict = {
     "users.form.passwordHint":
       "شاركها مع العضو بشكل آمن. لا تقل عن {min} حرفًا.",
     "users.form.passwordShort": "لا تقل كلمة المرور عن {min} حرفًا",
+    "users.edit": "تعديل",
+    "users.edit.title": "تعديل بيانات العضو",
+    "users.edit.emailHint": "يسجل العضو الدخول بهذا البريد.",
+    "users.remove": "إزالة",
+    "users.remove.title": "إزالة العضو من الفريق؟",
+    "users.remove.body":
+      "سيفقد {name} الوصول فورًا ويُحذف حسابه. يبقى سجل ما قام به في سجل التدقيق.",
+    "users.removed": "تمت إزالة العضو",
+    "users.removeFailed": "تعذر إزالة العضو",
+    "users.you": "أنت",
+    "users.stats.members": "أعضاء الفريق",
+    "users.stats.active": "نشطون",
+    "users.stats.inactive": "موقوفون",
+    "users.searchPlaceholder": "ابحث بالاسم أو البريد",
+    "users.filter.all": "الكل",
+    "users.managerNote":
+      "يمكنك إدارة الأعضاء الذين تملك كل صلاحيات أدوارهم. المالك وحده يدير المالكين والمالية ومشرفي المخزن.",
   },
   en: {
     "users.title": "Team",
@@ -84,5 +101,22 @@ export const dict = {
       "Share it with the member securely. At least {min} characters.",
     "users.form.passwordShort":
       "The password must be at least {min} characters",
+    "users.edit": "Edit",
+    "users.edit.title": "Edit member details",
+    "users.edit.emailHint": "The member signs in with this email.",
+    "users.remove": "Remove",
+    "users.remove.title": "Remove this member from the team?",
+    "users.remove.body":
+      "{name} loses access immediately and their account is deleted. What they did stays in the audit log.",
+    "users.removed": "Member removed",
+    "users.removeFailed": "Could not remove the member",
+    "users.you": "You",
+    "users.stats.members": "Team members",
+    "users.stats.active": "Active",
+    "users.stats.inactive": "Deactivated",
+    "users.searchPlaceholder": "Search by name or email",
+    "users.filter.all": "All",
+    "users.managerNote":
+      "You manage members whose role you fully cover. Only an owner manages owners, finance and warehouse supervisors.",
   },
 };

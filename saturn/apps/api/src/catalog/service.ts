@@ -13,6 +13,7 @@ import {
   type CatalogServiceDeps,
   type CreateProductRequest,
   type CreateVariantRequest,
+  type ProductListFilter,
   type ProductRecord,
   type UpdateProductRequest,
   type UpdateVariantRequest,
@@ -142,6 +143,16 @@ function requireName(value: unknown, field: string): string {
   return value;
 }
 
+function requireSku(value: unknown): string {
+  const sku = typeof value === "string" ? value.trim() : "";
+  if (sku === "" || sku.length > MAX_SKU_LENGTH || !SKU_PATTERN.test(sku)) {
+    throw new CatalogValidationError(
+      "sku must be 1-100 characters, starting alphanumeric, using only letters, digits, '.', '_' and '-'.",
+    );
+  }
+  return sku;
+}
+
 function requireStringRecord(
   value: unknown,
   field: string,
@@ -242,12 +253,45 @@ export class CatalogService {
 
   async listProducts(
     tenantId: string,
-    filter: {
-      limit?: number;
-      cursor?: { createdAt: string; id: string } | null;
-    } = {},
+    filter: ProductListFilter = {},
   ): Promise<ProductRecord[]> {
+    if (
+      filter.status !== undefined &&
+      !(PRODUCT_STATUSES as readonly string[]).includes(filter.status)
+    ) {
+      throw new CatalogValidationError(
+        `status must be one of: ${PRODUCT_STATUSES.join(", ")}.`,
+      );
+    }
+    if (filter.search !== undefined && filter.search.length > 200) {
+      throw new CatalogValidationError("search must be at most 200 characters.");
+    }
     return this.deps.products.list(tenantId, filter);
+  }
+
+  /**
+   * Deletes a product and its variants, and the Shopify product it is
+   * linked to (`deleteRemote`, inside the same transaction: if Shopify
+   * refuses, nothing is deleted). Refused when orders, stock or purchase
+   * records point at it; archive it then.
+   */
+  async deleteProduct(
+    tenantId: string,
+    id: string,
+    deleteRemote?: (shopifyProductId: string) => Promise<void>,
+  ): Promise<ProductRecord> {
+    const deleted = await this.deps.products.delete(tenantId, id, async (shopifyProductId) => {
+      if (shopifyProductId && deleteRemote) await deleteRemote(shopifyProductId);
+    });
+    if (!deleted) throw new ProductNotFoundError();
+    return deleted;
+  }
+
+  /** Deletes a variant without history; a product keeps at least one. */
+  async deleteVariant(tenantId: string, id: string): Promise<VariantRecord> {
+    const deleted = await this.deps.variants.delete(tenantId, id);
+    if (!deleted) throw new VariantNotFoundError();
+    return deleted;
   }
 
   async updateProduct(
@@ -325,12 +369,7 @@ export class CatalogService {
       throw new ProductNotFoundError();
     }
 
-    const sku = request.sku.trim();
-    if (sku === "" || sku.length > MAX_SKU_LENGTH || !SKU_PATTERN.test(sku)) {
-      throw new CatalogValidationError(
-        "sku must be 1-100 characters, starting alphanumeric, using only letters, digits, '.', '_' and '-'.",
-      );
-    }
+    const sku = requireSku(request.sku);
     const attributes =
       request.attributes !== undefined
         ? requireStringRecord(request.attributes, "attributes")
@@ -364,6 +403,10 @@ export class CatalogService {
       priceMinor:
         request.priceMinor !== undefined
           ? optionalNonNegativeInt(request.priceMinor, "priceMinor")
+          : null,
+      compareAtPriceMinor:
+        request.compareAtPriceMinor !== undefined
+          ? optionalNonNegativeInt(request.compareAtPriceMinor, "compareAtPriceMinor")
           : null,
       currency:
         request.currency !== undefined
@@ -405,7 +448,7 @@ export class CatalogService {
     return this.deps.variants.listByProduct(tenantId, productId);
   }
 
-  /** `sku` is never accepted here: it is immutable once a variant exists. */
+  /** A renamed SKU must stay unique; order lines keep the SKU they were sold under. */
   async updateVariant(
     tenantId: string,
     id: string,
@@ -417,6 +460,20 @@ export class CatalogService {
     }
 
     const fields: Parameters<typeof this.deps.variants.update>[2] = {};
+    if (request.sku !== undefined) {
+      const sku = requireSku(request.sku);
+      if (sku !== existing.sku) {
+        const taken = await this.deps.variants.getBySku(tenantId, sku);
+        if (taken && taken.id !== id) throw new DuplicateSkuError(sku);
+        fields.sku = sku;
+      }
+    }
+    if (request.compareAtPriceMinor !== undefined) {
+      fields.compareAtPriceMinor = optionalNonNegativeInt(
+        request.compareAtPriceMinor,
+        "compareAtPriceMinor",
+      );
+    }
     if (request.barcode !== undefined) {
       fields.barcode = optionalBarcode(request.barcode);
     }
@@ -454,11 +511,11 @@ export class CatalogService {
         this.deps.clock.now(),
       );
     } catch (error) {
-      if (
-        isUniqueViolation(error) &&
-        uniqueConstraint(error) === BARCODE_CONSTRAINT
-      ) {
-        throw new DuplicateBarcodeError(fields.barcode ?? "");
+      if (isUniqueViolation(error)) {
+        if (uniqueConstraint(error) === BARCODE_CONSTRAINT) {
+          throw new DuplicateBarcodeError(fields.barcode ?? "");
+        }
+        if (fields.sku) throw new DuplicateSkuError(fields.sku);
       }
       throw error;
     }

@@ -22,7 +22,7 @@ export const LEGACY_TOKEN_PATTERN = /^shp(?:at|ua)_[0-9a-f]{32}$/;
  * The GraphQL Admin API version SATURN calls. The `shop { name }` probe
  * below works on any current version; pin one so the URL is stable.
  */
-const ADMIN_API_VERSION = "2025-01";
+const ADMIN_API_VERSION = "2026-01";
 
 function tokenUrl(shop: string): string {
   return `https://${shop}/admin/oauth/access_token`;

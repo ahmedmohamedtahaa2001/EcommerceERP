@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { DomainError } from "@saturn/shared";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import type { PasswordHasher, SessionStore } from "../auth/types";
 import {
@@ -47,6 +47,9 @@ export interface StoreSummary {
   slug: string;
   createdAt: string;
   activeMembers: number;
+  products: number;
+  orders: number;
+  lastOrderAt: string | null;
   store: {
     shopDomain: string;
     active: boolean;
@@ -101,6 +104,80 @@ function slugify(name: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
+}
+
+function requireBusinessName(value: unknown): string {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (name === "" || name.length > MAX_BUSINESS_NAME) {
+    throw new UserValidationError(
+      `businessName is required (at most ${MAX_BUSINESS_NAME} characters).`,
+    );
+  }
+  return name;
+}
+
+/**
+ * Order in which to empty the business's tables: a table comes after every
+ * table that references it, so restrictive foreign keys (an order line on a
+ * variant, a stock movement on a location) never block the purge. Tables
+ * caught in a reference cycle come last, in name order, and rely on their
+ * cascades. Pure, for tests.
+ */
+export function purgeOrder(
+  tables: readonly string[],
+  references: ReadonlyArray<{ child: string; parent: string }>,
+): string[] {
+  const remaining = new Set(tables);
+  const order: string[] = [];
+  for (;;) {
+    const referenced = new Set(
+      references
+        .filter((r) => r.child !== r.parent && remaining.has(r.child) && remaining.has(r.parent))
+        .map((r) => r.parent),
+    );
+    const free = [...remaining].filter((t) => !referenced.has(t)).sort();
+    if (free.length === 0) break;
+    for (const table of free) {
+      order.push(table);
+      remaining.delete(table);
+    }
+  }
+  return [...order, ...[...remaining].sort()];
+}
+
+/** Deletes every row of one business, child tables first, then the business. */
+async function purgeOrganization(client: PoolClient, storeId: string): Promise<void> {
+  const tables = await client.query<{ table_name: string }>(
+    `select c.table_name
+       from information_schema.columns c
+       join information_schema.tables t
+         on t.table_schema = c.table_schema and t.table_name = c.table_name
+      where c.table_schema = 'public' and c.column_name = 'organization_id'
+        and t.table_type = 'BASE TABLE' and c.table_name <> 'organizations'`,
+  );
+  const references = await client.query<{ child: string; parent: string }>(
+    `select distinct cl.relname as child, pl.relname as parent
+       from pg_constraint k
+       join pg_class cl on cl.oid = k.conrelid
+       join pg_class pl on pl.oid = k.confrelid
+       join pg_namespace n on n.oid = cl.relnamespace
+      where k.contype = 'f' and n.nspname = 'public'`,
+  );
+  const order = purgeOrder(
+    tables.rows.map((r) => r.table_name),
+    references.rows,
+  );
+  for (const table of order) {
+    await client.query(
+      `delete from ${quoteIdent(table)} where organization_id = $1`,
+      [storeId],
+    );
+  }
+  await client.query(`delete from organizations where id = $1`, [storeId]);
+}
+
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
 }
 
 function requireStoreId(id: string): void {
@@ -169,6 +246,9 @@ export class PlatformAdminService {
         slug: string;
         created_at: Date;
         active_members: number;
+        products: number;
+        orders: number;
+        last_order_at: Date | null;
         shop_domain: string | null;
         active: boolean | null;
         auth_type: string | null;
@@ -178,6 +258,9 @@ export class PlatformAdminService {
         `select o.id, o.name, o.slug, o.created_at,
                 (select count(*)::int from memberships m
                   where m.organization_id = o.id and m.active) as active_members,
+                (select count(*)::int from products p where p.organization_id = o.id) as products,
+                (select count(*)::int from orders x where x.organization_id = o.id) as orders,
+                (select max(x.created_at) from orders x where x.organization_id = o.id) as last_order_at,
                 s.shop_domain, s.active, s.auth_type, s.last_test_at, s.last_test_error
            from organizations o
            left join shopify_connections s on s.organization_id = o.id
@@ -189,6 +272,9 @@ export class PlatformAdminService {
         slug: row.slug,
         createdAt: row.created_at.toISOString(),
         activeMembers: row.active_members,
+        products: row.products,
+        orders: row.orders,
+        lastOrderAt: row.last_order_at?.toISOString() ?? null,
         store:
           row.shop_domain === null
             ? null
@@ -390,12 +476,103 @@ export class PlatformAdminService {
     adminUserId: string,
     storeId: string,
     membershipId: string,
-    change: { role?: unknown; active?: unknown },
+    change: { role?: unknown; active?: unknown; fullName?: unknown; email?: unknown },
   ): Promise<{ before: TeamMember; after: TeamMember }> {
     requireStoreId(storeId);
     return runAsServer(() =>
       this.deps.users.update(storeId, adminUserId, membershipId, change),
     );
+  }
+
+  /** Removes an account from a business (and deletes it when it has no other business). */
+  removeMember(adminUserId: string, storeId: string, membershipId: string): Promise<TeamMember> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      await this.requireStore(storeId);
+      const removed = await this.deps.users.remove(storeId, adminUserId, membershipId);
+      await this.deps.sessions?.deleteAllForUser(removed.userId);
+      return removed;
+    });
+  }
+
+  /** Renames a business (its identifier, the slug, stays). */
+  renameStore(storeId: string, name: unknown): Promise<{ before: StoreDetail; after: StoreDetail }> {
+    requireStoreId(storeId);
+    const businessName = requireBusinessName(name);
+    return runAsServer(async () => {
+      const before = await this.getStore(storeId);
+      await this.deps.pool.query(`update organizations set name = $2 where id = $1`, [storeId, businessName]);
+      return { before, after: await this.getStore(storeId) };
+    });
+  }
+
+  /**
+   * Deletes a business and everything it holds: products, orders,
+   * customers, stock, settings, its audit log and its Shopify link (the
+   * order webhook is taken off the store first). Accounts that belong to no
+   * other business are deleted too. The administrator types the business
+   * name to confirm. This cannot be undone; the deletion itself is kept in
+   * the platform audit log.
+   */
+  deleteStore(
+    adminUserId: string,
+    storeId: string,
+    confirmName: unknown,
+    options: LinkOptions = {},
+  ): Promise<StoreDetail> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      const before = await this.getStore(storeId);
+      if (typeof confirmName !== "string" || confirmName.trim() !== before.name.trim()) {
+        throw new PlatformError(
+          "confirmation-mismatch",
+          "Type the business name exactly to confirm the deletion.",
+          422,
+        );
+      }
+      if (before.connection) {
+        // Best effort: a store that can no longer be reached keeps a dead
+        // webhook, which Shopify drops after repeated failures.
+        await this.unregisterWebhook(before, options).catch(() => undefined);
+      }
+      const userIds = before.members.map((m) => m.userId);
+      const client = await this.deps.pool.connect();
+      try {
+        await client.query("begin");
+        await purgeOrganization(client, storeId);
+        await client.query(
+          `delete from users u
+            where u.id = any($1::uuid[])
+              and not exists (select 1 from memberships m where m.user_id = u.id)
+              and not exists (select 1 from platform_admins p where p.user_id = u.id)`,
+          [userIds],
+        );
+        await client.query(
+          `insert into platform_audit_log (actor_user_id, action, business_id, details)
+           values ($1, 'platform.store_deleted', $2, $3::jsonb)`,
+          [
+            adminUserId,
+            storeId,
+            JSON.stringify({
+              name: before.name,
+              slug: before.slug,
+              shopDomain: before.connection?.shopDomain ?? null,
+              members: before.members.map((m) => ({ email: m.email, role: m.role })),
+            }),
+          ],
+        );
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      for (const userId of userIds) {
+        await this.deps.sessions?.deleteAllForUser(userId);
+      }
+      return before;
+    });
   }
 
   /** Sets a new password for an account of this business. */

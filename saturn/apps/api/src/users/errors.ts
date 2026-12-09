@@ -53,3 +53,20 @@ export class OwnerOnlyError extends UserAdminError {
     super("owner-only", "Only an owner can grant the owner role or change an owner's access.", 403);
   }
 }
+
+export class SelfRemoveError extends UserAdminError {
+  constructor() {
+    super("self-remove-not-allowed", "You cannot remove yourself from the business.", 422);
+  }
+}
+
+/** A member manages only roles whose every permission they hold themselves. */
+export class RoleAboveYouError extends UserAdminError {
+  constructor() {
+    super(
+      "role-above-you",
+      "You can only manage members whose role you fully cover.",
+      403,
+    );
+  }
+}

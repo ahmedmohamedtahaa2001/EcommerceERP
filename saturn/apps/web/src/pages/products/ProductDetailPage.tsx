@@ -1,20 +1,25 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
-  createVariant,
+  deleteProduct,
+  deleteVariant,
   getProduct,
   listVariants,
   updateProduct,
 } from "../../lib/api/products";
+import { ApiError } from "../../lib/api/client";
+import { problemMessage } from "../../lib/api/problem-message";
+import { useSession } from "../../lib/auth/store";
 import type { Product, ProductStatus, Variant } from "../../lib/api/products";
 import { getAvailability } from "../../lib/api/inventory";
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import { formatDate, formatMoney } from "../../lib/format";
 import {
   Breadcrumbs,
   Button,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Input,
@@ -29,8 +34,9 @@ import {
   useToast,
 } from "../../components/ui";
 import { AvailabilityBuckets, InfoIcon } from "./AvailabilityBuckets";
-import { parseMajorToMinor } from "../../lib/money";
-import { parseTags } from "./product-attributes";
+import { parseImageUrls, parseTags } from "./product-attributes";
+import { ProductSalesPanel } from "./ProductSalesPanel";
+import { VariantFormModal } from "./VariantFormModal";
 
 /** On-demand availability panel for one variant SKU. */
 function VariantAvailability({ sku }: { sku: string }) {
@@ -94,41 +100,21 @@ function AttributeChips({
   );
 }
 
-function VariantsSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      className="rounded-lg bg-surface shadow-sm"
-    >
-      {Array.from({ length: 3 }, (_, index) => (
-        <div
-          key={index}
-          className="flex items-center gap-4 border-b border-ink-200 px-4 py-4"
-        >
-          <Skeleton className="h-4 w-36" />
-          <Skeleton className="h-4 w-52" />
-          <Skeleton className="h-4 w-16" />
-          <Skeleton className="ms-auto h-4 w-24" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** Info card for the product itself + inline edit modal trigger. */
 function ProductInfoCard({
   product,
   onEdit,
+  canWrite,
 }: {
   product: Product;
   onEdit: () => void;
+  canWrite: boolean;
 }) {
   const t = useT();
   return (
     <section
       aria-labelledby="product-info-title"
-      className="rounded-lg bg-surface p-4 shadow-sm"
+      className="h-full rounded-lg bg-surface p-4 shadow-sm"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -145,9 +131,11 @@ function ProductInfoCard({
             {product.descriptionEn ?? ""}
           </p>
         </div>
-        <Button variant="outlined" size="sm" onClick={onEdit}>
-          {t("detail.edit")}
-        </Button>
+        {canWrite ? (
+          <Button variant="outlined" size="sm" onClick={onEdit}>
+            {t("detail.edit")}
+          </Button>
+        ) : null}
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-body2 sm:grid-cols-3">
         <div>
@@ -251,6 +239,20 @@ function EditProductModal({
   const [tagsText, setTagsText] = useState(product.tags.join(", "));
   const [isHazardous, setIsHazardous] = useState(product.isHazardous);
   const [status, setStatus] = useState<ProductStatus>(product.status);
+  // Start from the saved product each time the dialog opens (an archive or a
+  // Shopify pull may have changed it since).
+  useEffect(() => {
+    if (!open) return;
+    setNameAr(product.nameAr);
+    setNameEn(product.nameEn);
+    setDescriptionAr(product.descriptionAr ?? "");
+    setDescriptionEn(product.descriptionEn ?? "");
+    setCategory(product.category ?? "");
+    setBrand(product.brand ?? "");
+    setTagsText(product.tags.join(", "));
+    setIsHazardous(product.isHazardous);
+    setStatus(product.status);
+  }, [open, product]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -275,7 +277,7 @@ function EditProductModal({
       await queryClient.invalidateQueries({ queryKey: ["products"] });
       onClose();
     },
-    onError: () => toast.showToast("error", t("products.createFailed")),
+    onError: (error) => toast.showToast("error", problemMessage(error, t("products.updateFailed"))),
   });
 
   return (
@@ -365,249 +367,23 @@ function EditProductModal({
   );
 }
 
-/** Add-variant modal: SKU + key/value attributes + comma URLs. */
-function AddVariantModal({
-  productId,
-  open,
-  onClose,
-}: {
-  productId: string;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const [sku, setSku] = useState("");
-  const [pairs, setPairs] = useState<{ key: string; value: string }[]>([
-    { key: "", value: "" },
-  ]);
-  const [images, setImages] = useState("");
-  const [barcode, setBarcode] = useState("");
-  const [weight, setWeight] = useState("");
-  const [price, setPrice] = useState("");
-  const [currency, setCurrency] = useState("EGP");
-  const [touched, setTouched] = useState(false);
-
-  const mutation = useMutation({
-    mutationFn: () => {
-      const attributes: Record<string, string> = {};
-      for (const pair of pairs) {
-        const key = pair.key.trim();
-        if (key !== "") {
-          attributes[key] = pair.value.trim();
-        }
-      }
-      return createVariant({
-        productId,
-        sku: sku.trim(),
-        barcode: barcode.trim() === "" ? null : barcode.trim(),
-        weightGrams: weight.trim() === "" ? null : Number(weight),
-        priceMinor: parseMajorToMinor(price),
-        currency,
-        attributes,
-        images: images
-          .split(",")
-          .map((url) => url.trim())
-          .filter((url) => url !== ""),
-      });
-    },
-    onSuccess: async () => {
-      toast.showToast("success", t("variantForm.created"));
-      await queryClient.invalidateQueries({
-        queryKey: ["variants", productId],
-      });
-      setSku("");
-      setPairs([{ key: "", value: "" }]);
-      setImages("");
-      setBarcode("");
-      setWeight("");
-      setPrice("");
-      setCurrency("EGP");
-      setTouched(false);
-      onClose();
-    },
-    onError: () => toast.showToast("error", t("variantForm.createFailed")),
-  });
-
-  const skuValid = /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(sku.trim());
-  const skuError =
-    touched && sku.trim() === ""
-      ? t("productForm.required")
-      : touched && !skuValid
-        ? t("variantForm.skuHint")
-        : null;
-
-  const priceError = (() => {
-    try {
-      parseMajorToMinor(price);
-      return null;
-    } catch {
-      return t("variantForm.priceInvalid");
-    }
-  })();
-  const weightValid = /^\d*$/.test(weight.trim());
-  const weightError = !weightValid ? t("variantForm.weightInvalid") : null;
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t("variantForm.createTitle")}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("action.cancel")}
-          </Button>
-          <Button
-            loading={mutation.isPending}
-            onClick={() => {
-              setTouched(true);
-              if (skuValid && !priceError && !weightError) {
-                mutation.mutate();
-              }
-            }}
-          >
-            {t("action.save")}
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <Input
-          label={t("variantForm.sku")}
-          value={sku}
-          onChange={(event) => setSku(event.target.value)}
-          hint={t("variantForm.skuHint")}
-          error={skuError}
-          dir="ltr"
-          className="font-mono"
-          required
-        />
-        <p className="text-caption font-semibold text-ink-600">
-          {t("detail.skuImmutableNote")}
-        </p>
-        <Input
-          label={t("variantForm.barcode")}
-          value={barcode}
-          onChange={(event) => setBarcode(event.target.value)}
-          dir="ltr"
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            label={t("variantForm.price")}
-            value={price}
-            onChange={(event) => setPrice(event.target.value)}
-            error={priceError}
-            inputMode="decimal"
-            dir="ltr"
-          />
-          <select
-            aria-label={t("variantForm.currency")}
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value)}
-            className="h-11 self-end rounded-sm border border-ink-300 bg-surface px-3 text-body1 text-ink-900 focus:border-primary"
-          >
-            {["EGP", "USD", "EUR"].map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Input
-          label={t("variantForm.weight")}
-          value={weight}
-          onChange={(event) => setWeight(event.target.value)}
-          error={weightError}
-          inputMode="numeric"
-          dir="ltr"
-        />
-        <fieldset className="flex flex-col gap-2">
-          <legend className="text-body2 font-semibold text-ink-800">
-            {t("variantForm.attributes")}
-          </legend>
-          <p className="text-caption text-ink-600">
-            {t("variantForm.attributesHint")}
-          </p>
-          {pairs.map((pair, index) => (
-            <div key={index} className="flex items-end gap-2">
-              <Input
-                label={t("variantForm.attrKey")}
-                hideLabel
-                aria-label={`${t("variantForm.attrKey")} ${index + 1}`}
-                value={pair.key}
-                onChange={(event) =>
-                  setPairs((current) =>
-                    current.map((item, itemIndex) =>
-                      itemIndex === index
-                        ? { ...item, key: event.target.value }
-                        : item,
-                    ),
-                  )
-                }
-              />
-              <Input
-                label={t("variantForm.attrValue")}
-                hideLabel
-                aria-label={`${t("variantForm.attrValue")} ${index + 1}`}
-                value={pair.value}
-                onChange={(event) =>
-                  setPairs((current) =>
-                    current.map((item, itemIndex) =>
-                      itemIndex === index
-                        ? { ...item, value: event.target.value }
-                        : item,
-                    ),
-                  )
-                }
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={t("variantForm.removePair")}
-                onClick={() =>
-                  setPairs((current) => current.filter((_, i) => i !== index))
-                }
-              >
-                <TrashIcon />
-              </Button>
-            </div>
-          ))}
-          <div>
-            <Button
-              variant="outlined"
-              size="sm"
-              onClick={() =>
-                setPairs((current) => [...current, { key: "", value: "" }])
-              }
-            >
-              <PlusIcon />
-              {t("variantForm.addPair")}
-            </Button>
-          </div>
-        </fieldset>
-        <Input
-          label={t("variantForm.images")}
-          value={images}
-          onChange={(event) => setImages(event.target.value)}
-          hint={t("variantForm.imagesHint")}
-          dir="ltr"
-        />
-      </form>
-    </Modal>
-  );
-}
-
-/** /products/:productId — product card + variants table with availability. */
+/** /products/:productId — product, images, sales, and variants with full edit and delete. */
 export function ProductDetailPage() {
   const t = useT();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { locale } = useLocale();
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  const canWrite = permissions.includes("products:write");
+  const canSeeSales = permissions.includes("orders:read");
   const { productId = "" } = useParams();
   const [editOpen, setEditOpen] = useState(false);
-  const [variantOpen, setVariantOpen] = useState(false);
+  const [variantForm, setVariantForm] = useState<{ variant: Variant | null } | null>(null);
+  const [deletingVariant, setDeletingVariant] = useState<Variant | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const [blockedByHistory, setBlockedByHistory] = useState(false);
   const [expandedSku, setExpandedSku] = useState<string | null>(null);
 
   const productQuery = useQuery({
@@ -619,6 +395,54 @@ export function ProductDetailPage() {
     queryKey: ["variants", productId],
     queryFn: () => listVariants(productId),
     enabled: productId !== "",
+  });
+
+  const refreshProduct = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["product", productId] }),
+      queryClient.invalidateQueries({ queryKey: ["products"] }),
+    ]);
+
+  const statusMutation = useMutation({
+    mutationFn: (status: ProductStatus) => updateProduct(productId, { status }),
+    onSuccess: async (_, status) => {
+      setDeletingProduct(false);
+      setBlockedByHistory(false);
+      toast.showToast("success", t(`detail.statusChanged.${status}`));
+      await refreshProduct();
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("products.updateFailed"))),
+  });
+
+  const deleteProductMutation = useMutation({
+    mutationFn: () => deleteProduct(productId),
+    onSuccess: async () => {
+      toast.showToast("success", t("detail.deleted"));
+      queryClient.removeQueries({ queryKey: ["product", productId] });
+      await queryClient.invalidateQueries({ queryKey: ["products"] });
+      navigate("/products");
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        setBlockedByHistory(true);
+        return;
+      }
+      setDeletingProduct(false);
+      toast.showToast("error", problemMessage(error, t("detail.deleteFailed")));
+    },
+  });
+
+  const deleteVariantMutation = useMutation({
+    mutationFn: (variant: Variant) => deleteVariant(variant.id),
+    onSuccess: async () => {
+      setDeletingVariant(null);
+      toast.showToast("success", t("detail.variantDeleted"));
+      await queryClient.invalidateQueries({ queryKey: ["variants", productId] });
+    },
+    onError: (error) => {
+      setDeletingVariant(null);
+      toast.showToast("error", problemMessage(error, t("detail.variantDeleteFailed")));
+    },
   });
 
   const product = productQuery.data;
@@ -643,13 +467,10 @@ export function ProductDetailPage() {
     );
   }
   if (product === undefined) {
-    return (
-      <EmptyState
-        title={t("detail.notFoundTitle")}
-        description={t("detail.notFoundHint")}
-      />
-    );
+    return <EmptyState title={t("detail.notFoundTitle")} description={t("detail.notFoundHint")} />;
   }
+  const title = locale === "ar" ? product.nameAr : product.nameEn;
+  const subtitle = locale === "ar" ? product.nameEn : product.nameAr;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -657,18 +478,53 @@ export function ProductDetailPage() {
         items={[
           { label: t("breadcrumbs.home"), to: "/" },
           { label: t("nav.products"), to: "/products" },
-          { label: t("detail.breadcrumbs") },
+          { label: title },
         ]}
       />
       <PageHeader
-        title={product.nameAr}
-        description={product.nameEn}
+        title={title}
+        description={subtitle}
         actions={
-          <Button onClick={() => setVariantOpen(true)} startIcon={<PlusIcon />}>
-            {t("detail.addVariant")}
-          </Button>
+          canWrite ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outlined" onClick={() => setEditOpen(true)}>
+                {t("detail.edit")}
+              </Button>
+              {product.status === "archived" ? (
+                <Button
+                  variant="outlined"
+                  loading={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate("active")}
+                >
+                  {t("detail.restore")}
+                </Button>
+              ) : (
+                <Button
+                  variant="outlined"
+                  loading={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate("archived")}
+                >
+                  {t("detail.archive")}
+                </Button>
+              )}
+              <Button
+                variant="outlined"
+                className="border-alert text-alert"
+                onClick={() => {
+                  setBlockedByHistory(false);
+                  setDeletingProduct(true);
+                }}
+              >
+                {t("detail.delete")}
+              </Button>
+              <Button onClick={() => setVariantForm({ variant: null })} startIcon={<PlusIcon />}>
+                {t("detail.addVariant")}
+              </Button>
+            </div>
+          ) : null
         }
       />
+      <p className="text-caption text-ink-600">{t("products.syncNote")}</p>
       {product.kind === "bundle" ? (
         <div
           role="note"
@@ -678,13 +534,18 @@ export function ProductDetailPage() {
           {t("detail.bundleAlert")}
         </div>
       ) : null}
-      <ProductInfoCard product={product} onEdit={() => setEditOpen(true)} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <ProductInfoCard product={product} onEdit={() => setEditOpen(true)} canWrite={canWrite} />
+        </div>
+        <ImagesCard product={product} canWrite={canWrite} />
+      </div>
+
+      {canSeeSales ? <ProductSalesPanel productId={product.id} /> : null}
+
       <section aria-labelledby="variants-title" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2
-            id="variants-title"
-            className="text-subtitle2 font-bold text-ink-900"
-          >
+          <h2 id="variants-title" className="text-subtitle2 font-bold text-ink-900">
             {t("detail.variantsTitle")}
           </h2>
           <span className="text-caption text-ink-600">
@@ -693,26 +554,65 @@ export function ProductDetailPage() {
         </div>
         <VariantsPanel
           variants={variants}
-          isLoading={variantsQuery.isLoading}
           isError={variantsQuery.isError}
           error={variantsQuery.error}
           refetch={variantsQuery.refetch}
           expandedSku={expandedSku}
-          onToggle={(sku) =>
-            setExpandedSku((current) => (current === sku ? null : sku))
-          }
+          canWrite={canWrite}
+          onToggle={(sku) => setExpandedSku((current) => (current === sku ? null : sku))}
+          onEdit={(variant) => setVariantForm({ variant })}
+          onDelete={(variant) => setDeletingVariant(variant)}
         />
       </section>
-      <EditProductModal
-        product={product}
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-      />
-      <AddVariantModal
+      <EditProductModal product={product} open={editOpen} onClose={() => setEditOpen(false)} />
+      <VariantFormModal
         productId={product.id}
-        open={variantOpen}
-        onClose={() => setVariantOpen(false)}
+        variant={variantForm?.variant ?? null}
+        open={variantForm !== null}
+        onClose={() => setVariantForm(null)}
       />
+      <ConfirmDialog
+        open={deletingVariant !== null}
+        onClose={() => setDeletingVariant(null)}
+        onConfirm={() => deletingVariant && deleteVariantMutation.mutate(deletingVariant)}
+        title={t("detail.deleteVariantTitle", { sku: deletingVariant?.sku ?? "" })}
+        body={
+          variants.length <= 1 ? t("detail.deleteVariantLast") : t("detail.deleteVariantBody")
+        }
+        confirmLabel={t("detail.delete")}
+        loading={deleteVariantMutation.isPending}
+      />
+      <Modal
+        open={deletingProduct}
+        onClose={() => setDeletingProduct(false)}
+        title={t("detail.deleteTitle", { name: title })}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeletingProduct(false)}>
+              {t("action.cancel")}
+            </Button>
+            {blockedByHistory ? (
+              product.status !== "archived" ? (
+                <Button loading={statusMutation.isPending} onClick={() => statusMutation.mutate("archived")}>
+                  {t("detail.archiveInstead")}
+                </Button>
+              ) : null
+            ) : (
+              <Button
+                className="bg-alert hover:bg-alert"
+                loading={deleteProductMutation.isPending}
+                onClick={() => deleteProductMutation.mutate()}
+              >
+                {t("detail.deleteConfirm")}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <p className="text-body2 text-ink-700">
+          {blockedByHistory ? t("detail.deleteBlocked") : t("detail.deleteBody")}
+        </p>
+      </Modal>
       <p className="text-caption text-ink-500">
         <Link to="/products" className="text-info hover:underline">
           {t("nav.products")}
@@ -722,45 +622,154 @@ export function ProductDetailPage() {
   );
 }
 
+/** The product's images: first is the main one. Saved to the product and pushed to Shopify. */
+function ImagesCard({ product, canWrite }: { product: Product; canWrite: boolean }) {
+  const t = useT();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState("");
+  const [selected, setSelected] = useState(0);
+  const images = product.images;
+  const save = useMutation({
+    mutationFn: (next: string[]) => updateProduct(product.id, { images: next }),
+    onSuccess: async () => {
+      setAdding("");
+      toast.showToast("success", t("images.saved"));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["product", product.id] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+      ]);
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("images.saveFailed"))),
+  });
+  const current = images[Math.min(selected, images.length - 1)];
+  const newUrls = parseImageUrls(adding).filter((url) => !images.includes(url));
+
+  return (
+    <section aria-labelledby="images-title" className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-sm">
+      <div className="flex items-center justify-between">
+        <h2 id="images-title" className="text-subtitle1 font-bold text-ink-900">
+          {t("images.title")}
+        </h2>
+        <span className="text-caption text-ink-600">{t("detail.imagesCount", { count: images.length })}</span>
+      </div>
+      {current ? (
+        <img
+          src={current}
+          alt={product.nameEn}
+          className="aspect-square w-full rounded-md border border-ink-200 object-cover"
+        />
+      ) : (
+        <div className="flex aspect-square w-full items-center justify-center rounded-md border border-dashed border-ink-300 bg-ink-100 text-body2 text-ink-500">
+          {t("images.none")}
+        </div>
+      )}
+      {images.length > 0 ? (
+        <ul className="flex flex-wrap gap-2">
+          {images.map((url, index) => (
+            <li key={url} className="relative">
+              <button
+                type="button"
+                onClick={() => setSelected(index)}
+                aria-label={t("images.show", { n: index + 1 })}
+                aria-pressed={index === selected}
+                className={`block rounded-md border-2 ${index === selected ? "border-primary" : "border-transparent"}`}
+              >
+                <img src={url} alt="" loading="lazy" className="h-14 w-14 rounded-sm object-cover" />
+              </button>
+              {canWrite ? (
+                <div className="mt-1 flex justify-center gap-1">
+                  {index > 0 ? (
+                    <button
+                      type="button"
+                      title={t("images.makeMain")}
+                      aria-label={t("images.makeMain")}
+                      className="text-caption text-primary hover:underline"
+                      onClick={() => save.mutate([url, ...images.filter((u) => u !== url)])}
+                    >
+                      ★
+                    </button>
+                  ) : (
+                    <span className="text-caption text-warning" title={t("images.main")}>
+                      ★
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    title={t("images.remove")}
+                    aria-label={t("images.remove")}
+                    className="text-caption text-alert hover:underline"
+                    onClick={() => {
+                      setSelected(0);
+                      save.mutate(images.filter((u) => u !== url));
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {canWrite ? (
+        <div className="flex flex-col gap-2">
+          <label className="flex flex-col gap-1 text-body2 text-ink-800">
+            {t("images.add")}
+            <textarea
+              value={adding}
+              onChange={(event) => setAdding(event.target.value)}
+              rows={2}
+              dir="ltr"
+              placeholder="https://…"
+              className="rounded-sm border border-ink-300 bg-surface px-3 py-2 text-body2 focus:border-primary"
+            />
+          </label>
+          <Button
+            size="sm"
+            variant="outlined"
+            disabled={newUrls.length === 0}
+            loading={save.isPending}
+            onClick={() => save.mutate([...images, ...newUrls])}
+          >
+            {t("images.addButton", { count: newUrls.length })}
+          </Button>
+          <p className="text-caption text-ink-600">{t("images.hint")}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** Variants table; presentation only. */
 function VariantsPanel({
   variants,
-  isLoading,
   isError,
   error,
   refetch,
   expandedSku,
+  canWrite,
   onToggle,
+  onEdit,
+  onDelete,
 }: {
   variants: Variant[];
-  isLoading: boolean;
   isError: boolean;
   error: unknown;
   refetch: () => void;
   expandedSku: string | null;
+  canWrite: boolean;
   onToggle: (sku: string) => void;
+  onEdit: (variant: Variant) => void;
+  onDelete: (variant: Variant) => void;
 }) {
   const t = useT();
 
-  if (isLoading) {
-    return <VariantsSkeleton />;
-  }
   if (isError) {
-    return (
-      <ErrorState
-        error={error}
-        onRetry={refetch}
-        className="rounded-lg bg-surface shadow-sm"
-      />
-    );
+    return <ErrorState error={error} onRetry={refetch} className="rounded-lg bg-surface shadow-sm" />;
   }
   if (variants.length === 0) {
-    return (
-      <EmptyState
-        title={t("detail.variantsEmptyTitle")}
-        description={t("detail.variantsEmptyHint")}
-      />
-    );
+    return <EmptyState title={t("detail.variantsEmptyTitle")} description={t("detail.variantsEmptyHint")} />;
   }
 
   return (
@@ -772,10 +781,10 @@ function VariantsPanel({
             <TH>{t("variantForm.barcode")}</TH>
             <TH>{t("variantForm.price")}</TH>
             <TH>{t("detail.col.attributes")}</TH>
-            <TH>{t("detail.col.images")}</TH>
+            <TH>{t("variantForm.weight")}</TH>
             <TH>{t("detail.col.created")}</TH>
             <TH>
-              <span className="sr-only">{t("detail.availabilityBtn")}</span>
+              <span className="sr-only">{t("detail.col.actions")}</span>
             </TH>
           </tr>
         </THead>
@@ -785,7 +794,10 @@ function VariantsPanel({
               key={variant.id}
               variant={variant}
               expanded={expandedSku === variant.sku}
+              canWrite={canWrite}
               onToggle={() => onToggle(variant.sku)}
+              onEdit={() => onEdit(variant)}
+              onDelete={() => onDelete(variant)}
             />
           ))}
         </tbody>
@@ -797,11 +809,17 @@ function VariantsPanel({
 function VariantRows({
   variant,
   expanded,
+  canWrite,
   onToggle,
+  onEdit,
+  onDelete,
 }: {
   variant: Variant;
   expanded: boolean;
+  canWrite: boolean;
   onToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
 }) {
   const t = useT();
   return (
@@ -814,31 +832,45 @@ function VariantRows({
           {variant.barcode ?? "—"}
         </TD>
         <TD dir="ltr">
-          {variant.priceMinor === null
-            ? "—"
-            : formatMoney(variant.priceMinor, variant.currency)}
+          {variant.priceMinor === null ? "—" : formatMoney(variant.priceMinor, variant.currency)}
+          {variant.compareAtPriceMinor !== null ? (
+            <span className="ms-2 text-caption text-ink-500 line-through">
+              {formatMoney(variant.compareAtPriceMinor, variant.currency)}
+            </span>
+          ) : null}
         </TD>
         <TD>
           <AttributeChips attributes={variant.attributes} />
         </TD>
-        <TD>{t("detail.imagesCount", { count: variant.images.length })}</TD>
+        <TD className="tabular-nums">{variant.weightGrams === null ? "—" : `${variant.weightGrams} g`}</TD>
         <TD className="text-ink-600">{formatDate(variant.createdAt)}</TD>
         <TD>
-          <Button
-            variant="text"
-            size="sm"
-            aria-expanded={expanded}
-            onClick={onToggle}
-          >
-            {expanded
-              ? t("detail.hideAvailability")
-              : t("detail.availabilityBtn")}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-1">
+            <Button variant="text" size="sm" aria-expanded={expanded} onClick={onToggle}>
+              {expanded ? t("detail.hideAvailability") : t("detail.availabilityBtn")}
+            </Button>
+            {canWrite ? (
+              <>
+                <Button variant="text" size="sm" onClick={onEdit}>
+                  {t("detail.edit")}
+                </Button>
+                <Button
+                  variant="text"
+                  size="sm"
+                  className="text-alert hover:text-alert"
+                  aria-label={t("detail.deleteVariantTitle", { sku: variant.sku })}
+                  onClick={onDelete}
+                >
+                  <TrashIcon />
+                </Button>
+              </>
+            ) : null}
+          </div>
         </TD>
       </tr>
       {expanded ? (
         <tr>
-          <td colSpan={5} className="p-0">
+          <td colSpan={7} className="p-0">
             <VariantAvailability sku={variant.sku} />
           </td>
         </tr>

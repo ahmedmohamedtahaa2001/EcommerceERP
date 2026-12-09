@@ -9,7 +9,7 @@ import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
 import { ShopifySettingsError } from "./service";
 
-const API_VERSION = "2025-01";
+const API_VERSION = "2026-01";
 const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_SKU_LENGTH = 100;
 const MAX_PROBLEMS = 200;
@@ -91,6 +91,7 @@ interface MappedVariant {
   sku: string;
   barcode: string | null;
   priceMinor: number | null;
+  compareAtPriceMinor: number | null;
   attributes: Record<string, string>;
 }
 
@@ -118,13 +119,14 @@ interface ShopifyProductNode {
   tags: string[];
   status: string;
   updatedAt: string;
-  images: { nodes: Array<{ url: string }> };
+  media: { nodes: Array<{ id: string; image?: { url: string } | null }> };
   variants: {
     nodes: Array<{
       id: string;
       sku: string | null;
       barcode: string | null;
       price: string | null;
+      compareAtPrice?: string | null;
       inventoryItem: { id: string } | null;
       selectedOptions: Array<{ name: string; value: string }>;
     }>;
@@ -138,10 +140,10 @@ const PRODUCTS_QUERY = `
       pageInfo { hasNextPage endCursor }
       nodes {
         id title descriptionHtml vendor productType tags status updatedAt
-        images(first: 20) { nodes { url } }
+        media(first: 50) { nodes { id ... on MediaImage { image { url } } } }
         variants(first: 100) {
           nodes {
-            id sku barcode price
+            id sku barcode price compareAtPrice
             inventoryItem { id }
             selectedOptions { name value }
           }
@@ -243,6 +245,41 @@ function priceToMinor(price: string | null): number | null {
   return Number.isFinite(value) ? Math.round(value * 100) : null;
 }
 
+/** The product's image URLs, in media order (videos and 3D models are skipped). */
+function productImageUrls(node: Pick<ShopifyProductNode, "media">): string[] {
+  return node.media.nodes
+    .map((m) => m.image?.url ?? null)
+    .filter((url): url is string => url !== null);
+}
+
+/** An image URL without its query string (Shopify adds ?v=<version>). */
+function imageKey(url: string): string {
+  return url.split("?")[0] ?? url;
+}
+
+/**
+ * The `files` list productSet takes: images Shopify already holds keep their
+ * media id, anything else is sent by URL for Shopify to fetch. productSet
+ * replaces the product's media with this list, so a removed image goes away.
+ * Pure, for tests.
+ */
+export function planProductFiles(
+  images: readonly string[],
+  existing: ReadonlyArray<{ id: string; url: string }>,
+): Array<{ id: string } | { originalSource: string; contentType: "IMAGE" }> {
+  const byKey = new Map(existing.map((m) => [imageKey(m.url), m.id]));
+  const seen = new Set<string>();
+  const files: Array<{ id: string } | { originalSource: string; contentType: "IMAGE" }> = [];
+  for (const url of images) {
+    const key = imageKey(url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const id = byKey.get(key);
+    files.push(id ? { id } : { originalSource: url, contentType: "IMAGE" });
+  }
+  return files;
+}
+
 /** Shopify product → ERP shape. Variants without a usable SKU are reported, not imported. */
 export function mapShopifyProduct(
   node: ShopifyProductNode,
@@ -282,6 +319,7 @@ export function mapShopifyProduct(
       sku,
       barcode: variant.barcode?.trim() || null,
       priceMinor: priceToMinor(variant.price),
+      compareAtPriceMinor: priceToMinor(variant.compareAtPrice ?? null),
       attributes,
     });
   }
@@ -299,7 +337,7 @@ export function mapShopifyProduct(
     category: node.productType?.trim() || null,
     brand: node.vendor?.trim() || null,
     tags: node.tags ?? [],
-    images: node.images.nodes.map((image) => image.url),
+    images: productImageUrls(node),
     status: mapStatus(node.status),
     variants: variants.map((v) => ({
       id: v.shopifyVariantId,
@@ -307,6 +345,9 @@ export function mapShopifyProduct(
       barcode: v.barcode,
       priceMinor: v.priceMinor,
       attributes: Object.keys(v.attributes).sort().map((k) => [k, v.attributes[k]]),
+      // Only when set, so products without one keep the hash they had
+      // before compare-at prices were synced.
+      ...(v.compareAtPriceMinor !== null ? { compareAtPriceMinor: v.compareAtPriceMinor } : {}),
     })),
   };
   return {
@@ -328,14 +369,31 @@ const PRODUCT_NODE_QUERY = `
   query syncProductNode($id: ID!) {
     product(id: $id) {
       id title descriptionHtml vendor productType tags status updatedAt
-      images(first: 20) { nodes { url } }
+      media(first: 50) { nodes { id ... on MediaImage { image { url } } } }
       variants(first: 100) {
         nodes {
-          id sku barcode price
+          id sku barcode price compareAtPrice
           inventoryItem { id }
           selectedOptions { name value }
         }
       }
+    }
+  }
+`;
+
+const PRODUCT_MEDIA_QUERY = `
+  query syncProductMedia($id: ID!) {
+    product(id: $id) {
+      media(first: 50) { nodes { id ... on MediaImage { image { url } } } }
+    }
+  }
+`;
+
+const PRODUCT_DELETE_MUTATION = `
+  mutation syncProductDelete($input: ProductDeleteInput!) {
+    productDelete(input: $input) {
+      deletedProductId
+      userErrors { field message }
     }
   }
 `;
@@ -358,6 +416,7 @@ interface ErpVariantRow {
   sku: string;
   barcode: string | null;
   price_minor: number | null;
+  compare_at_price_minor: number | null;
   currency: string;
   attributes: Record<string, string>;
 }
@@ -807,9 +866,9 @@ export class ShopifyProductSync {
         await client.query(
           `update variants
               set sku = $3, barcode = $4, price_minor = $5, currency = $6,
-                  attributes = $7::jsonb, updated_at = $8
+                  attributes = $7::jsonb, updated_at = $8, compare_at_price_minor = $9
             where id = $2 and organization_id = $1`,
-          [tenantId, row.id, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+          [tenantId, row.id, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now, variant.compareAtPriceMinor],
         );
         await client.query(
           `update shopify_variant_links set inventory_item_id = $3, synced_at = $4
@@ -821,7 +880,7 @@ export class ShopifyProductSync {
       }
 
       const bySku = await client.query<ErpVariantRow>(
-        `select id, product_id, sku, barcode, price_minor, currency, attributes
+        `select id, product_id, sku, barcode, price_minor, compare_at_price_minor, currency, attributes
            from variants where organization_id = $1 and sku = $2`,
         [tenantId, variant.sku],
       );
@@ -838,9 +897,10 @@ export class ShopifyProductSync {
       if (sameSku) {
         await client.query(
           `update variants
-              set barcode = $3, price_minor = $4, currency = $5, attributes = $6::jsonb, updated_at = $7
+              set barcode = $3, price_minor = $4, currency = $5, attributes = $6::jsonb, updated_at = $7,
+                  compare_at_price_minor = $8
             where id = $2 and organization_id = $1`,
-          [tenantId, sameSku.id, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+          [tenantId, sameSku.id, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now, variant.compareAtPriceMinor],
         );
         await client.query(
           `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
@@ -853,10 +913,10 @@ export class ShopifyProductSync {
 
       const inserted = await client.query<{ id: string }>(
         `insert into variants (id, organization_id, product_id, sku, barcode, dimensions, price_minor, currency,
-                               attributes, images, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, '{}'::jsonb, $6, $7, $8::jsonb, '[]'::jsonb, $9, $9)
+                               attributes, images, created_at, updated_at, compare_at_price_minor)
+         values ($1, $2, $3, $4, $5, '{}'::jsonb, $6, $7, $8::jsonb, '[]'::jsonb, $9, $9, $10)
          returning id`,
-        [randomUUID(), tenantId, productId, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now],
+        [randomUUID(), tenantId, productId, variant.sku, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now, variant.compareAtPriceMinor],
       );
       await client.query(
         `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
@@ -864,6 +924,56 @@ export class ShopifyProductSync {
         [randomUUID(), tenantId, inserted.rows[0]!.id, variant.shopifyVariantId, variant.inventoryItemId, now],
       );
       result.createdVariants += 1;
+    }
+    await this.removeVariantsGoneFromShopify(client, tenantId, productId, mapped, problems);
+  }
+
+  /**
+   * Variants of this product that were linked to Shopify but are no longer in
+   * it were deleted there: they are deleted here too. One with orders or
+   * stock history cannot be, so it is unlinked and reported (it returns to
+   * Shopify the next time the product is saved in SATURN).
+   */
+  private async removeVariantsGoneFromShopify(
+    client: PoolClient,
+    tenantId: string,
+    productId: string,
+    mapped: MappedProduct,
+    problems: SyncProblem[],
+  ): Promise<void> {
+    const listed = mapped.variants.map((v) => v.shopifyVariantId);
+    const gone = await client.query<{ variant_id: string; sku: string; shopify_variant_id: string }>(
+      `select l.variant_id, v.sku, l.shopify_variant_id
+         from shopify_variant_links l
+         join variants v on v.id = l.variant_id
+        where l.organization_id = $1 and v.product_id = $2
+          and l.shopify_variant_id <> all($3::text[])`,
+      [tenantId, productId, listed],
+    );
+    for (const row of gone.rows) {
+      await client.query("savepoint variant_gone");
+      try {
+        await client.query(
+          `delete from stock_balances where organization_id = $1 and variant_id = $2 and quantity = 0`,
+          [tenantId, row.variant_id],
+        );
+        await client.query(`delete from variants where organization_id = $1 and id = $2`, [tenantId, row.variant_id]);
+        await client.query("release savepoint variant_gone");
+      } catch (error) {
+        await client.query("rollback to savepoint variant_gone");
+        if ((error as { code?: string }).code !== "23503") throw error;
+        await client.query(
+          `delete from shopify_variant_links where organization_id = $1 and variant_id = $2`,
+          [tenantId, row.variant_id],
+        );
+        this.addProblem(problems, {
+          code: "variant-removed-in-shopify",
+          shopifyVariantId: row.shopify_variant_id,
+          sku: row.sku,
+          detail:
+            "This variant was deleted in Shopify but has orders or stock in SATURN, so it was kept and unlinked.",
+        });
+      }
     }
   }
 
@@ -904,6 +1014,49 @@ export class ShopifyProductSync {
     });
   }
 
+  /** The product's images in Shopify, with their media ids. */
+  private async productMedia(ctx: RunContext, shopifyProductId: string): Promise<Array<{ id: string; url: string }>> {
+    const data = await graphql<{ product: Pick<ShopifyProductNode, "media"> | null }>(
+      ctx.shop,
+      ctx.token,
+      PRODUCT_MEDIA_QUERY,
+      { id: shopifyProductId },
+      this.fetchImpl,
+    );
+    return (data.product?.media.nodes ?? [])
+      .filter((m) => m.image?.url)
+      .map((m) => ({ id: m.id, url: m.image!.url }));
+  }
+
+  /** The Shopify product an ERP product is linked to, if any. */
+  async linkedShopifyProduct(tenantId: string, productId: string): Promise<string | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ shopify_product_id: string }>(
+        `select shopify_product_id from shopify_product_links where organization_id = $1 and product_id = $2`,
+        [tenantId, productId],
+      );
+      return r.rows[0]?.shopify_product_id ?? null;
+    });
+  }
+
+  /**
+   * Deletes a product in Shopify (it is being deleted in SATURN). A product
+   * Shopify no longer has counts as deleted. Throws when Shopify refuses, so
+   * the SATURN deletion is rolled back and both sides stay the same.
+   */
+  async deleteRemoteProduct(tenantId: string, shopifyProductId: string): Promise<void> {
+    if (!(await this.isConnected(tenantId))) return;
+    const connection = await this.loadConnection(tenantId);
+    const token = await this.tokens.getAccessToken(tenantId);
+    const data = await graphql<{
+      productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> };
+    }>(connection.shop_domain, token, PRODUCT_DELETE_MUTATION, { input: { id: shopifyProductId } }, this.fetchImpl);
+    const errors = data.productDelete.userErrors;
+    if (errors.length > 0 && !errors.some((e) => /does not exist/i.test(e.message))) {
+      throw new Error(`Shopify refused to delete the product: ${errors.map((e) => e.message).join("; ")}`);
+    }
+  }
+
   /** ERP → Shopify: create or update one product (productSet), then store the returned IDs. */
   private async pushOne(ctx: RunContext, productId: string): Promise<void> {
     const snapshot = await withOrg(this.pool, ctx.tenantId, async (client) => {
@@ -914,8 +1067,8 @@ export class ShopifyProductSync {
       );
       if (product.rows.length === 0) return null;
       const variants = await client.query<ErpVariantRow & { shopify_variant_id: string | null }>(
-        `select v.id, v.product_id, v.sku, v.barcode, v.price_minor, v.currency, v.attributes,
-                l.shopify_variant_id
+        `select v.id, v.product_id, v.sku, v.barcode, v.price_minor, v.compare_at_price_minor,
+                v.currency, v.attributes, l.shopify_variant_id
            from variants v
            left join shopify_variant_links l on l.variant_id = v.id
           where v.product_id = $1 and v.organization_id = $2
@@ -971,12 +1124,23 @@ export class ShopifyProductSync {
         sku: variant.sku,
         barcode: variant.barcode ?? null,
         price: variant.price_minor === null ? "0.00" : (variant.price_minor / 100).toFixed(2),
+        compareAtPrice:
+          variant.compare_at_price_minor === null ? null : (variant.compare_at_price_minor / 100).toFixed(2),
         optionValues: useDefault
           ? [{ optionName: optionName!, name: DEFAULT_OPTION_VALUE }]
           : optionNames.map((name) => ({ optionName: name, name: variant.attributes[name] ?? "" })),
       })),
     };
     const identifier = snapshot.shopifyProductId ? { id: snapshot.shopifyProductId } : null;
+    const existingMedia = snapshot.shopifyProductId
+      ? await this.productMedia(ctx, snapshot.shopifyProductId)
+      : [];
+    const files = planProductFiles(snapshot.product.images ?? [], existingMedia);
+    // Shopify fetches images in the background; a list with nothing new and
+    // nothing removed is left out, so a push never re-uploads them.
+    const mediaUnchanged =
+      files.length === existingMedia.length && files.every((f) => "id" in f);
+    if (!mediaUnchanged) Object.assign(input, { files });
 
     const data = await graphql<{
       productSet: {

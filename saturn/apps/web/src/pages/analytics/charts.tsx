@@ -87,3 +87,41 @@ export function BarDistribution({
     </Card>
   );
 }
+
+export interface DailyBarsProps {
+  days: ReadonlyArray<{ date: string; units: number }>;
+  /** Full accessible description for `role="img"`. */
+  ariaLabel: string;
+  /** Tooltip text for one day. */
+  dayLabel: (day: { date: string; units: number }) => string;
+  className?: string;
+}
+
+/**
+ * Units per day as vertical bars, pure CSS. Day order follows the document
+ * direction (oldest at inline-start); each bar carries its own tooltip and
+ * the figure as a whole has one accessible description.
+ */
+export function DailyBars({ days, ariaLabel, dayLabel, className = "" }: DailyBarsProps) {
+  const max = Math.max(...days.map((d) => d.units), 1);
+  return (
+    <div
+      role="img"
+      aria-label={ariaLabel}
+      className={`flex h-24 items-end gap-px ${className}`}
+    >
+      {days.map((day) => (
+        <div
+          key={day.date}
+          title={dayLabel(day)}
+          className="flex h-full flex-1 items-end"
+        >
+          <div
+            className={`w-full rounded-t-sm ${day.units > 0 ? "bg-primary" : "bg-ink-200"}`}
+            style={{ height: day.units > 0 ? `${Math.max((day.units / max) * 100, 6)}%` : "2px" }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -39,6 +39,27 @@ export class SkuImmutableError extends CatalogError {
   }
 }
 
+/** Orders, stock or purchase records point at it: archive instead. */
+export class CatalogHasHistoryError extends CatalogError {
+  constructor(what: "product" | "variant") {
+    super(
+      `${what}-has-history`,
+      `This ${what} has orders, stock or purchase records, so it cannot be deleted. Archive the product instead.`,
+      409,
+    );
+  }
+}
+
+export class LastVariantError extends CatalogError {
+  constructor() {
+    super(
+      "last-variant",
+      "A product keeps at least one variant. Delete the product instead.",
+      422,
+    );
+  }
+}
+
 export class DuplicateBarcodeError extends CatalogError {
   constructor(barcode: string) {
     super("duplicate-barcode", `Barcode already exists: ${barcode}`, 409);

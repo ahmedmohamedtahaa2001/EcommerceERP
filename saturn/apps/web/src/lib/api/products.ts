@@ -45,6 +45,8 @@ export interface Variant {
   dimensions: VariantDimensions;
   /** Integer minor units (piasters for EGP). Null means not priced yet. */
   priceMinor: number | null;
+  /** The struck-through "was" price in Shopify; null when there is none. */
+  compareAtPriceMinor: number | null;
   currency: string;
   attributes: Record<string, string>;
   images: string[];
@@ -86,13 +88,16 @@ export interface CreateVariantRequest {
   weightGrams?: number | null;
   dimensions?: VariantDimensions;
   priceMinor?: number | null;
+  compareAtPriceMinor?: number | null;
   currency?: string;
   attributes?: Record<string, string>;
   images?: string[];
 }
 
-/** `sku` is immutable once created (server rejects it on PATCH). */
+/** Every change is pushed to the linked Shopify product. */
 export interface UpdateVariantRequest {
+  sku?: string;
+  compareAtPriceMinor?: number | null;
   barcode?: string | null;
   weightGrams?: number | null;
   dimensions?: VariantDimensions;
@@ -122,15 +127,108 @@ export interface ImportProductsRequest {
   dryRun: boolean;
 }
 
-/** `GET /v1/products` → 200. */
-export async function listProducts(): Promise<{ products: Product[] }> {
+/** `GET /v1/products` → 200: every page. */
+export function listProducts(): Promise<{ products: Product[] }> {
+  return searchProducts({});
+}
+
+/** `GET /v1/products?search=&status=` → 200: every page. `search` matches names, SKUs and barcodes. */
+export async function searchProducts(filter: {
+  search?: string | undefined;
+  status?: ProductStatus | undefined;
+}): Promise<{ products: Product[] }> {
   const products = await fetchAllPages("products", (page) =>
     apiFetch<{ products: Product[]; nextCursor: string | null }>(
       "/v1/products",
-      { searchParams: page },
+      { searchParams: { ...page, search: filter.search, status: filter.status } },
     ),
   );
   return { products };
+}
+
+/** `DELETE /v1/products/:id` → 204; also deleted in Shopify. 409 when orders or stock point at it. */
+export function deleteProduct(id: string): Promise<void> {
+  return apiFetch<void>(`/v1/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** `DELETE /v1/variants/:id` → 204; also removed in Shopify. */
+export function deleteVariant(id: string): Promise<void> {
+  return apiFetch<void>(`/v1/variants/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** All-time sales of one product (cancelled and returned orders excluded). */
+export interface ProductSalesSummary {
+  productId: string;
+  orders: number;
+  units: number;
+  revenueMinor: number;
+  lastOrderedAt: string | null;
+}
+
+export interface SalesDay {
+  date: string;
+  units: number;
+  revenueMinor: number;
+}
+
+export interface ProductSales extends ProductSalesSummary {
+  currency: string | null;
+  returnedOrders: number;
+  cancelledOrders: number;
+  variants: Array<{ variantId: string; sku: string; orders: number; units: number; revenueMinor: number }>;
+  daily: SalesDay[];
+  recentOrders: Array<{
+    orderId: string;
+    orderNumber: string;
+    status: string;
+    createdAt: string;
+    customerName: string | null;
+    units: number;
+    lineTotalMinor: number;
+    currency: string;
+  }>;
+}
+
+/** `GET /v1/products/sales-summary` → 200. */
+export function getSalesSummary(): Promise<{ products: ProductSalesSummary[] }> {
+  return apiFetch<{ products: ProductSalesSummary[] }>("/v1/products/sales-summary");
+}
+
+/** `GET /v1/products/:id/sales` → 200. */
+export function getProductSales(id: string, days = 30): Promise<ProductSales> {
+  return apiFetch<ProductSales>(`/v1/products/${encodeURIComponent(id)}/sales`, {
+    searchParams: { days },
+  });
+}
+
+export interface ProductRanking {
+  productId: string;
+  nameEn: string;
+  nameAr: string;
+  image: string | null;
+  category: string | null;
+  orders: number;
+  units: number;
+  revenueMinor: number;
+  unitShare: number;
+}
+
+export interface ProductPerformance {
+  from: string;
+  to: string;
+  currency: string | null;
+  totals: { orders: number; units: number; revenueMinor: number; productsSold: number };
+  topByUnits: ProductRanking[];
+  topByRevenue: ProductRanking[];
+  topByOrders: ProductRanking[];
+  notSelling: Array<{ productId: string; nameEn: string; nameAr: string; image: string | null; createdAt: string }>;
+  byCategory: Array<{ category: string | null; units: number; revenueMinor: number }>;
+  daily: SalesDay[];
+}
+
+/** `GET /v1/analytics/products` → 200: best and slowest sellers over the last `days`. */
+export function getProductPerformance(days: number, limit = 10): Promise<ProductPerformance> {
+  return apiFetch<ProductPerformance>("/v1/analytics/products", { searchParams: { days, limit } });
 }
 
 /** `GET /v1/products/:id` → 200. */

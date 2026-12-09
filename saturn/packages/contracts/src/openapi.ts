@@ -158,7 +158,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/products",
-    summary: "List products",
+    summary: "List products (?search= name, SKU or barcode; ?status=draft|active|archived)",
     tag: "Catalog",
     scope: "products:read",
   },
@@ -207,9 +207,46 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "patch",
     path: "/v1/variants/:id",
-    summary: "Update a variant",
+    summary: "Update a variant (SKU, prices, compare-at price, barcode, attributes, images); pushed to Shopify",
     tag: "Catalog",
     scope: "products:write",
+  },
+  {
+    method: "delete",
+    path: "/v1/variants/:id",
+    summary: "Delete a variant without orders or stock; removed from Shopify too",
+    tag: "Catalog",
+    scope: "products:write",
+  },
+  {
+    method: "delete",
+    path: "/v1/products/:id",
+    summary:
+      "Delete a product and its variants, here and in Shopify; refused (409) when orders or stock point at it",
+    tag: "Catalog",
+    scope: "products:write",
+  },
+  {
+    method: "get",
+    path: "/v1/products/sales-summary",
+    summary: "Orders, units and revenue per product (all time, cancelled and returned orders excluded)",
+    tag: "Catalog",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/products/:id/sales",
+    summary: "One product's sales: totals, per variant, per day (?days=30) and its latest orders",
+    tag: "Catalog",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/analytics/products",
+    summary:
+      "Best and slowest sellers over a period (?days= or ?from=&to=, ?limit=): top by units, revenue and orders, by category, per day",
+    tag: "Analytics",
+    scope: "reports:read",
   },
 
   // Locations & bins
@@ -380,6 +417,21 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     platformAdmin: true,
   },
   {
+    method: "patch",
+    path: "/v1/platform/stores/:id",
+    summary: "Rename a business (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "delete",
+    path: "/v1/platform/stores/:id",
+    summary:
+      "Delete a business and all its data; body { confirmName } must equal its name. Kept in the platform audit log (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
     method: "put",
     path: "/v1/platform/stores/:id/shopify",
     summary:
@@ -405,7 +457,16 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "patch",
     path: "/v1/platform/stores/:id/members/:memberId",
-    summary: "Change an account's role or activate/deactivate it (platform administrator)",
+    summary:
+      "Change an account's name, email or role, or activate/deactivate it (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "delete",
+    path: "/v1/platform/stores/:id/members/:memberId",
+    summary:
+      "Remove an account from a business; the account is deleted when it has no other business (platform administrator)",
     tag: "Platform",
     platformAdmin: true,
   },
@@ -419,7 +480,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/users",
-    summary: "List the business's team members",
+    summary: "List the business's team members and the roles the caller may assign",
     tag: "Users",
     scope: "users:read",
   },
@@ -433,7 +494,15 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "patch",
     path: "/v1/users/:id",
-    summary: "Change a member's role or activate and deactivate them",
+    summary: "Change a member's name, email or role, or activate and deactivate them",
+    tag: "Users",
+    scope: "users:write",
+  },
+  {
+    method: "delete",
+    path: "/v1/users/:id",
+    summary:
+      "Remove a member from the business (owners and managers; only roles you fully cover, never yourself)",
     tag: "Users",
     scope: "users:write",
   },

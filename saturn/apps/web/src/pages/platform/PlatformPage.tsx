@@ -9,7 +9,9 @@ import {
   Input,
   Modal,
   PageHeader,
+  SearchBar,
   Skeleton,
+  StatCard,
   Table,
   Tag,
   TD,
@@ -20,7 +22,7 @@ import {
 } from "../../components/ui";
 import { createStore, listStores, type StoreSummary } from "../../lib/api/platform";
 import { problemMessage } from "../../lib/api/problem-message";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { MIN_PASSWORD_LENGTH } from "../users/member-form";
 import { validateNewStore, type NewStoreValues } from "./store-form";
@@ -41,6 +43,15 @@ export function PlatformPage() {
   const query = useQuery({ queryKey: STORES_QUERY_KEY, queryFn: listStores });
   const [creating, setCreating] = useState(false);
   const stores = query.data?.stores ?? [];
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase();
+  const visible = stores.filter(
+    (s) =>
+      needle === "" ||
+      s.name.toLowerCase().includes(needle) ||
+      (s.store?.shopDomain ?? "").toLowerCase().includes(needle),
+  );
+  const linked = stores.filter((s) => s.store?.active && s.store.lastTestError === null).length;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -49,6 +60,29 @@ export function PlatformPage() {
         description={t("platform.description")}
         actions={<Button onClick={() => setCreating(true)}>{t("platform.create")}</Button>}
       />
+
+      {stores.length > 0 ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <StatCard label={t("platform.stats.businesses")} value={stores.length} />
+            <StatCard label={t("platform.stats.linked")} value={linked} />
+            <StatCard
+              label={t("platform.stats.accounts")}
+              value={stores.reduce((sum, s) => sum + s.activeMembers, 0)}
+            />
+            <StatCard
+              label={t("platform.stats.orders")}
+              value={stores.reduce((sum, s) => sum + s.orders, 0).toLocaleString()}
+            />
+          </div>
+          <SearchBar
+            value={search}
+            onChange={setSearch}
+            placeholder={t("platform.searchPlaceholder")}
+            className="max-w-md"
+          />
+        </>
+      ) : null}
 
       {query.isLoading ? (
         <Skeleton className="h-40" />
@@ -65,11 +99,13 @@ export function PlatformPage() {
                 <TH>{t("platform.col.store")}</TH>
                 <TH>{t("platform.col.status")}</TH>
                 <TH>{t("platform.col.accounts")}</TH>
+                <TH>{t("platform.col.products")}</TH>
+                <TH>{t("platform.col.orders")}</TH>
                 <TH>{t("platform.col.created")}</TH>
               </tr>
             </THead>
             <tbody>
-              {stores.map((store) => (
+              {visible.map((store) => (
                 <TR key={store.id}>
                   <TD>
                     <Link
@@ -86,6 +122,15 @@ export function PlatformPage() {
                     <StoreStatus store={store.store} />
                   </TD>
                   <TD>{store.activeMembers}</TD>
+                  <TD>{store.products.toLocaleString()}</TD>
+                  <TD>
+                    {store.orders.toLocaleString()}
+                    {store.lastOrderAt ? (
+                      <span className="ms-2 text-caption text-ink-500">
+                        {formatRelative(store.lastOrderAt)}
+                      </span>
+                    ) : null}
+                  </TD>
                   <TD className="text-ink-600">{formatDate(store.createdAt)}</TD>
                 </TR>
               ))}

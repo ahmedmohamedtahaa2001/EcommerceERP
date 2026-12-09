@@ -9,7 +9,7 @@ import type { ShopifyOrderSync } from "./order-sync";
 import type { ShopifyService } from "./service";
 import { ShopifySettingsError } from "./service";
 
-const API_VERSION = "2025-01";
+const API_VERSION = "2026-01";
 const PAGE_SIZE = 50;
 const MAX_ORDERS = 1000;
 

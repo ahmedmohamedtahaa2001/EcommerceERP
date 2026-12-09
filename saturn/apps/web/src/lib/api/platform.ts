@@ -13,6 +13,9 @@ export interface StoreSummary {
   slug: string;
   createdAt: string;
   activeMembers: number;
+  products: number;
+  orders: number;
+  lastOrderAt: string | null;
   store: {
     shopDomain: string;
     active: boolean;
@@ -87,7 +90,7 @@ export function addStoreMember(
 export function updateStoreMember(
   id: string,
   memberId: string,
-  body: { role?: MemberRole; active?: boolean },
+  body: { role?: MemberRole; active?: boolean; fullName?: string | null; email?: string },
 ): Promise<{ member: TeamMember }> {
   return apiFetch<{ member: TeamMember }>(
     `/v1/platform/stores/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}`,
@@ -99,5 +102,29 @@ export function setStoreMemberPassword(id: string, memberId: string, password: s
   return apiFetch<void>(
     `/v1/platform/stores/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}/password`,
     { method: "PUT", body: { password } },
+  );
+}
+
+/** Renames a business. */
+export function renameStore(id: string, name: string): Promise<{ store: StoreDetail }> {
+  return apiFetch<{ store: StoreDetail }>(`/v1/platform/stores/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { name },
+  });
+}
+
+/** Deletes a business and all its data; `confirmName` must equal its name. */
+export function deleteStore(id: string, confirmName: string): Promise<void> {
+  return apiFetch<void>(`/v1/platform/stores/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    body: { confirmName },
+  });
+}
+
+/** Removes an account from a business (deleted when it has no other business). */
+export function removeStoreMember(id: string, memberId: string): Promise<void> {
+  return apiFetch<void>(
+    `/v1/platform/stores/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" },
   );
 }

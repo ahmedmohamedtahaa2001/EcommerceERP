@@ -12,10 +12,12 @@ import type { AuditWriter } from "../audit/types";
 import { CatalogValidationError } from "./errors";
 import type { CatalogImportService } from "./import-service";
 import { parseCsv, parseXlsx } from "./import-parse";
+import type { ProductSalesService } from "./sales";
 import type { CatalogService } from "./service";
 import type {
   CreateProductRequest,
   CreateVariantRequest,
+  ProductStatus,
   UpdateProductRequest,
   UpdateVariantRequest,
 } from "./types";
@@ -51,9 +53,17 @@ export function registerCatalogRoutes(
     importService?: CatalogImportService;
     /** Called after each product or variant write; used to push changes to Shopify. */
     onCatalogChange?: (tenantId: string, productId: string) => Promise<unknown>;
+    /**
+     * Deletes the linked Shopify product while the SATURN deletion is still
+     * open; throwing keeps the product on both sides.
+     */
+    onProductDelete?: (tenantId: string, shopifyProductId: string) => Promise<void>;
+    /** Order counts, units and best sellers per product. */
+    sales?: ProductSalesService;
   },
 ): void {
-  const { service, requestAuth, audit, importService, onCatalogChange } = options;
+  const { service, requestAuth, audit, importService, onCatalogChange, onProductDelete, sales } =
+    options;
 
   /** Mirrors a catalog write to Shopify. A failed push never fails the ERP save; it is logged. */
   const notifyCatalogChange = async (tenantId: string, productId: string) => {
@@ -108,9 +118,12 @@ export function registerCatalogRoutes(
     async (request) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       const { limit, cursor } = paginationOf(request);
+      const query = (request.query ?? {}) as Record<string, string | undefined>;
       const rows = await service.listProducts(tenantId, {
         limit: limit + 1,
         cursor,
+        ...(query.search ? { search: query.search } : {}),
+        ...(query.status ? { status: query.status as ProductStatus } : {}),
       });
       const page = toPage(rows, limit);
       return { products: page.items, nextCursor: page.nextCursor };
@@ -166,6 +179,69 @@ export function registerCatalogRoutes(
     },
   );
 
+  app.delete(
+    "/v1/products/:id",
+    { preHandler: requirePermission(requestAuth, "products:write") },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const variants = await service.listVariants(tenantId, id);
+      const deleted = await service.deleteProduct(
+        tenantId,
+        id,
+        onProductDelete
+          ? (shopifyProductId) => onProductDelete(tenantId, shopifyProductId)
+          : undefined,
+      );
+      await recordAudit(request, audit, {
+        action: "product.deleted",
+        objectType: "product",
+        objectId: id,
+        before: { ...deleted, variants: variants.map((v) => v.sku) },
+        after: null,
+      });
+      reply.status(204);
+      return null;
+    },
+  );
+
+  if (sales) {
+    app.get(
+      "/v1/products/sales-summary",
+      { preHandler: requirePermission(requestAuth, "orders:read") },
+      async (request) => {
+        const { tenantId } = actorAndTenant(requirePrincipal(request));
+        return { products: await sales.summaries(tenantId) };
+      },
+    );
+
+    app.get(
+      "/v1/products/:id/sales",
+      { preHandler: requirePermission(requestAuth, "orders:read") },
+      async (request) => {
+        const { id } = request.params as { id: string };
+        const query = (request.query ?? {}) as Record<string, string | undefined>;
+        const { tenantId } = actorAndTenant(requirePrincipal(request));
+        return sales.productSales(tenantId, id, { days: query.days });
+      },
+    );
+
+    app.get(
+      "/v1/analytics/products",
+      { preHandler: requirePermission(requestAuth, "reports:read") },
+      async (request) => {
+        const query = (request.query ?? {}) as Record<string, string | undefined>;
+        const { tenantId } = actorAndTenant(requirePrincipal(request));
+        return sales.performance(tenantId, {
+          from: query.from,
+          to: query.to,
+          days: query.days,
+          limit: query.limit,
+        });
+      },
+    );
+  }
+
   app.post(
     "/v1/variants",
     { preHandler: requirePermission(requestAuth, "products:write") },
@@ -185,6 +261,7 @@ export function registerCatalogRoutes(
           "weightGrams",
           "dimensions",
           "priceMinor",
+          "compareAtPriceMinor",
           "currency",
           "attributes",
           "images",
@@ -233,17 +310,13 @@ export function registerCatalogRoutes(
       const body = asObject(request.body);
       const { tenantId } = actorAndTenant(requirePrincipal(request));
 
-      if ("sku" in body) {
-        throw new CatalogValidationError(
-          "sku cannot be changed once a variant is created.",
-        );
-      }
-
       const before = await service.getVariant(tenantId, id);
       const updated = await service.updateVariant(
         tenantId,
         id,
         pick<UpdateVariantRequest>(body, [
+          "sku",
+          "compareAtPriceMinor",
           "barcode",
           "weightGrams",
           "dimensions",
@@ -264,6 +337,27 @@ export function registerCatalogRoutes(
 
       await notifyCatalogChange(tenantId, updated.productId);
       return updated;
+    },
+  );
+
+  app.delete(
+    "/v1/variants/:id",
+    { preHandler: requirePermission(requestAuth, "products:write") },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const deleted = await service.deleteVariant(tenantId, id);
+      await recordAudit(request, audit, {
+        action: "variant.deleted",
+        objectType: "variant",
+        objectId: id,
+        before: deleted,
+        after: null,
+      });
+      // productSet replaces the variant list, so Shopify drops it too.
+      await notifyCatalogChange(tenantId, deleted.productId);
+      reply.status(204);
+      return null;
     },
   );
 

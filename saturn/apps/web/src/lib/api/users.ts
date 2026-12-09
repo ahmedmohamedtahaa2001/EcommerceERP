@@ -24,9 +24,11 @@ export interface TeamMember {
   locationIds: string[];
 }
 
-/** `GET /v1/users` → 200. */
-export function listMembers(): Promise<{ members: TeamMember[] }> {
-  return apiFetch<{ members: TeamMember[] }>("/v1/users");
+/** `GET /v1/users` → 200, with the roles the caller may assign (none without users:write). */
+export function listMembers(): Promise<{ members: TeamMember[]; assignableRoles: MemberRole[] }> {
+  return apiFetch<{ members: TeamMember[]; assignableRoles?: MemberRole[] }>("/v1/users").then(
+    (r) => ({ members: r.members, assignableRoles: r.assignableRoles ?? [] }),
+  );
 }
 
 /** `POST /v1/users` → 201. The owner sets the first password; the member can change it later. */
@@ -39,10 +41,10 @@ export function inviteMember(body: {
   return apiFetch<TeamMember>("/v1/users", { method: "POST", body });
 }
 
-/** `PATCH /v1/users/:id` → 200: change a role, or activate or deactivate. */
+/** `PATCH /v1/users/:id` → 200: change name, email or role, or activate or deactivate. */
 export function updateMember(
   id: string,
-  body: { role?: MemberRole; active?: boolean },
+  body: { role?: MemberRole; active?: boolean; fullName?: string | null; email?: string },
 ): Promise<TeamMember> {
   return apiFetch<TeamMember>(`/v1/users/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -59,4 +61,9 @@ export function setMemberLocations(
     method: "PUT",
     body: { locationIds },
   });
+}
+
+/** `DELETE /v1/users/:id` → 204: remove the member from the business. */
+export function removeMember(id: string): Promise<void> {
+  return apiFetch<void>(`/v1/users/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

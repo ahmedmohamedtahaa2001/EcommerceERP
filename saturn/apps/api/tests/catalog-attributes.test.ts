@@ -36,6 +36,11 @@ class FakeProducts implements ProductStore {
     Object.assign(row, fields, { updatedAt });
     return row;
   }
+  async delete(t: string, id: string) {
+    const row = await this.getById(t, id);
+    if (row) this.rows.splice(this.rows.indexOf(row), 1);
+    return row;
+  }
 }
 
 class FakeVariants implements VariantStore {
@@ -74,6 +79,12 @@ class FakeVariants implements VariantStore {
     const row = await this.getById(t, id);
     if (!row) return null;
     Object.assign(row, fields, { updatedAt });
+    return row;
+  }
+
+  async delete(t: string, id: string): Promise<VariantRecord | null> {
+    const row = await this.getById(t, id);
+    if (row) this.rows.splice(this.rows.indexOf(row), 1);
     return row;
   }
 }

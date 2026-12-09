@@ -59,6 +59,9 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "reports:read",
     "audit:read",
     "users:read",
+    // Manages the team: adds, edits and removes members below their own
+    // role (the database refuses owners, finance and warehouse supervisors).
+    "users:write",
     "settings:read",
   ],
   // Sees every location (with owner); runs all stock operations and approvals.

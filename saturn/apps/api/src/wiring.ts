@@ -26,6 +26,7 @@ import { PgAuditReader, PgAuditWriter } from "./audit/pg";
 import { StarterAutomationService } from "./automations/starter";
 import { CatalogImportService } from "./catalog/import-service";
 import { PgProductStore, PgVariantStore } from "./catalog/pg-store";
+import { ProductSalesService } from "./catalog/sales";
 import { CatalogService } from "./catalog/service";
 import { CodService } from "./risk/service";
 import { CrmService } from "./crm/service";
@@ -461,6 +462,7 @@ export function buildFullApp(
     audit,
     auditReader,
     catalog,
+    productSales: new ProductSalesService(pool),
     customers,
     putaway: new PutawayService(pool),
     exports: new ExportService(pool, systemClock),

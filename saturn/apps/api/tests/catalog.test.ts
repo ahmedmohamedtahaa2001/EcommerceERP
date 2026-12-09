@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
 import { AuthService } from "../src/auth/service";
+import { LastVariantError } from "../src/catalog/errors";
 import { CatalogService } from "../src/catalog/service";
 import type {
   ProductRecord,
@@ -50,6 +51,18 @@ class InMemoryProductStore implements ProductStore {
     Object.assign(row, fields, { updatedAt });
     return row;
   }
+
+  async delete(
+    tenantId: string,
+    id: string,
+    beforeCommit?: (shopifyProductId: string | null) => Promise<void>,
+  ): Promise<ProductRecord | null> {
+    const row = await this.getById(tenantId, id);
+    if (!row) return null;
+    await beforeCommit?.(null);
+    this.rows.splice(this.rows.indexOf(row), 1);
+    return row;
+  }
 }
 
 class InMemoryVariantStore implements VariantStore {
@@ -91,6 +104,16 @@ class InMemoryVariantStore implements VariantStore {
     const row = await this.getById(tenantId, id);
     if (!row) return null;
     Object.assign(row, fields, { updatedAt });
+    return row;
+  }
+
+  async delete(t: string, id: string): Promise<VariantRecord | null> {
+    const row = await this.getById(t, id);
+    if (!row) return null;
+    if (!this.rows.some((r) => r.productId === row.productId && r.id !== id)) {
+      throw new LastVariantError();
+    }
+    this.rows.splice(this.rows.indexOf(row), 1);
     return row;
   }
 }
@@ -239,25 +262,43 @@ describe("POST /v1/variants", () => {
 });
 
 describe("PATCH /v1/variants/:id", () => {
-  it("rejects a request that tries to change the SKU", async () => {
+  it("renames a SKU and refuses one already taken", async () => {
     const token = await loginAs(ownerUser);
     const product = await createProduct(token);
-    const created = await app.inject({
-      method: "POST",
-      url: "/v1/variants",
-      headers: { authorization: `Bearer ${token}` },
-      payload: { productId: product.id, sku: "FIXED-SKU-001" },
-    });
-    const variant = created.json<{ id: string }>();
+    const post = (sku: string) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/variants",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { productId: product.id, sku },
+      });
+    const variant = (await post("FIXED-SKU-001")).json<{ id: string }>();
+    await post("TAKEN-SKU-001");
 
-    const response = await app.inject({
+    const renamed = await app.inject({
       method: "PATCH",
       url: `/v1/variants/${variant.id}`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { sku: "NEW-SKU-001" },
+      payload: { sku: "NEW-SKU-001", compareAtPriceMinor: 65000 },
     });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ sku: "NEW-SKU-001", compareAtPriceMinor: 65000 });
 
-    expect(response.statusCode).toBe(422);
+    const taken = await app.inject({
+      method: "PATCH",
+      url: `/v1/variants/${variant.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sku: "TAKEN-SKU-001" },
+    });
+    expect(taken.statusCode).toBe(409);
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: `/v1/variants/${variant.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sku: "bad sku!" },
+    });
+    expect(invalid.statusCode).toBe(422);
   });
 
   it("allows changing attributes without touching the SKU", async () => {
@@ -287,5 +328,63 @@ describe("PATCH /v1/variants/:id", () => {
       sku: "RENAME-ME-001",
       attributes: { size: "M" },
     });
+  });
+});
+
+describe("DELETE /v1/products/:id and /v1/variants/:id", () => {
+  it("deletes a variant but keeps the last one, then deletes the product", async () => {
+    const token = await loginAs(ownerUser);
+    const product = await createProduct(token);
+    const post = (sku: string) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/variants",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { productId: product.id, sku },
+      });
+    const first = (await post("DEL-001")).json<{ id: string }>();
+    const second = (await post("DEL-002")).json<{ id: string }>();
+
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `/v1/variants/${first.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(removed.statusCode).toBe(204);
+    expect(audit.entries.some((e) => e.action === "variant.deleted")).toBe(true);
+
+    const last = await app.inject({
+      method: "DELETE",
+      url: `/v1/variants/${second.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(last.statusCode).toBe(422);
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/v1/products/${product.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(audit.entries.some((e) => e.action === "product.deleted")).toBe(true);
+
+    const gone = await app.inject({
+      method: "GET",
+      url: `/v1/products/${product.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(gone.statusCode).toBe(404);
+  });
+
+  it("refuses a viewer", async () => {
+    const owner = await loginAs(ownerUser);
+    const product = await createProduct(owner);
+    const viewer = await loginAs(viewerUser);
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/v1/products/${product.id}`,
+      headers: { authorization: `Bearer ${viewer}` },
+    });
+    expect(response.statusCode).toBe(403);
   });
 });

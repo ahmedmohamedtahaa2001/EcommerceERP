@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -23,8 +23,11 @@ import {
 } from "../../components/ui";
 import {
   addStoreMember,
+  deleteStore,
   disconnectStore,
   getStore,
+  removeStoreMember,
+  renameStore,
   setStoreMemberPassword,
   updateStoreLink,
   updateStoreMember,
@@ -34,6 +37,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import type { MemberRole, TeamMember } from "../../lib/api/users";
 import { formatDate, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { EditMemberModal } from "../users/EditMemberModal";
 import { MIN_PASSWORD_LENGTH, validateInvite } from "../users/member-form";
 import { STORES_QUERY_KEY } from "./PlatformPage";
 
@@ -67,10 +71,139 @@ export function PlatformStorePage() {
       <Link to="/platform" className="text-body2 font-semibold text-primary hover:underline">
         {t("platform.store.back")}
       </Link>
-      <PageHeader title={store.name} description={`${store.slug} · ${formatDate(store.createdAt)}`} />
+      <PageHeader
+        title={store.name}
+        description={`${store.slug} · ${formatDate(store.createdAt)}`}
+        actions={<RenameStoreButton store={store} />}
+      />
       <StoreLinkCard store={store} />
       <AccountsCard store={store} />
+      <DangerZoneCard store={store} />
     </div>
+  );
+}
+
+function RenameStoreButton({ store }: { store: StoreDetail }) {
+  const t = useT();
+  const toast = useToast();
+  const refresh = useRefreshStore(store.id);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(store.name);
+  useEffect(() => setName(store.name), [store.name]);
+  const mutation = useMutation({
+    mutationFn: () => renameStore(store.id, name.trim()),
+    onSuccess: async () => {
+      toast.showToast("success", t("platform.store.renamed"));
+      setOpen(false);
+      await refresh();
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("platform.store.saveFailed"))),
+  });
+  const invalid = name.trim() === "" || name.trim().length > 120;
+  return (
+    <>
+      <Button variant="outlined" onClick={() => setOpen(true)}>
+        {t("platform.store.rename")}
+      </Button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("platform.store.rename")}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              {t("action.cancel")}
+            </Button>
+            <Button loading={mutation.isPending} disabled={invalid} onClick={() => mutation.mutate()}>
+              {t("action.save")}
+            </Button>
+          </>
+        }
+      >
+        <Input
+          label={t("platform.form.business")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          error={invalid ? t("platform.form.required") : null}
+        />
+      </Modal>
+    </>
+  );
+}
+
+/** Deleting a business: everything goes, so the name must be typed to confirm. */
+function DangerZoneCard({ store }: { store: StoreDetail }) {
+  const t = useT();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const mutation = useMutation({
+    mutationFn: () => deleteStore(store.id, typed),
+    onSuccess: async () => {
+      toast.showToast("success", t("platform.store.deleted", { name: store.name }));
+      queryClient.removeQueries({ queryKey: storeKey(store.id) });
+      await queryClient.invalidateQueries({ queryKey: STORES_QUERY_KEY });
+      navigate("/platform");
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("platform.store.deleteFailed"))),
+  });
+  const matches = typed.trim() === store.name.trim();
+  return (
+    <Card className="flex flex-col gap-3 border border-alert/40 p-4">
+      <h2 className="text-subtitle1 font-bold text-alert">{t("platform.store.dangerZone")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-body2 text-ink-700">{t("platform.store.deleteHint")}</p>
+        <Button
+          variant="outlined"
+          className="border-alert text-alert"
+          onClick={() => {
+            setTyped("");
+            setOpen(true);
+          }}
+        >
+          {t("platform.store.delete")}
+        </Button>
+      </div>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("platform.store.deleteTitle", { name: store.name })}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              {t("action.cancel")}
+            </Button>
+            <Button
+              loading={mutation.isPending}
+              disabled={!matches}
+              className="bg-alert hover:bg-alert"
+              onClick={() => mutation.mutate()}
+            >
+              {t("platform.store.deleteConfirm")}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-body2 text-ink-700">{t("platform.store.deleteBody")}</p>
+          <ul className="list-disc ps-5 text-body2 text-ink-700">
+            <li>{t("platform.store.deleteItemData")}</li>
+            <li>{t("platform.store.deleteItemAccounts", { count: store.members.length })}</li>
+            {store.connection ? (
+              <li>{t("platform.store.deleteItemShopify", { shop: store.connection.shopDomain })}</li>
+            ) : null}
+          </ul>
+          <Input
+            label={t("platform.store.deleteType", { name: store.name })}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+          />
+        </div>
+      </Modal>
+    </Card>
   );
 }
 
@@ -241,6 +374,28 @@ function AccountsCard({ store }: { store: StoreDetail }) {
   const [adding, setAdding] = useState(false);
   const [toggling, setToggling] = useState<TeamMember | null>(null);
   const [resetting, setResetting] = useState<TeamMember | null>(null);
+  const [editing, setEditing] = useState<TeamMember | null>(null);
+  const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const details = useMutation({
+    mutationFn: ({ id, change }: { id: string; change: { fullName: string | null; email: string } }) =>
+      updateStoreMember(store.id, id, change),
+    onSuccess: async () => {
+      toast.showToast("success", t("platform.store.saved"));
+      await refresh();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (member: TeamMember) => removeStoreMember(store.id, member.id),
+    onSuccess: async () => {
+      setRemoving(null);
+      toast.showToast("success", t("platform.store.accountRemoved"));
+      await refresh();
+    },
+    onError: (error) => {
+      setRemoving(null);
+      toast.showToast("error", problemMessage(error, t("platform.store.saveFailed")));
+    },
+  });
 
   const update = useMutation({
     mutationFn: (change: { member: TeamMember; role?: MemberRole; active?: boolean }) =>
@@ -312,11 +467,22 @@ function AccountsCard({ store }: { store: StoreDetail }) {
                 </TD>
                 <TD>
                   <div className="flex flex-wrap gap-1">
+                    <Button variant="text" size="sm" onClick={() => setEditing(member)}>
+                      {t("platform.store.edit")}
+                    </Button>
                     <Button variant="text" size="sm" onClick={() => setResetting(member)}>
                       {t("platform.store.setPassword")}
                     </Button>
                     <Button variant="text" size="sm" onClick={() => setToggling(member)}>
                       {member.active ? t("platform.store.deactivate") : t("platform.store.activate")}
+                    </Button>
+                    <Button
+                      variant="text"
+                      size="sm"
+                      className="text-alert hover:text-alert"
+                      onClick={() => setRemoving(member)}
+                    >
+                      {t("platform.store.remove")}
                     </Button>
                   </div>
                 </TD>
@@ -330,6 +496,21 @@ function AccountsCard({ store }: { store: StoreDetail }) {
       {resetting ? (
         <PasswordModal storeId={store.id} member={resetting} onClose={() => setResetting(null)} />
       ) : null}
+      <EditMemberModal
+        member={editing}
+        onClose={() => setEditing(null)}
+        saving={details.isPending}
+        onSave={(change) => details.mutateAsync({ id: editing!.id, change })}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => removing && remove.mutate(removing)}
+        title={t("platform.store.removeTitle")}
+        body={t("platform.store.removeBody", { email: removing?.email ?? "" })}
+        confirmLabel={t("platform.store.remove")}
+        loading={remove.isPending}
+      />
       <ConfirmDialog
         open={toggling !== null}
         onClose={() => setToggling(null)}

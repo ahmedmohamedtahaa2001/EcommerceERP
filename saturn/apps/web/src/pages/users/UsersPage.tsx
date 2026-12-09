@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -9,7 +9,9 @@ import {
   Input,
   Modal,
   PageHeader,
+  SearchBar,
   Skeleton,
+  StatCard,
   Table,
   Tag,
   TD,
@@ -23,6 +25,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import {
   inviteMember,
   listMembers,
+  removeMember,
   setMemberLocations,
   updateMember,
   type MemberRole,
@@ -31,6 +34,8 @@ import {
 import { listLocations } from "../../lib/api/inventory";
 import { formatDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { useSession } from "../../lib/auth/store";
+import { EditMemberModal } from "./EditMemberModal";
 import { MIN_PASSWORD_LENGTH, validateInvite } from "./member-form";
 
 const ROLES: MemberRole[] = [
@@ -54,17 +59,26 @@ export function UsersPage() {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { session } = useSession();
+  const me = session?.user.id ?? null;
+  const canManage = (session?.user.permissions ?? []).includes("users:write");
   const query = useQuery({ queryKey: ["users"], queryFn: listMembers });
   const [adding, setAdding] = useState(false);
   const [toggling, setToggling] = useState<TeamMember | null>(null);
   const [placing, setPlacing] = useState<TeamMember | null>(null);
+  const [editing, setEditing] = useState<TeamMember | null>(null);
+  const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<MemberRole | "all">("all");
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["users"] });
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: MemberRole }) =>
       updateMember(id, { role }),
     onSuccess: async () => {
       toast.showToast("success", t("users.saved"));
-      await queryClient.invalidateQueries({ queryKey: ["users"] });
+      await refresh();
     },
     onError: (error) =>
       toast.showToast("error", problemDetail(error) ?? t("users.saveFailed")),
@@ -76,7 +90,7 @@ export function UsersPage() {
     onSuccess: async () => {
       setToggling(null);
       toast.showToast("success", t("users.saved"));
-      await queryClient.invalidateQueries({ queryKey: ["users"] });
+      await refresh();
     },
     onError: (error) => {
       setToggling(null);
@@ -84,7 +98,46 @@ export function UsersPage() {
     },
   });
 
+  const detailsMutation = useMutation({
+    mutationFn: ({ id, change }: { id: string; change: { fullName: string | null; email: string } }) =>
+      updateMember(id, change),
+    onSuccess: async () => {
+      toast.showToast("success", t("users.saved"));
+      await refresh();
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: (member: TeamMember) => removeMember(member.id),
+    onSuccess: async () => {
+      setRemoving(null);
+      toast.showToast("success", t("users.removed"));
+      await refresh();
+    },
+    onError: (error) => {
+      setRemoving(null);
+      toast.showToast("error", problemDetail(error) ?? t("users.removeFailed"));
+    },
+  });
+
   const members = query.data?.members ?? [];
+  const assignable = query.data?.assignableRoles ?? [];
+  // A member is yours to manage when you may assign their current role.
+  const manages = (member: TeamMember) =>
+    canManage && member.userId !== me && assignable.includes(member.role);
+  const needle = search.trim().toLowerCase();
+  const visible = members.filter(
+    (m) =>
+      (roleFilter === "all" || m.role === roleFilter) &&
+      (needle === "" ||
+        m.email.toLowerCase().includes(needle) ||
+        (m.fullName ?? "").toLowerCase().includes(needle)),
+  );
+  const activeCount = members.filter((m) => m.active).length;
+  const roleCounts = ROLES.map((role) => ({
+    role,
+    count: members.filter((m) => m.role === role).length,
+  })).filter((r) => r.count > 0);
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -92,9 +145,45 @@ export function UsersPage() {
         title={t("users.title")}
         description={t("users.description")}
         actions={
-          <Button onClick={() => setAdding(true)}>{t("users.add")}</Button>
+          canManage ? <Button onClick={() => setAdding(true)}>{t("users.add")}</Button> : null
         }
       />
+
+      {members.length > 0 ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard label={t("users.stats.members")} value={members.length} />
+          <StatCard label={t("users.stats.active")} value={activeCount} />
+          <StatCard
+            label={t("users.stats.inactive")}
+            value={members.length - activeCount}
+          />
+        </div>
+      ) : null}
+
+      {members.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchBar
+            value={search}
+            onChange={setSearch}
+            placeholder={t("users.searchPlaceholder")}
+            className="max-w-sm flex-1"
+          />
+          <div className="flex flex-wrap gap-1" role="group" aria-label={t("users.col.role")}>
+            <FilterChip active={roleFilter === "all"} onClick={() => setRoleFilter("all")}>
+              {t("users.filter.all")} · {members.length}
+            </FilterChip>
+            {roleCounts.map(({ role, count }) => (
+              <FilterChip key={role} active={roleFilter === role} onClick={() => setRoleFilter(role)}>
+                {t(`role.${role}`)} · {count}
+              </FilterChip>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {canManage && !assignable.includes("owner") ? (
+        <p className="text-caption text-ink-600">{t("users.managerNote")}</p>
+      ) : null}
 
       {query.isLoading ? (
         <Skeleton className="h-40" />
@@ -102,6 +191,8 @@ export function UsersPage() {
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : members.length === 0 ? (
         <EmptyState title={t("users.empty")} />
+      ) : visible.length === 0 ? (
+        <EmptyState title={t("state.empty")} description={t("state.emptyHint")} />
       ) : (
         <div className="rounded-lg bg-surface shadow-sm">
           <Table ariaLabel={t("users.title")} zebra>
@@ -119,75 +210,120 @@ export function UsersPage() {
               </tr>
             </THead>
             <tbody>
-              {members.map((member) => (
-                <TR key={member.id}>
-                  <TD>{member.fullName ?? "—"}</TD>
-                  <TD dir="ltr" className="font-mono">
-                    {member.email}
-                  </TD>
-                  <TD>
-                    <select
-                      aria-label={t("users.col.role")}
-                      value={member.role}
-                      onChange={(event) =>
-                        roleMutation.mutate({
-                          id: member.id,
-                          role: event.target.value as MemberRole,
-                        })
-                      }
-                      className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
-                    >
-                      {ROLES.map((role) => (
-                        <option key={role} value={role}>
-                          {t(`role.${role}`)}
-                        </option>
-                      ))}
-                    </select>
-                  </TD>
-                  <TD>
-                    {member.allLocations ? (
-                      <Tag tone="neutral">{t("users.locations.all")}</Tag>
-                    ) : (
-                      <Button variant="text" size="sm" onClick={() => setPlacing(member)}>
-                        {member.locationIds.length === 0
-                          ? t("users.locations.none")
-                          : t("users.locations.count").replace(
-                              "{count}",
-                              String(member.locationIds.length),
-                            )}
-                      </Button>
-                    )}
-                  </TD>
-                  <TD>
-                    <Tag tone={member.active ? "success" : "neutral"}>
-                      {member.active ? t("users.active") : t("users.inactive")}
-                    </Tag>
-                  </TD>
-                  <TD className="text-ink-600">
-                    {formatDate(member.createdAt)}
-                  </TD>
-                  <TD>
-                    <Button
-                      variant="text"
-                      size="sm"
-                      onClick={() => setToggling(member)}
-                    >
-                      {member.active
-                        ? t("users.deactivate")
-                        : t("users.activate")}
-                    </Button>
-                  </TD>
-                </TR>
-              ))}
+              {visible.map((member) => {
+                const editable = manages(member);
+                const isMe = member.userId === me;
+                return (
+                  <TR key={member.id}>
+                    <TD>
+                      <span className="font-semibold text-ink-900">{member.fullName ?? "—"}</span>
+                      {isMe ? (
+                        <Tag tone="primary" className="ms-2">
+                          {t("users.you")}
+                        </Tag>
+                      ) : null}
+                    </TD>
+                    <TD dir="ltr" className="font-mono">
+                      {member.email}
+                    </TD>
+                    <TD>
+                      {editable ? (
+                        <select
+                          aria-label={t("users.col.role")}
+                          value={member.role}
+                          onChange={(event) =>
+                            roleMutation.mutate({
+                              id: member.id,
+                              role: event.target.value as MemberRole,
+                            })
+                          }
+                          className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
+                        >
+                          {ROLES.filter((role) => assignable.includes(role)).map((role) => (
+                            <option key={role} value={role}>
+                              {t(`role.${role}`)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Tag tone="neutral">{t(`role.${member.role}`)}</Tag>
+                      )}
+                    </TD>
+                    <TD>
+                      {member.allLocations ? (
+                        <Tag tone="neutral">{t("users.locations.all")}</Tag>
+                      ) : editable ? (
+                        <Button variant="text" size="sm" onClick={() => setPlacing(member)}>
+                          {member.locationIds.length === 0
+                            ? t("users.locations.none")
+                            : t("users.locations.count").replace(
+                                "{count}",
+                                String(member.locationIds.length),
+                              )}
+                        </Button>
+                      ) : (
+                        <span className="text-body2 text-ink-600">
+                          {member.locationIds.length === 0
+                            ? t("users.locations.none")
+                            : t("users.locations.count").replace(
+                                "{count}",
+                                String(member.locationIds.length),
+                              )}
+                        </span>
+                      )}
+                    </TD>
+                    <TD>
+                      <Tag tone={member.active ? "success" : "neutral"}>
+                        {member.active ? t("users.active") : t("users.inactive")}
+                      </Tag>
+                    </TD>
+                    <TD className="text-ink-600">{formatDate(member.createdAt)}</TD>
+                    <TD>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {editable || (isMe && canManage) ? (
+                          <Button variant="text" size="sm" onClick={() => setEditing(member)}>
+                            {t("users.edit")}
+                          </Button>
+                        ) : null}
+                        {editable ? (
+                          <>
+                            <Button variant="text" size="sm" onClick={() => setToggling(member)}>
+                              {member.active ? t("users.deactivate") : t("users.activate")}
+                            </Button>
+                            <Button
+                              variant="text"
+                              size="sm"
+                              className="text-alert hover:text-alert"
+                              onClick={() => setRemoving(member)}
+                            >
+                              {t("users.remove")}
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </TD>
+                  </TR>
+                );
+              })}
             </tbody>
           </Table>
         </div>
       )}
 
-      <AddMemberModal open={adding} onClose={() => setAdding(false)} />
+      <AddMemberModal
+        open={adding}
+        onClose={() => setAdding(false)}
+        roles={ROLES.filter((role) => assignable.includes(role))}
+      />
       {placing && (
         <LocationsModal member={placing} onClose={() => setPlacing(null)} />
       )}
+      <EditMemberModal
+        member={editing}
+        onClose={() => setEditing(null)}
+        saving={detailsMutation.isPending}
+        onSave={(change) => detailsMutation.mutateAsync({ id: editing!.id, change })}
+      />
 
       <ConfirmDialog
         open={toggling !== null}
@@ -208,16 +344,53 @@ export function UsersPage() {
         }
         loading={activeMutation.isPending}
       />
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => removing && removeMutation.mutate(removing)}
+        title={t("users.remove.title")}
+        body={t("users.remove.body", { name: removing?.fullName ?? removing?.email ?? "" })}
+        confirmLabel={t("users.remove")}
+        loading={removeMutation.isPending}
+      />
     </div>
+  );
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors ${
+        active
+          ? "border-primary bg-primary text-white"
+          : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
 function AddMemberModal({
   open,
   onClose,
+  roles,
 }: {
   open: boolean;
   onClose: () => void;
+  /** The roles the caller may hand out. */
+  roles: MemberRole[];
 }) {
   const t = useT();
   const toast = useToast();
@@ -231,6 +404,12 @@ function AddMemberModal({
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const errors = validateInvite(values);
+  // Start from a role the caller may actually assign.
+  useEffect(() => {
+    if (roles.length > 0 && !roles.includes(values.role as MemberRole)) {
+      setValues((current) => ({ ...current, role: roles.includes("manager") ? "manager" : roles[0]! }));
+    }
+  }, [roles, values.role]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -317,7 +496,7 @@ function AddMemberModal({
             }
             className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
           >
-            {ROLES.map((role) => (
+            {roles.map((role) => (
               <option key={role} value={role}>
                 {t(`role.${role}`)}
               </option>

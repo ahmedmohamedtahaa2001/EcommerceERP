@@ -1,6 +1,7 @@
 import { useT } from "../../lib/i18n";
 import { ChartsSection } from "./ChartsSection";
 import { KpiSection } from "./KpiSection";
+import { ProductPerformanceSection } from "./ProductPerformanceSection";
 import { Link } from "react-router-dom";
 import type { KpiSources } from "./hooks";
 
@@ -27,6 +28,8 @@ export function AnalyticsView({ sources }: { sources: KpiSources }) {
         </h2>
         <KpiSection sources={sources} />
       </section>
+
+      <ProductPerformanceSection />
 
       <section
         aria-labelledby="analytics-charts"

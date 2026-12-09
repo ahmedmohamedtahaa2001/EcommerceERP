@@ -1,16 +1,26 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { createProduct, listProducts } from "../../lib/api/products";
+import {
+  createProduct,
+  createVariant,
+  getSalesSummary,
+  listProducts,
+  searchProducts,
+} from "../../lib/api/products";
 import type {
   Product,
   ProductKind,
+  ProductSalesSummary,
   ProductStatus,
 } from "../../lib/api/products";
+import { problemMessage } from "../../lib/api/problem-message";
+import { useSession } from "../../lib/auth/store";
 import { useT, useLocale } from "../../lib/i18n";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, formatRelative } from "../../lib/format";
+import { parseMajorToMinor } from "../../lib/money";
 import {
   Button,
   EmptyState,
@@ -21,6 +31,7 @@ import {
   SearchBar,
   Select,
   Skeleton,
+  StatCard,
   Table,
   Tag,
   THead,
@@ -28,18 +39,20 @@ import {
   TD,
   useToast,
 } from "../../components/ui";
+import { sortProducts, type ProductSort } from "./product-attributes";
 
 const KIND_TONES: Record<ProductKind, "neutral" | "secondary"> = {
   simple: "neutral",
   bundle: "secondary",
 };
-const STATUS_TONES: Record<ProductStatus, "success" | "warning" | "neutral"> = {
+export const STATUS_TONES: Record<ProductStatus, "success" | "warning" | "neutral"> = {
   active: "success",
   draft: "warning",
   archived: "neutral",
 };
+const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** Modal form for creating a product; presentation only. */
+/** Modal form for creating a product, optionally with its first variant. */
 function ProductFormModal({
   open,
   onClose,
@@ -49,43 +62,82 @@ function ProductFormModal({
 }) {
   const t = useT();
   const toast = useToast();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [nameAr, setNameAr] = useState("");
-  const [nameEn, setNameEn] = useState("");
-  const [descriptionAr, setDescriptionAr] = useState("");
-  const [descriptionEn, setDescriptionEn] = useState("");
+  const empty = {
+    nameAr: "",
+    nameEn: "",
+    descriptionAr: "",
+    descriptionEn: "",
+    category: "",
+    brand: "",
+    sku: "",
+    price: "",
+    compareAt: "",
+  };
+  const [values, setValues] = useState(empty);
   const [kind, setKind] = useState<ProductKind>("simple");
+  const [status, setStatus] = useState<ProductStatus>("draft");
   const [touched, setTouched] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const set = (key: keyof typeof empty) => (event: { target: { value: string } }) =>
+    setValues((current) => ({ ...current, [key]: event.target.value }));
+
+  const moneyError = (text: string) => {
+    try {
+      parseMajorToMinor(text);
+      return null;
+    } catch {
+      return t("variantForm.priceInvalid");
+    }
+  };
+  const sku = values.sku.trim();
+  const skuError = sku !== "" && !SKU_PATTERN.test(sku) ? t("variantForm.skuHint") : null;
+  const priceError = moneyError(values.price);
+  const compareError = moneyError(values.compareAt);
+  const valid =
+    values.nameAr.trim() !== "" &&
+    values.nameEn.trim() !== "" &&
+    !skuError &&
+    !priceError &&
+    !compareError;
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createProduct({
+    mutationFn: async () => {
+      const product = await createProduct({
         kind,
-        nameAr: nameAr.trim(),
-        nameEn: nameEn.trim(),
-        descriptionAr:
-          descriptionAr.trim() === "" ? null : descriptionAr.trim(),
-        descriptionEn:
-          descriptionEn.trim() === "" ? null : descriptionEn.trim(),
-      }),
-    onSuccess: async () => {
+        status,
+        nameAr: values.nameAr.trim(),
+        nameEn: values.nameEn.trim(),
+        descriptionAr: values.descriptionAr.trim() || null,
+        descriptionEn: values.descriptionEn.trim() || null,
+        category: values.category.trim() || null,
+        brand: values.brand.trim() || null,
+      });
+      if (sku !== "") {
+        await createVariant({
+          productId: product.id,
+          sku,
+          priceMinor: parseMajorToMinor(values.price),
+          compareAtPriceMinor: parseMajorToMinor(values.compareAt),
+        });
+      }
+      return product;
+    },
+    onSuccess: async (product) => {
       toast.showToast("success", t("products.created"));
       await queryClient.invalidateQueries({ queryKey: ["products"] });
-      setNameAr("");
-      setNameEn("");
-      setDescriptionAr("");
-      setDescriptionEn("");
+      setValues(empty);
       setTouched(false);
+      setServerError(null);
       onClose();
+      navigate(`/products/${product.id}`);
     },
-    onError: () => toast.showToast("error", t("products.createFailed")),
+    onError: (error) => setServerError(problemMessage(error, t("products.createFailed"))),
   });
 
-  const nameArError =
-    touched && nameAr.trim() === "" ? t("productForm.required") : null;
-  const nameEnError =
-    touched && nameEn.trim() === "" ? t("productForm.required") : null;
-  const valid = nameAr.trim() !== "" && nameEn.trim() !== "";
+  const required = (value: string) =>
+    touched && value.trim() === "" ? t("productForm.required") : null;
 
   return (
     <Modal
@@ -101,9 +153,7 @@ function ProductFormModal({
             loading={mutation.isPending}
             onClick={() => {
               setTouched(true);
-              if (valid) {
-                mutation.mutate();
-              }
+              if (valid) mutation.mutate();
             }}
           >
             {t("action.save")}
@@ -111,47 +161,93 @@ function ProductFormModal({
         </>
       }
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <Input
-          label={t("productForm.nameAr")}
-          value={nameAr}
-          onChange={(event) => setNameAr(event.target.value)}
-          error={nameArError}
-          required
-        />
-        <Input
-          label={t("productForm.nameEn")}
-          value={nameEn}
-          onChange={(event) => setNameEn(event.target.value)}
-          error={nameEnError}
-          dir="ltr"
-          required
-        />
-        <Input
-          label={t("productForm.descriptionAr")}
-          value={descriptionAr}
-          onChange={(event) => setDescriptionAr(event.target.value)}
-          hint={t("productForm.descriptionHint")}
-        />
-        <Input
-          label={t("productForm.descriptionEn")}
-          value={descriptionEn}
-          onChange={(event) => setDescriptionEn(event.target.value)}
-          dir="ltr"
-        />
-        <Select
-          label={t("productForm.kind")}
-          options={[
-            { value: "simple", label: t("kind.simple") },
-            { value: "bundle", label: t("kind.bundle") },
-          ]}
-          value={kind}
-          onChange={(event) => setKind(event.target.value as ProductKind)}
-        />
-        <p className="text-caption text-ink-600">{t("productForm.kindHint")}</p>
+      <form className="flex flex-col gap-3" onSubmit={(event) => event.preventDefault()}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input
+            label={t("productForm.nameAr")}
+            value={values.nameAr}
+            onChange={set("nameAr")}
+            error={required(values.nameAr)}
+            required
+          />
+          <Input
+            label={t("productForm.nameEn")}
+            value={values.nameEn}
+            onChange={set("nameEn")}
+            error={required(values.nameEn)}
+            dir="ltr"
+            required
+          />
+          <Input
+            label={t("productForm.descriptionAr")}
+            value={values.descriptionAr}
+            onChange={set("descriptionAr")}
+          />
+          <Input
+            label={t("productForm.descriptionEn")}
+            value={values.descriptionEn}
+            onChange={set("descriptionEn")}
+            dir="ltr"
+          />
+          <Input label={t("productForm.category")} value={values.category} onChange={set("category")} />
+          <Input label={t("productForm.brand")} value={values.brand} onChange={set("brand")} />
+          <Select
+            label={t("productForm.status")}
+            options={(["draft", "active", "archived"] as const).map((value) => ({
+              value,
+              label: t(`productStatus.${value}`),
+            }))}
+            value={status}
+            onChange={(event) => setStatus(event.target.value as ProductStatus)}
+          />
+          <Select
+            label={t("productForm.kind")}
+            options={[
+              { value: "simple", label: t("kind.simple") },
+              { value: "bundle", label: t("kind.bundle") },
+            ]}
+            value={kind}
+            onChange={(event) => setKind(event.target.value as ProductKind)}
+          />
+        </div>
+        <fieldset className="flex flex-col gap-3 rounded-md border border-ink-200 p-3">
+          <legend className="px-1 text-body2 font-semibold text-ink-800">
+            {t("productForm.firstVariant")}
+          </legend>
+          <p className="text-caption text-ink-600">{t("productForm.firstVariantHint")}</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Input
+              label={t("variantForm.sku")}
+              value={values.sku}
+              onChange={set("sku")}
+              error={touched ? skuError : null}
+              dir="ltr"
+              className="font-mono"
+            />
+            <Input
+              label={t("variantForm.price")}
+              value={values.price}
+              onChange={set("price")}
+              error={priceError}
+              inputMode="decimal"
+              dir="ltr"
+            />
+            <Input
+              label={t("variantForm.compareAt")}
+              value={values.compareAt}
+              onChange={set("compareAt")}
+              error={compareError}
+              inputMode="decimal"
+              dir="ltr"
+            />
+          </div>
+        </fieldset>
+        <p className="text-caption text-ink-600">{t("products.syncNote")}</p>
+        {serverError ? (
+          <p role="alert" className="text-body2 text-alert">
+            {serverError}
+          </p>
+        ) : null}
       </form>
     </Modal>
   );
@@ -159,20 +255,13 @@ function ProductFormModal({
 
 function ProductsSkeleton() {
   return (
-    <div
-      role="status"
-      aria-busy="true"
-      className="rounded-lg bg-surface shadow-sm"
-    >
+    <div role="status" aria-busy="true" className="rounded-lg bg-surface shadow-sm">
       {Array.from({ length: 6 }, (_, index) => (
-        <div
-          key={index}
-          className="flex items-center gap-4 border-b border-ink-200 px-4 py-4"
-        >
+        <div key={index} className="flex items-center gap-4 border-b border-ink-200 px-4 py-4">
+          <Skeleton className="h-10 w-10 rounded-md" />
           <Skeleton className="h-4 w-48" />
-          <Skeleton className="h-4 w-40" />
           <Skeleton className="h-5 w-16" />
-          <Skeleton className="h-5 w-16" />
+          <Skeleton className="h-4 w-16" />
           <Skeleton className="ms-auto h-4 w-24" />
         </div>
       ))}
@@ -180,17 +269,29 @@ function ProductsSkeleton() {
   );
 }
 
+export function ProductThumb({ src, alt }: { src: string | null | undefined; alt: string }) {
+  return src ? (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      className="h-10 w-10 shrink-0 rounded-md border border-ink-200 object-cover"
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-dashed border-ink-300 bg-ink-100 text-caption text-ink-500"
+    >
+      —
+    </span>
+  );
+}
+
 /**
  * Kit `TR` has no click surface, so row-click navigation uses a local row
  * with the same Flora classes; keyboard users keep the name link.
  */
-function ClickableRow({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-}) {
+function ClickableRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <tr
       className="cursor-pointer border-b border-ink-200 transition-colors odd:bg-ink-100/60 hover:bg-ink-100/80"
@@ -201,54 +302,20 @@ function ClickableRow({
   );
 }
 
-/** Products list table; presentation only — the container owns the query. */
 function ProductsTable({
   products,
-  isLoading,
-  isError,
-  error,
-  refetch,
-  search,
+  sales,
+  showSales,
 }: {
   products: Product[];
-  isLoading: boolean;
-  isError: boolean;
-  error: unknown;
-  refetch: () => void;
-  search: string;
+  sales: Map<string, ProductSalesSummary>;
+  showSales: boolean;
 }) {
   const t = useT();
   const { locale } = useLocale();
   const navigate = useNavigate();
-  const primaryName = (product: Product): string =>
-    locale === "ar" ? product.nameAr : product.nameEn;
-  const secondaryName = (product: Product): string =>
-    locale === "ar" ? product.nameEn : product.nameAr;
-
-  if (isLoading) {
-    return <ProductsSkeleton />;
-  }
-  if (isError) {
-    return (
-      <ErrorState
-        error={error}
-        onRetry={refetch}
-        className="rounded-lg bg-surface shadow-sm"
-      />
-    );
-  }
-  if (products.length === 0) {
-    return (
-      <EmptyState
-        title={
-          search.trim() === "" ? t("products.emptyTitle") : t("state.empty")
-        }
-        description={
-          search.trim() === "" ? t("products.emptyHint") : t("state.emptyHint")
-        }
-      />
-    );
-  }
+  const primaryName = (product: Product) => (locale === "ar" ? product.nameAr : product.nameEn);
+  const secondaryName = (product: Product) => (locale === "ar" ? product.nameEn : product.nameAr);
 
   return (
     <div className="rounded-lg bg-surface shadow-sm">
@@ -256,70 +323,133 @@ function ProductsTable({
         <THead>
           <tr>
             <TH>{t("products.col.name")}</TH>
-            <TH>{t("products.col.kind")}</TH>
             <TH>{t("products.col.status")}</TH>
+            {showSales ? (
+              <>
+                <TH>{t("products.col.orders")}</TH>
+                <TH>{t("products.col.units")}</TH>
+                <TH>{t("products.col.revenue")}</TH>
+                <TH>{t("products.col.lastOrdered")}</TH>
+              </>
+            ) : null}
             <TH>{t("products.col.created")}</TH>
           </tr>
         </THead>
         <tbody>
-          {products.map((product) => (
-            <ClickableRow
-              key={product.id}
-              onClick={() => navigate(`/products/${product.id}`)}
-            >
-              <TD>
-                <Link
-                  to={`/products/${product.id}`}
-                  className="font-semibold text-info hover:underline"
-                  aria-label={t("products.rowHint")}
-                >
-                  {primaryName(product)}
-                </Link>
-                <span
-                  className="ms-2 text-caption text-ink-500"
-                  dir={locale === "ar" ? "ltr" : "rtl"}
-                >
-                  {secondaryName(product)}
-                </span>
-              </TD>
-              <TD>
-                <Tag tone={KIND_TONES[product.kind]}>
-                  {t(`kind.${product.kind}`)}
-                </Tag>
-              </TD>
-              <TD>
-                <Tag tone={STATUS_TONES[product.status]}>
-                  {t(`productStatus.${product.status}`)}
-                </Tag>
-              </TD>
-              <TD className="text-ink-600">{formatDate(product.createdAt)}</TD>
-            </ClickableRow>
-          ))}
+          {products.map((product) => {
+            const s = sales.get(product.id);
+            return (
+              <ClickableRow key={product.id} onClick={() => navigate(`/products/${product.id}`)}>
+                <TD>
+                  <div className="flex items-center gap-3">
+                    <ProductThumb src={product.images[0]} alt={primaryName(product)} />
+                    <div className="min-w-0">
+                      <Link
+                        to={`/products/${product.id}`}
+                        className="font-semibold text-info hover:underline"
+                        aria-label={t("products.rowHint")}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {primaryName(product)}
+                      </Link>
+                      <div className="flex flex-wrap items-center gap-2 text-caption text-ink-500">
+                        <span dir={locale === "ar" ? "ltr" : "rtl"}>{secondaryName(product)}</span>
+                        {product.category ? <span>· {product.category}</span> : null}
+                        {product.kind === "bundle" ? (
+                          <Tag tone={KIND_TONES.bundle}>{t("kind.bundle")}</Tag>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </TD>
+                <TD>
+                  <Tag tone={STATUS_TONES[product.status]}>{t(`productStatus.${product.status}`)}</Tag>
+                </TD>
+                {showSales ? (
+                  <>
+                    <TD className="tabular-nums">{formatNumber(s?.orders ?? 0)}</TD>
+                    <TD className="tabular-nums">{formatNumber(s?.units ?? 0)}</TD>
+                    <TD className="tabular-nums" dir="ltr">
+                      {s ? formatMoney(s.revenueMinor) : "—"}
+                    </TD>
+                    <TD className="text-ink-600">
+                      {s?.lastOrderedAt ? formatRelative(s.lastOrderedAt) : "—"}
+                    </TD>
+                  </>
+                ) : null}
+                <TD className="text-ink-600">
+                  {formatDate(product.createdAt, undefined, { year: "numeric", month: "short", day: "numeric" })}
+                </TD>
+              </ClickableRow>
+            );
+          })}
         </tbody>
       </Table>
     </div>
   );
 }
 
-/** /products — catalog list with search and create modal. */
+function useDebounced<T>(value: T, ms = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return debounced;
+}
+
+/** /products — catalog with search (name, SKU, barcode), status filter, sales and create. */
 export function ProductsPage() {
   const t = useT();
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  const canWrite = permissions.includes("products:write");
+  const canSeeSales = permissions.includes("orders:read");
   const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<ProductStatus | "all">("all");
+  const [sort, setSort] = useState<ProductSort>("newest");
   const [createOpen, setCreateOpen] = useState(false);
-  const query = useQuery({ queryKey: ["products"], queryFn: listProducts });
+  const term = useDebounced(search.trim());
 
-  const filtered = useMemo(() => {
-    const products = query.data?.products ?? [];
-    const needle = search.trim().toLowerCase();
-    if (needle === "") {
-      return products;
-    }
-    return products.filter(
-      (product) =>
-        product.nameAr.toLowerCase().includes(needle) ||
-        product.nameEn.toLowerCase().includes(needle),
-    );
-  }, [query.data, search]);
+  // The whole catalog for counts; a server search when filtering (it also matches SKUs).
+  const all = useQuery({ queryKey: ["products"], queryFn: listProducts });
+  const filtered = useQuery({
+    queryKey: ["products", "search", term, status],
+    queryFn: () =>
+      searchProducts({
+        ...(term ? { search: term } : {}),
+        ...(status !== "all" ? { status } : {}),
+      }),
+    enabled: term !== "" || status !== "all",
+    placeholderData: (previous) => previous,
+  });
+  const salesQuery = useQuery({
+    queryKey: ["products", "sales-summary"],
+    queryFn: getSalesSummary,
+    enabled: canSeeSales,
+    staleTime: 60_000,
+  });
+
+  const sales = useMemo(
+    () => new Map((salesQuery.data?.products ?? []).map((s) => [s.productId, s])),
+    [salesQuery.data],
+  );
+  const catalog = all.data?.products ?? [];
+  const source = term !== "" || status !== "all" ? (filtered.data?.products ?? []) : catalog;
+  const rows = useMemo(() => sortProducts(source, sales, sort), [source, sales, sort]);
+
+  const counts = useMemo(() => {
+    const byStatus = { active: 0, draft: 0, archived: 0 } as Record<ProductStatus, number>;
+    for (const p of catalog) byStatus[p.status] += 1;
+    return byStatus;
+  }, [catalog]);
+  const totalUnits = [...sales.values()].reduce((sum, s) => sum + s.units, 0);
+  const best = [...sales.values()].sort((a, b) => b.units - a.units)[0];
+  const bestProduct = best ? catalog.find((p) => p.id === best.productId) : undefined;
+  const { locale } = useLocale();
+
+  const loading = all.isLoading || (filtered.isLoading && filtered.fetchStatus !== "idle");
+  const error = all.isError ? all.error : filtered.isError ? filtered.error : null;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -327,30 +457,133 @@ export function ProductsPage() {
         title={t("products.title")}
         description={t("products.description")}
         actions={
-          <Button onClick={() => setCreateOpen(true)} startIcon={<PlusIcon />}>
-            {t("products.newProduct")}
-          </Button>
+          canWrite ? (
+            <div className="flex flex-wrap gap-2">
+              <Link to="/products/import">
+                <Button variant="outlined">{t("products.import")}</Button>
+              </Link>
+              <Button onClick={() => setCreateOpen(true)} startIcon={<PlusIcon />}>
+                {t("products.newProduct")}
+              </Button>
+            </div>
+          ) : null
         }
       />
-      <SearchBar
-        value={search}
-        onChange={setSearch}
-        placeholder={t("products.searchPlaceholder")}
-        className="max-w-md"
-      />
-      <ProductsTable
-        products={filtered}
-        isLoading={query.isLoading}
-        isError={query.isError}
-        error={query.error}
-        refetch={query.refetch}
-        search={search}
-      />
-      <ProductFormModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-      />
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={t("products.stats.total")} value={formatNumber(catalog.length)} loading={all.isLoading} />
+        <StatCard
+          label={t("products.stats.active")}
+          value={formatNumber(counts.active)}
+          hint={t("products.stats.draftArchived", { draft: counts.draft, archived: counts.archived })}
+          loading={all.isLoading}
+        />
+        {canSeeSales ? (
+          <>
+            <StatCard
+              label={t("products.stats.unitsSold")}
+              value={formatNumber(totalUnits)}
+              hint={t("products.stats.allTime")}
+              loading={salesQuery.isLoading}
+            />
+            <StatCard
+              label={t("products.stats.bestSeller")}
+              value={
+                bestProduct ? (
+                  <Link to={`/products/${bestProduct.id}`} className="text-primary hover:underline">
+                    {locale === "ar" ? bestProduct.nameAr : bestProduct.nameEn}
+                  </Link>
+                ) : (
+                  "—"
+                )
+              }
+              hint={best ? t("products.stats.bestSellerHint", { units: best.units }) : undefined}
+              loading={salesQuery.isLoading}
+            />
+          </>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBar
+          value={search}
+          onChange={setSearch}
+          placeholder={t("products.searchPlaceholder")}
+          className="min-w-[16rem] max-w-md flex-1"
+        />
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t("productStatus.aria")}>
+          <FilterChip active={status === "all"} onClick={() => setStatus("all")}>
+            {t("products.filter.all")} · {catalog.length}
+          </FilterChip>
+          {(["active", "draft", "archived"] as const).map((value) => (
+            <FilterChip key={value} active={status === value} onClick={() => setStatus(value)}>
+              {t(`productStatus.${value}`)} · {counts[value]}
+            </FilterChip>
+          ))}
+        </div>
+        <label className="ms-auto flex items-center gap-2 text-body2 text-ink-700">
+          {t("products.sort.label")}
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as ProductSort)}
+            className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
+          >
+            <option value="newest">{t("products.sort.newest")}</option>
+            <option value="name">{t("products.sort.name")}</option>
+            {canSeeSales ? (
+              <>
+                <option value="units">{t("products.sort.units")}</option>
+                <option value="orders">{t("products.sort.orders")}</option>
+                <option value="revenue">{t("products.sort.revenue")}</option>
+              </>
+            ) : null}
+          </select>
+        </label>
+      </div>
+
+      {loading ? (
+        <ProductsSkeleton />
+      ) : error ? (
+        <ErrorState
+          error={error}
+          onRetry={() => void (all.isError ? all.refetch() : filtered.refetch())}
+          className="rounded-lg bg-surface shadow-sm"
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title={term === "" && status === "all" ? t("products.emptyTitle") : t("state.empty")}
+          description={term === "" && status === "all" ? t("products.emptyHint") : t("state.emptyHint")}
+        />
+      ) : (
+        <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
+      )}
+      <ProductFormModal open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
+  );
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors ${
+        active
+          ? "border-primary bg-primary text-white"
+          : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
