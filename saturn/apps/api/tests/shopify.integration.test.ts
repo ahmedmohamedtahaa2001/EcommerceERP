@@ -10,9 +10,12 @@ import { PgVariantStore } from "../src/catalog/pg-store";
 import {
   decimalToMinor,
   mapShopifyOrder,
+  orderLineItems,
   ShopifyMappingError,
   verifyShopifyHmac,
+  type ShopifyOrderPayload,
 } from "../src/integrations/shopify/inbound";
+import { normalizePhone } from "@saturn/shared";
 import {
   normalizeShopDomain,
   ShopifyService,
@@ -100,14 +103,6 @@ describe("Shopify order mapping", () => {
         "shopify-missing-phone",
       ],
       [{ shipping_address: null }, "shopify-missing-phone"],
-      [
-        {
-          line_items: [
-            { sku: "", title: "Gift card", quantity: 1, price: "10.00" },
-          ],
-        },
-        "shopify-line-without-sku",
-      ],
       [{ line_items: [] }, "shopify-no-items"],
     ];
     for (const [overrides, code] of cases) {
@@ -119,6 +114,26 @@ describe("Shopify order mapping", () => {
         expect((error as ShopifyMappingError).code).toBe(code);
       }
     }
+  });
+
+  it("files a line with no SKU under a stable stand-in SKU", () => {
+    const noSku = { line_items: [{ sku: "", title: "Gift card", quantity: 1, price: "10.00" }] };
+    const a = mapShopifyOrder(order(noSku)).lines[0]!.sku;
+    expect(a).toMatch(/^NOSKU-[0-9a-f]{10}$/);
+    expect(mapShopifyOrder(order(noSku)).lines[0]!.sku).toBe(a);
+    expect(orderLineItems(order(noSku) as ShopifyOrderPayload)).toEqual([
+      { sku: a, title: "Gift card", priceMinor: 1000, currency: expect.any(String) },
+    ]);
+  });
+
+  it("uses the first valid phone, in Arabic digits too", () => {
+    const o = order({
+      shipping_address: { ...order().shipping_address, phone: "123" },
+      phone: "٠١٠١٢٣٤٥٦٧٨",
+    });
+    expect(mapShopifyOrder(o).customer.phone).toBe("٠١٠١٢٣٤٥٦٧٨");
+    expect(normalizePhone("٠١٠١٢٣٤٥٦٧٨")).toBe("+201012345678");
+    expect(normalizePhone("+20 010 1234 5678")).toBe("+201012345678");
   });
 
   it("parses prices without floating point", () => {
@@ -270,40 +285,30 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
     expect((await post(body, {}, otherTenantId)).statusCode).toBe(404);
   });
 
-  it("logs an order with an unknown SKU as failed, then imports it on retry once the SKU exists", async () => {
+  it("imports an order with an unknown SKU, filing it under an archived placeholder product", async () => {
     const body = JSON.stringify(order());
     const res = await post(body);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({
-      ok: true,
-      status: "failed",
-      orderId: null,
-    });
-
-    const [failed] = await service.listImports(tenantId, { status: "failed" });
-    expect(failed).toMatchObject({
-      shopifyOrderName: "#1001",
-      errorCode: "unknown-sku",
-    });
-
-    await client.query(
-      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
-      [randomUUID(), tenantId, productId, SKU],
-    );
-    const retried = await service.retryImport(tenantId, failed!.id);
-    expect(retried).toMatchObject({
-      status: "imported",
-      errorCode: null,
-      attempts: 2,
-    });
+    expect(res.json()).toMatchObject({ ok: true, status: "imported" });
 
     const created = await client.query(
       `select channel, external_order_id from orders where id = $1`,
-      [retried.orderId],
+      [res.json().orderId],
     );
     expect(created.rows[0]).toEqual({
       channel: "shopify",
       external_order_id: "5550001",
+    });
+
+    const placeholder = await client.query(
+      `select p.status, p.tags, v.price_minor from variants v join products p on p.id = v.product_id
+        where v.organization_id = $1 and v.sku = $2`,
+      [tenantId, SKU],
+    );
+    expect(placeholder.rows[0]).toMatchObject({
+      status: "archived",
+      tags: ["shopify-order-only"],
+      price_minor: 14950,
     });
   });
 

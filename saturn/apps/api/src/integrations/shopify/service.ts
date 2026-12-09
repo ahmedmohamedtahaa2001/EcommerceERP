@@ -12,6 +12,7 @@ import {
 } from "./admin-auth";
 import {
   mapShopifyOrder,
+  orderLineItems,
   verifyShopifyHmac,
   type ShopifyOrderPayload,
 } from "./inbound";
@@ -685,6 +686,7 @@ export class ShopifyService {
     };
     try {
       const request = mapShopifyOrder(payload);
+      await this.ensureVariants(tenantId, payload);
       const created = await this.orders.createOrder(
         tenantId,
         `shopify-${shopifyOrderId}`,
@@ -724,6 +726,48 @@ export class ShopifyService {
         ],
       );
       return toImport(r.rows[0]!);
+    });
+  }
+
+  /**
+   * An order may name SKUs SATURN does not have: products deleted or re-coded
+   * in Shopify since. Rather than refuse the order (losing its revenue and
+   * customer), each unknown SKU gets an archived placeholder product named
+   * after the order line, tagged "shopify-order-only" so staff can find and
+   * merge them. Archived products are never pushed to Shopify.
+   */
+  private async ensureVariants(tenantId: string, payload: ShopifyOrderPayload): Promise<void> {
+    const items = orderLineItems(payload);
+    if (items.length === 0) return;
+    await withOrg(this.pool, tenantId, async (client) => {
+      const known = await client.query<{ sku: string }>(
+        `select sku from variants where organization_id = $1 and sku = any($2::text[])`,
+        [tenantId, items.map((i) => i.sku)],
+      );
+      const have = new Set(known.rows.map((r) => r.sku));
+      for (const item of items) {
+        if (have.has(item.sku)) continue;
+        const product = await client.query<{ id: string }>(
+          `insert into products (organization_id, name_ar, name_en, description_en, status, tags)
+           values ($1, $2, $2, $3, 'archived', '["shopify-order-only"]'::jsonb)
+           returning id`,
+          [
+            tenantId,
+            item.title,
+            "Added from a Shopify order: this SKU is no longer in the Shopify catalog.",
+          ],
+        );
+        const variant = await client.query(
+          `insert into variants (organization_id, product_id, sku, price_minor, currency)
+           values ($1, $2, $3, $4, $5)
+           on conflict (organization_id, sku) do nothing
+           returning id`,
+          [tenantId, product.rows[0]!.id, item.sku, item.priceMinor, item.currency],
+        );
+        if (variant.rowCount === 0) {
+          await client.query(`delete from products where id = $1`, [product.rows[0]!.id]);
+        }
+      }
     });
   }
 

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 import type { CreateOrderRequest } from "@saturn/contracts";
-import { DomainError } from "@saturn/shared";
+import { DomainError, normalizePhone } from "@saturn/shared";
 
 interface ShopifyAddress {
   name?: string | null;
@@ -95,17 +95,69 @@ function fullName(
   );
 }
 
+function isValidPhone(raw: string): boolean {
+  try {
+    normalizePhone(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type ShopifyLineItem = NonNullable<ShopifyOrderPayload["line_items"]>[number];
+
+/**
+ * The SKU SATURN files a Shopify line under. A line with no SKU in Shopify
+ * (a gift card, an old product) gets a stable stand-in made from its title,
+ * so the same item always lands on the same placeholder product.
+ */
+export function lineSku(item: ShopifyLineItem): string {
+  const sku = clean(item.sku);
+  if (sku) return sku;
+  const title = clean(item.title) ?? "item";
+  const digest = crypto.createHash("sha256").update(title.toLowerCase()).digest("hex").slice(0, 10);
+  return `NOSKU-${digest}`;
+}
+
+/**
+ * The distinct items of an order with what a placeholder product needs:
+ * SKU, a name and a price. Used when an order names a SKU SATURN does not
+ * have (a product since deleted or re-coded in Shopify).
+ */
+export function orderLineItems(
+  payload: ShopifyOrderPayload,
+): Array<{ sku: string; title: string; priceMinor: number; currency: string }> {
+  const currency = clean(payload.currency)?.toUpperCase() ?? "EGP";
+  const seen = new Map<string, { sku: string; title: string; priceMinor: number; currency: string }>();
+  for (const item of payload.line_items ?? []) {
+    const sku = lineSku(item);
+    if (seen.has(sku)) continue;
+    let priceMinor = 0;
+    try {
+      priceMinor = decimalToMinor(item.price);
+    } catch {
+      // the mapper reports a bad price; the placeholder just has none
+    }
+    seen.set(sku, { sku, title: clean(item.title) ?? sku, priceMinor, currency });
+  }
+  return [...seen.values()];
+}
+
 /** Turns a Shopify order into an SATURN order request, or explains why it can't. */
 export function mapShopifyOrder(
   payload: ShopifyOrderPayload,
 ): CreateOrderRequest {
   const shipping =
     payload.shipping_address ?? payload.customer?.default_address ?? null;
-  const phone =
-    clean(shipping?.phone) ??
-    clean(payload.phone) ??
-    clean(payload.customer?.phone) ??
-    clean(payload.billing_address?.phone);
+  // The first number that is a valid mobile wins; a malformed one in one
+  // field must not hide a good one in another.
+  const phones = [
+    clean(shipping?.phone),
+    clean(payload.phone),
+    clean(payload.customer?.phone),
+    clean(payload.billing_address?.phone),
+  ].filter((p): p is string => p !== undefined);
+  const phone = phones.find(isValidPhone) ?? phones[0];
   if (!phone) {
     throw new ShopifyMappingError(
       "shopify-missing-phone",
@@ -131,13 +183,7 @@ export function mapShopifyOrder(
   }
   const currency = clean(payload.currency)?.toUpperCase() ?? "EGP";
   const lines = items.map((item) => {
-    const sku = clean(item.sku);
-    if (!sku) {
-      throw new ShopifyMappingError(
-        "shopify-line-without-sku",
-        `"${item.title ?? "An item"}" has no SKU in Shopify; add the same SKU used in SATURN.`,
-      );
-    }
+    const sku = lineSku(item);
     return {
       sku,
       quantity: item.quantity,
