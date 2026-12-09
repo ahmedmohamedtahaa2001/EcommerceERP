@@ -51,7 +51,7 @@ Status: **Fixed** (in `main`), **Ready** (in `main`, needs an operator step),
 | Med | No statement / idle-transaction timeouts | Fixed | `pool.ts` |
 | Med | Pools 10 + 6 exceeded Supabase's 15 | Fixed | 8 + 4 |
 | Med | LISTEN setup failure and failed unlocks leaked connections | Fixed | `event-bus.ts`, `jobs/exclusive.ts` |
-| High | Missing indexes on hot lookups; unique keys the code assumes | Ready | `20261209000100_indexes_and_constraints.sql`, validated on live in a rolled-back transaction; **apply with `pnpm db:migrate:operix`** |
+| High | Missing indexes on hot lookups; unique keys the code assumes | Fixed | `20261209000100_indexes_and_constraints.sql`, applied to live 2026-12-09 |
 | Med | Shopify GraphQL: no THROTTLED handling, six copies of the client, API version 2025-01 | Open | one shared client with cost-aware retry |
 | Med | Bosta sync N+1 queries; unbounded `shipments.list`, receipts and cycle-counts lists | Open | batch + paginate |
 | Med | Order status push loads all terminal orders | Open | |
