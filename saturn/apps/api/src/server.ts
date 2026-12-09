@@ -13,7 +13,7 @@ const pool = createOperixPool();
 // background job (each holds an advisory lock for its run).
 const controlPool = createOperixPool({
   ...process.env,
-  DATABASE_POOL_MAX: process.env.DATABASE_CONTROL_POOL_MAX ?? "6",
+  DATABASE_POOL_MAX: process.env.DATABASE_CONTROL_POOL_MAX ?? "4",
 });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   maxRetriesPerRequest: 1,

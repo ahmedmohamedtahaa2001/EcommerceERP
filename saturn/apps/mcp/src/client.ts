@@ -1,4 +1,4 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { TOOLS, type ToolDefinition } from "./tools";
@@ -49,10 +49,7 @@ function maskPhone(phone: string): string {
 export function toolJsonSchemas(): Record<string, Record<string, unknown>> {
   const schemas: Record<string, Record<string, unknown>> = {};
   for (const tool of TOOLS) {
-    schemas[tool.name] = zodToJsonSchema(tool.inputSchema, {
-      target: "jsonSchema7",
-      $refStrategy: "none",
-    }) as Record<string, unknown>;
+    schemas[tool.name] = z.toJSONSchema(tool.inputSchema, { target: "draft-7" }) as Record<string, unknown>;
   }
   return schemas;
 }

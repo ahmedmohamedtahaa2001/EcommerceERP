@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or PR cancels the older run.
+concurrency:
+  group: saturn-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
     name: lint, typecheck, tests, migrations
@@ -57,7 +62,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Same major as production (Dockerfile: node:24-slim).
+          node-version: 24
           cache: pnpm
           cache-dependency-path: saturn/pnpm-lock.yaml
 
@@ -87,3 +93,14 @@ jobs:
 
       - name: Unit and integration tests
         run: RUN_DB_TESTS=1 pnpm test
+
+      # The root vitest config runs *.test.ts under Node; the console's
+      # component tests (*.test.tsx) need its own jsdom config.
+      - name: Web console tests (jsdom)
+        run: pnpm --filter @saturn/web exec vitest run
+
+      - name: Build the web console
+        run: pnpm --filter @saturn/web build
+
+      - name: No known high or critical vulnerabilities in production dependencies
+        run: pnpm audit --prod --audit-level high

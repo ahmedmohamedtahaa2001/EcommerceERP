@@ -23,7 +23,7 @@
     "@saturn/shared": "workspace:*",
     "fastify": "^5.2.0",
     "ioredis": "^5.11.1",
-    "nodemailer": "7.0.13",
+    "nodemailer": "10.6.5",
     "pg": "^8.23.1",
     "pg-boss": "^10.4.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

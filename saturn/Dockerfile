@@ -17,5 +17,11 @@ ENV NODE_ENV=production \
 EXPOSE 3001
 
 WORKDIR /app/apps/api
-# Node directly (not `pnpm start`): one process, less memory on a 512 MB plan.
+# The app only reads its files at runtime: run without root privileges.
+USER node
+# Liveness for hosts that use Docker's health status (Railway/Render use /healthz too).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# Node directly (not `pnpm start`): one process, and SIGTERM reaches the
+# app for a graceful shutdown.
 CMD ["node", "--import", "tsx", "src/server.ts"]

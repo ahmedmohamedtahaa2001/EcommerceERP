@@ -1,5 +1,4 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
-import type { ZodTypeAny } from "zod";
+import { z, type ZodType } from "zod";
 
 /**
  * The single registry of every HTTP route SATURN exposes. The OpenAPI 3.1
@@ -13,11 +12,11 @@ export interface RouteDefinition {
   summary: string;
   tag: string;
   /** Zod schema for the JSON request body, when the route takes one. */
-  body?: ZodTypeAny;
+  body?: ZodType;
   /** Zod schema for the query string, when the route reads one. */
-  query?: ZodTypeAny;
+  query?: ZodType;
   /** Zod schema for the success response body. */
-  response?: ZodTypeAny;
+  response?: ZodType;
   /** Public route (no auth required). */
   public?: boolean;
   /** Required API-key scope, when the route is scope-guarded. */
@@ -2190,11 +2189,10 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
 ];
 
-function schemaOf(schema: ZodTypeAny): Record<string, unknown> {
-  return zodToJsonSchema(schema, {
-    target: "openApi3",
-    $refStrategy: "none",
-  }) as Record<string, unknown>;
+/** JSON Schema 2020-12 (OpenAPI 3.1's dialect) of what a client sends. */
+function schemaOf(schema: ZodType): Record<string, unknown> {
+  const { $schema: _dialect, ...json } = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
+  return json;
 }
 
 export interface OpenApiDocument {

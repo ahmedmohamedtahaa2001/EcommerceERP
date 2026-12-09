@@ -36,7 +36,7 @@ export function createOperixPool(
   const pool = new OperixPool({
     connectionString: parsed.toString(),
     ...(ssl ? { ssl } : {}),
-    max: Number(env.DATABASE_POOL_MAX ?? 10),
+    max: Number(env.DATABASE_POOL_MAX ?? 8),
     // Drop idle connections before a pooler/proxy silently does.
     idleTimeoutMillis: Number(env.DATABASE_IDLE_TIMEOUT_MS ?? 30_000),
     // Fail fast instead of queueing forever when the pool is exhausted.
