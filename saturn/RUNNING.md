@@ -90,4 +90,4 @@ pnpm test        # RUN_DB_TESTS=1 pnpm test also runs the database tests
 | `REDIS_URL` | `redis://localhost:6379` | Sessions and rate limits |
 | `SATURN_AUTH` | `local` | `local` checks passwords in the API. `supabase` uses Supabase Auth and also needs `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. |
 
-See `docs/operix-database.md` for database details and `.env.example` for every variable.
+See `docs/database.md` for database details and `.env.example` for every variable.

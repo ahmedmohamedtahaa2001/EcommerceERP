@@ -1,6 +1,6 @@
 # SATURN: the API and the web console in one container.
-# Render (free web service) builds this; the same image runs on any VPS.
-# The database schema is applied separately: `pnpm db:migrate:operix`.
+# Railway (live) or Render builds this; the same image runs on any VPS.
+# The schema (supabase/migrations) ships in the image but is applied separately: `pnpm db:migrate:operix`.
 FROM node:24-slim
 
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true

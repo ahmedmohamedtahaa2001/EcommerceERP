@@ -18,7 +18,7 @@ import pg from "pg";
 
 const MIGRATIONS_DIR = resolve(
   new URL(".", import.meta.url).pathname,
-  "../../../../../supabase/migrations",
+  "../../../../supabase/migrations",
 );
 
 export interface MigrationResult {

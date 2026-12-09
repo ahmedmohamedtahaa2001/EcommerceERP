@@ -264,7 +264,7 @@ Crashes and reports are stored in the audit log (`client.crashed`, `client.probl
 | Real-time | Postgres LISTEN/NOTIFY → server-sent events |
 | Auth | Local (argon2id) or Supabase Auth (`SATURN_AUTH`) |
 | AI agents | MCP server (`apps/mcp`) |
-| Automation | n8n workflows (`n8n-workflows/`), outbound webhooks, outbox events |
+| Automation | n8n workflows (`saturn/automations/n8n/`), outbound webhooks, outbox events |
 | Testing | **Vitest** (unit and integration), Testing Library, Playwright for browser checks |
 | Tooling | pnpm workspaces, ESLint, Prettier, Husky git hooks, GitHub Actions CI |
 | Brand UI | Emerald `#006B3F`, gold `#C5A34D`; Nunito Sans and Cairo fonts |
@@ -286,7 +286,7 @@ Crashes and reports are stored in the audit log (`client.crashed`, `client.probl
 
 ```
 EcommerceERP/
-├─ saturn/                     # the product (pnpm monorepo)
+├─ saturn/                     # the product (pnpm monorepo) — everything lives here
 │  ├─ apps/
 │  │  ├─ api/                  # Fastify API, sync engine, workers, integrations
 │  │  │  └─ src/
@@ -294,17 +294,22 @@ EcommerceERP/
 │  │  │     ├─ integrations/bosta/     # shipments and delivery status
 │  │  │     ├─ sync/                   # orchestrator, scheduler, routes
 │  │  │     ├─ realtime/               # event bus (LISTEN/NOTIFY)
+│  │  │     ├─ platform-admin/         # super admin: stores, accounts, Shopify links
 │  │  │     ├─ finance/ settlements/   # profit per order, COD reconciliation
 │  │  │     └─ …                       # orders, inventory, warehouse, support, …
 │  │  ├─ web/                  # React console (pages/, components/, lib/)
 │  │  └─ mcp/                  # MCP server for AI agents
 │  ├─ packages/                # contracts (Zod + OpenAPI), domain, db, events, integrations, shared
+│  ├─ supabase/migrations/     # the database schema (portable PostgreSQL), applied in name order
+│  ├─ automations/n8n/         # importable n8n workflows (reference/ holds early drafts)
+│  ├─ docs/                    # database, hosting, architecture, product guides, plans
+│  │  └─ product/              # FEATURES, USER_GUIDE, ROADMAP, NEEDS_FROM_YOU
+│  ├─ Dockerfile               # one image: API + built web console
 │  ├─ start.sh                 # one-command local run
 │  └─ RUNNING.md               # manual run guide
-├─ supabase/migrations/        # the database schema (portable PostgreSQL)
-├─ n8n-workflows/              # early n8n drafts (live workflows: see "n8n automations")
-├─ docs/                       # database guide and project docs
-└─ ROADMAP.md                  # phases and task board
+├─ .github/workflows/saturn-ci.yml  # lint, typecheck, migrations, tests
+├─ render.yaml                 # optional Render blueprint (live host: Railway)
+└─ CLAUDE.md                   # guide for coding agents
 ```
 
 ## 13. How to use it day to day
@@ -377,7 +382,7 @@ Run these from `saturn/`:
 | `pnpm typecheck` | TypeScript across every package |
 | `pnpm test` | Vitest (≈ 660 tests run without a database) |
 | `RUN_DB_TESTS=1 pnpm test` | Also the database tests (against a real Postgres) |
-| `pnpm db:migrate:operix` | Applies `supabase/migrations/` (never edit an applied migration; add a new one) |
+| `pnpm db:migrate:operix` | Applies `saturn/supabase/migrations/` (never edit an applied migration; add a new one) |
 | `pnpm --filter @saturn/api bootstrap:owner` | Creates a business and its owner (`BOOTSTRAP_*` env vars) |
 
 **Built-in safety tests** (they fail the build if broken):
@@ -470,11 +475,13 @@ Four workflows run on the n8n server and keep SATURN's daily processes moving. *
 - No Telegram messages means the bot is not in the group, or the chat ID is wrong.
 - Many `SHOPIFY_IMPORT_MISSING` alerts means SATURN's own Shopify webhook isn't arriving, or a SKU is missing.
 
-The JSON files in `n8n-workflows/` are older drafts of the first two workflows; the versions on the n8n server replace them.
+The JSON files in `saturn/automations/n8n/reference/` are older drafts of the first two workflows; the versions on the n8n server replace them.
 
 **Importable templates:** `saturn/automations/n8n/` has six more workflows (01–06). They cover the Shopify product sync both ways, a scheduled full sync, chat → lead, overdue exception → Telegram, and a daily stalled-work report. Each file opens with the same 📘 guide note, and setup is in [that folder's README](saturn/automations/n8n/README.md).
 
 ## 18. Free demo hosting (zero cost)
+
+> **Live today:** Railway (`ecommerceerp-production.up.railway.app`) with Supabase Postgres and Upstash Redis. The full hosting guide, including the VPS plan, is [`saturn/docs/hosting.md`](saturn/docs/hosting.md). The Render steps below still work as an alternative.
 
 This section explains how to put SATURN online for free so you can show it to the business owner. Later the same build moves to a paid Hostinger VPS.
 
@@ -527,7 +534,7 @@ Done: `saturn/apps/api/src/web-console.ts` (enabled by `WEB_DIST_DIR`), `saturn/
 | # | Change | Why |
 |---|---|---|
 | 1.1 | The API also serves the built console (`apps/web/dist`) and falls back to `index.html` for client-side routes. | One URL with no cross-site (CORS) setup. The console already calls the API on the same origin when `VITE_API_URL` is empty. |
-| 1.2 | `saturn/Dockerfile`: Node 24, pnpm, `pnpm install --frozen-lockfile`, build the console, start the API on `$PORT`. It copies `supabase/migrations` too. | Render builds it. The same image runs later on the Hostinger VPS. |
+| 1.2 | `saturn/Dockerfile`: Node 24, pnpm, `pnpm install --frozen-lockfile`, build the console, start the API on `$PORT`. It includes `saturn/supabase/migrations`. | Render builds it. The same image runs later on the Hostinger VPS. |
 | 1.3 | `render.yaml` (Blueprint): one free web service, health check `/healthz`, the environment variables below. | One-click setup on Render. |
 | 1.4 | Check memory use under 512 MB. If `tsx` on-the-fly compilation is too heavy, compile the API once at build time. | The free instance has 512 MB. |
 
@@ -603,7 +610,7 @@ Go through each area in [Modules & features](#5-modules--features) on the live U
 
 - Buy a **Hostinger VPS (KVM)**. Shared or "web hosting" plans can't run Postgres, Redis or the background jobs.
 - Run the same Dockerfile there, with `docker compose` adding Postgres and Redis (or keep Supabase and Upstash). Put a reverse proxy with automatic HTTPS, such as Caddy, in front, and point your domain at it.
-- Move the data with the procedure in [`docs/operix-database.md`](docs/operix-database.md). Then update the Shopify, Bosta and n8n URLs to the new domain.
+- Move the data with the procedure in [`saturn/docs/database.md`](saturn/docs/database.md). Then update the Shopify, Bosta and n8n URLs to the new domain.
 
 ## 19. Known limits & roadmap
 
@@ -640,4 +647,4 @@ Go through each area in [Modules & features](#5-modules--features) on the live U
 - **Fonts:** Nunito Sans; Cairo for Arabic.
 - **Logo:** `saturn/apps/web/src/layout/SaturnLogo.tsx`
 
-[MIT](LICENSE). Third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). This repository began as a fork of [REA](https://github.com/morluto/rea); its original README is at [`docs/readme/README_rea.md`](docs/readme/README_rea.md).
+Private project; no open-source licence is granted. The repository's early history came from a fork of [REA](https://github.com/morluto/rea); none of its code remains.

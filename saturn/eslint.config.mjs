@@ -17,11 +17,12 @@ export default tseslint.config(
   },
   {
     // Fixture servers and scripts run under Node, not the browser.
-    files: ["fixtures/**/*.mjs", "scripts/**/*.mjs", "apps/web/scripts/**/*.mjs"],
+    files: ["fixtures/**/*.mjs", "scripts/**/*.mjs", "apps/web/scripts/**/*.mjs", "supabase/tools/**/*.mjs"],
     languageOptions: {
       globals: {
         process: "readonly",
         Buffer: "readonly",
+        URL: "readonly",
         console: "readonly",
         setTimeout: "readonly",
         fetch: "readonly",

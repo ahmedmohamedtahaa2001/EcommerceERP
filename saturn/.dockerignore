@@ -8,3 +8,8 @@
 **/*.log
 .git
 tests/**/screenshots
+# Not needed at runtime (docs/ may hold local, git-ignored credentials)
+docs
+automations
+supabase/tools
+fixtures

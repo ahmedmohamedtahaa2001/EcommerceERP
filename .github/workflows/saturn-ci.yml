@@ -5,12 +5,10 @@ on:
     branches: [main]
     paths:
       - "saturn/**"
-      - "supabase/**"
       - ".github/workflows/saturn-ci.yml"
   pull_request:
     paths:
       - "saturn/**"
-      - "supabase/**"
       - ".github/workflows/saturn-ci.yml"
   workflow_dispatch:
 
