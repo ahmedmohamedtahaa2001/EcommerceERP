@@ -178,8 +178,15 @@ export interface BuildAppOptions {
   workspaceLookup?: WorkspaceLookup;
   /** The tenant treated as the sandbox by `POST /v1/sandbox/reset`. */
   sandboxTenantId?: string;
-  /** Per-principal rate limiting. */
-  rateLimit?: RateLimitOptions;
+  /** Per-principal rate limiting (one or more limiters, each may match a subset of routes). */
+  rateLimit?: RateLimitOptions | RateLimitOptions[];
+  /**
+   * Readiness probe: resolves when the database and Redis answer. `/readyz`
+   * answers 503 while it fails, so the platform stops routing traffic here.
+   */
+  readiness?: () => Promise<void>;
+  /** Proxy hops in front of the app (Railway/Render: 1). Decides `request.ip`. */
+  trustProxyHops?: number;
   reports?: ReportsService;
   /** Operations domains (receiving, returns, purchasing, CRM, playbooks, ...). */
   operations?: OperationsServices;
@@ -204,9 +211,16 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       level: "info",
       redact: { paths: REDACT_PATHS, censor: CENSOR },
     },
+    // Only the platform's own proxy is trusted for X-Forwarded-For, so
+    // request.ip cannot be spoofed by a client-supplied header.
+    // (0 = no proxy: the socket address is the client.)
+    trustProxy: (_address: string, hop: number) => hop < (options.trustProxyHops ?? 0),
+    // A client must finish sending its request within a minute.
+    requestTimeout: 60_000,
     genReqId: (request) => {
       const supplied = request.headers["x-request-id"];
-      return typeof supplied === "string" && supplied.length > 0
+      // Accept a caller's id only if it is short and plain (it is logged and echoed).
+      return typeof supplied === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(supplied)
         ? supplied
         : randomUUID();
     },
@@ -282,8 +296,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     },
   );
 
-  if (options.rateLimit) {
-    registerRateLimit(app, options.rateLimit);
+  for (const limiter of [options.rateLimit ?? []].flat()) {
+    registerRateLimit(app, limiter);
   }
 
   // Every list route shares the same pagination contract.
@@ -291,10 +305,18 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   app.get("/healthz", async () => ({ status: "ok" }));
 
-  app.get("/readyz", async () => ({
-    status: "ok",
-    uptimeSeconds: Math.round(process.uptime()),
-  }));
+  app.get("/readyz", async (request, reply) => {
+    if (options.readiness) {
+      try {
+        await options.readiness();
+      } catch (error) {
+        request.log.warn({ err: error }, "readiness check failed");
+        reply.status(503);
+        return { status: "unavailable" };
+      }
+    }
+    return { status: "ok", uptimeSeconds: Math.round(process.uptime()) };
+  });
 
   app.get("/v1/openapi.json", async () => buildOpenApiDocument());
 
@@ -719,6 +741,11 @@ ${Object.entries(buildOpenApiDocument().paths)
     }
     const status = error.statusCode ?? 500;
     const exposed = status < 500;
+    // A custom error handler replaces Fastify's own logging: without this,
+    // a 500 would leave no trace in the logs.
+    if (status >= 500) {
+      request.log.error({ err: error }, "request failed");
+    }
     const retryAfterSeconds = (error as { retryAfterSeconds?: unknown })
       .retryAfterSeconds;
     if (typeof retryAfterSeconds === "number") {

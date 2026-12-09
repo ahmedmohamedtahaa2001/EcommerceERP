@@ -10,20 +10,13 @@ import { bearerToken } from "./http";
 import type { AuthProvider } from "./service";
 
 /**
- * Client IP for allow-list checks. When a reverse proxy is in front of the
- * API, the deployment must only expose this endpoint behind a proxy that
- * overwrites (not appends to) `X-Forwarded-For`; otherwise a caller could
- * spoof its IP.
+ * Client IP for allow-list checks. Behind a reverse proxy, set
+ * TRUST_PROXY_HOPS to the number of proxies (Railway/Render: 1).
  */
 export function clientIp(request: FastifyRequest): string | null {
-  const forwarded = request.headers["x-forwarded-for"];
-  if (typeof forwarded === "string") {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) {
-      return first;
-    }
-  }
-  return request.socket.remoteAddress ?? null;
+  // `request.ip` honours X-Forwarded-For only for the configured number of
+  // trusted proxy hops (Fastify trustProxy), so a client cannot spoof it.
+  return request.ip || (request.socket.remoteAddress ?? null);
 }
 
 function headerString(value: unknown): string | null {

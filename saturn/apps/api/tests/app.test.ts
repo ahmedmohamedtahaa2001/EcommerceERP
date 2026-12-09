@@ -86,9 +86,62 @@ describe("health endpoints", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status: "ok" });
   });
+
+  it("answers 503 from /readyz while the database or Redis is down", async () => {
+    const app = buildApp({
+      logger: false,
+      readiness: async () => {
+        throw new Error("connection refused");
+      },
+    });
+    const response = await app.inject({ method: "GET", url: "/readyz" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ status: "unavailable" });
+    await app.close();
+  });
+
+  it("keeps serving when the rate-limit store is down (fails open)", async () => {
+    const app = buildApp({
+      logger: false,
+      rateLimit: {
+        store: { increment: async () => Promise.reject(new Error("redis down")) },
+        limit: 1,
+        windowSeconds: 60,
+      },
+    });
+    const response = await app.inject({ method: "GET", url: "/healthz" });
+    expect(response.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("limits only the requests a limiter matches", async () => {
+    let count = 0;
+    const app = buildApp({
+      logger: false,
+      rateLimit: {
+        store: { increment: async () => ({ count: ++count, resetAt: Date.now() + 60_000 }) },
+        limit: 1,
+        windowSeconds: 60,
+        match: (request) => request.url.startsWith("/v1/"),
+      },
+    });
+    expect((await app.inject({ method: "GET", url: "/healthz" })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/healthz" })).statusCode).toBe(200);
+    expect(count).toBe(0);
+    await app.close();
+  });
 });
 
 describe("request ids", () => {
+  it("replaces a caller-supplied request id that is long or unsafe", async () => {
+    const response = await appWithoutLogging().inject({
+      method: "GET",
+      url: "/healthz",
+      headers: { "x-request-id": "x".repeat(200) },
+    });
+    expect(response.headers["x-request-id"]).not.toBe("x".repeat(200));
+  });
+
   it("echoes a caller-supplied request id", async () => {
     const response = await appWithoutLogging().inject({
       method: "GET",

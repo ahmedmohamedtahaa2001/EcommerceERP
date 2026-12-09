@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 
+import { RedisRateLimitStore } from "./platform/service";
 import { createOperixPool } from "./supabase/pool";
 import { registerWebConsole } from "./web-console";
 import { buildFullApp } from "./wiring";
@@ -18,7 +19,51 @@ const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   maxRetriesPerRequest: 1,
 });
 
-const app = buildFullApp(pool, redis, {}, controlPool);
+const rateLimitStore = new RedisRateLimitStore(redis);
+const isApi = (url: string) => url.startsWith("/v1/");
+// Signed by the sender and verified per request; Shopify can burst.
+const isWebhook = (url: string) => url.startsWith("/v1/webhooks/");
+// Unauthenticated and guessable: limited per IP, much lower.
+const isPublicSensitive = (url: string) =>
+  url.startsWith("/v1/auth/login") || url.startsWith("/v1/track");
+
+const app = buildFullApp(
+  pool,
+  redis,
+  {
+    trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? "1"),
+    readiness: async () => {
+      await Promise.all([
+        pool.query("select 1"),
+        redis.ping(),
+      ]);
+    },
+    rateLimit: [
+      {
+        store: rateLimitStore,
+        limit: Number(process.env.RATE_LIMIT_PER_MINUTE ?? "600"),
+        windowSeconds: 60,
+        match: (request) => isApi(request.url) && !isWebhook(request.url),
+      },
+      {
+        store: rateLimitStore,
+        limit: Number(process.env.LOGIN_RATE_LIMIT_PER_MINUTE ?? "20"),
+        windowSeconds: 60,
+        match: (request) => isPublicSensitive(request.url),
+        keyFor: (request) => `ratelimit:public:${request.ip}`,
+      },
+    ],
+  },
+  controlPool,
+);
+
+redis.on("error", (error) => app.log.warn({ err: error }, "redis error"));
+
+if (process.env.NODE_ENV === "production" && !process.env.OPERIX_SECRETS_KEY) {
+  app.log.error(
+    "OPERIX_SECRETS_KEY is not set: Shopify and Bosta credentials cannot be saved until it is.",
+  );
+}
 
 // Deployed builds serve the web console from this same server (see Dockerfile).
 if (process.env.WEB_DIST_DIR) {
@@ -29,6 +74,33 @@ app.addHook("onClose", async () => {
   await pool.end();
   await controlPool.end();
   redis.disconnect();
+});
+
+// Graceful shutdown: on a deploy or restart the platform sends SIGTERM.
+// Stop accepting requests, let in-flight ones finish, run every onClose hook
+// (timers, activity flush, pools), then exit. A hung close is cut off.
+let closing = false;
+function shutdown(reason: string, exitCode: number): void {
+  if (closing) return;
+  closing = true;
+  app.log.info({ reason }, "shutting down");
+  setTimeout(() => process.exit(exitCode || 1), 15_000).unref();
+  app.close().then(
+    () => process.exit(exitCode),
+    (error: unknown) => {
+      app.log.error({ err: error }, "shutdown failed");
+      process.exit(1);
+    },
+  );
+}
+process.once("SIGTERM", () => shutdown("SIGTERM", 0));
+process.once("SIGINT", () => shutdown("SIGINT", 0));
+process.on("unhandledRejection", (error) => {
+  app.log.error({ err: error }, "unhandled promise rejection");
+});
+process.on("uncaughtException", (error) => {
+  app.log.fatal({ err: error }, "uncaught exception");
+  shutdown("uncaughtException", 1);
 });
 
 const port = Number(process.env.PORT ?? 3001);

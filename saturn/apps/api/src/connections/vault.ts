@@ -138,7 +138,13 @@ export function sealField(value: string | null): string | null;
 export function sealField(value: string | null): string | null {
   if (value === null || value === "" || value.startsWith(FIELD_PREFIX)) return value;
   const vault = envVault();
-  if (!vault.configured) return value;
+  if (!vault.configured) {
+    // In production a credential is never stored in plain text.
+    if (process.env.NODE_ENV === "production") {
+      throw new VaultError("OPERIX_SECRETS_KEY is not set; credentials cannot be saved securely.");
+    }
+    return value;
+  }
   return FIELD_PREFIX + vault.encrypt({ v: value });
 }
 

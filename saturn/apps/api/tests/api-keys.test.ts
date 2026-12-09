@@ -124,6 +124,8 @@ beforeEach(() => {
   apiKeyService = new ApiKeyService({ store, clock });
 
   app = buildApp({
+    // As deployed: one trusted proxy sets X-Forwarded-For.
+    trustProxyHops: 1,
     logger: false,
     auth,
     apiKeys: apiKeyService,
@@ -373,6 +375,23 @@ describe("API key authentication on guarded routes", () => {
 });
 
 describe("API key IP allow-list", () => {
+  it("ignores an address the client puts in front of the proxy's own", async () => {
+    const token = await loginAs(owner);
+    const created = await createKey(token, {
+      name: "spoof",
+      scopes: ["orders:read"],
+      ipAllowlist: ["10.0.0.1"],
+    });
+    const key = created.body as unknown as CreatedKey;
+    // The client claims 10.0.0.1; the trusted proxy appended the real 10.0.0.9.
+    const spoofed = await app.inject({
+      method: "GET",
+      url: "/v1/orders",
+      headers: { "x-api-key": key.secret, "x-forwarded-for": "10.0.0.1, 10.0.0.9" },
+    });
+    expect(spoofed.statusCode).toBe(403);
+  });
+
   it("blocks clients that are not on the allow-list", async () => {
     const token = await loginAs(owner);
     const created = await createKey(token, {

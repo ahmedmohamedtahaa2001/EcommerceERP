@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 
@@ -64,6 +65,8 @@ export interface RateLimitOptions {
   windowSeconds: number;
   /** Key builder; defaults to the authenticated principal or the IP. */
   keyFor?: (request: FastifyRequest) => string;
+  /** Only requests this returns true for are counted (default: all). */
+  match?: (request: FastifyRequest) => boolean;
 }
 
 export function registerRateLimit(
@@ -80,18 +83,26 @@ export function registerRateLimit(
     ((request: FastifyRequest) => {
       const apiKey = request.headers["x-api-key"];
       const auth = request.headers.authorization;
-      const identity =
-        (typeof apiKey === "string" && apiKey) ||
-        (typeof auth === "string" ? auth : "") ||
-        request.ip;
+      const credential =
+        (typeof apiKey === "string" && apiKey) || (typeof auth === "string" ? auth : "");
+      // Never put a raw token in a Redis key.
+      const identity = credential
+        ? `cred:${createHash("sha256").update(credential).digest("hex").slice(0, 32)}`
+        : `ip:${request.ip}`;
       return `ratelimit:${identity}`;
     });
 
   app.addHook("onRequest", async (request, reply) => {
-    const { count, resetAt } = await options.store.increment(
-      keyFor(request),
-      options.windowSeconds,
-    );
+    if (options.match && !options.match(request)) return;
+    let counted: { count: number; resetAt: number };
+    try {
+      counted = await options.store.increment(keyFor(request), options.windowSeconds);
+    } catch (error) {
+      // Fail open: Redis being down must not take the whole API down.
+      request.log.warn({ err: error }, "rate limiter unavailable");
+      return;
+    }
+    const { count, resetAt } = counted;
     const remaining = Math.max(0, options.limit - count);
     reply.header("x-ratelimit-limit", String(options.limit));
     reply.header("x-ratelimit-remaining", String(remaining));
