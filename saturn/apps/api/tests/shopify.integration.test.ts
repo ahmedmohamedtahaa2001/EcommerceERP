@@ -342,6 +342,24 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
     ).toBe(404);
   });
 
+  it("accepts webhooks SATURN registered, signed with the app's client secret", async () => {
+    // An app link with no webhook secret of its own (written directly: the
+    // live credential check needs Shopify).
+    await client.query(
+      `insert into shopify_connections
+         (organization_id, shop_domain, webhook_secret, active, auth_type, client_id, client_secret)
+       values ($1, $2, '', true, 'dev_dashboard', 'client-id', 'app-client-secret')`,
+      [otherTenantId, SHOP],
+    );
+    const body = JSON.stringify(order({ id: 5550099 }));
+    const topic = { "x-shopify-topic": "orders/updated" };
+    const signed = await post(body, { ...topic, "x-shopify-hmac-sha256": sign(body, "app-client-secret") }, otherTenantId);
+    expect(signed.json()).toEqual({ ok: true, ignored: "orders/updated" });
+    const forged = await post(body, { ...topic, "x-shopify-hmac-sha256": sign(body, "") }, otherTenantId);
+    expect(forged.statusCode).toBe(401);
+    await client.query("delete from shopify_connections where organization_id = $1", [otherTenantId]);
+  });
+
   it("never shows one business another's imports", async () => {
     expect(await service.listImports(otherTenantId)).toEqual([]);
   });

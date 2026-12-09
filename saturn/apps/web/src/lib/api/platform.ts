@@ -31,12 +31,13 @@ export interface StoreDetail {
   webhookPath: string;
   connection: ShopifyConnection | null;
   members: TeamMember[];
+  /** After linking: whether SATURN registered the order webhook in Shopify. */
+  webhook?: { registered: boolean; error: string | null };
 }
 
 /** The store link; blank secrets keep the saved ones on an existing store. */
 export interface StoreLink {
   shopDomain: string;
-  webhookSecret: string;
   clientId: string;
   clientSecret: string;
   active?: boolean;

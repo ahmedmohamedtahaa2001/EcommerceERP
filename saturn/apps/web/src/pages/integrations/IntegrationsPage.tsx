@@ -167,11 +167,14 @@ function ShopifyConnectionCard() {
       {connection !== null ? (
         <dl className="grid gap-x-6 gap-y-3 rounded border border-ink-200 p-4 text-body2 sm:grid-cols-2">
           <SummaryRow label={t("shopify.shopDomain")} value={connection.shopDomain} />
-          <SummaryRow
-            label={t("shopify.secret")}
-            value={connection.hasWebhookSecret ? t("shopify.summary.saved") : t("shopify.summary.missing")}
-            ok={connection.hasWebhookSecret}
-          />
+          {/* App links are signed with the app's client secret: no separate webhook secret. */}
+          {connection.authType !== "dev_dashboard" ? (
+            <SummaryRow
+              label={t("shopify.secret")}
+              value={connection.hasWebhookSecret ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+              ok={connection.hasWebhookSecret}
+            />
+          ) : null}
           <SummaryRow
             label={t("shopify.admin.authType")}
             value={

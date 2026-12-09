@@ -322,7 +322,10 @@ export class ShopifyService {
             ],
           );
         } else {
-          if (secret === "") {
+          // An app link (client ID + secret) needs no webhook secret: SATURN
+          // registers the webhook itself and Shopify signs it with the app's
+          // client secret. A legacy token still needs one to receive orders.
+          if (secret === "" && adminFields.authType !== "dev_dashboard") {
             throw new ShopifySettingsError(
               "The webhook signing secret is required to connect a store.",
             );
@@ -588,18 +591,30 @@ export class ShopifyService {
       const r = await client.query<{
         shop_domain: string;
         webhook_secret: string;
+        client_secret: string | null;
       }>(
-        `select shop_domain, webhook_secret from shopify_connections
+        `select shop_domain, webhook_secret, client_secret from shopify_connections
           where organization_id = $1 and active`,
         [tenantId],
       );
       const found = r.rows[0];
-      return found ? { ...found, webhook_secret: openField(found.webhook_secret) } : null;
+      return found
+        ? {
+            ...found,
+            webhook_secret: openField(found.webhook_secret),
+            client_secret: openField(found.client_secret),
+          }
+        : null;
     });
     if (!connection) return { kind: "not-connected" };
 
+    // Webhooks SATURN registered are signed with the app's client secret;
+    // ones added by hand in the Shopify admin with the store's webhook secret.
+    const signedByApp =
+      connection.client_secret !== null &&
+      verifyShopifyHmac(connection.client_secret, rawBody, headers.hmac);
     if (
-      !verifyShopifyHmac(connection.webhook_secret, rawBody, headers.hmac) ||
+      !(signedByApp || verifyShopifyHmac(connection.webhook_secret, rawBody, headers.hmac)) ||
       headers.shopDomain?.toLowerCase() !== connection.shop_domain
     ) {
       return { kind: "bad-signature" };

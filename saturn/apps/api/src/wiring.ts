@@ -4,6 +4,7 @@ import Redis from "ioredis";
 import type { FastifyInstance } from "fastify";
 
 import { tenantSyncLock } from "./sync/tenant-lock";
+import { ShopifyWebhookRegistrar } from "./integrations/shopify/webhook-registration";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./api-keys/service";
 import { PgApiKeyStore } from "./api-keys/pg-store";
@@ -471,6 +472,7 @@ export function buildFullApp(
       users: userAdmin,
       hasher: argon2Hasher,
       sessions: sessionStore,
+      webhooks: new ShopifyWebhookRegistrar(shopifyTokens),
     }),
     company: new CompanyService(pool),
     shopify: shopifyService,

@@ -90,7 +90,6 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
   const connection = store.connection;
   const [values, setValues] = useState({
     shopDomain: "",
-    webhookSecret: "",
     clientId: "",
     clientSecret: "",
     active: true,
@@ -98,7 +97,6 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
   useEffect(() => {
     setValues({
       shopDomain: connection?.shopDomain ?? "",
-      webhookSecret: "",
       clientId: connection?.clientId ?? "",
       clientSecret: "",
       active: connection?.active ?? true,
@@ -109,18 +107,20 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
     mutationFn: () =>
       updateStoreLink(store.id, {
         shopDomain: values.shopDomain.trim(),
-        webhookSecret: values.webhookSecret.trim(),
         clientId: values.clientId.trim(),
         clientSecret: values.clientSecret.trim(),
         active: values.active,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ store: saved }) => {
       toast.showToast("success", t("platform.store.linkSaved"));
+      setWebhook(saved.webhook ?? null);
       await refresh();
     },
     onError: (error) => toast.showToast("error", problemMessage(error, t("platform.store.linkFailed"))),
   });
 
+  // The result of the last save: was the order webhook registered in Shopify?
+  const [webhook, setWebhook] = useState<StoreDetail["webhook"] | null>(null);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const disconnect = useMutation({
     mutationFn: () => disconnectStore(store.id),
@@ -135,16 +135,6 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
     },
   });
 
-  const url = `${window.location.origin}${store.webhookPath}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.showToast("success", t("platform.store.copied"));
-    } catch {
-      toast.showToast("error", t("platform.store.copyFailed"));
-    }
-  };
-  const missingSecret = connection === null && values.webhookSecret.trim() === "";
   const missingClient = values.clientId.trim() === "" || (!connection?.hasClientCredentials && values.clientSecret.trim() === "");
 
   return (
@@ -162,20 +152,16 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         )}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-body2 text-ink-700">{t("platform.store.webhookUrl")}</span>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <code
-            dir="ltr"
-            className="block overflow-x-auto whitespace-nowrap rounded bg-ink-100 px-3 py-2 font-mono text-caption text-ink-900"
-          >
-            {url}
-          </code>
-          <Button variant="outlined" size="sm" onClick={() => void copy()}>
-            {t("platform.store.copy")}
-          </Button>
-        </div>
-      </div>
+      <p className="text-body2 text-ink-700">{t("platform.store.webhookAuto")}</p>
+      {webhook ? (
+        webhook.registered ? (
+          <p className="text-body2 text-success">{t("platform.store.webhookRegistered")}</p>
+        ) : (
+          <p className="text-body2 text-warning">
+            {t("platform.store.webhookNotRegistered", { error: webhook.error ?? "" })}
+          </p>
+        )
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
@@ -183,15 +169,6 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
           value={values.shopDomain}
           onChange={(e) => setValues((v) => ({ ...v, shopDomain: e.target.value }))}
           placeholder="my-store.myshopify.com"
-          dir="ltr"
-        />
-        <Input
-          label={t("platform.form.webhookSecret")}
-          type="password"
-          autoComplete="off"
-          value={values.webhookSecret}
-          onChange={(e) => setValues((v) => ({ ...v, webhookSecret: e.target.value }))}
-          placeholder={connection?.hasWebhookSecret ? t("platform.form.keepSecret") : ""}
           dir="ltr"
         />
         <Input
@@ -238,7 +215,7 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         ) : null}
         <Button
           loading={save.isPending}
-          disabled={values.shopDomain.trim() === "" || missingSecret || missingClient}
+          disabled={values.shopDomain.trim() === "" || missingClient}
           onClick={() => save.mutate()}
         >
           {t("platform.store.saveLink")}

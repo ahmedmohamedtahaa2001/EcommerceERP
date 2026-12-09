@@ -6,7 +6,6 @@ export interface NewStoreValues {
   email: string;
   password: string;
   shopDomain: string;
-  webhookSecret: string;
   clientId: string;
   clientSecret: string;
 }
@@ -19,7 +18,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUIRED: Array<keyof NewStoreValues> = [
   "businessName",
   "shopDomain",
-  "webhookSecret",
   "clientId",
   "clientSecret",
 ];

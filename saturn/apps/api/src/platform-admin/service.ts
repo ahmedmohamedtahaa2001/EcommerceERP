@@ -4,10 +4,16 @@ import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import type { PasswordHasher, SessionStore } from "../auth/types";
-import type {
-  ShopifyConnectionView,
-  ShopifyService,
+import {
+  normalizeShopDomain,
+  type ShopifyConnectionView,
+  type ShopifyService,
 } from "../integrations/shopify/service";
+import {
+  orderWebhookUrl,
+  type ShopifyWebhookRegistrar,
+  type WebhookRegistration,
+} from "../integrations/shopify/webhook-registration";
 import { runAsServer } from "../supabase/request-context";
 import { MemberNotFoundError, UserValidationError } from "../users/errors";
 import type { TeamMember, UserAdminService } from "../users/service";
@@ -59,6 +65,13 @@ export interface StoreDetail {
   webhookPath: string;
   connection: ShopifyConnectionView | null;
   members: TeamMember[];
+  /** After a link or link change: whether SATURN registered the order webhook in Shopify. */
+  webhook?: WebhookRegistration;
+}
+
+/** Where this API is reachable from Shopify, e.g. https://app.example.com. */
+export interface LinkOptions {
+  publicBaseUrl?: string;
 }
 
 /** The Shopify link as the platform form sends it; blank secrets keep the saved ones. */
@@ -77,6 +90,8 @@ export interface PlatformAdminDeps {
   hasher: PasswordHasher;
   /** Ends the member's open sessions after a password reset. */
   sessions?: Pick<SessionStore, "deleteAllForUser">;
+  /** Registers and removes the store's order webhook in Shopify. */
+  webhooks?: Pick<ShopifyWebhookRegistrar, "ensureOrderWebhook" | "removeOrderWebhook">;
 }
 
 function slugify(name: string): string {
@@ -103,6 +118,16 @@ function requirePassword(value: unknown): string {
     );
   }
   return value;
+}
+
+/** The shop a link form names, normalized like the saved one (null if unreadable). */
+function normalizedShop(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return normalizeShopDomain(value);
+  } catch {
+    return null;
+  }
 }
 
 /** The body `ShopifyService.saveConnection` takes, for a Dev Dashboard app. */
@@ -216,6 +241,7 @@ export class PlatformAdminService {
       owner?: { email?: unknown; fullName?: unknown; password?: unknown };
       shopify?: StoreLinkInput;
     },
+    options: LinkOptions = {},
   ): Promise<StoreDetail> {
     return runAsServer(async () => {
       const businessName =
@@ -235,11 +261,11 @@ export class PlatformAdminService {
       requirePassword(input.owner.password);
       if (!input.shopify || typeof input.shopify !== "object") {
         throw new UserValidationError(
-          "shopify (shopDomain, webhookSecret, clientId, clientSecret) is required.",
+          "shopify (shopDomain, clientId, clientSecret) is required.",
         );
       }
       const link = input.shopify;
-      for (const field of ["shopDomain", "webhookSecret", "clientId", "clientSecret"] as const) {
+      for (const field of ["shopDomain", "clientId", "clientSecret"] as const) {
         const value = link[field];
         if (typeof value !== "string" || value.trim() === "") {
           throw new UserValidationError(`shopify.${field} is required.`);
@@ -274,7 +300,9 @@ export class PlatformAdminService {
         throw error;
       }
 
-      return this.getStore(storeId);
+      const store = await this.getStore(storeId);
+      const webhook = await this.registerWebhook(store, options);
+      return webhook ? { ...store, webhook } : store;
     });
   }
 
@@ -282,13 +310,39 @@ export class PlatformAdminService {
   updateStoreLink(
     storeId: string,
     link: StoreLinkInput,
+    options: LinkOptions = {},
   ): Promise<{ before: StoreDetail; after: StoreDetail }> {
     requireStoreId(storeId);
     return runAsServer(async () => {
       const before = await this.getStore(storeId);
+      // A different shop: take the webhook off the old one first.
+      if (before.connection && before.connection.shopDomain !== normalizedShop(link.shopDomain)) {
+        await this.unregisterWebhook(before, options);
+      }
       await this.deps.shopify.saveConnection(storeId, toConnectionInput(link));
-      return { before, after: await this.getStore(storeId) };
+      const after = await this.getStore(storeId);
+      const webhook = await this.registerWebhook(after, options);
+      return { before, after: webhook ? { ...after, webhook } : after };
     });
+  }
+
+  /** Best effort: a store whose webhook could not be registered still syncs on schedule. */
+  private async registerWebhook(store: StoreDetail, options: LinkOptions): Promise<WebhookRegistration | null> {
+    if (!this.deps.webhooks || !store.connection?.active || !options.publicBaseUrl) return null;
+    return this.deps.webhooks.ensureOrderWebhook(
+      store.id,
+      store.connection.shopDomain,
+      orderWebhookUrl(options.publicBaseUrl, store.id),
+    );
+  }
+
+  private async unregisterWebhook(store: StoreDetail, options: LinkOptions): Promise<void> {
+    if (!this.deps.webhooks || !store.connection || !options.publicBaseUrl) return;
+    await this.deps.webhooks.removeOrderWebhook(
+      store.id,
+      store.connection.shopDomain,
+      orderWebhookUrl(options.publicBaseUrl, store.id),
+    );
   }
 
   /**
@@ -297,13 +351,18 @@ export class PlatformAdminService {
    * business's products, orders and customers stay. Linking again is done
    * with `updateStoreLink`, which verifies the new credentials first.
    */
-  disconnectStore(storeId: string): Promise<{ before: StoreDetail; after: StoreDetail }> {
+  disconnectStore(
+    storeId: string,
+    options: LinkOptions = {},
+  ): Promise<{ before: StoreDetail; after: StoreDetail }> {
     requireStoreId(storeId);
     return runAsServer(async () => {
       const before = await this.getStore(storeId);
       if (before.connection === null) {
         throw new PlatformError("store-not-linked", "This store is not linked to Shopify.", 409);
       }
+      // While the credentials still exist: stop Shopify sending orders here.
+      await this.unregisterWebhook(before, options);
       await this.deps.shopify.deleteConnection(storeId);
       return { before, after: await this.getStore(storeId) };
     });

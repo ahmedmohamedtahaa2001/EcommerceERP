@@ -105,7 +105,6 @@ const EMPTY: NewStoreValues = {
   email: "",
   password: "",
   shopDomain: "",
-  webhookSecret: "",
   clientId: "",
   clientSecret: "",
 };
@@ -131,7 +130,6 @@ function CreateStoreModal({ open, onClose }: { open: boolean; onClose: () => voi
         },
         shopify: {
           shopDomain: values.shopDomain.trim(),
-          webhookSecret: values.webhookSecret.trim(),
           clientId: values.clientId.trim(),
           clientSecret: values.clientSecret.trim(),
         },
@@ -218,15 +216,6 @@ function CreateStoreModal({ open, onClose }: { open: boolean; onClose: () => voi
           error={fieldError("shopDomain")}
           placeholder="my-store.myshopify.com"
           dir="ltr"
-        />
-        <Input
-          label={t("platform.form.webhookSecret")}
-          type="password"
-          value={values.webhookSecret}
-          onChange={set("webhookSecret")}
-          error={fieldError("webhookSecret")}
-          dir="ltr"
-          autoComplete="off"
         />
         <Input
           label={t("platform.form.clientId")}

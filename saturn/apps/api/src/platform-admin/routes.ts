@@ -9,7 +9,7 @@ import {
 import { UnauthorizedError } from "../auth/errors";
 import { runAsServer } from "../supabase/request-context";
 import { UserValidationError } from "../users/errors";
-import type { PlatformAdminService, StoreDetail } from "./service";
+import type { LinkOptions, PlatformAdminService, StoreDetail } from "./service";
 
 function asObject(body: unknown): Record<string, unknown> {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
@@ -54,6 +54,15 @@ function linkSummary(store: StoreDetail) {
  * audit log of the business it touched, under the administrator's own id:
  * the business's owner can see what was done to their store and accounts.
  */
+/**
+ * Where Shopify can reach this API: PUBLIC_BASE_URL when set, otherwise the
+ * address the administrator is using (behind the trusted proxy).
+ */
+function linkOptions(request: FastifyRequest): LinkOptions {
+  const configured = process.env.PUBLIC_BASE_URL?.trim();
+  return { publicBaseUrl: configured || `${request.protocol}://${request.host}` };
+}
+
 export function registerPlatformAdminRoutes(
   app: FastifyInstance,
   options: {
@@ -82,11 +91,14 @@ export function registerPlatformAdminRoutes(
     const body = asObject(request.body);
     const owner = maybeObject(body.owner);
     const shopify = maybeObject(body.shopify);
-    const store = await service.createStore({
-      businessName: body.businessName,
-      ...(owner ? { owner } : {}),
-      ...(shopify ? { shopify } : {}),
-    });
+    const store = await service.createStore(
+      {
+        businessName: body.businessName,
+        ...(owner ? { owner } : {}),
+        ...(shopify ? { shopify } : {}),
+      },
+      linkOptions(request),
+    );
     // In the service context: the administrator is a member of no business,
     // so RLS would refuse the entry in that business's log.
     await runAsServer(() =>
@@ -117,7 +129,7 @@ export function registerPlatformAdminRoutes(
   app.put("/v1/platform/stores/:id/shopify", guard, async (request) => {
     const body = asObject(request.body);
     const { id } = params(request);
-    const { before, after } = await service.updateStoreLink(id, body);
+    const { before, after } = await service.updateStoreLink(id, body, linkOptions(request));
     // In the service context: the administrator is a member of no business,
     // so RLS would refuse the entry in that business's log.
     await runAsServer(() =>
@@ -139,7 +151,7 @@ export function registerPlatformAdminRoutes(
 
   app.delete("/v1/platform/stores/:id/shopify", guard, async (request) => {
     const { id } = params(request);
-    const { before, after } = await service.disconnectStore(id);
+    const { before, after } = await service.disconnectStore(id, linkOptions(request));
     // In the service context: the administrator is a member of no business,
     // so RLS would refuse the entry in that business's log.
     await runAsServer(() =>

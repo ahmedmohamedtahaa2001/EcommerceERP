@@ -9,7 +9,6 @@ const complete: NewStoreValues = {
   email: "owner@nile.example",
   password: "a-long-password",
   shopDomain: "nile.myshopify.com",
-  webhookSecret: "shpss_x",
   clientId: "cid",
   clientSecret: "secret",
 };
@@ -24,14 +23,12 @@ describe("validateNewStore", () => {
       validateNewStore({
         ...complete,
         businessName: " ",
-        webhookSecret: "",
         clientSecret: "",
         email: "not-an-email",
         password: "short",
       }),
     ).toEqual({
       businessName: "required",
-      webhookSecret: "required",
       clientSecret: "required",
       email: "invalid",
       password: "tooShort",

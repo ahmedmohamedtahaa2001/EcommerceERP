@@ -28,7 +28,6 @@ export const dict = {
     "platform.form.passwordHint": "{min} حرفًا على الأقل. أرسلها للمالك بطريقة آمنة.",
     "platform.form.shopSection": "ربط متجر Shopify",
     "platform.form.shopDomain": "عنوان المتجر",
-    "platform.form.webhookSecret": "مفتاح توقيع الـ Webhook",
     "platform.form.clientId": "معرّف التطبيق (Client ID)",
     "platform.form.clientSecret": "المفتاح السري للتطبيق (Client secret)",
     "platform.form.keepSecret": "محفوظ — اتركه فارغًا للإبقاء عليه",
@@ -42,10 +41,11 @@ export const dict = {
 
     "platform.store.back": "كل المتاجر",
     "platform.store.link": "ربط Shopify",
-    "platform.store.webhookUrl": "عنوان الـ Webhook (أضفه في Shopify لحدث «Order creation» بصيغة JSON)",
-    "platform.store.copy": "نسخ",
-    "platform.store.copied": "تم النسخ",
-    "platform.store.copyFailed": "تعذر النسخ، انسخه يدويًا",
+    "platform.store.webhookAuto":
+      "عند حفظ الربط يسجّل SATURN بنفسه إشعار الطلبات الجديدة في Shopify، فتصل الطلبات فورًا. وإن تعذّر ذلك تصل مع المزامنة الدورية.",
+    "platform.store.webhookRegistered": "تم تسجيل إشعار الطلبات الجديدة في Shopify.",
+    "platform.store.webhookNotRegistered":
+      "تعذّر تسجيل إشعار الطلبات في Shopify ({error}). ستصل الطلبات مع المزامنة الدورية.",
     "platform.store.lastTest": "آخر اختبار ناجح",
     "platform.store.saveLink": "حفظ الربط",
     "platform.store.linkSaved": "تم حفظ الربط بعد التحقق مع Shopify",
@@ -99,7 +99,6 @@ export const dict = {
     "platform.form.passwordHint": "At least {min} characters. Send it to the owner securely.",
     "platform.form.shopSection": "Shopify store link",
     "platform.form.shopDomain": "Store address",
-    "platform.form.webhookSecret": "Webhook signing secret",
     "platform.form.clientId": "Client ID",
     "platform.form.clientSecret": "Client secret",
     "platform.form.keepSecret": "Saved — leave blank to keep it",
@@ -113,10 +112,11 @@ export const dict = {
 
     "platform.store.back": "All stores",
     "platform.store.link": "Shopify link",
-    "platform.store.webhookUrl": "Webhook address (add it in Shopify for the “Order creation” event, JSON format)",
-    "platform.store.copy": "Copy",
-    "platform.store.copied": "Copied",
-    "platform.store.copyFailed": "Could not copy; copy it by hand",
+    "platform.store.webhookAuto":
+      "When you save the link, SATURN registers its new-order webhook in Shopify itself, so orders arrive at once. If that fails, they arrive with the scheduled sync.",
+    "platform.store.webhookRegistered": "The new-order webhook is registered in Shopify.",
+    "platform.store.webhookNotRegistered":
+      "Could not register the order webhook in Shopify ({error}). Orders will arrive with the scheduled sync.",
     "platform.store.lastTest": "Last successful test",
     "platform.store.saveLink": "Save link",
     "platform.store.linkSaved": "Link saved after Shopify verified it",
