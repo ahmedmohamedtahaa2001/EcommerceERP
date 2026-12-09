@@ -389,6 +389,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     platformAdmin: true,
   },
   {
+    method: "delete",
+    path: "/v1/platform/stores/:id/shopify",
+    summary:
+      "Disconnect a business from its Shopify store: orders stop arriving and sync stops; the business's data is kept (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
     method: "post",
     path: "/v1/platform/stores/:id/members",
     summary: "Add an account to a business (platform administrator)",

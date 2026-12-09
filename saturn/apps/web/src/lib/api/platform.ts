@@ -65,6 +65,14 @@ export function updateStoreLink(id: string, body: StoreLink): Promise<{ store: S
   );
 }
 
+/** Removes the store's Shopify link; the business and its data stay. */
+export function disconnectStore(id: string): Promise<{ store: StoreDetail }> {
+  return apiFetch<{ store: StoreDetail }>(
+    `/v1/platform/stores/${encodeURIComponent(id)}/shopify`,
+    { method: "DELETE" },
+  );
+}
+
 export function addStoreMember(
   id: string,
   body: { email: string; fullName?: string | undefined; role: MemberRole; password: string },

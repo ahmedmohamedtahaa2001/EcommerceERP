@@ -289,6 +289,24 @@ export class PlatformAdminService {
     });
   }
 
+  /**
+   * Disconnects the business from its Shopify store: the saved link and its
+   * credentials are removed, so webhooks are refused and sync stops. The
+   * business's products, orders and customers stay. Linking again is done
+   * with `updateStoreLink`, which verifies the new credentials first.
+   */
+  disconnectStore(storeId: string): Promise<{ before: StoreDetail; after: StoreDetail }> {
+    requireStoreId(storeId);
+    return runAsServer(async () => {
+      const before = await this.getStore(storeId);
+      if (before.connection === null) {
+        throw new PlatformError("store-not-linked", "This store is not linked to Shopify.", 409);
+      }
+      await this.deps.shopify.deleteConnection(storeId);
+      return { before, after: await this.getStore(storeId) };
+    });
+  }
+
   /** Adds an account (any role) to a business. */
   addMember(
     storeId: string,

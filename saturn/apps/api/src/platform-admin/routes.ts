@@ -137,6 +137,28 @@ export function registerPlatformAdminRoutes(
     return { store: after };
   });
 
+  app.delete("/v1/platform/stores/:id/shopify", guard, async (request) => {
+    const { id } = params(request);
+    const { before, after } = await service.disconnectStore(id);
+    // In the service context: the administrator is a member of no business,
+    // so RLS would refuse the entry in that business's log.
+    await runAsServer(() =>
+      recordAudit(
+        request,
+        audit,
+        {
+          action: "platform.store_link_removed",
+          objectType: "shopify_connection",
+          objectId: id,
+          before: linkSummary(before),
+          after: null,
+        },
+        inStore(request, id),
+      ),
+    );
+    return { store: after };
+  });
+
   app.post("/v1/platform/stores/:id/members", guard, async (request, reply) => {
     const body = asObject(request.body);
     const { id } = params(request);

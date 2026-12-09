@@ -23,6 +23,7 @@ import {
 } from "../../components/ui";
 import {
   addStoreMember,
+  disconnectStore,
   getStore,
   setStoreMemberPassword,
   updateStoreLink,
@@ -120,6 +121,20 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
     onError: (error) => toast.showToast("error", problemMessage(error, t("platform.store.linkFailed"))),
   });
 
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const disconnect = useMutation({
+    mutationFn: () => disconnectStore(store.id),
+    onSuccess: async () => {
+      setConfirmingDisconnect(false);
+      toast.showToast("success", t("platform.store.disconnected"));
+      await refresh();
+    },
+    onError: (error) => {
+      setConfirmingDisconnect(false);
+      toast.showToast("error", problemMessage(error, t("platform.store.disconnectFailed")));
+    },
+  });
+
   const url = `${window.location.origin}${store.webhookPath}`;
   const copy = async () => {
     try {
@@ -211,7 +226,16 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         </span>
       ) : null}
       <p className="text-caption text-ink-600">{t("platform.form.verifyNote")}</p>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        {connection !== null ? (
+          <Button
+            variant="outlined"
+            className="border-alert text-alert"
+            onClick={() => setConfirmingDisconnect(true)}
+          >
+            {t("platform.store.disconnect")}
+          </Button>
+        ) : null}
         <Button
           loading={save.isPending}
           disabled={values.shopDomain.trim() === "" || missingSecret || missingClient}
@@ -220,6 +244,15 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
           {t("platform.store.saveLink")}
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => disconnect.mutate()}
+        title={t("platform.store.disconnectTitle", { shop: connection?.shopDomain ?? "" })}
+        body={t("platform.store.disconnectBody")}
+        confirmLabel={t("platform.store.disconnect")}
+        loading={disconnect.isPending}
+      />
     </Card>
   );
 }

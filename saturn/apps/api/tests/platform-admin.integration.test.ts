@@ -267,6 +267,40 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
     expect(lastOwner.statusCode).toBe(422);
   });
 
+  it("disconnects the store, refuses it for the owner, and links it again", async () => {
+    const storeId = createdStores[0]!;
+    const ownerToken = await login(OWNER_EMAIL);
+    const denied = await app.inject({
+      method: "DELETE",
+      url: `/v1/platform/stores/${storeId}/shopify`,
+      headers: auth(ownerToken),
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const token = await login(ADMIN_EMAIL);
+    const off = await app.inject({ method: "DELETE", url: `/v1/platform/stores/${storeId}/shopify`, headers: auth(token) });
+    expect(off.statusCode).toBe(200);
+    expect(off.json<{ store: { connection: unknown } }>().store.connection).toBeNull();
+    const audited = await client.query(
+      `select 1 from audit_log where organization_id = $1 and action = 'platform.store_link_removed'`,
+      [storeId],
+    );
+    expect(audited.rowCount).toBe(1);
+
+    const again = await app.inject({ method: "DELETE", url: `/v1/platform/stores/${storeId}/shopify`, headers: auth(token) });
+    expect(again.statusCode).toBe(409);
+
+    const relink = await app.inject({
+      method: "PUT",
+      url: `/v1/platform/stores/${storeId}/shopify`,
+      headers: auth(token),
+      payload: storeBody("a").shopify,
+    });
+    expect(relink.statusCode).toBe(200);
+    expect(relink.json<{ store: { connection: { shopDomain: string } | null } }>().store.connection?.shopDomain)
+      .toBe(`platform-a-${run}.myshopify.com`);
+  });
+
   it("keeps nothing when Shopify refuses the credentials", async () => {
     const token = await login(ADMIN_EMAIL);
     refuse = true;
