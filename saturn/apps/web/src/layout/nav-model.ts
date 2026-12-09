@@ -15,7 +15,22 @@ export type NavIconKey =
   | "scroll"
   | "key"
   | "settings"
-  | "bot";
+  | "bot"
+  | "truck"
+  | "returns"
+  | "trend"
+  | "file"
+  | "check"
+  | "phone"
+  | "layers"
+  | "warehouse"
+  | "tag"
+  | "support"
+  | "wallet"
+  | "sparkles"
+  | "shield"
+  | "plug"
+  | "inbox";
 
 export interface NavItem {
   /** i18n key for the label. */
@@ -47,7 +62,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.confirmations",
         to: "/confirmations",
-        icon: "clipboard",
+        icon: "phone",
         permission: "orders:read",
       },
       {
@@ -59,19 +74,19 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.quotes",
         to: "/quotes",
-        icon: "clipboard",
+        icon: "file",
         permission: "orders:read",
       },
       {
         labelKey: "nav.approvals",
         to: "/approvals",
-        icon: "bookmark",
+        icon: "check",
         permission: "orders:read",
       },
       {
         labelKey: "nav.fulfillment",
         to: "/fulfillment",
-        icon: "chart",
+        icon: "trend",
         permission: "orders:read",
       },
       {
@@ -83,31 +98,31 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.performance",
         to: "/performance",
-        icon: "dashboard",
+        icon: "trend",
         permission: "reports:read",
       },
       {
         labelKey: "nav.leads",
         to: "/leads",
-        icon: "cart",
+        icon: "inbox",
         permission: "orders:read",
       },
       {
         labelKey: "nav.warehouse",
         to: "/warehouse",
-        icon: "boxes",
+        icon: "warehouse",
         permission: "inventory:write",
       },
       {
         labelKey: "nav.delivery",
         to: "/delivery",
-        icon: "cart",
+        icon: "truck",
         permission: "orders:read",
       },
       {
         labelKey: "nav.returns",
         to: "/returns",
-        icon: "swap",
+        icon: "returns",
         permission: "orders:read",
       },
       {
@@ -130,7 +145,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.movements",
         to: "/inventory/movements",
-        icon: "swap",
+        icon: "layers",
         permission: "inventory:read",
       },
       {
@@ -160,7 +175,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.purchasing",
         to: "/purchasing",
-        icon: "package",
+        icon: "cart",
         permission: "inventory:read",
       },
     ],
@@ -171,7 +186,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.products",
         to: "/products",
-        icon: "package",
+        icon: "tag",
         permission: "products:read",
       },
       {
@@ -183,7 +198,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.bulk",
         to: "/bulk",
-        icon: "package",
+        icon: "layers",
         permission: "products:write",
       },
     ],
@@ -200,13 +215,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.customerInsights",
         to: "/customers/insights",
-        icon: "users",
+        icon: "sparkles",
         permission: "customers:read",
       },
       {
         labelKey: "nav.support",
         to: "/support",
-        icon: "alert",
+        icon: "support",
         permission: "orders:read",
       },
     ],
@@ -228,19 +243,19 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.money",
         to: "/finance/money",
-        icon: "chart",
+        icon: "wallet",
         permission: "finance:read",
       },
       {
         labelKey: "nav.costs",
         to: "/finance/costs",
-        icon: "clipboard",
+        icon: "file",
         permission: "finance:read",
       },
       {
         labelKey: "nav.cod",
         to: "/finance/cod",
-        icon: "chart",
+        icon: "wallet",
         permission: "finance:read",
       },
     ],
@@ -269,13 +284,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.reportLibrary",
         to: "/reports/library",
-        icon: "chart",
+        icon: "file",
         permission: "reports:read",
       },
       {
         labelKey: "nav.reports",
         to: "/reports",
-        icon: "chart",
+        icon: "trend",
         permission: "reports:read",
       },
     ],
@@ -286,7 +301,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.audit",
         to: "/audit",
-        icon: "scroll",
+        icon: "shield",
         permission: "audit:read",
       },
       {
@@ -310,13 +325,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.integrations",
         to: "/integrations",
-        icon: "swap",
+        icon: "plug",
         permission: "settings:write",
       },
       {
         labelKey: "nav.connections",
         to: "/connections",
-        icon: "key",
+        icon: "plug",
         permission: "settings:write",
       },
       {

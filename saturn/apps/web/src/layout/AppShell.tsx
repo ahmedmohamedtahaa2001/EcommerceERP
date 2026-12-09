@@ -65,10 +65,13 @@ export function AppShell() {
         <Topbar onToggleSidebar={toggleSidebar} />
         <CommandPalette />
         <main className="mx-auto w-full max-w-content flex-1 px-4 pb-28 pt-6 lg:px-8">
-          {crumbs.length > 0 ? (
+          {/* One crumb would only repeat the page title; detail pages draw their own. */}
+          {crumbs.length > 1 ? (
             <Breadcrumbs items={crumbs} className="mb-4" />
           ) : null}
-          <Guarded />
+          <div key={location.pathname} className="animate-fade-up">
+            <Guarded />
+          </div>
         </main>
       </div>
       <ErrorBoundary resetKey={location.pathname} silent>

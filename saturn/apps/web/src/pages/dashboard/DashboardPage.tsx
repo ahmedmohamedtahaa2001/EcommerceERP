@@ -9,6 +9,7 @@ import { DashboardKpis } from "./DashboardKpis";
 import { AttentionPanel } from "./AttentionPanel";
 import { NeedsYouNow, SetupChecklist } from "./NeedsYouNow";
 import { TodayPanel } from "./TodayPanel";
+import { SalesOverview } from "./SalesOverview";
 
 /**
  * Dashboard (`/`, UI_PLAN §7): KPI row, open-exceptions attention panel,
@@ -23,6 +24,11 @@ export function DashboardPage() {
     session?.user.permissions?.includes("orders:write") ?? false;
   const canSetup = session?.user.permissions?.includes("settings:write") ?? false;
   const canReadOrders = session?.user.permissions?.includes("orders:read") ?? false;
+  const canReadReports = session?.user.permissions?.includes("reports:read") ?? false;
+  const hour = new Date().getHours();
+  const greeting = t(hour < 12 ? "dashboard.greeting.morning" : hour < 18 ? "dashboard.greeting.afternoon" : "dashboard.greeting.evening", {
+    name: session?.user.fullName?.split(" ")[0] ?? "",
+  });
 
   const openExceptions = useQuery({
     queryKey: ["exceptions", "open"],
@@ -32,7 +38,7 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={t("dashboard.title")}
+        title={greeting}
         description={t("dashboard.description")}
         actions={
           <>
@@ -51,6 +57,7 @@ export function DashboardPage() {
       {canSetup ? <SetupChecklist /> : null}
       {canReadOrders ? <TodayPanel /> : null}
       {canReadOrders ? <NeedsYouNow /> : null}
+      {canReadReports ? <SalesOverview canSeeOrders={canReadOrders} /> : null}
 
       <DashboardKpis
         withoutQueues={canReadOrders}

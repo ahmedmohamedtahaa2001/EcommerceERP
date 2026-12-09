@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { ErrorState, Skeleton, StatCard, Table, Tag, TD, TH, THead, TR } from "../../components/ui";
+import { ErrorState, Segmented, Skeleton, StatCard, Table, Tag, TD, TH, THead, TR } from "../../components/ui";
 import { getProductSales } from "../../lib/api/products";
-import { formatDate, formatMoney, formatNumber, formatRelative } from "../../lib/format";
+import { formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { DailyBars } from "../analytics/charts";
 
@@ -18,6 +18,7 @@ const PERIODS = [7, 30, 90] as const;
 export function ProductSalesPanel({ productId }: { productId: string }) {
   const t = useT();
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
+  const [metric, setMetric] = useState<"units" | "revenue">("units");
   const query = useQuery({
     queryKey: ["product-sales", productId, days],
     queryFn: () => getProductSales(productId, days),
@@ -77,29 +78,30 @@ export function ProductSalesPanel({ productId }: { productId: string }) {
                 revenue: formatMoney(periodRevenue, currency),
               })}
             </p>
-            <div role="group" aria-label={t("sales.period")} className="flex gap-1">
-              {PERIODS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={days === value}
-                  onClick={() => setDays(value)}
-                  className={`rounded-full border px-3 py-0.5 text-caption font-semibold ${
-                    days === value
-                      ? "border-primary bg-primary text-white"
-                      : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
-                  }`}
-                >
-                  {t("sales.days", { days: value })}
-                </button>
-              ))}
+            <div className="flex flex-wrap gap-2">
+              <Segmented
+                ariaLabel={t("sales.metric")}
+                options={[
+                  { value: "units" as const, label: t("sales.units") },
+                  { value: "revenue" as const, label: t("sales.revenue") },
+                ]}
+                value={metric}
+                onChange={setMetric}
+              />
+              <Segmented
+                ariaLabel={t("sales.period")}
+                options={PERIODS.map((value) => ({ value, label: t("sales.days", { days: value }) }))}
+                value={days}
+                onChange={setDays}
+              />
             </div>
           </div>
           <DailyBars
             className="mt-4"
             days={sales.daily}
             ariaLabel={t("sales.chartAria", { days, units: periodUnits })}
-            dayLabel={(day) => `${formatDate(day.date, undefined, { month: "short", day: "numeric" })}: ${day.units}`}
+            metric={metric}
+            currency={currency}
           />
         </div>
 

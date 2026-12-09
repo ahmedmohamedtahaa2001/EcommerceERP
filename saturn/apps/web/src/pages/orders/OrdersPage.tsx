@@ -10,6 +10,9 @@ import type { OrderListItem } from "../../lib/api/orders";
 import { Button, PageHeader, Pagination } from "../../components/ui";
 import { OrdersFilters } from "./OrdersFilters";
 import { OrdersTable } from "./OrdersTable";
+import { ORDER_STAGES, countOrders, isStageId, stageOf } from "../../lib/orders/stages";
+import { formatMoney, formatNumber } from "../../lib/format";
+import { StatCard } from "../../components/ui";
 
 const PAGE_SIZE = 10;
 
@@ -25,7 +28,11 @@ export function OrdersPage() {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const status = searchParams.get("status") ?? "";
+  const rawStage = searchParams.get("stage") ?? "";
+  const legacyStatus = searchParams.get("status") ?? "";
+  // An old link with only ?status= still works: its stage is implied.
+  const stage = isStageId(rawStage) ? rawStage : (stageOf(legacyStatus) ?? "");
+  const status = legacyStatus;
   const query = searchParams.get("q") ?? "";
   const channel = searchParams.get("channel") ?? "";
   const requestedPage = Math.max(
@@ -46,12 +53,22 @@ export function OrdersPage() {
     setSearchParams(next, { replace: true });
   };
 
+  // One list of every order: the stage tabs show live counts and switching
+  // between them needs no new request.
   const ordersQuery = useQuery({
-    queryKey: ["orders", "list", status],
-    queryFn: () => listOrders(status === "" ? {} : { status }),
+    queryKey: ["orders", "list", ""],
+    queryFn: () => listOrders({}),
   });
 
-  const sourceRows: readonly OrderListItem[] = ordersQuery.data?.orders ?? [];
+  const allRows: readonly OrderListItem[] = ordersQuery.data?.orders ?? [];
+  const counts = ordersQuery.data ? { total: allRows.length, ...countOrders(allRows) } : null;
+  const stageStatuses: readonly string[] =
+    stage === "" ? [] : (ORDER_STAGES.find((s) => s.id === stage)?.statuses ?? []);
+  const sourceRows = allRows.filter(
+    (row) =>
+      (status === "" || row.status === status) &&
+      (stage === "" || stageStatuses.includes(row.status)),
+  );
 
   const trimmedQuery = query.trim().toLowerCase();
   const filteredRows = sourceRows.filter((row) => {
@@ -68,6 +85,15 @@ export function OrdersPage() {
   const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const rangeEnd = Math.min(page * PAGE_SIZE, filteredRows.length);
   const rangeStart = filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const valueMinor = filteredRows.reduce((sum, row) => sum + row.totalMinor, 0);
+  const currency = filteredRows[0]?.currency ?? "EGP";
+  const cod = filteredRows.filter((row) => row.paymentMethod === "cod");
+  const codMinor = cod.reduce((sum, row) => sum + row.totalMinor, 0);
+  const now = Date.now();
+  const stale = filteredRows.filter(
+    (row) =>
+      stageOf(row.status) === "action" && now - new Date(row.createdAt).getTime() > 3 * 86_400_000,
+  ).length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,7 +107,52 @@ export function OrdersPage() {
         }
       />
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label={t("orders.summary.count")}
+          value={formatNumber(filteredRows.length)}
+          loading={ordersQuery.isLoading}
+          hint={t("orders.summary.ofAll", { total: formatNumber(allRows.length) })}
+        />
+        <StatCard
+          label={t("orders.summary.value")}
+          value={<span dir="ltr">{formatMoney(valueMinor, currency)}</span>}
+          loading={ordersQuery.isLoading}
+          hint={
+            filteredRows.length > 0
+              ? t("orders.summary.average", {
+                  amount: formatMoney(Math.round(valueMinor / filteredRows.length), currency),
+                })
+              : undefined
+          }
+        />
+        <StatCard
+          label={t("orders.summary.cod")}
+          value={<span dir="ltr">{formatMoney(codMinor, currency)}</span>}
+          loading={ordersQuery.isLoading}
+          hint={t("orders.summary.codOrders", { count: cod.length })}
+        />
+        <StatCard
+          label={t("orders.summary.stale")}
+          value={formatNumber(stale)}
+          tone={stale > 0 ? "warning" : "neutral"}
+          loading={ordersQuery.isLoading}
+          hint={t("orders.summary.staleHint")}
+          to={stale > 0 ? "/orders?stage=action" : undefined}
+        />
+      </div>
+
       <OrdersFilters
+        stage={stage}
+        counts={counts}
+        onStageChange={(value) => {
+          const next = new URLSearchParams(searchParams);
+          if (value === "") next.delete("stage");
+          else next.set("stage", value);
+          next.delete("status");
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+        }}
         status={status}
         query={query}
         channel={channel}

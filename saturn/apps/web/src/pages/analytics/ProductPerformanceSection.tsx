@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { Card, ErrorState, Skeleton, StatCard, Tabs } from "../../components/ui";
+import { Card, ErrorState, Segmented, Skeleton, StatCard, Tabs } from "../../components/ui";
 import {
   getProductPerformance,
   type ProductPerformance,
   type ProductRanking,
 } from "../../lib/api/products";
-import { formatDate, formatMoney, formatNumber } from "../../lib/format";
+import { formatMoney, formatNumber } from "../../lib/format";
 import { useLocale, useT } from "../../lib/i18n";
 import { ProductThumb } from "../products/ProductsPage";
 import { BarDistribution, DailyBars } from "./charts";
@@ -39,23 +39,12 @@ export function ProductPerformanceSection() {
         <h2 id="analytics-products" className="text-subtitle1 font-bold text-ink-900">
           {t("analytics.products.title")}
         </h2>
-        <div role="group" aria-label={t("analytics.products.period")} className="flex gap-1">
-          {PERIODS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={days === value}
-              onClick={() => setDays(value)}
-              className={`rounded-full border px-3 py-1 text-caption font-semibold ${
-                days === value
-                  ? "border-primary bg-primary text-white"
-                  : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
-              }`}
-            >
-              {t("analytics.products.days", { days: value })}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          ariaLabel={t("analytics.products.period")}
+          options={PERIODS.map((value) => ({ value, label: t("analytics.products.days", { days: value }) }))}
+          value={days}
+          onChange={setDays}
+        />
       </div>
 
       {query.isLoading ? (
@@ -87,6 +76,7 @@ function PerformanceBody({
     ranking === "units" ? data.topByUnits : ranking === "revenue" ? data.topByRevenue : data.topByOrders;
   const best = data.topByUnits[0];
   const name = (p: { nameEn: string; nameAr: string }) => (locale === "ar" ? p.nameAr : p.nameEn);
+  const [metric, setMetric] = useState<"units" | "revenue">("units");
 
   return (
     <div className="flex flex-col gap-3">
@@ -125,14 +115,27 @@ function PerformanceBody({
       </div>
 
       <Card className="p-4">
-        <p className="text-body2 font-semibold text-ink-700">
-          {t("analytics.products.trend", { days })}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-body2 font-semibold text-ink-700">
+            {t("analytics.products.trend", { days })}
+          </p>
+          <Segmented
+            ariaLabel={t("analytics.products.metric")}
+            options={[
+              { value: "units" as const, label: t("analytics.products.unitsSold") },
+              { value: "revenue" as const, label: t("analytics.products.revenue") },
+            ]}
+            value={metric}
+            onChange={setMetric}
+          />
+        </div>
         <DailyBars
           className="mt-3"
           days={data.daily}
           ariaLabel={t("analytics.products.trendAria", { days, units: data.totals.units })}
-          dayLabel={(day) => `${formatDate(day.date, undefined, { month: "short", day: "numeric" })}: ${day.units}`}
+          metric={metric}
+          currency={currency}
+          height={180}
         />
       </Card>
 

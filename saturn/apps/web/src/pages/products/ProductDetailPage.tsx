@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -114,7 +114,7 @@ function ProductInfoCard({
   return (
     <section
       aria-labelledby="product-info-title"
-      className="h-full rounded-lg bg-surface p-4 shadow-sm"
+      className="rounded-lg bg-surface p-4 shadow-sm"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -483,7 +483,7 @@ export function ProductDetailPage() {
       />
       <PageHeader
         title={title}
-        description={subtitle}
+        description={subtitle !== title ? subtitle : undefined}
         actions={
           canWrite ? (
             <div className="flex flex-wrap gap-2">
@@ -534,7 +534,7 @@ export function ProductDetailPage() {
           {t("detail.bundleAlert")}
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <ProductInfoCard product={product} onEdit={() => setEditOpen(true)} canWrite={canWrite} />
         </div>
@@ -613,11 +613,6 @@ export function ProductDetailPage() {
           {blockedByHistory ? t("detail.deleteBlocked") : t("detail.deleteBody")}
         </p>
       </Modal>
-      <p className="text-caption text-ink-500">
-        <Link to="/products" className="text-info hover:underline">
-          {t("nav.products")}
-        </Link>
-      </p>
     </div>
   );
 }

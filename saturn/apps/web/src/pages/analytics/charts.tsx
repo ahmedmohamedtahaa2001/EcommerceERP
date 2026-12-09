@@ -1,5 +1,6 @@
-import { Card } from "../../components/ui";
-import { formatNumber } from "../../lib/format";
+import { Card, TrendChart } from "../../components/ui";
+import { formatDate, formatNumber } from "../../lib/format";
+import { useT } from "../../lib/i18n";
 
 /** Bar fill colors — Flora status tokens only (never color alone: labels + counts are text). */
 const TONE_BAR_CLASS = {
@@ -89,39 +90,63 @@ export function BarDistribution({
 }
 
 export interface DailyBarsProps {
-  days: ReadonlyArray<{ date: string; units: number }>;
-  /** Full accessible description for `role="img"`. */
+  days: ReadonlyArray<{ date: string; units: number; revenueMinor?: number }>;
+  /** Full accessible description for the chart. */
   ariaLabel: string;
-  /** Tooltip text for one day. */
-  dayLabel: (day: { date: string; units: number }) => string;
+  /** Tooltip text for one day (kept for callers; the chart builds its own). */
+  dayLabel?: (day: { date: string; units: number }) => string;
+  /** Plot revenue instead of units. */
+  metric?: "units" | "revenue";
+  currency?: string | undefined;
   className?: string;
+  height?: number;
 }
 
 /**
- * Units per day as vertical bars, pure CSS. Day order follows the document
- * direction (oldest at inline-start); each bar carries its own tooltip and
- * the figure as a whole has one accessible description.
+ * Units (or revenue) per day as an interactive bar chart: hover, tap or
+ * arrow keys show the day's figures.
  */
-export function DailyBars({ days, ariaLabel, dayLabel, className = "" }: DailyBarsProps) {
-  const max = Math.max(...days.map((d) => d.units), 1);
+export function DailyBars({
+  days,
+  ariaLabel,
+  metric = "units",
+  currency,
+  className = "",
+  height = 140,
+}: DailyBarsProps) {
+  const t = useT();
+  const money = (minor: number) => formatCompactMoney(minor, currency);
   return (
-    <div
-      role="img"
-      aria-label={ariaLabel}
-      className={`flex h-24 items-end gap-px ${className}`}
-    >
-      {days.map((day) => (
-        <div
-          key={day.date}
-          title={dayLabel(day)}
-          className="flex h-full flex-1 items-end"
-        >
-          <div
-            className={`w-full rounded-t-sm ${day.units > 0 ? "bg-primary" : "bg-ink-200"}`}
-            style={{ height: day.units > 0 ? `${Math.max((day.units / max) * 100, 6)}%` : "2px" }}
-          />
-        </div>
-      ))}
-    </div>
+    <TrendChart
+      className={className}
+      height={height}
+      ariaLabel={ariaLabel}
+      points={days.map((d) => ({
+        key: d.date,
+        value: metric === "revenue" ? (d.revenueMinor ?? 0) : d.units,
+      }))}
+      formatKey={(key) => formatDate(key, undefined, { month: "short", day: "numeric" })}
+      formatValue={(v) => (metric === "revenue" ? money(v) : formatNumber(Math.round(v)))}
+      detail={(index) => {
+        const d = days[index];
+        if (!d) return null;
+        return metric === "revenue"
+          ? t("analytics.chart.unitsDetail", { units: formatNumber(d.units) })
+          : d.revenueMinor !== undefined
+            ? money(d.revenueMinor)
+            : null;
+      }}
+    />
   );
+}
+
+/** "EGP 12.5K"-style money for axes and tooltips. */
+export function formatCompactMoney(minor: number, currency = "EGP"): string {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+    currencyDisplay: "narrowSymbol",
+  }).format(minor / 100);
 }

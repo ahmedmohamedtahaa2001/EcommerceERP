@@ -1,4 +1,5 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { SaturnLogo } from "./SaturnLogo";
 import { SaturnVersion } from "./SaturnVersion";
@@ -22,6 +23,22 @@ import {
   UploadIcon,
   DownloadIcon,
   UsersIcon,
+  TruckIcon,
+  RotateCcwIcon,
+  TrendingUpIcon,
+  FileTextIcon,
+  CheckCircleIcon,
+  PhoneCheckIcon,
+  LayersIcon,
+  WarehouseIcon,
+  TagIcon,
+  LifeBuoyIcon,
+  WalletIcon,
+  SparklesIcon,
+  ShieldIcon,
+  PlugIcon,
+  InboxIcon,
+  ChevronDownIcon,
 } from "./icons";
 import type { NavIconKey } from "./nav-model";
 import { navSectionsFor, visibleNavSections } from "./nav-model";
@@ -45,7 +62,38 @@ const ICONS: Record<NavIconKey, ReactNode> = {
   key: <KeyRoundIcon />,
   settings: <SettingsIcon />,
   bot: <BotIcon />,
+  truck: <TruckIcon />,
+  returns: <RotateCcwIcon />,
+  trend: <TrendingUpIcon />,
+  file: <FileTextIcon />,
+  check: <CheckCircleIcon />,
+  phone: <PhoneCheckIcon />,
+  layers: <LayersIcon />,
+  warehouse: <WarehouseIcon />,
+  tag: <TagIcon />,
+  support: <LifeBuoyIcon />,
+  wallet: <WalletIcon />,
+  sparkles: <SparklesIcon />,
+  shield: <ShieldIcon />,
+  plug: <PlugIcon />,
+  inbox: <InboxIcon />,
 };
+
+const FOLDED_KEY = "saturn.sidebar.folded";
+
+function readFolded(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(FOLDED_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** True when `path` is the item's page or one of its sub-pages. */
+function isUnder(path: string, to: string): boolean {
+  return to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`);
+}
 
 export interface SidebarProps {
   /** Icon-only rail on tablets and desktops. */
@@ -71,6 +119,20 @@ export function Sidebar({
   const t = useT();
   const { session } = useSession();
   const collapsed = desktopCollapsed && !mobileOpen;
+  const { pathname } = useLocation();
+  const [folded, setFolded] = useState<Set<string>>(readFolded);
+  const toggleSection = (key: string) =>
+    setFolded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        window.localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+      } catch {
+        // Private mode: folding still works for this visit.
+      }
+      return next;
+    });
   const sections = visibleNavSections(
     navSectionsFor(session?.user.platformAdmin),
     session?.user.permissions ?? [],
@@ -96,21 +158,36 @@ export function Sidebar({
 
       <nav
         aria-label={t("app.name")}
-        className="flex-1 overflow-y-auto px-2 pb-6"
+        className="scroll-thin flex-1 overflow-y-auto px-2 pb-6"
       >
-        {sections.map((section) => (
-          <div key={section.labelKey} className="mt-4 first:mt-2">
+        {sections.map((section) => {
+          const holdsCurrent = section.items.some((item) => isUnder(pathname, item.to));
+          const open = collapsed || holdsCurrent || !folded.has(section.labelKey);
+          const listId = `nav-${section.labelKey.replace(/\W/g, "-")}`;
+          return (
+          <div key={section.labelKey} className="mt-3 first:mt-1">
             {collapsed ? (
               <div
                 className="mx-2 my-2 border-t border-white/10"
                 aria-hidden="true"
               />
             ) : (
-              <p className="px-3 pb-1 text-caption font-bold uppercase tracking-wide text-white/40">
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={listId}
+                disabled={holdsCurrent}
+                onClick={() => toggleSection(section.labelKey)}
+                className="group flex w-full items-center justify-between rounded-md px-3 py-1 text-caption font-bold uppercase tracking-wide text-white/45 transition-colors hover:text-white/80 disabled:cursor-default disabled:hover:text-white/45"
+              >
                 {t(section.labelKey)}
-              </p>
+                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent ? "opacity-0" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}>
+                  <ChevronDownIcon size={14} />
+                </span>
+              </button>
             )}
-            <ul role="list" className="flex flex-col gap-0.5">
+            {open ? (
+            <ul id={listId} role="list" className="mt-0.5 flex flex-col gap-0.5">
               {section.items.map((item) => (
                 <li key={item.to}>
                   <NavLink
@@ -118,21 +195,23 @@ export function Sidebar({
                     end={item.to === "/"}
                     title={collapsed ? t(item.labelKey) : undefined}
                     className={({ isActive }) =>
-                      `relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-body2 transition-colors before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary before:transition-opacity ${
+                      `relative flex items-center gap-3 rounded-lg px-3 py-2 text-body2 transition-colors before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary before:transition-opacity ${
                         isActive
                           ? `${ACTIVE_CLASSES} ${GOLD_INDICATOR}`
                           : "text-white/70 hover:bg-white/10 hover:text-white before:opacity-0"
                       } ${collapsed ? "justify-center px-0" : ""}`
                     }
                   >
-                    <span className="shrink-0">{ICONS[item.icon]}</span>
+                    <span className="shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px]">{ICONS[item.icon]}</span>
                     {collapsed ? null : <span>{t(item.labelKey)}</span>}
                   </NavLink>
                 </li>
               ))}
             </ul>
+            ) : null}
           </div>
-        ))}
+          );
+        })}
       </nav>
     </aside>
   );

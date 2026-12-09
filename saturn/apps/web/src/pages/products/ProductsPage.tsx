@@ -270,12 +270,14 @@ function ProductsSkeleton() {
 }
 
 export function ProductThumb({ src, alt }: { src: string | null | undefined; alt: string }) {
-  return src ? (
+  const [failed, setFailed] = useState(false);
+  return src && !failed ? (
     <img
       src={src}
       alt={alt}
       loading="lazy"
-      className="h-10 w-10 shrink-0 rounded-md border border-ink-200 object-cover"
+      onError={() => setFailed(true)}
+      className="h-10 w-10 shrink-0 rounded-md border border-ink-200 bg-ink-100 object-cover"
     />
   ) : (
     <span
@@ -353,7 +355,9 @@ function ProductsTable({
                         {primaryName(product)}
                       </Link>
                       <div className="flex flex-wrap items-center gap-2 text-caption text-ink-500">
-                        <span dir={locale === "ar" ? "ltr" : "rtl"}>{secondaryName(product)}</span>
+                        {secondaryName(product) !== primaryName(product) ? (
+                          <span dir={locale === "ar" ? "ltr" : "rtl"}>{secondaryName(product)}</span>
+                        ) : null}
                         {product.category ? <span>· {product.category}</span> : null}
                         {product.kind === "bundle" ? (
                           <Tag tone={KIND_TONES.bundle}>{t("kind.bundle")}</Tag>
@@ -508,7 +512,7 @@ export function ProductsPage() {
         <SearchBar
           value={search}
           onChange={setSearch}
-          placeholder={t("products.searchPlaceholder")}
+          placeholder={t("products.searchPlaceholderSku")}
           className="min-w-[16rem] max-w-md flex-1"
         />
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("productStatus.aria")}>

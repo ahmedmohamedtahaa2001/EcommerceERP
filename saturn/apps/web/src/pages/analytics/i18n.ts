@@ -67,6 +67,8 @@ export const dict = {
     "analytics.products.notSelling": "منتجات نشطة لم تُبع",
     "analytics.products.notSellingHint": "لم تُطلب خلال آخر {days} يوم؛ راجع السعر أو الصور أو المخزون.",
     "analytics.products.allSelling": "كل المنتجات النشطة بيعت في هذه الفترة.",
+    "analytics.products.metric": "المقياس",
+    "analytics.chart.unitsDetail": "{units} قطعة",
   },
   en: {
     "analytics.more.title": "Detailed operating indicators",
@@ -135,5 +137,7 @@ export const dict = {
     "analytics.products.notSelling": "Active products not selling",
     "analytics.products.notSellingHint": "No orders in the last {days} days; check price, photos or stock.",
     "analytics.products.allSelling": "Every active product sold in this period.",
+    "analytics.products.metric": "Measure",
+    "analytics.chart.unitsDetail": "{units} units",
   },
 } as const;

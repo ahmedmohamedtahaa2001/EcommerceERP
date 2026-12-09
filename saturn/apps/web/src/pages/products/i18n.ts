@@ -231,6 +231,8 @@ export const dict = {
     "sales.col.units": "القطع",
     "sales.col.total": "القيمة",
     "sales.col.date": "التاريخ",
+    "products.searchPlaceholderSku": "ابحث بالاسم أو SKU أو الباركود…",
+    "sales.metric": "المقياس",
   },
   en: {
     // ── ProductsPage ──────────────────────────────────────────────
@@ -464,5 +466,7 @@ export const dict = {
     "sales.col.units": "Units",
     "sales.col.total": "Value",
     "sales.col.date": "Date",
+    "products.searchPlaceholderSku": "Search by name, SKU or barcode…",
+    "sales.metric": "Measure",
   },
 } as const;
