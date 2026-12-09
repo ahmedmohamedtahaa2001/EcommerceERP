@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
 import type { AuditWriter } from "../audit/types";
+import { tenantSyncLock } from "./tenant-lock";
 import type { BostaService } from "../integrations/bosta/service";
 import type { ShopifyOrderBackfill } from "../integrations/shopify/order-backfill";
 import type { ShopifyProductSync } from "../integrations/shopify/product-sync";
@@ -117,26 +118,8 @@ export class SyncService {
     trigger: SyncTrigger,
     requestedBy: string | null,
   ): Promise<SyncRun | null> {
-    return runAsServer(async () => {
-      const lockClient = await (this.deps.lockPool ?? this.deps.pool).connect();
-      let locked = false;
-      try {
-        const lock = await lockClient.query<{ ok: boolean }>(
-          "select pg_try_advisory_lock(hashtext($1)) as ok",
-          [`saturn-sync:${tenantId}`],
-        );
-        locked = lock.rows[0]?.ok === true;
-        if (!locked) return null;
-        return await this.execute(tenantId, trigger, requestedBy);
-      } finally {
-        if (locked) {
-          await lockClient
-            .query("select pg_advisory_unlock(hashtext($1))", [`saturn-sync:${tenantId}`])
-            .catch(() => undefined);
-        }
-        lockClient.release();
-      }
-    });
+    const lock = tenantSyncLock(this.deps.lockPool ?? this.deps.pool);
+    return runAsServer(() => lock(tenantId, () => this.execute(tenantId, trigger, requestedBy)));
   }
 
   private async execute(

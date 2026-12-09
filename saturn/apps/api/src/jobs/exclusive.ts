@@ -21,6 +21,7 @@ export function advisoryJobLock(pool: Pool): JobLock {
       const key = `saturn-job:${name}`;
       const client = await pool.connect();
       let locked = false;
+      let broken = false;
       try {
         const r = await client.query<{ ok: boolean }>(
           "select pg_try_advisory_lock(hashtext($1)) as ok",
@@ -29,13 +30,19 @@ export function advisoryJobLock(pool: Pool): JobLock {
         locked = r.rows[0]?.ok === true;
         if (!locked) return null;
         return await work();
+      } catch (error) {
+        if (!locked) broken = true; // the lock query itself failed
+        throw error;
       } finally {
         if (locked) {
           await client
             .query("select pg_advisory_unlock(hashtext($1))", [key])
-            .catch(() => undefined);
+            .catch(() => {
+              broken = true;
+            });
         }
-        client.release();
+        // A connection that may still hold the lock is destroyed, not reused.
+        client.release(broken ? true : undefined);
       }
     });
 }

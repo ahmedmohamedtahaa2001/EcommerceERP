@@ -3,6 +3,7 @@ import Redis from "ioredis";
 
 import type { FastifyInstance } from "fastify";
 
+import { tenantSyncLock } from "./sync/tenant-lock";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./api-keys/service";
 import { PgApiKeyStore } from "./api-keys/pg-store";
@@ -447,6 +448,7 @@ export function buildFullApp(
   const app = buildApp({
     ...options,
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
+    syncLock: tenantSyncLock(controlPool),
     customerTimeline: new CustomerTimelineService(pool),
     workLocks: new WorkLockService(pool),
     observability: options.observability ?? {

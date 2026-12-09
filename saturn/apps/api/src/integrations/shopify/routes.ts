@@ -9,6 +9,7 @@ import {
 import { recordAudit } from "../../audit/record";
 import type { AuditWriter } from "../../audit/types";
 import type { ShopifyProductSync } from "./product-sync";
+import type { TenantSyncLock } from "../../sync/tenant-lock";
 import type { ShopifyOrderBackfill } from "./order-backfill";
 import type { ShopifyStockSync } from "./stock-sync";
 import {
@@ -32,9 +33,14 @@ export function registerShopifyRoutes(
     productSync?: ShopifyProductSync;
     orderBackfill?: ShopifyOrderBackfill;
     stockSync?: ShopifyStockSync;
+    /** The per-business sync lock shared with scheduled and change-triggered syncs. */
+    syncLock?: TenantSyncLock;
   },
 ): void {
   const { service, requestAuth, audit, productSync, orderBackfill, stockSync } = options;
+  const exclusive: TenantSyncLock =
+    options.syncLock ?? (async (_tenantId, work) => work());
+  const busy = { error: "A sync is already running for this store; try again when it finishes." };
 
   /**
    * Shopify `orders/create` webhook. Public, but every call must carry a
@@ -162,7 +168,11 @@ export function registerShopifyRoutes(
       }
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       // A person asked for it: list the whole catalog, archiving deleted products.
-      const report = await productSync.runFullSync(tenantId, { full: true });
+      const report = await exclusive(tenantId, () => productSync.runFullSync(tenantId, { full: true }));
+      if (report === null) {
+        reply.status(409);
+        return busy;
+      }
       await recordAudit(request, audit, {
         action: "shopify.product_sync_run",
         objectType: "shopify_product_sync",
@@ -213,7 +223,11 @@ export function registerShopifyRoutes(
         return { error: "order import is not configured" };
       }
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const report = await orderBackfill.run(tenantId);
+      const report = await exclusive(tenantId, () => orderBackfill.run(tenantId));
+      if (report === null) {
+        reply.status(409);
+        return busy;
+      }
       await recordAudit(request, audit, {
         action: "shopify.orders_backfilled",
         objectType: "shopify_connection",
@@ -234,7 +248,13 @@ export function registerShopifyRoutes(
         return { error: "stock sync is not configured" };
       }
       const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
-      const report = await stockSync.run(tenantId, actor.kind === "user" ? actor.id : null);
+      const report = await exclusive(tenantId, () =>
+        stockSync.run(tenantId, actor.kind === "user" ? actor.id : null),
+      );
+      if (report === null) {
+        reply.status(409);
+        return busy;
+      }
       await recordAudit(request, audit, {
         action: "shopify.stock_synced",
         objectType: "shopify_connection",

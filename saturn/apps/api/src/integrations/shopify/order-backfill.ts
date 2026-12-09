@@ -38,6 +38,7 @@ interface GqlAddress {
 }
 
 interface GqlOrder {
+  updatedAt?: string;
   id: string;
   name: string;
   email: string | null;
@@ -63,10 +64,10 @@ interface GqlOrder {
 
 const ORDERS_QUERY = `
   query backfillOrders($cursor: String, $q: String) {
-    orders(first: ${PAGE_SIZE}, after: $cursor, sortKey: UPDATED_AT, reverse: true, query: $q) {
+    orders(first: ${PAGE_SIZE}, after: $cursor, sortKey: UPDATED_AT, reverse: false, query: $q) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        id name email phone currencyCode displayFinancialStatus
+        id updatedAt name email phone currencyCode displayFinancialStatus
         cancelledAt displayFulfillmentStatus
         totalRefundedSet { shopMoney { amount } }
         fulfillments(first: 5) { displayStatus trackingInfo(first: 3) { number company } }
@@ -93,6 +94,16 @@ function address(a: GqlAddress | null) {
     zip: a.zip ?? null,
     country: a.country ?? null,
   };
+}
+
+/**
+ * Where the next incremental pull starts. A complete pass marks the run's
+ * start; a pass cut off at MAX_ORDERS marks the last order processed (the
+ * pull reads oldest change first), so nothing in between is skipped.
+ */
+export function pullMark(complete: boolean, startedAt: Date, lastUpdatedAt: string | null): Date | null {
+  if (complete) return startedAt;
+  return lastUpdatedAt ? new Date(lastUpdatedAt) : null;
 }
 
 /** State of one import run (never shared between businesses or runs). */
@@ -194,7 +205,12 @@ export class ShopifyOrderBackfill {
       if (!shop) throw new ShopifySettingsError("The Shopify store is not connected.");
       const token = await this.tokens.getAccessToken(tenantId);
 
+      // Oldest change first. When a run stops at MAX_ORDERS, the pull mark is
+      // the last order it processed, so the next run resumes there instead
+      // of skipping the rest for good.
       let cursor: string | null = null;
+      let lastUpdatedAt: string | null = null;
+      let complete = false;
       for (;;) {
         const data: {
           orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: GqlOrder[] };
@@ -217,14 +233,22 @@ export class ShopifyOrderBackfill {
           }
           if (imported.status === "imported") report.imported += 1;
           else report.failed += 1;
+          if (order.updatedAt) lastUpdatedAt = order.updatedAt;
         }
-        if (!data.orders.pageInfo.hasNextPage || report.fetched >= MAX_ORDERS) break;
+        if (!data.orders.pageInfo.hasNextPage) {
+          complete = true;
+          break;
+        }
+        if (report.fetched >= MAX_ORDERS) break;
         cursor = data.orders.pageInfo.endCursor;
       }
       report.status = "success";
-      await withOrg(this.pool, tenantId, (client) =>
-        client.query(`update shopify_connections set orders_pulled_at = $2 where organization_id = $1`, [tenantId, startedAt]),
-      );
+      const mark = pullMark(complete, startedAt, lastUpdatedAt);
+      if (mark) {
+        await withOrg(this.pool, tenantId, (client) =>
+          client.query(`update shopify_connections set orders_pulled_at = $2 where organization_id = $1`, [tenantId, mark]),
+        );
+      }
       if (run.skipped.length > 0) {
         report.error = `Imported without fields Shopify has not approved for this app: ${run.skipped.join(", ")}.`;
       }

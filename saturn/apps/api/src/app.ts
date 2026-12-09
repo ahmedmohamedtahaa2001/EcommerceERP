@@ -163,6 +163,8 @@ export interface BuildAppOptions {
   productSync?: ShopifyProductSync;
   orderBackfill?: ShopifyOrderBackfill;
   stockSync?: ShopifyStockSync;
+  /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
+  syncLock?: import("./sync/tenant-lock").TenantSyncLock;
   bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
   carrierEvents?: ProcessedEvents;
@@ -527,6 +529,7 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(options.productSync ? { productSync: options.productSync } : {}),
         ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
         ...(options.stockSync ? { stockSync: options.stockSync } : {}),
+        ...(options.syncLock ? { syncLock: options.syncLock } : {}),
       });
     }
     if (options.audit) {

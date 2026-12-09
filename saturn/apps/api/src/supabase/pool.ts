@@ -46,6 +46,18 @@ export function createOperixPool(
   // "error" on the pool; unhandled, that would crash the process. pg has
   // already removed the client, so logging is enough.
   pool.on("error", (error) => warn(`database: idle connection lost: ${error.message}`));
+  // Bound every statement and every idle open transaction, so one slow query
+  // or a forgotten transaction cannot hold one of the few pooled connections
+  // forever. Set per session (a pooler may drop startup parameters).
+  const statementMs = Math.max(0, Number(env.DATABASE_STATEMENT_TIMEOUT_MS ?? 60_000)) || 0;
+  const idleTxMs = Math.max(0, Number(env.DATABASE_IDLE_TX_TIMEOUT_MS ?? 120_000)) || 0;
+  pool.on("connect", (client) => {
+    client
+      .query(
+        `set statement_timeout = ${Math.trunc(statementMs)}; set idle_in_transaction_session_timeout = ${Math.trunc(idleTxMs)}`,
+      )
+      .catch((error: Error) => warn(`database: could not set timeouts: ${error.message}`));
+  });
   return pool;
 }
 

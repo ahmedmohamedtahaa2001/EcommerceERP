@@ -55,8 +55,10 @@ export class EventBus {
   /** Opens the LISTEN connection (reconnecting if it drops). */
   async start(): Promise<void> {
     if (!this.pool || this.closed) return;
+    let client: PoolClient | null = null;
     try {
-      const client = await this.pool.connect();
+      client = await this.pool.connect();
+      const connected = client;
       client.on("notification", (message) => {
         if (message.channel !== CHANNEL || !message.payload) return;
         try {
@@ -65,11 +67,19 @@ export class EventBus {
           // A malformed payload is dropped; it never came from this code.
         }
       });
-      client.on("error", () => this.reconnect(client));
-      client.on("end", () => this.reconnect(client));
+      client.on("error", () => this.reconnect(connected));
+      client.on("end", () => this.reconnect(connected));
       await client.query(`listen ${CHANNEL}`);
       this.listenClient = client;
     } catch {
+      // Never keep a half-set-up connection: it would leak from the pool.
+      if (client && this.listenClient !== client) {
+        try {
+          client.release(true);
+        } catch {
+          // already released
+        }
+      }
       setTimeout(() => void this.start(), 5_000).unref();
     }
   }
