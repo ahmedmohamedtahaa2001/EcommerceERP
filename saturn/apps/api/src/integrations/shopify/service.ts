@@ -686,12 +686,25 @@ export class ShopifyService {
     };
     try {
       const request = mapShopifyOrder(payload);
-      await this.ensureVariants(tenantId, payload);
+      const placeholders = await this.ensureVariants(tenantId, payload);
       const created = await this.orders.createOrder(
         tenantId,
         `shopify-${shopifyOrderId}`,
         request,
       );
+      if (placeholders.length > 0 && created.created) {
+        // Staff see on the order which items need linking to a current product.
+        await this.orders
+          .addNote(
+            tenantId,
+            created.result.order.id,
+            `Needs product link: ${placeholders.map((p) => `${p.title} (${p.sku})`).join(", ")} ` +
+              `no longer in the Shopify catalog; filed under archived products tagged "shopify-order-only".`,
+            false,
+            null,
+          )
+          .catch(() => undefined);
+      }
       outcome = {
         status: "imported",
         orderId: created.result.order.id,
@@ -736,17 +749,28 @@ export class ShopifyService {
    * after the order line, tagged "shopify-order-only" so staff can find and
    * merge them. Archived products are never pushed to Shopify.
    */
-  private async ensureVariants(tenantId: string, payload: ShopifyOrderPayload): Promise<void> {
+  private async ensureVariants(
+    tenantId: string,
+    payload: ShopifyOrderPayload,
+  ): Promise<Array<{ sku: string; title: string }>> {
     const items = orderLineItems(payload);
-    if (items.length === 0) return;
-    await withOrg(this.pool, tenantId, async (client) => {
+    if (items.length === 0) return [];
+    return withOrg(this.pool, tenantId, async (client) => {
       const known = await client.query<{ sku: string }>(
         `select sku from variants where organization_id = $1 and sku = any($2::text[])`,
         [tenantId, items.map((i) => i.sku)],
       );
       const have = new Set(known.rows.map((r) => r.sku));
+      // Items filed under a placeholder: new ones, and ones made by an earlier order.
+      const placeholderRows = await client.query<{ sku: string }>(
+        `select v.sku from variants v join products p on p.id = v.product_id
+          where v.organization_id = $1 and v.sku = any($2::text[]) and p.tags ? 'shopify-order-only'`,
+        [tenantId, items.map((i) => i.sku)],
+      );
+      const placeholders = new Set(placeholderRows.rows.map((r) => r.sku));
       for (const item of items) {
         if (have.has(item.sku)) continue;
+        placeholders.add(item.sku);
         const product = await client.query<{ id: string }>(
           `insert into products (organization_id, name_ar, name_en, description_en, status, tags)
            values ($1, $2, $2, $3, 'archived', '["shopify-order-only"]'::jsonb)
@@ -768,6 +792,7 @@ export class ShopifyService {
           await client.query(`delete from products where id = $1`, [product.rows[0]!.id]);
         }
       }
+      return items.filter((i) => placeholders.has(i.sku)).map(({ sku, title }) => ({ sku, title }));
     });
   }
 

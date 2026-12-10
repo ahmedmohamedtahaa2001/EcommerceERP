@@ -21,6 +21,7 @@ import {
   ShopifyService,
   ShopifySettingsError,
 } from "../src/integrations/shopify/service";
+import { PgOrderEventStore } from "../src/orders/pg-order-event-store";
 import { PgOrderStore } from "../src/orders/pg-store";
 import { OrderService } from "../src/orders/service";
 import { FakeAuditWriter } from "./fakes";
@@ -169,6 +170,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
   const orders = new OrderService({
     store: new PgOrderStore(pool),
     variants: new PgVariantStore(pool),
+    events: new PgOrderEventStore(pool),
   });
   const service = new ShopifyService(pool, orders);
   let app: FastifyInstance;
@@ -310,6 +312,12 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
       tags: ["shopify-order-only"],
       price_minor: 14950,
     });
+
+    const note = await client.query(
+      `select note from order_events where order_id = $1 and note is not null`,
+      [res.json().orderId],
+    );
+    expect(note.rows[0]?.note).toContain(`Needs product link: Shirt (${SKU})`);
   });
 
   it("creates the order once even when Shopify delivers it again", async () => {
