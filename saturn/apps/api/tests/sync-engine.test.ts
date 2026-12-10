@@ -57,6 +57,7 @@ describe("sync scheduler", () => {
       }),
       lastFinishedAt: vi.fn(async () => null),
       syncableTenants: vi.fn(async () => []),
+      historyPendingTenants: vi.fn(async () => []),
     } as unknown as SyncService;
   });
   afterEach(() => vi.useRealTimers());

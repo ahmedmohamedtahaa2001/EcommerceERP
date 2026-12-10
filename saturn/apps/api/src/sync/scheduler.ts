@@ -155,11 +155,16 @@ export class SyncScheduler {
     if (this.stopped) return;
     try {
       const tenants = await this.sync.syncableTenants();
+      const unfinished = new Set(await this.sync.historyPendingTenants());
       for (const tenantId of tenants) {
         if (this.stopped) return;
         const last = await this.sync.lastFinishedAt(tenantId);
+        // Unread order or delivery history continues now (a restart loses
+        // the in-memory "continue soon" timer); otherwise once an interval.
         const due =
-          !last || Date.now() - last.getTime() >= this.options.intervalMinutes * 60_000;
+          unfinished.has(tenantId) ||
+          !last ||
+          Date.now() - last.getTime() >= this.options.intervalMinutes * 60_000;
         if (due) await this.runNow(tenantId, "scheduled", null);
       }
     } catch (error) {

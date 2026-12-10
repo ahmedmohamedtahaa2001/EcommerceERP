@@ -133,6 +133,14 @@ export class SyncService {
     const { pool, events } = this.deps;
     const id = randomUUID();
     const started = Date.now();
+    // This run holds the business's sync lock, so any run still marked
+    // "running" died with its server (a deploy or restart): close it.
+    await pool.query(
+      `update sync_runs
+          set status = 'failed', finished_at = now(), error = 'Interrupted (the server restarted).'
+        where organization_id = $1 and status = 'running'`,
+      [tenantId],
+    );
     await pool.query(
       `insert into sync_runs (id, organization_id, trigger, status, requested_by)
        values ($1, $2, $3, 'running', $4)`,
@@ -309,6 +317,21 @@ export class SyncService {
       `select organization_id as id from shopify_connections where active and auth_type is not null
        union
        select organization_id from bosta_connections where active`,
+    );
+    return r.rows.map((row) => row.id);
+  }
+
+  /**
+   * Businesses whose Shopify order history or Bosta delivery history is not
+   * fully read yet. Their next chunk should not wait for the hourly sync
+   * (a restart loses the in-memory "continue soon" timer).
+   */
+  async historyPendingTenants(): Promise<string[]> {
+    const r = await this.deps.pool.query<{ id: string }>(
+      `select organization_id as id from shopify_connections
+        where active and auth_type is not null and not orders_history_done
+       union
+       select organization_id from bosta_connections where active and not history_done`,
     );
     return r.rows.map((row) => row.id);
   }

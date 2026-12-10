@@ -1,6 +1,10 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { AuditWriter } from "../src/audit/types";
+import type { EventBus } from "../src/realtime/event-bus";
+import { SyncService } from "../src/sync/sync-service";
+
 import { PgVariantStore } from "../src/catalog/pg-store";
 import type { AdminTokenManager } from "../src/integrations/shopify/admin-token";
 import { ShopifyOrderBackfill } from "../src/integrations/shopify/order-backfill";
@@ -90,7 +94,7 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
 
   async function cleanup() {
     for (const table of [
-      "order_events", "shopify_order_imports", "shopify_connections", "order_lines", "payments",
+      "sync_runs", "order_events", "shopify_order_imports", "shopify_connections", "order_lines", "payments",
       "orders", "order_number_counters", "addresses", "customers", "variants", "products",
     ]) {
       await client.query(`delete from ${table} where organization_id = $1`, [tenantId]);
@@ -115,6 +119,28 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
     await client.query("delete from organizations where id = $1", [tenantId]);
     await client.end();
     await pool.end();
+  });
+
+  it("a store with unread history is pending; a run closes runs a restart left 'running'", async () => {
+    const sync = new SyncService({
+      pool,
+      events: { publish: async () => {}, changed: () => {} } as unknown as EventBus,
+      audit: { record: async () => {} } as unknown as AuditWriter,
+    });
+    expect(await sync.historyPendingTenants()).toContain(tenantId);
+    await client.query(
+      `insert into sync_runs (id, organization_id, trigger, status, started_at)
+       values (gen_random_uuid(), $1, 'scheduled', 'running', now() - interval '5 minutes')`,
+      [tenantId],
+    );
+    await sync.run(tenantId, "manual", null);
+    const left = await client.query<{ status: string; error: string | null }>(
+      `select status, error from sync_runs where organization_id = $1 order by started_at`,
+      [tenantId],
+    );
+    expect(left.rows[0]).toMatchObject({ status: "failed", error: "Interrupted (the server restarted)." });
+    expect(left.rows.filter((r) => r.status === "running")).toHaveLength(0);
+    await client.query("delete from sync_runs where organization_id = $1", [tenantId]);
   });
 
   it("first sync imports the newest page, dated as in Shopify, and remembers where it stopped", async () => {
