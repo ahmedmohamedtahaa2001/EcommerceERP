@@ -78,6 +78,19 @@ describe("Bosta client", () => {
     return { impl, calls };
   }
 
+  it("waits out Bosta's rate limit (429) and tries again", async () => {
+    let calls = 0;
+    const impl = (async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response(JSON.stringify({ message: "Too many requests" }), { status: 429, headers: { "retry-after": "1" } })
+        : new Response(JSON.stringify({ success: true, data: { _id: "a", trackingNumber: 1, state: { code: 45, value: "Delivered" } } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const delivery = await new BostaClient("KEY", "https://bosta.test", impl).getDelivery("1");
+    expect(calls).toBe(2);
+    expect(delivery.stateCode).toBe(45);
+  });
+
   it("sends the key as-is and reads Bosta's delivery shape", async () => {
     const { impl, calls } = fakeFetch(200, {
       success: true,

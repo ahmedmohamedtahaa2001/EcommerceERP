@@ -68,6 +68,20 @@ describe("order status between Shopify and SATURN", () => {
     expect(shopifySideStatus(state({ cancelledAt: "2026-11-29T10:00:00Z", displayFulfillmentStatus: "FULFILLED" }))).toBe("cancelled");
   });
 
+  it("a delivery the carrier failed (Bosta's \"Failed delivery\") is returned to sender", () => {
+    const failed = state({ displayFulfillmentStatus: "FULFILLED", fulfillments: [{ displayStatus: "FAILURE", trackingInfo: [] }] });
+    expect(shopifySideStatus(failed)).toBe("returned");
+    expect(shopifySideStatus(state({ fulfillments: [{ displayStatus: "NOT_DELIVERED", trackingInfo: [] }] }))).toBe("returned");
+    // a later successful delivery wins over an earlier failed one
+    expect(shopifySideStatus(state({ fulfillments: [
+      { displayStatus: "FAILURE", trackingInfo: [] }, { displayStatus: "DELIVERED", trackingInfo: [] },
+    ] }))).toBe("delivered");
+    expect(pullDecision("pending", "returned")).toEqual({ to: "returned_to_sender", flag: null });
+    expect(pullDecision("shipped", "returned")).toEqual({ to: "returned_to_sender", flag: null });
+    expect(pullDecision("returned_to_sender", "returned")).toEqual({ to: null, flag: null });
+    expect(pullDecision("delivered", "returned")).toEqual({ to: null, flag: null });
+  });
+
   it("moves SATURN orders forward only", () => {
     expect(pullDecision("pending", "fulfilled")).toEqual({ to: "shipped", flag: null });
     expect(pullDecision("allocated", "cancelled")).toEqual({ to: "cancelled", flag: null });

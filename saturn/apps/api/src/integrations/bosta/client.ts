@@ -100,6 +100,12 @@ export interface BostaCreateDelivery {
   notes?: string;
 }
 
+class BostaRateLimited extends Error {
+  constructor(readonly retryAfterMs: number | null) {
+    super("Bosta rate limit");
+  }
+}
+
 export class BostaClient {
   constructor(
     private readonly apiKey: string,
@@ -108,6 +114,27 @@ export class BostaClient {
   ) {}
 
   private async call<T>(
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    // Bosta limits how fast one key may call it: on 429 wait (as long as it
+    // asks, or 2 s, 4 s, 8 s) and try again before giving up.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.callOnce<T>(method, path, body);
+      } catch (error) {
+        if (!(error instanceof BostaRateLimited) || attempt >= 3) {
+          throw error instanceof BostaRateLimited
+            ? new BostaApiError("bosta-unavailable", "Bosta answered 429: Too many requests.")
+            : error;
+        }
+        await new Promise((r) => setTimeout(r, error.retryAfterMs ?? 2_000 * 2 ** attempt));
+      }
+    }
+  }
+
+  private async callOnce<T>(
     method: "GET" | "POST",
     path: string,
     body?: unknown,
@@ -128,6 +155,10 @@ export class BostaClient {
         "bosta-unavailable",
         "Bosta could not be reached.",
       );
+    }
+    if (response.status === 429) {
+      const after = Number(response.headers.get("retry-after"));
+      throw new BostaRateLimited(Number.isFinite(after) && after > 0 ? Math.min(after, 30) * 1000 : null);
     }
     if (response.status === 401 || response.status === 403) {
       throw new BostaApiError(

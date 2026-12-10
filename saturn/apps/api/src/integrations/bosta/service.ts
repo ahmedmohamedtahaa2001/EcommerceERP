@@ -69,6 +69,8 @@ export interface SyncSummary {
 
 /** Newest deliveries read on every sync (new ones and recent changes). */
 const RECENT_PAGES = 4;
+/** Pause between two pages, to stay under Bosta's rate limit. */
+const PAGE_PAUSE_MS = 400;
 /** How long one sync may spend reading older deliveries. */
 const HISTORY_BUDGET_MS = 60_000;
 
@@ -643,7 +645,16 @@ export class BostaService {
       })();
       for (const { page, history } of pages) {
         if (history && Date.now() >= deadline) break;
-        const deliveries = await client.searchDeliveries(page);
+        if (page > 1) await new Promise((r) => setTimeout(r, PAGE_PAUSE_MS));
+        let deliveries: BostaDelivery[];
+        try {
+          deliveries = await client.searchDeliveries(page);
+        } catch (error) {
+          // Older history can wait: keep what this run read and continue
+          // from the same page next sync (the newest pages are still required).
+          if (history) break;
+          throw error;
+        }
         if (history) {
           historyPage = page + 1;
           if (deliveries.length < 50) summary.historyComplete = true;

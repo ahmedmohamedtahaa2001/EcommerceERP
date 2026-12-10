@@ -121,14 +121,22 @@ export function orderAmounts(payload: ShopifyOrderPayload):
   };
   const total = minor(payload.current_total_price);
   if (total === null) return undefined;
-  return {
+  const amounts = {
     subtotalMinor: minor(payload.current_subtotal_price) ?? total,
     discountMinor: minor(payload.current_total_discounts) ?? 0,
     shippingMinor: minor(payload.total_shipping_price_set?.shop_money?.amount) ?? 0,
     taxMinor: minor(payload.current_total_tax) ?? 0,
     totalMinor: total,
   };
+  // SATURN keeps money as 32-bit minor units (up to about 21 million EGP an
+  // order). A larger amount (a test or mistyped order) is left out rather
+  // than failing the import of every order beside it.
+  if (Object.values(amounts).some((v) => v > MAX_MINOR)) return undefined;
+  return amounts;
 }
+
+/** Largest amount a SATURN money column holds (Postgres integer). */
+export const MAX_MINOR = 2_147_483_647;
 
 /** Address text for an order Shopify sent without any street. */
 export const NO_ADDRESS = "No address in Shopify";

@@ -353,7 +353,12 @@ export class ShopifyOrderBackfill {
       const payload = toWebhookPayload(order);
       const known = existing.get(String(payload.id));
       if (!known) {
-        const imported = await this.shopify.importPayload(tenantId, payload);
+        // One order that cannot be saved (say, an amount too large) must not
+        // stop the rest of the page and with it the whole history walk.
+        const imported = await this.shopify.importPayload(tenantId, payload).catch((error: unknown) => {
+          console.warn(`[shopify] order ${payload.name ?? payload.id} could not be imported: ${error instanceof Error ? error.message : String(error)}`);
+          return { status: "failed" as const };
+        });
         if (imported.status !== "imported") {
           report.failed += 1;
           continue;

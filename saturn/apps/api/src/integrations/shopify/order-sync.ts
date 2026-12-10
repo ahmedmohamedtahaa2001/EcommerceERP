@@ -9,7 +9,13 @@ import type { AdminTokenManager } from "./admin-token";
 const API_VERSION = "2026-01";
 
 /** Where an order stands on Shopify's side. */
-export type ShopifySideStatus = "open" | "fulfilled" | "delivered" | "cancelled";
+export type ShopifySideStatus = "open" | "fulfilled" | "delivered" | "returned" | "cancelled";
+
+/**
+ * Fulfillment states a carrier app (Bosta's) sets when the parcel did not
+ * reach the customer: shown in the Shopify admin as "Failed delivery".
+ */
+const FAILED_DELIVERY = ["FAILURE", "NOT_DELIVERED"];
 
 /** SATURN states before the parcel leaves (Shopify may still cancel them). */
 const CANCELLABLE = ["pending", "validated", "on_hold", "confirmed", "allocated"];
@@ -29,6 +35,9 @@ export interface ShopifyOrderState {
 export function shopifySideStatus(o: ShopifyOrderState): ShopifySideStatus {
   if (o.cancelledAt) return "cancelled";
   if (o.fulfillments.some((f) => f.displayStatus === "DELIVERED")) return "delivered";
+  if (o.fulfillments.some((f) => f.displayStatus !== null && FAILED_DELIVERY.includes(f.displayStatus))) {
+    return "returned";
+  }
   if (o.displayFulfillmentStatus === "FULFILLED") return "fulfilled";
   return "open";
 }
@@ -51,6 +60,10 @@ export function pullDecision(
     if (DONE.includes(saturnStatus)) return { to: null, flag: null };
     return { to: "delivered", flag: null };
   }
+  if (shopify === "returned") {
+    if (DONE.includes(saturnStatus)) return { to: null, flag: null };
+    return { to: "returned_to_sender", flag: null };
+  }
   if (shopify === "fulfilled" && PRE_SHIP.includes(saturnStatus)) {
     return { to: "shipped", flag: null };
   }
@@ -65,7 +78,7 @@ export function pushTarget(saturnStatus: string): Exclude<ShopifySideStatus, "op
   return null;
 }
 
-const RANK: Record<ShopifySideStatus, number> = { open: 0, fulfilled: 1, delivered: 2, cancelled: 3 };
+const RANK: Record<ShopifySideStatus, number> = { open: 0, fulfilled: 1, delivered: 2, returned: 2, cancelled: 3 };
 
 interface PushRow {
   id: string;
@@ -130,7 +143,7 @@ export class ShopifyOrderSync {
       await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `Synced from Shopify (${shopify})`);
       // Shopify cancelled or shipped it: any stock SATURN held for it is free
       // again (Shopify's own stock change arrives with the stock sync).
-      if (decision.to === "cancelled" || decision.to === "shipped" || decision.to === "delivered") {
+      if (["cancelled", "shipped", "delivered", "returned_to_sender"].includes(decision.to)) {
         await this.stock.releaseForOrder(tenantId, row.order_id, null);
       }
       return decision.to;

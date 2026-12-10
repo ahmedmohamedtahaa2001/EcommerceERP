@@ -154,6 +154,8 @@ describe("Shopify order mapping", () => {
       totalMinor: 31000,
     });
     expect(mapShopifyOrder(order()).amounts).toBeUndefined();
+    // a 525,000,000 EGP (test/mistyped) order does not fit: lines are used instead
+    expect(mapShopifyOrder(order({ current_total_price: "525000000.00" })).amounts).toBeUndefined();
   });
 
   it("falls back to the billing address, and imports an order with no address at all", () => {
