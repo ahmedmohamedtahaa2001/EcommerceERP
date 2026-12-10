@@ -161,6 +161,20 @@ export class ShopifyCustomerSync {
     return report;
   }
 
+  /**
+   * Sends one customer a person edited in SATURN to its linked Shopify
+   * customer. Returns false when the customer is not in Shopify (nothing sent).
+   */
+  async pushOne(tenantId: string, shop: string, customerId: string): Promise<boolean> {
+    const mine = (await this.loadLocal(tenantId)).find((c) => c.id === customerId);
+    if (!mine?.shopify_customer_id) return false;
+    const fields: CustomerFields = { fullName: mine.full_name, email: mine.email, phone: mine.phone };
+    const token = await this.tokens.getAccessToken(tenantId);
+    await this.updateRemote(shop, token, mine.shopify_customer_id, fields);
+    await this.saveLink(tenantId, mine.id, mine.shopify_customer_id, fingerprint(fields));
+    return true;
+  }
+
   private loadLocal(tenantId: string): Promise<LocalCustomer[]> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<LocalCustomer>(

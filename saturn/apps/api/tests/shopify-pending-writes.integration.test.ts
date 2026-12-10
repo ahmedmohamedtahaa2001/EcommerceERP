@@ -1,0 +1,169 @@
+import { randomUUID } from "node:crypto";
+
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ShopifyPendingWrites } from "../src/integrations/shopify/pending-writes";
+import { guardShopifyWrites, mayWrite } from "../src/integrations/shopify/write-guard";
+
+const databaseUrl = process.env.DATABASE_URL;
+const runDbTests = process.env.RUN_DB_TESTS === "1" && databaseUrl !== undefined;
+
+const tenantId = "00000000-0000-4000-8000-00000000c7b1";
+const SHOP = "edits-test.myshopify.com";
+
+describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does not", () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const client = new Client({ connectionString: databaseUrl });
+  const userId = randomUUID();
+  const ids = {
+    customer: randomUUID(),
+    address: randomUUID(),
+    order: randomUUID(),
+    product: randomUUID(),
+    variant: randomUUID(),
+    shopLocation: randomUUID(),
+    ownLocation: randomUUID(),
+  };
+
+  /** Runs SQL as a signed-in person (the session SATURN opens for requests). */
+  async function asUser<T>(work: () => Promise<T>): Promise<T> {
+    await client.query("begin");
+    await client.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: "authenticated" })]);
+    try {
+      const out = await work();
+      await client.query("commit");
+      return out;
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    }
+  }
+
+  async function queued() {
+    const r = await client.query<{ kind: string; entity_id: string; detail: Record<string, unknown> }>(
+      `select kind, entity_id, detail from shopify_pending_writes where organization_id = $1 and done_at is null order by created_at`,
+      [tenantId],
+    );
+    return r.rows;
+  }
+
+  async function cleanup() {
+    for (const table of [
+      "shopify_pending_writes", "order_events", "shopify_order_imports", "orders", "addresses",
+      "stock_movements", "variant_costs", "shopify_variant_links", "variants", "products",
+      "customers", "locations", "shopify_connections",
+    ]) {
+      await client.query(`delete from ${table} where organization_id = $1`, [tenantId]);
+    }
+    await client.query("delete from organizations where id = $1", [tenantId]);
+  }
+
+  beforeAll(async () => {
+    await client.connect();
+    await cleanup();
+    await client.query("insert into organizations (id, slug, name) values ($1, 'edits-test', 'edits-test')", [tenantId]);
+    await client.query(
+      `insert into shopify_connections (organization_id, shop_domain, webhook_secret, active, auth_type, client_id, client_secret)
+       values ($1, $2, '', true, 'dev_dashboard', 'id', 'secret')`,
+      [tenantId, SHOP],
+    );
+    await client.query(`insert into customers (id, organization_id, phone, full_name) values ($1, $2, '+201012345678', 'Old Name')`, [ids.customer, tenantId]);
+    await client.query(`insert into addresses (id, organization_id, customer_id, line1) values ($1, $2, $3, 'x')`, [ids.address, tenantId, ids.customer]);
+    await client.query(
+      `insert into orders (id, organization_id, order_number, customer_id, address_id, status) values ($1, $2, 'ED-1', $3, $4, 'pending')`,
+      [ids.order, tenantId, ids.customer, ids.address],
+    );
+    await client.query(
+      `insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id) values ($1, '777', 'imported', '{}', $2)`,
+      [tenantId, ids.order],
+    );
+    await client.query(`insert into products (id, organization_id, name_ar, name_en) values ($1, $2, 'p', 'p')`, [ids.product, tenantId]);
+    await client.query(`insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, 'ED-SKU')`, [ids.variant, tenantId, ids.product]);
+    await client.query(
+      `insert into shopify_variant_links (organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+       values ($1, $2, 'gid://shopify/ProductVariant/1', 'gid://shopify/InventoryItem/55', now())`,
+      [tenantId, ids.variant],
+    );
+    await client.query(
+      `insert into locations (id, organization_id, type, name, code) values ($1, $3, 'warehouse', 'Shopify', 'SHOPIFY-9'), ($2, $3, 'warehouse', 'Own', 'WH-1')`,
+      [ids.shopLocation, ids.ownLocation, tenantId],
+    );
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await client.end();
+    await pool.end();
+  });
+
+  it("queues nothing for Shopify pulls, carrier updates or the stock sync", async () => {
+    // no signed-in session, no actor: what the sync and Bosta do
+    await client.query(
+      `insert into order_events (organization_id, order_id, event_type, from_status, to_status) values ($1, $2, 'status_changed', 'pending', 'cancelled')`,
+      [tenantId, ids.order],
+    );
+    await client.query(`update customers set full_name = 'From Shopify' where id = $1`, [ids.customer]);
+    await client.query(`insert into variant_costs (organization_id, variant_id, unit_cost_minor) values ($1, $2, 900)`, [tenantId, ids.variant]);
+    await asUser(() =>
+      // the stock sync, even when a person pressed "sync"
+      client.query(
+        `insert into stock_movements (organization_id, variant_id, location_id, delta, reason, reference, actor_type, actor_id)
+         values ($1, $2, $3, 4, 'CORRECTION', 'shopify-stock-sync', 'user', $4)`,
+        [tenantId, ids.variant, ids.shopLocation, userId],
+      ),
+    );
+    expect(await queued()).toEqual([]);
+  });
+
+  it("queues a person's order status, stock count, customer edit and cost", async () => {
+    await asUser(async () => {
+      await client.query(
+        `insert into order_events (organization_id, order_id, event_type, from_status, to_status, actor_type, actor_id)
+         values ($1, $2, 'status_changed', 'pending', 'cancelled', 'user', $3)`,
+        [tenantId, ids.order, userId],
+      );
+      await client.query(
+        `insert into stock_movements (organization_id, variant_id, location_id, delta, reason, actor_type, actor_id)
+         values ($1, $2, $3, -2, 'DAMAGE', 'user', $4), ($1, $2, $5, 7, 'FOUND', 'user', $4)`,
+        [tenantId, ids.variant, ids.shopLocation, userId, ids.ownLocation],
+      );
+      await client.query(`update customers set full_name = 'New Name' where id = $1`, [ids.customer]);
+      await client.query(`insert into variant_costs (organization_id, variant_id, unit_cost_minor) values ($1, $2, 1200)`, [tenantId, ids.variant]);
+    });
+    const rows = await queued();
+    expect(rows.map((r) => r.kind).sort()).toEqual(["cost", "customer", "order", "stock"]);
+    // only the Shopify location's movement, with its delta
+    expect(rows.find((r) => r.kind === "stock")!.detail).toMatchObject({ delta: -2, location_id: ids.shopLocation });
+  });
+
+  it("sends each queued edit once, as that person's edit, and marks it done", async () => {
+    const sent: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const shopify = (async (_url: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [], inventoryAdjustmentGroup: { id: "g" } } } }));
+    }) as unknown as typeof fetch;
+    const guarded = guardShopifyWrites(shopify, mayWrite({} as NodeJS.ProcessEnv));
+    const calls: string[] = [];
+    const writes = new ShopifyPendingWrites(
+      pool,
+      { getAccessToken: async () => "token" },
+      {
+        orders: { push: async (_t, _s, only) => { calls.push(`order:${only?.join()}`); return { pushed: 1, failed: 0, errors: [] }; } },
+        customers: { pushOne: async (_t, _s, id) => { calls.push(`customer:${id}`); return true; } },
+        costs: { pushOne: async (_t, _s, id) => { calls.push(`cost:${id}`); return true; } },
+      },
+      guarded,
+    );
+    const report = await writes.run(tenantId, SHOP);
+    expect(report).toMatchObject({ sent: 4, failed: 0 });
+    expect(calls.sort()).toEqual([`cost:${ids.variant}`, `customer:${ids.customer}`, `order:${ids.order}`]);
+    // stock goes as the same delta, at the Shopify location, with an idempotency key
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.variables).toMatchObject({
+      input: { name: "available", changes: [{ delta: -2, inventoryItemId: "gid://shopify/InventoryItem/55", locationId: "gid://shopify/Location/9" }] },
+    });
+    expect(await queued()).toEqual([]);
+    expect((await writes.run(tenantId, SHOP)).sent).toBe(0);
+  });
+});

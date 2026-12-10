@@ -1,3 +1,4 @@
+import type { ShopifyPendingWrites } from "../integrations/shopify/pending-writes";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
@@ -18,7 +19,7 @@ export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
 export type SyncStatus = "running" | "success" | "partial" | "failed";
 
 export interface SyncStep {
-  name: "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries";
+  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries";
   status: "success" | "failed" | "skipped";
   durationMs: number;
   /** Short human summary, e.g. "51 read · 0 created · 2 updated". */
@@ -56,6 +57,8 @@ export interface SyncDeps {
   costSync?: ShopifyCostSync | undefined;
   customerSync?: ShopifyCustomerSync | undefined;
   bosta?: BostaService | undefined;
+  /** Sends what people changed in SATURN to Shopify (first, before reading). */
+  pendingWrites?: Pick<ShopifyPendingWrites, "run"> | undefined;
 }
 
 interface RunRow {
@@ -188,7 +191,17 @@ export class SyncService {
       }
     };
 
-    const { productSync, stockSync, orderBackfill, shopifyOrderSync, costSync, customerSync, bosta } = this.deps;
+    const { productSync, stockSync, orderBackfill, shopifyOrderSync, costSync, customerSync, bosta, pendingWrites } = this.deps;
+    // People's edits made in SATURN go to Shopify first, so the reads that
+    // follow bring back the store with those edits in it.
+    await step("edits", connections.shopify && !!pendingWrites, async () => {
+      const r = await pendingWrites!.run(tenantId, connections.shopDomain!);
+      return {
+        ok: r.failed === 0,
+        summary: `${r.sent} sent to Shopify · ${r.skipped} nothing to send · ${r.failed} failed`,
+        error: r.errors[0] ?? null,
+      };
+    });
     await step("products", connections.shopify && !!productSync, async () => {
       const r = await productSync!.runFullSync(tenantId);
       return {

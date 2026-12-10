@@ -1,3 +1,4 @@
+import { asPersonEdit } from "./write-guard";
 import type { FastifyInstance } from "fastify";
 
 import {
@@ -197,8 +198,11 @@ export function registerShopifyRoutes(
         reply.status(404);
         return { error: "unknown product" };
       }
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const report = await productSync.pushProduct(tenantId, id);
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      // A person asked for this product to be sent: their edit goes to Shopify.
+      const report = await asPersonEdit(actor.kind === "user" ? actor.id : null, () =>
+        productSync.pushProduct(tenantId, id),
+      );
       await recordAudit(request, audit, {
         action: "shopify.product_pushed",
         objectType: "product",

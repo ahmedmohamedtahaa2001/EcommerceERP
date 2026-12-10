@@ -128,6 +128,44 @@ export class ShopifyCostSync {
     return report;
   }
 
+  /**
+   * Sends the cost a person entered in SATURN for one variant. Returns false
+   * when the variant is not linked to a Shopify item (nothing sent).
+   */
+  async pushOne(tenantId: string, shop: string, variantId: string): Promise<boolean> {
+    const row = await withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ inventory_item_id: string | null; cost: string | null }>(
+        `select l.inventory_item_id,
+                (select vc.unit_cost_minor from variant_costs vc
+                  where vc.organization_id = l.organization_id and vc.variant_id = l.variant_id
+                  order by vc.effective_from desc limit 1) as cost
+           from shopify_variant_links l
+          where l.organization_id = $1 and l.variant_id = $2`,
+        [tenantId, variantId],
+      );
+      return r.rows[0];
+    });
+    if (!row?.inventory_item_id || row.cost === null) return false;
+    const cost = Number(row.cost);
+    const token = await this.tokens.getAccessToken(tenantId);
+    const r = await this.graphql<{ inventoryItemUpdate: { userErrors: Array<{ message: string }> } }>(
+      shop,
+      token,
+      `mutation cost($id: ID!, $input: InventoryItemInput!) {
+         inventoryItemUpdate(id: $id, input: $input) { userErrors { message } }
+       }`,
+      { id: row.inventory_item_id, input: { cost: (cost / 100).toFixed(2) } },
+    );
+    if (r.inventoryItemUpdate.userErrors.length > 0) throw new Error(r.inventoryItemUpdate.userErrors[0]!.message);
+    await withOrg(this.pool, tenantId, (client) =>
+      client.query(
+        `update shopify_variant_links set cost_synced_minor = $3 where organization_id = $1 and variant_id = $2`,
+        [tenantId, variantId, cost],
+      ),
+    );
+    return true;
+  }
+
   private async graphql<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
     const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
       method: "POST",

@@ -9,6 +9,8 @@ import {
   isWebhookOnly,
   refusal,
   ShopifyReadOnlyError,
+  asPersonEdit,
+  mayWrite,
   writableShops,
 } from "../src/integrations/shopify/write-guard";
 
@@ -21,7 +23,7 @@ const body = (query: string) => JSON.stringify({ query, variables: {} });
 function mutationsInSource(): Array<{ file: string; doc: string }> {
   const dir = join(__dirname, "../src/integrations/shopify");
   const out: Array<{ file: string; doc: string }> = [];
-  for (const file of ["cost-sync.ts", "customer-sync.ts", "order-sync.ts", "outbound.ts", "product-sync.ts", "stock-sync.ts", "webhook-registration.ts"]) {
+  for (const file of ["pending-writes.ts", "cost-sync.ts", "customer-sync.ts", "order-sync.ts", "outbound.ts", "product-sync.ts", "stock-sync.ts", "webhook-registration.ts"]) {
     const src = readFileSync(join(dir, file), "utf8");
     for (const m of src.matchAll(/`\s*(mutation[\s\S]*?)`/g)) out.push({ file, doc: m[1]! });
   }
@@ -81,5 +83,31 @@ describe("Shopify write guard", () => {
     expect(sent).toBe(0);
     await guarded(GQL.toString(), { method: "POST", body: body("{ shop { name } }") });
     expect(sent).toBe(1);
+  });
+
+  it("lets a store change out only while a person's edit is being sent", async () => {
+    const env = {} as NodeJS.ProcessEnv;
+    const may = mayWrite(env);
+    expect(may(SHOP)).toBe(false); // the sync, a webhook, the scheduler
+    expect(await asPersonEdit("user-1", async () => may(SHOP))).toBe(true);
+    // the scope ends with the edit
+    expect(may(SHOP)).toBe(false);
+
+    const calls: string[] = [];
+    const inner = (async (input: Parameters<typeof fetch>[0]) => {
+      calls.push(String(input));
+      return new Response("{}");
+    }) as typeof fetch;
+    const guarded = guardShopifyWrites(inner, may);
+    const update = { method: "POST", body: body("mutation u { customerUpdate(input: {}) { userErrors { message } } }") };
+    await expect(guarded(GQL, update)).rejects.toBeInstanceOf(ShopifyReadOnlyError);
+    await asPersonEdit("user-1", () => guarded(GQL, update));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("an emergency stop blocks even people's edits", async () => {
+    const may = mayWrite({ SHOPIFY_READ_ONLY_SHOPS: SHOP } as NodeJS.ProcessEnv);
+    expect(await asPersonEdit("user-1", async () => may(SHOP))).toBe(false);
+    expect(await asPersonEdit("user-1", async () => may("other.myshopify.com"))).toBe(true);
   });
 });

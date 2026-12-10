@@ -113,6 +113,7 @@ import { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./integrations/shopify/stock-sync";
 import { ShopifyOrderSync } from "./integrations/shopify/order-sync";
+import { ShopifyPendingWrites } from "./integrations/shopify/pending-writes";
 import { ShopifyCostSync } from "./integrations/shopify/cost-sync";
 import { ShopifyCustomerSync } from "./integrations/shopify/customer-sync";
 import { ActivityRecorder } from "./audit/activity";
@@ -423,6 +424,8 @@ export function buildFullApp(
   const stockSync = new ShopifyStockSync(pool, shopifyTokens, inventory, adjustments);
   const events =
     process.env.NODE_ENV === "test" ? new EventBus(null) : new EventBus(controlPool, pool);
+  const costSync = new ShopifyCostSync(pool, shopifyTokens, finance);
+  const customerSync = new ShopifyCustomerSync(pool, shopifyTokens);
   const syncService = new SyncService({
     pool,
     lockPool: controlPool,
@@ -432,9 +435,14 @@ export function buildFullApp(
     stockSync,
     orderBackfill,
     shopifyOrderSync,
-    costSync: new ShopifyCostSync(pool, shopifyTokens, finance),
-    customerSync: new ShopifyCustomerSync(pool, shopifyTokens),
+    costSync,
+    customerSync,
     bosta,
+    pendingWrites: new ShopifyPendingWrites(pool, shopifyTokens, {
+      orders: shopifyOrderSync,
+      customers: customerSync,
+      costs: costSync,
+    }),
   });
   const testing = process.env.NODE_ENV === "test";
   const syncScheduler = new SyncScheduler(syncService, pool, {

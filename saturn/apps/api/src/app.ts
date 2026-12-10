@@ -18,7 +18,8 @@ import type { CatalogImportService } from "./catalog/import-service";
 import type { CatalogService } from "./catalog/service";
 import type { AuthProvider } from "./auth/service";
 import { CompositeRequestAuthenticator } from "./auth/request-authenticator";
-import { openRequestScope } from "./supabase/request-context";
+import { currentUserId, openRequestScope } from "./supabase/request-context";
+import { asPersonEdit } from "./integrations/shopify/write-guard";
 import { registerInventoryRoutes } from "./inventory/routes";
 import type { InventoryService } from "./inventory/service";
 import { registerGeoRoutes } from "./geo/routes";
@@ -432,10 +433,11 @@ ${Object.entries(buildOpenApiDocument().paths)
           : {}),
         ...(productSync
           ? {
+              // A person changed the catalog: their edit goes to Shopify.
               onCatalogChange: (tenantId: string, productId: string) =>
-                productSync.pushProduct(tenantId, productId),
+                asPersonEdit(currentUserId(), () => productSync.pushProduct(tenantId, productId)),
               onProductDelete: (tenantId: string, shopifyProductId: string) =>
-                productSync.deleteRemoteProduct(tenantId, shopifyProductId),
+                asPersonEdit(currentUserId(), () => productSync.deleteRemoteProduct(tenantId, shopifyProductId)),
             }
           : {}),
         ...(options.productSales ? { sales: options.productSales } : {}),

@@ -163,7 +163,7 @@ export class ShopifyOrderSync {
   }
 
   /** Sends SATURN's cancellations, shipments and deliveries to Shopify. */
-  async push(tenantId: string, shop: string): Promise<OrderPushReport> {
+  async push(tenantId: string, shop: string, onlyOrderIds?: string[]): Promise<OrderPushReport> {
     const report: OrderPushReport = { pushed: 0, failed: 0, errors: [] };
     const rows = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<PushRow>(
@@ -179,8 +179,9 @@ export class ShopifyOrderSync {
               order by created_at desc limit 1
            ) s on true
           where i.organization_id = $1 and i.status = 'imported'
-            and o.status in ('cancelled', 'shipped', 'out_for_delivery', 'returned_to_sender', 'delivered', 'closed')`,
-        [tenantId],
+            and o.status in ('cancelled', 'shipped', 'out_for_delivery', 'returned_to_sender', 'delivered', 'closed')
+            and ($2::uuid[] is null or i.order_id = any($2::uuid[]))`,
+        [tenantId, onlyOrderIds ?? null],
       );
       return r.rows;
     });

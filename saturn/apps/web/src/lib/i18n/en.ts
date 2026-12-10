@@ -78,6 +78,7 @@ export const en: Record<string, string> = {
   "sync.step.customers": "Customers (both ways)",
   "sync.step.costs": "Product costs (both ways)",
   "sync.step.stock": "Stock (both ways)",
+  "sync.step.edits": "Your edits → Shopify",
   "sync.step.order-status": "Order status → Shopify",
   "sync.step.orders": "Orders & customers",
   "sync.step.deliveries": "Deliveries",

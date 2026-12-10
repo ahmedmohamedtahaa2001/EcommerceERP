@@ -79,6 +79,7 @@ export const ar: Record<string, string> = {
   "sync.step.customers": "العملاء (في الاتجاهين)",
   "sync.step.costs": "تكلفة المنتجات (في الاتجاهين)",
   "sync.step.stock": "المخزون (في الاتجاهين)",
+  "sync.step.edits": "تعديلاتك ← Shopify",
   "sync.step.order-status": "حالة الطلبات ← Shopify",
   "sync.step.orders": "الطلبات والعملاء",
   "sync.step.deliveries": "الشحنات",

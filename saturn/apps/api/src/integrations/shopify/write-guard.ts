@@ -1,13 +1,17 @@
 /**
- * Keeps SATURN read-only toward Shopify unless a store is explicitly allowed
- * to receive changes. A connected store is often a merchant's live
- * production store: SATURN may read everything from it, but it must not
- * create, change or delete orders, products, stock, costs or customers there
- * unless the operator opted in.
+ * Shopify is the source of truth. SATURN's background work (the sync, the
+ * scheduler, webhooks) only reads it and never changes the store by itself.
+ * What a PERSON changes in SATURN still goes to Shopify: a product edited on
+ * the catalog page, or an order status, stock count, customer or cost that
+ * was queued for that person (see shopify_pending_writes). Those sends run
+ * inside `asPersonEdit`, and only there is a store change let out.
  *
- * Opt-in is per store, by environment: SHOPIFY_WRITE_SHOPS is a
- * comma-separated list of *.myshopify.com domains (or "*" for every store).
- * Unset means no store receives changes.
+ * Two environment switches, both per store (comma-separated *.myshopify.com
+ * domains, or "*"):
+ *   SHOPIFY_READ_ONLY_SHOPS  nothing at all is sent, not even people's edits
+ *                            (an emergency stop);
+ *   SHOPIFY_WRITE_SHOPS      the old full two-way sync, which also sends
+ *                            SATURN's own differences (test stores only).
  *
  * The guard wraps the process's fetch, so every Shopify call goes through it
  * whichever class makes it. Reads (GraphQL queries, REST GETs) and the
@@ -16,6 +20,23 @@
  * webhook subscriptions, which change no store data and are how new orders
  * reach SATURN.
  */
+
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const personEdit = new AsyncLocalStorage<{ by: string | null }>();
+
+/**
+ * Runs `work` as the sending of one person's edit: Shopify writes made inside
+ * it are let through (unless the store is stopped by SHOPIFY_READ_ONLY_SHOPS).
+ */
+export function asPersonEdit<T>(by: string | null, work: () => Promise<T>): Promise<T> {
+  return personEdit.run({ by }, work);
+}
+
+/** True while a person's edit is being sent. */
+export function inPersonEdit(): boolean {
+  return personEdit.getStore() !== undefined;
+}
 
 export class ShopifyReadOnlyError extends Error {
   readonly code = "shopify-read-only";
@@ -43,7 +64,26 @@ export function isWebhookOnly(document: string): boolean {
 }
 
 export function writableShops(env: NodeJS.ProcessEnv = process.env): (shop: string) => boolean {
-  const list = (env.SHOPIFY_WRITE_SHOPS ?? "")
+  return shopList(env.SHOPIFY_WRITE_SHOPS);
+}
+
+/** Stores that receive nothing at all, people's edits included. */
+export function stoppedShops(env: NodeJS.ProcessEnv = process.env): (shop: string) => boolean {
+  return shopList(env.SHOPIFY_READ_ONLY_SHOPS);
+}
+
+/**
+ * Whether a change may go to this store now: a person's edit is being sent
+ * (and the store is not stopped), or the store runs the full two-way sync.
+ */
+export function mayWrite(env: NodeJS.ProcessEnv = process.env): (shop: string) => boolean {
+  const full = writableShops(env);
+  const stopped = stoppedShops(env);
+  return (shop) => !stopped(shop) && (full(shop) || inPersonEdit());
+}
+
+function shopList(value: string | undefined): (shop: string) => boolean {
+  const list = (value ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -100,7 +140,7 @@ export function refusal(
 /** Wraps a fetch so Shopify changes go out only for allowed stores. */
 export function guardShopifyWrites(
   inner: typeof fetch,
-  canWrite: (shop: string) => boolean = writableShops(),
+  canWrite: (shop: string) => boolean = mayWrite(),
   onRefused?: (error: ShopifyReadOnlyError) => void,
 ): typeof fetch {
   const guarded = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -119,7 +159,7 @@ export function guardShopifyWrites(
 export function installShopifyWriteGuard(onRefused?: (error: ShopifyReadOnlyError) => void): void {
   const current = globalThis.fetch as typeof fetch & { shopifyGuarded?: true };
   if (current.shopifyGuarded) return;
-  const guarded = guardShopifyWrites(current.bind(globalThis), writableShops(), onRefused) as typeof fetch & {
+  const guarded = guardShopifyWrites(current.bind(globalThis), mayWrite(), onRefused) as typeof fetch & {
     shopifyGuarded?: true;
   };
   guarded.shopifyGuarded = true;
