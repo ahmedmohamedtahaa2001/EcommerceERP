@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { writableShops } from "./write-guard";
 
 import type { FinanceService } from "../../finance/service";
 import { withOrg } from "../../supabase/with-org";
@@ -86,6 +87,10 @@ export class ShopifyCostSync {
           if (d.take !== null) {
             await this.finance.setVariantCost(tenantId, actorId, row.variant_id, d.take);
             report.fromShopify += 1;
+          } else if (d.send !== null && !writableShops()(shop)) {
+            // Read-only store: SATURN keeps its cost and Shopify is not touched.
+            report.inStep += 1;
+            continue;
           } else if (d.send !== null) {
             const r = await this.graphql<{ inventoryItemUpdate: { userErrors: Array<{ message: string }> } }>(
               shop,

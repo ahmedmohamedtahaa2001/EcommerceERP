@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { writableShops } from "./write-guard";
 import type { Pool } from "pg";
 
 import { normalizePhone } from "@saturn/shared";
@@ -92,6 +93,7 @@ export class ShopifyCustomerSync {
     const report: CustomerSyncReport = { created: 0, updatedFromShopify: 0, sentToShopify: 0, createdInShopify: 0, linked: 0, inStep: 0, failed: 0 };
     const token = await this.tokens.getAccessToken(tenantId);
     const local = await this.loadLocal(tenantId);
+    const writes = writableShops()(shop);
     const byLink = new Map(local.filter((c) => c.shopify_customer_id).map((c) => [c.shopify_customer_id!, c]));
     const byPhone = new Map(local.map((c) => [c.phone, c]));
     const byEmail = new Map(local.filter((c) => c.email).map((c) => [c.email!.toLowerCase(), c]));
@@ -126,6 +128,9 @@ export class ShopifyCustomerSync {
           if (decision === "take") {
             agreed = await this.updateLocal(tenantId, mine, remote);
             report.updatedFromShopify += 1;
+          } else if (decision === "send" && !writes) {
+            // Read-only store: SATURN keeps its version; Shopify is not touched.
+            report.inStep += 1;
           } else if (decision === "send") {
             await this.updateRemote(shop, token, sc.id, agreed);
             report.sentToShopify += 1;
@@ -142,8 +147,8 @@ export class ShopifyCustomerSync {
       cursor = data.customers.pageInfo.endCursor;
     }
 
-    // SATURN customers Shopify doesn't have yet.
-    for (const mine of local) {
+    // SATURN customers Shopify doesn't have yet (never on a read-only store).
+    for (const mine of writes ? local : []) {
       if (seen.has(mine.id) || mine.shopify_customer_id) continue;
       try {
         const id = await this.createRemote(shop, token, { fullName: mine.full_name, email: mine.email, phone: mine.phone });

@@ -12,6 +12,7 @@ import type { ShopifyCostSync } from "../integrations/shopify/cost-sync";
 import type { ShopifyCustomerSync } from "../integrations/shopify/customer-sync";
 import type { EventBus } from "../realtime/event-bus";
 import { runAsServer } from "../supabase/request-context";
+import { writableShops } from "../integrations/shopify/write-guard";
 
 export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
 export type SyncStatus = "running" | "success" | "partial" | "failed";
@@ -222,7 +223,9 @@ export class SyncService {
         error: r.failed ? `${r.failed} customers could not be synced` : null,
       };
     });
-    await step("order-status", connections.shopify && !!shopifyOrderSync, async () => {
+    // Cancellations and shipments go to Shopify only for a store that accepts changes.
+    const shopifyWritable = connections.shopDomain !== null && writableShops()(connections.shopDomain);
+    await step("order-status", connections.shopify && shopifyWritable && !!shopifyOrderSync, async () => {
       const r = await shopifyOrderSync!.push(tenantId, connections.shopDomain!);
       return {
         ok: r.failed === 0,

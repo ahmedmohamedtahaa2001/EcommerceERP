@@ -1,4 +1,5 @@
 import { withOrg } from "../../supabase/with-org";
+import { writableShops } from "./write-guard";
 import type { Pool } from "pg";
 
 import type { InventoryService } from "../../inventory/service";
@@ -182,6 +183,7 @@ export class ShopifyStockSync {
       });
       if (!shop) throw new ShopifySettingsError("The Shopify store is not connected.");
       const token = await this.tokens.getAccessToken(tenantId);
+      const writes = writableShops()(shop);
 
       const links = await withOrg(this.pool, tenantId, async (client) => {
         const r = await client.query<{ inventory_item_id: string; variant_id: string }>(
@@ -238,7 +240,10 @@ export class ShopifyStockSync {
             }
             const shopifyQty = onHandOf(level.quantities);
             const mine = local.get(variantId) ?? { onHand: 0, agreed: null };
-            const m = mergeStock(shopifyQty, mine.onHand, mine.agreed);
+            // A read-only store is the truth: SATURN mirrors its stock.
+            const m = writes
+              ? mergeStock(shopifyQty, mine.onHand, mine.agreed)
+              : { merged: shopifyQty, adjustSaturn: shopifyQty - mine.onHand, setShopify: null, agreed: shopifyQty };
             if (m.adjustSaturn === 0 && m.setShopify === null) {
               report.unchanged += 1;
               if (mine.agreed !== m.agreed) agreedUpdates.push({ variantId, quantity: m.agreed });

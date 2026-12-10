@@ -1,4 +1,5 @@
 import { withOrg } from "../../supabase/with-org";
+import { writableShops } from "./write-guard";
 import { createHash, randomUUID } from "node:crypto";
 
 import { DomainError } from "@saturn/shared";
@@ -522,8 +523,11 @@ export class ShopifyProductSync {
           ...edited.rows.filter((row) => !seen.has(row.shopify_product_id)).map((row) => row.product_id),
         ];
       });
-      for (const id of new Set([...pendingPush, ...toPush])) {
-        await this.pushOne(ctx, id);
+      // A read-only store is never sent products (new or edited in SATURN).
+      if (writableShops()(ctx.shop)) {
+        for (const id of new Set([...pendingPush, ...toPush])) {
+          await this.pushOne(ctx, id);
+        }
       }
 
       // Advance the pull mark only when every listed product was applied, so

@@ -1,9 +1,15 @@
 import Redis from "ioredis";
 
+import { installShopifyWriteGuard } from "./integrations/shopify/write-guard";
 import { RedisRateLimitStore } from "./platform/service";
 import { createOperixPool } from "./supabase/pool";
 import { registerWebConsole } from "./web-console";
 import { buildFullApp } from "./wiring";
+
+// Read-only toward Shopify unless SHOPIFY_WRITE_SHOPS allows a store: a
+// connected store may be a live production store. Installed before anything
+// that talks to Shopify is built.
+installShopifyWriteGuard((error) => console.warn(`[shopify] ${error.message}`));
 
 // Any PostgreSQL 15+ holding the Operix schema (Supabase or not):
 // DATABASE_URL, plus DATABASE_SSL / DATABASE_CA for TLS. Login provider:
