@@ -232,7 +232,7 @@ export class SyncService {
           : "history pending";
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.failed} failed · ${history}`,
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.rechecked} dates checked · ${r.failed} failed · ${history}`,
         error: r.error,
       };
     });

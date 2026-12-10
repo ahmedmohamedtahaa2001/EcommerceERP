@@ -57,10 +57,16 @@ const shopifyOrders = Array.from({ length: TOTAL }, (_, i) => {
 
 /** Answers the order query the way Shopify does: search, sort, pages of 50. */
 const requests: Array<{ q: string | null; sort: string; reverse: boolean }> = [];
+const byIdRequests: string[][] = [];
 const fakeShopify = (async (_url: string, init: RequestInit) => {
   const { variables } = JSON.parse(String(init.body)) as {
-    variables: { cursor: string | null; q: string | null; sort: string; reverse: boolean };
+    variables: { cursor: string | null; q: string | null; sort: string; reverse: boolean; ids?: string[] };
   };
+  if (variables.ids) {
+    byIdRequests.push(variables.ids);
+    const nodes = variables.ids.map((id) => shopifyOrders.find((o) => o.id === id) ?? null);
+    return new Response(JSON.stringify({ data: { nodes } }), { status: 200, headers: { "content-type": "application/json" } });
+  }
   requests.push({ q: variables.q, sort: variables.sort, reverse: variables.reverse });
   let rows = [...shopifyOrders];
   const created = /created_at:<='([^']+)'/.exec(variables.q ?? "");
@@ -196,6 +202,34 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
     );
     expect(fixed.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[100]!.createdAt);
     expect(fixed.rows[0]).toMatchObject({ total_minor: 14_000, shipping_fee_minor: 5_000 });
+  });
+
+  it("an order showing its import time takes the time it was placed, without walking history again", async () => {
+    // e.g. imported this morning by a version that did not keep order dates
+    await client.query(
+      `update orders set created_at = now(), total_minor = 1 where organization_id = $1 and external_order_id = '9110'`,
+      [tenantId],
+    );
+    await client.query(
+      `update shopify_order_imports set facts_checked_at = null where organization_id = $1 and shopify_order_id = '9110'`,
+      [tenantId],
+    );
+    byIdRequests.length = 0;
+    requests.length = 0;
+    const report = await backfill.run(tenantId);
+    expect(report.rechecked).toBe(1);
+    expect(byIdRequests).toEqual([["gid://shopify/Order/9110"]]);
+    expect(requests.every((q) => q.sort === "UPDATED_AT")).toBe(true); // history stays done
+    const fixed = await client.query<{ created_at: Date; total_minor: number }>(
+      `select created_at, total_minor from orders where organization_id = $1 and external_order_id = '9110'`,
+      [tenantId],
+    );
+    expect(fixed.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[110]!.createdAt);
+    expect(fixed.rows[0]!.total_minor).toBe(14_000);
+    // checked once: the next sync asks for nothing by id
+    byIdRequests.length = 0;
+    await backfill.run(tenantId);
+    expect(byIdRequests).toEqual([]);
   });
 
   it("summary and list read one date window, exactly", async () => {

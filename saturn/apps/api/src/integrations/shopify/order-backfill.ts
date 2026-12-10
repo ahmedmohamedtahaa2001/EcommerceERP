@@ -15,6 +15,10 @@ const PAGE_SIZE = 50;
 const MAX_CHANGED = 1000;
 /** How long one sync may spend walking back through order history. */
 const HISTORY_BUDGET_MS = 90_000;
+/** Orders asked for by id in one request (each carries its lines, so as many as a list page). */
+const REPAIR_BATCH = 50;
+/** How long one sync may spend re-checking orders' dates and money. */
+const REPAIR_BUDGET_MS = 120_000;
 
 const running = new Set<string>();
 
@@ -25,6 +29,8 @@ export interface OrderBackfillReport {
   failed: number;
   /** SATURN orders moved forward because of what Shopify says. */
   statusUpdates: number;
+  /** Orders whose date and money were re-checked against Shopify by id. */
+  rechecked: number;
   /** True once every older order has been read at least once. */
   historyComplete: boolean;
   /** Orders placed on or after this date are in SATURN (null: none yet). */
@@ -84,11 +90,8 @@ interface GqlOrder {
   };
 }
 
-const ORDERS_QUERY = `
-  query backfillOrders($cursor: String, $q: String, $sort: OrderSortKeys!, $reverse: Boolean!) {
-    orders(first: ${PAGE_SIZE}, after: $cursor, sortKey: $sort, reverse: $reverse, query: $q) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
+/** Every order field SATURN reads, for the list pages and the date repair. */
+const ORDER_FIELDS = `
         id updatedAt createdAt name email phone currencyCode displayFinancialStatus
         currentSubtotalPriceSet { shopMoney { amount } }
         currentTotalDiscountsSet { shopMoney { amount } }
@@ -104,7 +107,22 @@ const ORDERS_QUERY = `
         lineItems(first: 100) {
           nodes { sku title quantity originalUnitPriceSet { shopMoney { amount } } }
         }
-      }
+`;
+
+const ORDERS_QUERY = `
+  query backfillOrders($cursor: String, $q: String, $sort: OrderSortKeys!, $reverse: Boolean!) {
+    orders(first: ${PAGE_SIZE}, after: $cursor, sortKey: $sort, reverse: $reverse, query: $q) {
+      pageInfo { hasNextPage endCursor }
+      nodes {${ORDER_FIELDS}}
+    }
+  }
+`;
+
+/** The same fields for orders asked for by id (the date and money repair). */
+const ORDERS_BY_ID_QUERY = `
+  query repairOrders($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Order {${ORDER_FIELDS}}
     }
   }
 `;
@@ -232,6 +250,7 @@ export class ShopifyOrderBackfill {
       imported: 0,
       failed: 0,
       statusUpdates: 0,
+      rechecked: 0,
       historyComplete: false,
       historyFrom: null,
       error: null,
@@ -259,6 +278,11 @@ export class ShopifyOrderBackfill {
       const run: RunState = { query: ORDERS_QUERY, skipped: [] };
       const save = (sql: string, params: unknown[]) =>
         withOrg(this.pool, tenantId, (client) => client.query(sql, [tenantId, ...params]));
+
+      // 0. Orders SATURN has not yet checked against Shopify (some were
+      // imported before order dates were kept): ask Shopify for them by id,
+      // a page at a time, and take Shopify's date, money and status.
+      await this.recheck(tenantId, shop, token, run, report, Date.now() + REPAIR_BUDGET_MS);
 
       // 1. Changes since the last sync.
       if (conn.orders_pulled_at) {
@@ -329,6 +353,51 @@ export class ShopifyOrderBackfill {
       report.finishedAt = new Date().toISOString();
     }
     return report;
+  }
+
+  private async recheck(
+    tenantId: string,
+    shop: string,
+    token: string,
+    run: RunState,
+    report: OrderBackfillReport,
+    deadline: number,
+  ): Promise<void> {
+    while (Date.now() < deadline) {
+      const ids = await withOrg(this.pool, tenantId, async (client) => {
+        const r = await client.query<{ shopify_order_id: string }>(
+          `select shopify_order_id from shopify_order_imports
+            where organization_id = $1 and status = 'imported' and order_id is not null
+              and facts_checked_at is null
+            order by received_at
+            limit $2`,
+          [tenantId, REPAIR_BATCH],
+        );
+        return r.rows.map((row) => row.shopify_order_id);
+      });
+      if (ids.length === 0) return;
+      const query = run.skipped.reduce(withoutField, ORDERS_BY_ID_QUERY);
+      const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
+        body: JSON.stringify({ query, variables: { ids: ids.map((id) => `gid://shopify/Order/${id}`) } }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!response.ok) throw new Error(`Shopify answered HTTP ${response.status}.`);
+      const body = (await response.json()) as { data?: { nodes: Array<GqlOrder | null> }; errors?: Array<{ message: string }> };
+      if (!body.data) throw new Error(`Shopify: ${body.errors?.[0]?.message ?? "unknown error"}`);
+      const found = body.data.nodes.filter((n): n is GqlOrder => n !== null && typeof n.id === "string");
+      await this.processPage(tenantId, found, report);
+      report.rechecked += found.length;
+      // Checked, including orders Shopify no longer has (nothing to take).
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `update shopify_order_imports set facts_checked_at = now()
+            where organization_id = $1 and shopify_order_id = any($2::text[])`,
+          [tenantId, ids],
+        ),
+      );
+    }
   }
 
   /**
