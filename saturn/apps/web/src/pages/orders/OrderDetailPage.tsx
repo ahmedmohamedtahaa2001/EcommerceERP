@@ -25,7 +25,7 @@ import {
   StatusPill,
   Timeline,
 } from "../../components/ui";
-import { formatDate, formatMoney, formatRelative } from "../../lib/format";
+import { formatDate, formatDayAndTime, formatMoney, formatRelative } from "../../lib/format";
 import { Link } from "react-router-dom";
 import { OrderProgress } from "./OrderProgress";
 import { OrderDetailsCard } from "./OrderDetailsCard";
@@ -153,9 +153,9 @@ export function OrderDetailPage() {
           detail ? (
             <>
               <StatusPill kind={{ type: "order", status: detail.order.status }} />
-              <span title={formatDate(detail.order.createdAt)}>
-                {t("orders.detail.placed", { when: formatRelative(detail.order.createdAt) })}
-              </span>
+              <time dateTime={detail.order.createdAt} title={formatRelative(detail.order.createdAt)}>
+                {t("orders.detail.placed", { when: t("orders.placedAt", formatDayAndTime(detail.order.createdAt)) })}
+              </time>
               <span aria-hidden="true">·</span>
               <span>{t(`orders.channel.${detail.order.channel}`)}</span>
               <span aria-hidden="true">·</span>

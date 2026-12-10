@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { formatRelative } from "./index";
+import { formatDayAndTime, formatRelative } from "./index";
 
 describe("formatRelative", () => {
   const now = new Date("2026-11-13T12:00:00Z");
@@ -23,5 +23,22 @@ describe("formatRelative", () => {
 
   it("speaks Arabic", () => {
     expect(formatRelative(ago(4 * 60), "ar")).toContain("دقائق");
+  });
+});
+
+describe("formatDayAndTime", () => {
+  const now = new Date(2026, 11, 20, 12, 0);
+  it("shows day/month and the clock time, with the year only when it is not this year", () => {
+    const placed = new Date(2026, 11, 18, 15, 0).toISOString();
+    expect(formatDayAndTime(placed, "en", now)).toEqual({ date: "18/12", time: expect.stringMatching(/^3:00\s?PM$/i) });
+    const older = new Date(2025, 11, 18, 9, 5).toISOString();
+    expect(formatDayAndTime(older, "en", now).date).toBe("18/12/2025");
+    expect(formatDayAndTime(older, "en", now).time).toMatch(/^9:05\s?AM$/i);
+  });
+  it("uses Arabic digits in Arabic", () => {
+    const placed = new Date(2026, 11, 18, 15, 0).toISOString();
+    const { date, time } = formatDayAndTime(placed, "ar", now);
+    expect(date.replace(/[\u200e\u200f]/g, "")).toBe("١٨/١٢");
+    expect(time).toContain("٣:٠٠");
   });
 });

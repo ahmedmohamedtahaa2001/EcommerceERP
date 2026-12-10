@@ -7,7 +7,7 @@ import { listGovernorates } from "../../lib/api/meta";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useLocale, useT } from "../../lib/i18n";
-import { formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
+import { formatDayAndTime, formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 import { MatchingPanel } from "./MatchingPanel";
 
@@ -144,7 +144,7 @@ export function ToShipPage() {
                   <TD>{govName(r)}</TD>
                   <TD>{formatMoney(r.codMinor, r.currency)}</TD>
                   <TD>{formatNumber(r.items)}</TD>
-                  <TD>{formatRelative(r.createdAt)}</TD>
+                  <TD className="whitespace-nowrap"><time dateTime={r.createdAt} title={formatRelative(r.createdAt)}>{t("orders.placedAt", formatDayAndTime(r.createdAt))}</time></TD>
                   <TD>
                     {r.trackingNumber ? (
                       <span dir="ltr" className="font-mono text-success">{r.trackingNumber}</span>

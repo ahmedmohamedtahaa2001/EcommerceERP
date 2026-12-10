@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ErrorState, Segmented, Skeleton, StatCard, Table, Tag, TD, TH, THead, TR } from "../../components/ui";
 import { getProductSales } from "../../lib/api/products";
-import { formatMoney, formatNumber, formatRelative } from "../../lib/format";
+import { formatDayAndTime, formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { DailyBars } from "../analytics/charts";
 
@@ -170,7 +170,7 @@ export function ProductSalesPanel({ productId }: { productId: string }) {
                   <TD dir="ltr" className="tabular-nums">
                     {formatMoney(order.lineTotalMinor, order.currency)}
                   </TD>
-                  <TD className="text-ink-600">{formatRelative(order.createdAt)}</TD>
+                  <TD className="whitespace-nowrap text-ink-600"><time dateTime={order.createdAt} title={formatRelative(order.createdAt)}>{t("orders.placedAt", formatDayAndTime(order.createdAt))}</time></TD>
                 </TR>
               ))}
             </tbody>

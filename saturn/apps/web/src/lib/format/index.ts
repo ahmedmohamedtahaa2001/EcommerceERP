@@ -86,6 +86,28 @@ export function formatRelative(iso: string, locale?: Locale): string {
   return formatter.format(Math.round(delta), "year");
 }
 
+/**
+ * When an order was placed, as its day and its clock time in the viewer's
+ * time zone: `{ date: "18/12", time: "3:00 PM" }` (the year is added when it
+ * is not this year: "18/12/2025"). Arabic gets Arabic digits ("١٨/١٢",
+ * "٣:٠٠ م"). Pages join the two with their own words ("18/12 at 3:00 PM").
+ */
+export function formatDayAndTime(
+  iso: string,
+  locale?: Locale,
+  now: Date = new Date(),
+): { date: string; time: string } {
+  const at = new Date(iso);
+  const tag = intlLocale(locale ?? currentLocale());
+  // Built from parts so it is always day/month, whatever order the locale
+  // data uses (some engines write en-EG month-first).
+  const parts = new Intl.DateTimeFormat(tag, { day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  const date = [part("day"), part("month"), ...(at.getFullYear() !== now.getFullYear() ? [part("year")] : [])].join("/");
+  const time = new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit", hour12: true }).format(at);
+  return { date, time };
+}
+
 /** E.164 display: shown as-is; search accepts raw input (server normalizes). */
 export function formatPhone(e164: string): string {
   return e164;

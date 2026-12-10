@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { useT } from "../../lib/i18n";
-import { formatMoney, formatRelative } from "../../lib/format";
+import { formatDayAndTime, formatMoney, formatRelative } from "../../lib/format";
 import {
   EmptyState,
   ErrorState,
@@ -261,8 +261,8 @@ export function OrdersTable({
                   <StatusPill kind={{ type: "order", status: row.status }} />
                 </TD>
                 <TD className="whitespace-nowrap text-ink-500">
-                  <time dateTime={row.createdAt}>
-                    {formatRelative(row.createdAt)}
+                  <time dateTime={row.createdAt} title={formatRelative(row.createdAt)}>
+                    {t("orders.placedAt", formatDayAndTime(row.createdAt))}
                   </time>
                 </TD>
               </Row>
