@@ -3,7 +3,7 @@ import { withOrg } from "../../supabase/with-org";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { OrderState } from "@saturn/domain";
-import { DomainError } from "@saturn/shared";
+import { DomainError, normalizePhone } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import type { OrderLifecycleService } from "../../orders/lifecycle-service";
@@ -63,6 +63,29 @@ export interface SyncSummary {
   linked: number;
   updated: number;
   unmatched: number;
+  /** True once every older Bosta delivery has been read at least once. */
+  historyComplete: boolean;
+}
+
+/** Newest deliveries read on every sync (new ones and recent changes). */
+const RECENT_PAGES = 4;
+/** How long one sync may spend reading older deliveries. */
+const HISTORY_BUDGET_MS = 60_000;
+
+/**
+ * Shopify order names a Bosta reference may hold: "store:#1234", "#1234",
+ * "1234" or "Order 1234" all name Shopify order #1234.
+ */
+export function referenceNames(reference: string): string[] {
+  const ref = reference.trim();
+  const tail = ref.includes(":") ? ref.slice(ref.lastIndexOf(":") + 1).trim() : ref;
+  const names = new Set<string>([tail]);
+  const digits = /#?\s*(\d{3,})\s*$/.exec(tail)?.[1];
+  if (digits) {
+    names.add(`#${digits}`);
+    names.add(digits);
+  }
+  return [...names].filter(Boolean);
 }
 
 const TERMINAL = [
@@ -71,7 +94,6 @@ const TERMINAL = [
   "cancelled",
   "lost_claim_required",
 ];
-const SEARCH_PAGES = 4;
 const REFRESH_LIMIT = 50;
 
 type ClientFactory = (
@@ -242,8 +264,11 @@ export class BostaService {
         active: boolean;
         last_synced_at: Date | null;
         last_sync_error: string | null;
+        history_page: number;
+        history_done: boolean;
       }>(
-        `select api_key, webhook_secret, active, last_synced_at, last_sync_error
+        `select api_key, webhook_secret, active, last_synced_at, last_sync_error,
+                history_page, history_done
            from bosta_connections where organization_id = $1`,
         [tenantId],
       );
@@ -319,29 +344,68 @@ export class BostaService {
   }
 
   /** The order a Bosta reference points to: `store:#1234` (Shopify) or an SATURN order number. */
+  /**
+   * The order a Bosta reference names: a Shopify order name in any of the
+   * forms Bosta stores it ("store:#1234", "#1234", "1234"), or a SATURN
+   * order number.
+   */
   private async orderForReference(
     tenantId: string,
     reference: string | null,
   ): Promise<string | null> {
-    if (!reference) return null;
-    const shopifyName = reference.includes(":")
-      ? reference.slice(reference.lastIndexOf(":") + 1)
-      : null;
+    if (!reference || !reference.trim()) return null;
+    const names = referenceNames(reference);
     return withOrg(this.pool, tenantId, async (client) => {
-      if (shopifyName) {
-        const r = await client.query<{ order_id: string }>(
-          `select order_id from shopify_order_imports
-            where organization_id = $1 and shopify_order_name = $2 and order_id is not null
-            order by received_at desc limit 1`,
-          [tenantId, shopifyName.trim()],
-        );
-        if (r.rows[0]) return r.rows[0].order_id;
-      }
-      const r = await client.query<{ id: string }>(
-        `select id from orders where organization_id = $1 and order_number = $2 limit 1`,
-        [tenantId, reference.trim()],
+      const r = await client.query<{ order_id: string }>(
+        `select order_id from shopify_order_imports
+          where organization_id = $1 and shopify_order_name = any($2::text[]) and order_id is not null
+          order by received_at desc limit 1`,
+        [tenantId, names],
       );
-      return r.rows[0]?.id ?? null;
+      if (r.rows[0]) return r.rows[0].order_id;
+      const own = await client.query<{ id: string }>(
+        `select id from orders where organization_id = $1 and order_number = any($2::text[]) limit 1`,
+        [tenantId, [reference.trim(), ...names]],
+      );
+      return own.rows[0]?.id ?? null;
+    });
+  }
+
+  /**
+   * When the reference names no order: the receiver's mobile, among orders
+   * placed in the 14 days before the delivery that have no Bosta shipment
+   * yet. Taken only when it is unambiguous: one such order, or exactly one
+   * whose total equals the cash Bosta collects.
+   */
+  private async orderForReceiver(tenantId: string, delivery: BostaDelivery): Promise<string | null> {
+    if (!delivery.receiverPhone) return null;
+    let phone: string;
+    try {
+      phone = normalizePhone(delivery.receiverPhone);
+    } catch {
+      return null;
+    }
+    const at = delivery.createdAt ?? delivery.updatedAt ?? new Date();
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ id: string; total_minor: number }>(
+        `select o.id, o.total_minor
+           from orders o
+           join customers c on c.id = o.customer_id
+          where o.organization_id = $1 and c.phone = $2
+            and o.created_at between $3::timestamptz - interval '14 days' and $3::timestamptz + interval '1 day'
+            and not exists (select 1 from shipments s
+                             where s.organization_id = o.organization_id and s.order_id = o.id
+                               and s.carrier = 'bosta')
+          order by o.created_at desc
+          limit 5`,
+        [tenantId, phone, at.toISOString()],
+      );
+      if (r.rows.length === 1) return r.rows[0]!.id;
+      if (delivery.codMinor !== null && delivery.codMinor !== undefined) {
+        const same = r.rows.filter((o) => o.total_minor === delivery.codMinor);
+        if (same.length === 1) return same[0]!.id;
+      }
+      return null;
     });
   }
 
@@ -563,12 +627,29 @@ export class BostaService {
       linked: 0,
       updated: 0,
       unmatched: 0,
+      historyComplete: row.history_done,
     };
     const seen = new Set<string>();
     try {
-      for (let page = 1; page <= SEARCH_PAGES; page++) {
+      // The newest pages every time, then older history from where the last
+      // sync stopped, within a time budget (newest first, like orders).
+      const deadline = Date.now() + HISTORY_BUDGET_MS;
+      let historyPage = Math.max(row.history_page, RECENT_PAGES + 1);
+      const pages = (function* () {
+        for (let p = 1; p <= RECENT_PAGES; p++) yield { page: p, history: false };
+        if (!row.history_done) {
+          for (;;) yield { page: historyPage, history: true };
+        }
+      })();
+      for (const { page, history } of pages) {
+        if (history && Date.now() >= deadline) break;
         const deliveries = await client.searchDeliveries(page);
+        if (history) {
+          historyPage = page + 1;
+          if (deliveries.length < 50) summary.historyComplete = true;
+        }
         for (const delivery of deliveries) {
+          if (seen.has(delivery.trackingNumber)) continue;
           seen.add(delivery.trackingNumber);
           summary.checked++;
           let shipment = await this.shipments.getByTrackingNumber(
@@ -576,10 +657,9 @@ export class BostaService {
             delivery.trackingNumber,
           );
           if (!shipment) {
-            const orderId = await this.orderForReference(
-              tenantId,
-              delivery.businessReference,
-            );
+            const orderId =
+              (await this.orderForReference(tenantId, delivery.businessReference)) ??
+              (await this.orderForReceiver(tenantId, delivery));
             if (!orderId) {
               summary.unmatched++;
               continue;
@@ -599,8 +679,19 @@ export class BostaService {
             summary.updated++;
           }
         }
-        if (deliveries.length < 50) break;
+        if (deliveries.length < 50) {
+          // A short page is the oldest delivery: everything has been read.
+          summary.historyComplete = true;
+          if (!history) historyPage = page + 1;
+          break;
+        }
       }
+      await withOrg(this.pool, tenantId, (c) =>
+        c.query(
+          `update bosta_connections set history_page = $2, history_done = $3 where organization_id = $1`,
+          [tenantId, historyPage, summary.historyComplete],
+        ),
+      );
 
       const active = (await this.shipments.list(tenantId, {}))
         .filter(

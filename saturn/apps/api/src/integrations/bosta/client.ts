@@ -27,6 +27,12 @@ export interface BostaDelivery {
   /** e.g. `my-store:#1234` for deliveries made by Bosta's Shopify app. */
   businessReference: string | null;
   updatedAt: Date | null;
+  /** When the delivery was created in Bosta. */
+  createdAt?: Date | null;
+  /** Receiver mobile as Bosta holds it. */
+  receiverPhone?: string | null;
+  /** Cash to collect, in minor units (null when unknown). */
+  codMinor?: number | null;
   timeline: Array<{
     code: number;
     value: string;
@@ -41,6 +47,9 @@ interface RawDelivery {
   state?: { code?: number; value?: string };
   businessReference?: string | null;
   updatedAt?: string;
+  createdAt?: string;
+  receiver?: { phone?: string | null } | null;
+  cod?: number | string | null;
   timeline?: Array<{
     code: number;
     value: string;
@@ -57,6 +66,12 @@ function toDelivery(raw: RawDelivery): BostaDelivery {
     stateValue: raw.state?.value ?? "",
     businessReference: raw.businessReference ?? null,
     updatedAt: raw.updatedAt ? new Date(raw.updatedAt) : null,
+    createdAt: raw.createdAt ? new Date(raw.createdAt) : null,
+    receiverPhone: raw.receiver?.phone ?? null,
+    codMinor:
+      raw.cod === null || raw.cod === undefined || Number.isNaN(Number(raw.cod))
+        ? null
+        : Math.round(Number(raw.cod) * 100),
     timeline: (raw.timeline ?? []).map((step) => ({
       code: step.code,
       value: step.value,

@@ -243,9 +243,10 @@ export class SyncService {
     });
     await step("deliveries", connections.bosta && !!bosta, async () => {
       const r = await bosta!.sync(tenantId);
+      if (!r.historyComplete) continues = true;
       return {
         ok: true,
-        summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked`,
+        summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked · ${r.unmatched} not matched${r.historyComplete ? "" : " · older deliveries next sync"}`,
         error: null,
       };
     });

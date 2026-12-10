@@ -18,6 +18,12 @@ interface ShopifyAddress {
 export interface ShopifyOrderPayload {
   /** When the customer placed the order (ISO 8601). */
   created_at?: string | null;
+  /** Shopify's current money (after discounts, edits and refunds), as decimals. */
+  current_subtotal_price?: string | null;
+  current_total_discounts?: string | null;
+  current_total_tax?: string | null;
+  current_total_price?: string | null;
+  total_shipping_price_set?: { shop_money?: { amount?: string | null } | null } | null;
   id: number | string;
   name?: string | null;
   email?: string | null;
@@ -97,6 +103,36 @@ function fullName(
   );
 }
 
+/**
+ * Shopify's own order money, so totals match the Shopify admin: after
+ * discounts, shipping, tax, edits and refunds. Undefined when the payload
+ * has no total (SATURN then sums the lines).
+ */
+export function orderAmounts(payload: ShopifyOrderPayload):
+  | { subtotalMinor: number; discountMinor: number; shippingMinor: number; taxMinor: number; totalMinor: number }
+  | undefined {
+  const minor = (v: string | null | undefined): number | null => {
+    if (v === null || v === undefined || v === "") return null;
+    try {
+      return decimalToMinor(String(v).replace(/^-/, ""));
+    } catch {
+      return null;
+    }
+  };
+  const total = minor(payload.current_total_price);
+  if (total === null) return undefined;
+  return {
+    subtotalMinor: minor(payload.current_subtotal_price) ?? total,
+    discountMinor: minor(payload.current_total_discounts) ?? 0,
+    shippingMinor: minor(payload.total_shipping_price_set?.shop_money?.amount) ?? 0,
+    taxMinor: minor(payload.current_total_tax) ?? 0,
+    totalMinor: total,
+  };
+}
+
+/** Address text for an order Shopify sent without any street. */
+export const NO_ADDRESS = "No address in Shopify";
+
 /** Shopify's order date as a strict ISO timestamp, or undefined. */
 export function placedAt(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
@@ -156,14 +192,23 @@ export function orderLineItems(
 export function mapShopifyOrder(
   payload: ShopifyOrderPayload,
 ): CreateOrderRequest {
+  // The first address with a street: shipping, then billing, then the
+  // customer's default (pickup and some draft orders have no shipping one).
+  const usable = (a: ShopifyAddress | null | undefined) => (a && clean(a.address1) ? a : null);
   const shipping =
-    payload.shipping_address ?? payload.customer?.default_address ?? null;
+    usable(payload.shipping_address) ??
+    usable(payload.billing_address) ??
+    usable(payload.customer?.default_address) ??
+    payload.shipping_address ??
+    payload.billing_address ??
+    null;
   // The first number that is a valid mobile wins; a malformed one in one
   // field must not hide a good one in another.
   const phones = [
     clean(shipping?.phone),
     clean(payload.phone),
     clean(payload.customer?.phone),
+    clean(payload.shipping_address?.phone),
     clean(payload.billing_address?.phone),
   ].filter((p): p is string => p !== undefined);
   const phone = phones.find(isValidPhone) ?? phones[0];
@@ -174,14 +219,10 @@ export function mapShopifyOrder(
     );
   }
 
-  const line1 = clean(shipping?.address1);
-  const governorate = clean(shipping?.province) ?? clean(shipping?.city);
-  if (!shipping || !line1 || !governorate) {
-    throw new ShopifyMappingError(
-      "shopify-missing-address",
-      "The order has no complete shipping address (street and governorate).",
-    );
-  }
+  // An order with no street at all is still imported (so SATURN's orders and
+  // revenue match Shopify), marked so staff can ask the customer.
+  const line1 = clean(shipping?.address1) ?? NO_ADDRESS;
+  const governorate = clean(shipping?.province) ?? clean(shipping?.city) ?? NO_ADDRESS;
 
   const items = payload.line_items ?? [];
   if (items.length === 0) {
@@ -203,8 +244,8 @@ export function mapShopifyOrder(
 
   const name =
     fullName(shipping) ?? fullName(payload.customer as ShopifyAddress);
-  const line2 = clean(shipping.address2);
-  const city = clean(shipping.city);
+  const line2 = clean(shipping?.address2);
+  const city = clean(shipping?.city);
 
   const rawEmail = clean(payload.email)?.toLowerCase();
   const email =
@@ -229,5 +270,6 @@ export function mapShopifyOrder(
     channel: "shopify",
     externalOrderId: String(payload.id),
     ...(placedAt(payload.created_at) ? { placedAt: placedAt(payload.created_at)! } : {}),
+    ...(orderAmounts(payload) ? { amounts: orderAmounts(payload)! } : {}),
   };
 }

@@ -30,6 +30,11 @@ const shopifyOrders = Array.from({ length: TOTAL }, (_, i) => {
     phone: "01012345678",
     currencyCode: "EGP",
     displayFinancialStatus: "PENDING",
+    currentSubtotalPriceSet: { shopMoney: { amount: "100.00" } },
+    currentTotalDiscountsSet: { shopMoney: { amount: "10.00" } },
+    currentShippingPriceSet: { shopMoney: { amount: "50.00" } },
+    currentTotalTaxSet: { shopMoney: { amount: "0.00" } },
+    currentTotalPriceSet: { shopMoney: { amount: "140.00" } },
     cancelledAt: null,
     displayFulfillmentStatus: "UNFULFILLED",
     totalRefundedSet: { shopMoney: { amount: "0.00" } },
@@ -149,9 +154,9 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
     expect(requests.every((r) => r.sort === "UPDATED_AT")).toBe(true);
   });
 
-  it("an order imported with the wrong date gets Shopify's date on the history walk", async () => {
+  it("an order imported with the wrong date or total gets Shopify's on the history walk", async () => {
     await client.query(
-      `update orders set created_at = now() where organization_id = $1 and external_order_id = '9100'`,
+      `update orders set created_at = now(), total_minor = 10000 where organization_id = $1 and external_order_id = '9100'`,
       [tenantId],
     );
     await client.query(
@@ -159,11 +164,12 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
       [tenantId],
     );
     await backfill.run(tenantId);
-    const fixed = await client.query<{ created_at: Date }>(
-      `select created_at from orders where organization_id = $1 and external_order_id = '9100'`,
+    const fixed = await client.query<{ created_at: Date; total_minor: number; shipping_fee_minor: number }>(
+      `select created_at, total_minor, shipping_fee_minor from orders where organization_id = $1 and external_order_id = '9100'`,
       [tenantId],
     );
     expect(fixed.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[100]!.createdAt);
+    expect(fixed.rows[0]).toMatchObject({ total_minor: 14_000, shipping_fee_minor: 5_000 });
   });
 
   it("summary and list read one date window, exactly", async () => {
@@ -172,7 +178,8 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
     const summary = await orders.summary(tenantId, { since });
     expect(summary.currency).toBe("EGP");
     expect(summary.statuses.reduce((n, s) => n + s.count, 0)).toBe(inWindow);
-    expect(summary.statuses.reduce((n, s) => n + s.totalMinor, 0)).toBe(inWindow * 10_000);
+    // Shopify's total (100 − 10 discount + 50 shipping), not the line sum.
+    expect(summary.statuses.reduce((n, s) => n + s.totalMinor, 0)).toBe(inWindow * 14_000);
 
     const page = await orders.list(tenantId, { since, limit: 100 });
     expect(page).toHaveLength(inWindow);

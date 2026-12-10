@@ -39,6 +39,17 @@ export const createOrderRequestSchema = z.object({
   /** When the customer placed the order on its channel (ISO 8601); the
    * order is dated then instead of when SATURN received it. */
   placedAt: z.string().datetime({ offset: true }).optional(),
+  /** The order's money as its channel computed it (discounts, shipping,
+   * tax, refunds). Without it the total is the sum of the lines. */
+  amounts: z
+    .object({
+      subtotalMinor: z.number().int().nonnegative(),
+      discountMinor: z.number().int().nonnegative(),
+      shippingMinor: z.number().int().nonnegative(),
+      taxMinor: z.number().int().nonnegative(),
+      totalMinor: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 export type CreateOrderRequest = z.infer<typeof createOrderRequestSchema>;

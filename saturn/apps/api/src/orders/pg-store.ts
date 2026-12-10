@@ -456,11 +456,14 @@ export class PgOrderStore implements OrderStore {
         `insert into orders
            (id, organization_id, order_number, customer_id, address_id, status, currency,
             channel, external_order_id, idempotency_key, idempotency_body_hash,
-            subtotal_minor, total_minor, created_at)
-         values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $11,
+            subtotal_minor, total_minor, created_at,
+            discount_minor, shipping_fee_minor, tax_minor)
+         values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10,
+                 coalesce($13::int, $11::int), coalesce($14::int, $11::int),
                  -- When the channel says when the customer ordered, keep that date
                  -- (never in the future); otherwise now.
-                 least(coalesce($12::timestamptz, now()), now()))`,
+                 least(coalesce($12::timestamptz, now()), now()),
+                 coalesce($15::int, 0), coalesce($16::int, 0), coalesce($17::int, 0))`,
         [
           orderId,
           tenantId,
@@ -474,6 +477,11 @@ export class PgOrderStore implements OrderStore {
           idempotencyBodyHash,
           totalMinor,
           request.placedAt ?? null,
+          request.amounts?.subtotalMinor ?? null,
+          request.amounts?.totalMinor ?? null,
+          request.amounts?.discountMinor ?? null,
+          request.amounts?.shippingMinor ?? null,
+          request.amounts?.taxMinor ?? null,
         ],
       );
 

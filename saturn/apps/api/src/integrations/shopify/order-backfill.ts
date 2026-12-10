@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 
 import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
-import { mapShopifyOrder, type ShopifyOrderPayload } from "./inbound";
+import { mapShopifyOrder, orderAmounts, type ShopifyOrderPayload } from "./inbound";
 import type { ShopifyOrderSync } from "./order-sync";
 import type { ShopifyService } from "./service";
 import { ShopifySettingsError } from "./service";
@@ -51,9 +51,16 @@ interface GqlAddress {
   country: string | null;
 }
 
+type GqlMoney = { shopMoney: { amount: string } } | null | undefined;
+
 interface GqlOrder {
   updatedAt?: string;
   createdAt?: string;
+  currentSubtotalPriceSet?: GqlMoney;
+  currentTotalDiscountsSet?: GqlMoney;
+  currentShippingPriceSet?: GqlMoney;
+  currentTotalTaxSet?: GqlMoney;
+  currentTotalPriceSet?: GqlMoney;
   id: string;
   name: string;
   email: string | null;
@@ -83,6 +90,11 @@ const ORDERS_QUERY = `
       pageInfo { hasNextPage endCursor }
       nodes {
         id updatedAt createdAt name email phone currencyCode displayFinancialStatus
+        currentSubtotalPriceSet { shopMoney { amount } }
+        currentTotalDiscountsSet { shopMoney { amount } }
+        currentShippingPriceSet { shopMoney { amount } }
+        currentTotalTaxSet { shopMoney { amount } }
+        currentTotalPriceSet { shopMoney { amount } }
         cancelledAt displayFulfillmentStatus
         totalRefundedSet { shopMoney { amount } }
         fulfillments(first: 5) { displayStatus trackingInfo(first: 3) { number company } }
@@ -155,6 +167,11 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
   return {
     id: numericId,
     created_at: order.createdAt ?? null,
+    current_subtotal_price: order.currentSubtotalPriceSet?.shopMoney.amount ?? null,
+    current_total_discounts: order.currentTotalDiscountsSet?.shopMoney.amount ?? null,
+    current_total_tax: order.currentTotalTaxSet?.shopMoney.amount ?? null,
+    current_total_price: order.currentTotalPriceSet?.shopMoney.amount ?? null,
+    total_shipping_price_set: { shop_money: { amount: order.currentShippingPriceSet?.shopMoney.amount ?? null } },
     name: order.name,
     email: order.email ?? null,
     phone: order.phone ?? null,
@@ -330,7 +347,7 @@ export class ShopifyOrderBackfill {
       );
       return new Map(r.rows.map((row) => [row.shopify_order_id, row.order_id]));
     });
-    const dated: Array<[string, string]> = [];
+    const refresh: Array<{ id: string; placed: string | null; amounts: ReturnType<typeof orderAmounts> }> = [];
     for (const order of nodes) {
       report.fetched += 1;
       const payload = toWebhookPayload(order);
@@ -343,8 +360,8 @@ export class ShopifyOrderBackfill {
         }
         report.imported += 1;
         await this.fillMissingEmail(tenantId, payload);
-      } else if (order.createdAt) {
-        dated.push([known, order.createdAt]);
+      } else {
+        refresh.push({ id: known, placed: order.createdAt ?? null, amounts: orderAmounts(payload) });
       }
       if (this.orderSync) {
         const moved = await this.orderSync.applyPull(tenantId, String(payload.id), {
@@ -356,14 +373,37 @@ export class ShopifyOrderBackfill {
         if (moved) report.statusUpdates += 1;
       }
     }
-    // Orders imported before order dates were kept carry their import time.
-    if (dated.length > 0) {
+    // Orders already in SATURN take Shopify's date and current money (edits
+    // and refunds change it), so totals match the Shopify admin.
+    if (refresh.length > 0) {
       await withOrg(this.pool, tenantId, (client) =>
         client.query(
-          `update orders o set created_at = d.placed
-             from unnest($2::uuid[], $3::timestamptz[]) as d(id, placed)
-            where o.organization_id = $1 and o.id = d.id and o.created_at <> d.placed`,
-          [tenantId, dated.map((d) => d[0]), dated.map((d) => d[1])],
+          `update orders o
+              set created_at = coalesce(least(d.placed, now()), o.created_at),
+                  subtotal_minor = coalesce(d.subtotal, o.subtotal_minor),
+                  discount_minor = coalesce(d.discount, o.discount_minor),
+                  shipping_fee_minor = coalesce(d.shipping, o.shipping_fee_minor),
+                  tax_minor = coalesce(d.tax, o.tax_minor),
+                  total_minor = coalesce(d.total, o.total_minor)
+             from unnest($2::uuid[], $3::timestamptz[], $4::int[], $5::int[], $6::int[], $7::int[], $8::int[])
+                  as d(id, placed, subtotal, discount, shipping, tax, total)
+            where o.organization_id = $1 and o.id = d.id
+              and (o.created_at is distinct from coalesce(least(d.placed, now()), o.created_at)
+                   or o.total_minor is distinct from coalesce(d.total, o.total_minor)
+                   or o.subtotal_minor is distinct from coalesce(d.subtotal, o.subtotal_minor)
+                   or o.discount_minor is distinct from coalesce(d.discount, o.discount_minor)
+                   or o.shipping_fee_minor is distinct from coalesce(d.shipping, o.shipping_fee_minor)
+                   or o.tax_minor is distinct from coalesce(d.tax, o.tax_minor))`,
+          [
+            tenantId,
+            refresh.map((x) => x.id),
+            refresh.map((x) => x.placed),
+            refresh.map((x) => x.amounts?.subtotalMinor ?? null),
+            refresh.map((x) => x.amounts?.discountMinor ?? null),
+            refresh.map((x) => x.amounts?.shippingMinor ?? null),
+            refresh.map((x) => x.amounts?.taxMinor ?? null),
+            refresh.map((x) => x.amounts?.totalMinor ?? null),
+          ],
         ),
       );
     }

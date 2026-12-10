@@ -534,3 +534,14 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     }
   });
 });
+
+describe("Bosta reference forms", () => {
+  it("names the Shopify order however Bosta stores it", async () => {
+    const { referenceNames } = await import("../src/integrations/bosta/service");
+    expect(referenceNames("je-x-store:#1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));
+    expect(referenceNames("#1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));
+    expect(referenceNames("1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));
+    expect(referenceNames("Order 1250")).toEqual(expect.arrayContaining(["#1250"]));
+    expect(referenceNames("OP-10012")).toEqual(expect.arrayContaining(["OP-10012"]));
+  });
+});

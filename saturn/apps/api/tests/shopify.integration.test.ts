@@ -10,6 +10,7 @@ import { PgVariantStore } from "../src/catalog/pg-store";
 import {
   decimalToMinor,
   mapShopifyOrder,
+  NO_ADDRESS,
   orderLineItems,
   ShopifyMappingError,
   verifyShopifyHmac,
@@ -135,6 +136,32 @@ describe("Shopify order mapping", () => {
     expect(mapShopifyOrder(o).customer.phone).toBe("٠١٠١٢٣٤٥٦٧٨");
     expect(normalizePhone("٠١٠١٢٣٤٥٦٧٨")).toBe("+201012345678");
     expect(normalizePhone("+20 010 1234 5678")).toBe("+201012345678");
+  });
+
+  it("keeps Shopify's own money: discounts, shipping, tax and refunds", () => {
+    const o = order({
+      current_subtotal_price: "300.00",
+      current_total_discounts: "50.00",
+      current_total_tax: "0.00",
+      current_total_price: "310.00",
+      total_shipping_price_set: { shop_money: { amount: "60.00" } },
+    });
+    expect(mapShopifyOrder(o).amounts).toEqual({
+      subtotalMinor: 30000,
+      discountMinor: 5000,
+      shippingMinor: 6000,
+      taxMinor: 0,
+      totalMinor: 31000,
+    });
+    expect(mapShopifyOrder(order()).amounts).toBeUndefined();
+  });
+
+  it("falls back to the billing address, and imports an order with no address at all", () => {
+    const billing = { ...order().shipping_address, address1: "5 Tahrir St", province: "Giza" };
+    const fromBilling = mapShopifyOrder(order({ shipping_address: { ...order().shipping_address, address1: "" }, billing_address: billing }));
+    expect(fromBilling.address).toMatchObject({ line1: "5 Tahrir St", governorate: "Giza" });
+    const none = mapShopifyOrder(order({ shipping_address: null, phone: "01012345678" }));
+    expect(none.address).toMatchObject({ line1: NO_ADDRESS, governorate: NO_ADDRESS });
   });
 
   it("parses prices without floating point", () => {
