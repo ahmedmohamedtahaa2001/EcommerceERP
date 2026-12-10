@@ -17,6 +17,8 @@ import type {
   OrderEventRecord,
   OrderListItem,
   OrderServiceDeps,
+  OrderSummary,
+  OrderWindowFilter,
   OrderWithDetails,
 } from "./types";
 
@@ -139,10 +141,11 @@ export class OrderService {
       externalOrderId?: string;
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
-    },
+    } & OrderWindowFilter,
   ): Promise<OrderListItem[]> {
     const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
     const orders = await this.deps.store.list(tenantId, {
+      ...windowOf(filter),
       limit,
       cursor: filter.cursor ?? null,
       ...(filter.status !== undefined ? { status: filter.status } : {}),
@@ -157,6 +160,11 @@ export class OrderService {
         : {}),
     });
     return orders;
+  }
+
+  /** Exact counts and money per status for a window (no rows sent). */
+  async summary(tenantId: string, filter: OrderWindowFilter): Promise<OrderSummary> {
+    return this.deps.store.summary(tenantId, windowOf(filter));
   }
 
   async listEvents(
@@ -196,4 +204,19 @@ export class OrderService {
       actor,
     );
   }
+}
+
+/** Keeps only the window filter's set fields, validated. */
+function windowOf(filter: OrderWindowFilter): OrderWindowFilter {
+  const out: OrderWindowFilter = {};
+  if (filter.since !== undefined) {
+    if (Number.isNaN(Date.parse(filter.since))) {
+      throw new OrderValidationError("since must be an ISO 8601 date-time.");
+    }
+    out.since = new Date(filter.since).toISOString();
+  }
+  if (filter.statuses && filter.statuses.length > 0) out.statuses = filter.statuses.slice(0, 20);
+  if (filter.channel) out.channel = filter.channel;
+  if (filter.search && filter.search.trim()) out.search = filter.search.trim().slice(0, 100);
+  return out;
 }

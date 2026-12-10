@@ -719,6 +719,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/orders/summary",
+    summary: "Order counts and totals per status for a date window",
+    tag: "Orders",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
     path: "/v1/orders/:id",
     summary: "Read an order",
     tag: "Orders",

@@ -167,6 +167,7 @@ export function OrdersTable({
       <EmptyState
         title={emptyTitle}
         description={emptyDescription}
+        action={footer}
         className="rounded-lg bg-surface shadow-sm"
       />
     );

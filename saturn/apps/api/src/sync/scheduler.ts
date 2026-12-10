@@ -15,6 +15,9 @@ export interface SchedulerOptions {
   log?: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void };
 }
 
+/** Pause between two chunks of order history. */
+const CONTINUE_AFTER_MS = 5_000;
+
 interface Pending {
   timer: NodeJS.Timeout;
   requestedBy: string | null;
@@ -109,6 +112,7 @@ export class SyncScheduler {
     try {
       const run = await this.sync.run(tenantId, trigger, requestedBy);
       if (run) this.options.log?.info({ tenantId, trigger, status: run.status, ms: run.durationMs }, "sync finished");
+      if (run?.continues) this.continueSoon(tenantId);
       return run;
     } catch (error) {
       this.options.log?.warn({ tenantId, trigger, err: error }, "sync failed");
@@ -121,6 +125,18 @@ export class SyncScheduler {
         this.requestSoon(tenantId, by);
       }
     }
+  }
+
+  /**
+   * Order history is read a chunk per run (newest first); while some is
+   * left, the next chunk starts a few seconds after this run ends.
+   */
+  private continueSoon(tenantId: string): void {
+    if (this.stopped || !this.options.autoSync) return;
+    const timer = runAsServer(() =>
+      setTimeout(() => void this.runNow(tenantId, "scheduled", null), CONTINUE_AFTER_MS),
+    );
+    timer.unref();
   }
 
   isRunning(tenantId: string): boolean {

@@ -11,10 +11,11 @@ import {
   StatCard,
 } from "../../components/ui";
 import { getProductPerformance } from "../../lib/api/products";
-import { listOrders } from "../../lib/api/orders";
+import { getOrdersSummary } from "../../lib/api/orders";
+import { summaryCounts } from "../../lib/orders/ranges";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { useLocale, useT } from "../../lib/i18n";
-import { ORDER_STAGES, comparePeriods, countOrders } from "../../lib/orders/stages";
+import { ORDER_STAGES, comparePeriods } from "../../lib/orders/stages";
 import { DailyBars, formatCompactMoney } from "../analytics/charts";
 import { ProductThumb } from "../products/ProductsPage";
 import { BarChartIcon, PackageIcon, ShoppingCartIcon, WalletIcon } from "../../layout/icons";
@@ -241,15 +242,15 @@ function TopProducts({
 function OrdersByStage() {
   const t = useT();
   const navigate = useNavigate();
+  // Counts only: the server adds them up, no order rows are downloaded.
   const orders = useQuery({
-    queryKey: ["orders", "list", ""],
-    queryFn: () => listOrders({}),
+    queryKey: ["orders", "summary", "all", "", ""],
+    queryFn: () => getOrdersSummary({}),
     staleTime: 30_000,
   });
   if (orders.isLoading) return <Skeleton className="h-48 w-full rounded-lg" />;
   if (orders.isError || !orders.data) return null;
-  const list = orders.data.orders;
-  const { byStage } = countOrders(list);
+  const { byStage, total } = summaryCounts(orders.data.statuses);
   const open = byStage.action + byStage.preparing + byStage.shipping;
   return (
     <Card className="p-4">
@@ -258,7 +259,7 @@ function OrdersByStage() {
         <span className="text-caption text-ink-600">{t("dashboard.stages.hint")}</span>
       </div>
       <DonutChart
-        ariaLabel={t("dashboard.stages.aria", { total: list.length, open })}
+        ariaLabel={t("dashboard.stages.aria", { total, open })}
         centerValue={formatNumber(open)}
         centerLabel={t("dashboard.stages.open")}
         formatValue={(v) => formatNumber(v)}

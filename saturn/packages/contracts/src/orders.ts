@@ -36,6 +36,9 @@ export const createOrderRequestSchema = z.object({
   payment: createOrderPaymentSchema,
   channel: z.string().optional(),
   externalOrderId: z.string().optional(),
+  /** When the customer placed the order on its channel (ISO 8601); the
+   * order is dated then instead of when SATURN received it. */
+  placedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export type CreateOrderRequest = z.infer<typeof createOrderRequestSchema>;

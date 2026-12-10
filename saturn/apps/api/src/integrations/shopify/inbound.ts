@@ -16,6 +16,8 @@ interface ShopifyAddress {
 
 /** The parts of Shopify's `orders/create` webhook body that SATURN reads. */
 export interface ShopifyOrderPayload {
+  /** When the customer placed the order (ISO 8601). */
+  created_at?: string | null;
   id: number | string;
   name?: string | null;
   email?: string | null;
@@ -93,6 +95,13 @@ function fullName(
     clean(address.name) ??
     clean([address.first_name, address.last_name].filter(Boolean).join(" "))
   );
+}
+
+/** Shopify's order date as a strict ISO timestamp, or undefined. */
+export function placedAt(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
 function isValidPhone(raw: string): boolean {
@@ -219,5 +228,6 @@ export function mapShopifyOrder(
     },
     channel: "shopify",
     externalOrderId: String(payload.id),
+    ...(placedAt(payload.created_at) ? { placedAt: placedAt(payload.created_at)! } : {}),
   };
 }

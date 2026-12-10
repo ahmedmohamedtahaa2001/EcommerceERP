@@ -13,6 +13,8 @@ import type {
   OrderListItem,
   OrderRecord,
   OrderStore,
+  OrderSummary,
+  OrderWindowFilter,
   OrderWithDetails,
   PaymentRecord,
 } from "./types";
@@ -219,6 +221,40 @@ async function loadDetails(
   };
 }
 
+/** Adds the window filter's conditions (orders `o`, customers `c`). */
+function windowConditions(filter: OrderWindowFilter, conditions: string[], params: unknown[]): void {
+  if (filter.since) {
+    params.push(filter.since);
+    conditions.push(`o.created_at >= $${params.length}::timestamptz`);
+  }
+  if (filter.statuses && filter.statuses.length > 0) {
+    params.push(filter.statuses);
+    conditions.push(`o.status = any($${params.length}::text[])`);
+  }
+  if (filter.channel) {
+    params.push(filter.channel);
+    conditions.push(`o.channel = $${params.length}`);
+  }
+  const search = filter.search?.trim();
+  if (search) {
+    params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const like = `$${params.length}`;
+    const digits = search.replace(/\D/g, "");
+    let phone = "false";
+    if (digits.length >= 3) {
+      // Phones are stored as +20…; "0101…" and "101…" both find them.
+      params.push(`%${digits.replace(/^0+/, "")}%`);
+      phone = `c.phone like $${params.length}`;
+    }
+    conditions.push(
+      `(o.order_number ilike ${like} or c.full_name ilike ${like} or ${phone}
+        or exists (select 1 from shopify_order_imports i
+                    where i.organization_id = o.organization_id and i.order_id = o.id
+                      and i.shopify_order_name ilike ${like}))`,
+    );
+  }
+}
+
 export class PgOrderStore implements OrderStore {
   constructor(private readonly pool: Pool) {}
 
@@ -254,7 +290,7 @@ export class PgOrderStore implements OrderStore {
       externalOrderId?: string;
       limit: number;
       cursor: { createdAt: string; id: string } | null;
-    },
+    } & OrderWindowFilter,
   ): Promise<OrderListItem[]> {
     return withOrg(this.pool, tenantId, async (client) => {
       const conditions = ["o.organization_id = $1"];
@@ -278,6 +314,7 @@ export class PgOrderStore implements OrderStore {
         // An unparsable phone must match nothing, not everything.
         conditions.push("false");
       }
+      windowConditions(filter, conditions, params);
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);
         conditions.push(
@@ -294,7 +331,7 @@ export class PgOrderStore implements OrderStore {
                 a.raw_governorate as governorate,
                 (select count(*)::int from order_lines l where l.organization_id = o.organization_id and l.order_id = o.id) as items_count,
                 p.method as payment_method
-           from orders o
+            from orders o
            join customers c on c.id = o.customer_id
            left join addresses a on a.id = o.address_id
            left join payments p on p.order_id = o.id
@@ -306,6 +343,49 @@ export class PgOrderStore implements OrderStore {
       return result.rows.map(toOrderListItem);
     });
   }
+  async summary(tenantId: string, filter: OrderWindowFilter): Promise<OrderSummary> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const conditions = ["o.organization_id = $1"];
+      const params: unknown[] = [tenantId];
+      windowConditions(filter, conditions, params);
+      const r = await client.query<{
+        status: string;
+        count: number;
+        total_minor: string;
+        cod_count: number;
+        cod_minor: string;
+        stale_count: number;
+        currency: string;
+      }>(
+        `select o.status,
+                count(*)::int as count,
+                coalesce(sum(o.total_minor), 0)::bigint as total_minor,
+                count(*) filter (where p.method = 'cod')::int as cod_count,
+                coalesce(sum(o.total_minor) filter (where p.method = 'cod'), 0)::bigint as cod_minor,
+                count(*) filter (where o.created_at < now() - interval '3 days')::int as stale_count,
+                mode() within group (order by o.currency) as currency
+           from orders o
+           join customers c on c.id = o.customer_id
+           left join lateral (select method from payments where order_id = o.id limit 1) p on true
+          where ${conditions.join(" and ")}
+          group by o.status`,
+        params,
+      );
+      const top = [...r.rows].sort((x, y) => y.count - x.count)[0];
+      return {
+        currency: top?.currency ?? "EGP",
+        statuses: r.rows.map((row) => ({
+          status: row.status,
+          count: row.count,
+          totalMinor: Number(row.total_minor),
+          codCount: row.cod_count,
+          codMinor: Number(row.cod_minor),
+          staleCount: row.stale_count,
+        })),
+      };
+    });
+  }
+
 
   async createOrder(
     tenantId: string,
@@ -376,8 +456,11 @@ export class PgOrderStore implements OrderStore {
         `insert into orders
            (id, organization_id, order_number, customer_id, address_id, status, currency,
             channel, external_order_id, idempotency_key, idempotency_body_hash,
-            subtotal_minor, total_minor)
-         values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $11)`,
+            subtotal_minor, total_minor, created_at)
+         values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $11,
+                 -- When the channel says when the customer ordered, keep that date
+                 -- (never in the future); otherwise now.
+                 least(coalesce($12::timestamptz, now()), now()))`,
         [
           orderId,
           tenantId,
@@ -390,6 +473,7 @@ export class PgOrderStore implements OrderStore {
           idempotencyKey,
           idempotencyBodyHash,
           totalMinor,
+          request.placedAt ?? null,
         ],
       );
 

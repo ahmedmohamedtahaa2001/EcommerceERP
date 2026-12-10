@@ -1,3 +1,4 @@
+import type { OrderWindowFilter } from "./types";
 import { canStartReturn, nextStates, type OrderState } from "@saturn/domain";
 import type { OrderLifecycleService } from "./lifecycle-service";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -97,6 +98,19 @@ export function registerOrderRoutes(
     },
   );
 
+  /**
+   * Counts and money per status for a date window (and channel / search),
+   * so the console can show exact totals while it loads rows a page at a time.
+   */
+  app.get(
+    "/v1/orders/summary",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return service.summary(tenantId, windowFromQuery(request.query as WindowQuery));
+    },
+  );
+
   app.get(
     "/v1/orders",
     { preHandler: requirePermission(requestAuth, "orders:read") },
@@ -109,9 +123,10 @@ export function registerOrderRoutes(
         externalOrderId?: string;
         limit?: string;
         offset?: string;
-      };
+      } & WindowQuery;
       const { limit, cursor } = paginationOf(request);
       const rows = await service.list(tenantId, {
+        ...windowFromQuery(query),
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.phone !== undefined ? { phone: query.phone } : {}),
         ...(query.orderNumber !== undefined
@@ -268,4 +283,23 @@ export function registerOrderRoutes(
       return result;
     },
   );
+}
+
+/** Query-string form of the orders window filter. */
+interface WindowQuery {
+  since?: string;
+  /** Comma-separated statuses. */
+  statuses?: string;
+  channel?: string;
+  q?: string;
+}
+
+function windowFromQuery(query: WindowQuery): OrderWindowFilter {
+  const statuses = query.statuses?.split(",").map((s) => s.trim()).filter(Boolean);
+  return {
+    ...(query.since ? { since: query.since } : {}),
+    ...(statuses && statuses.length > 0 ? { statuses } : {}),
+    ...(query.channel ? { channel: query.channel } : {}),
+    ...(query.q ? { search: query.q } : {}),
+  };
 }

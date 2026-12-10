@@ -1,24 +1,37 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { OrdersBulkBar } from "./OrdersBulkBar";
 import { useSession } from "../../lib/auth/store";
 
 import { useT } from "../../lib/i18n";
-import { listOrders } from "../../lib/api/orders";
+import { getOrdersSummary, listOrdersPage } from "../../lib/api/orders";
 import type { OrderListItem } from "../../lib/api/orders";
-import { Button, PageHeader, Pagination } from "../../components/ui";
+import { Button, PageHeader, Segmented } from "../../components/ui";
 import { OrdersFilters } from "./OrdersFilters";
 import { OrdersTable } from "./OrdersTable";
-import { ORDER_STAGES, countOrders, isStageId, stageOf } from "../../lib/orders/stages";
+import { ORDER_STAGES, isStageId, stageOf } from "../../lib/orders/stages";
+import {
+  DEFAULT_RANGE,
+  ORDER_RANGES,
+  isOrderRange,
+  nextRange,
+  rangeSince,
+  summaryCounts,
+  summaryTotals,
+  type OrderRange,
+} from "../../lib/orders/ranges";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { StatCard } from "../../components/ui";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 50;
 
 /**
- * Orders list (`/orders`). Reads `GET /v1/orders`; filters and pagination
- * live in URL search params.
+ * Orders list (`/orders`). Opens on the last 3 days and loads 50 orders at a
+ * time as you scroll; when a window runs out it offers the next wider one
+ * (this week, 2 weeks, this month…). Counts and totals come from the server
+ * summary, so they are exact for the whole window, not just the loaded rows.
+ * Filters live in URL search params.
  */
 export function OrdersPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -35,65 +48,63 @@ export function OrdersPage() {
   const status = legacyStatus;
   const query = searchParams.get("q") ?? "";
   const channel = searchParams.get("channel") ?? "";
-  const requestedPage = Math.max(
-    1,
-    Number(searchParams.get("page") ?? "1") || 1,
-  );
+  const rawRange = searchParams.get("range") ?? "";
+  const range: OrderRange = isOrderRange(rawRange) ? rawRange : DEFAULT_RANGE;
+  const search = useDebounced(query.trim(), 300);
 
   const setParam = (key: string, value: string): void => {
     const next = new URLSearchParams(searchParams);
-    if (value === "" || (key === "page" && value === "1")) {
+    if (value === "" || (key === "range" && value === DEFAULT_RANGE)) {
       next.delete(key);
     } else {
       next.set(key, value);
     }
-    if (key !== "page") {
-      next.delete("page");
-    }
     setSearchParams(next, { replace: true });
   };
 
-  // One list of every order: the stage tabs show live counts and switching
-  // between them needs no new request.
-  const ordersQuery = useQuery({
-    queryKey: ["orders", "list", ""],
-    queryFn: () => listOrders({}),
-  });
-
-  const allRows: readonly OrderListItem[] = ordersQuery.data?.orders ?? [];
-  const counts = ordersQuery.data ? { total: allRows.length, ...countOrders(allRows) } : null;
+  // A search looks through every order; otherwise the chosen window.
+  const since = search ? undefined : rangeSince(range);
   const stageStatuses: readonly string[] =
     stage === "" ? [] : (ORDER_STAGES.find((s) => s.id === stage)?.statuses ?? []);
-  const sourceRows = allRows.filter(
-    (row) =>
-      (status === "" || row.status === status) &&
-      (stage === "" || stageStatuses.includes(row.status)),
-  );
+  const statuses = status !== "" ? [status] : stageStatuses;
 
-  const trimmedQuery = query.trim().toLowerCase();
-  const filteredRows = sourceRows.filter((row) => {
-    const matchesQuery =
-      trimmedQuery === "" ||
-      row.orderNumber.toLowerCase().includes(trimmedQuery) ||
-      (row.customerPhone ?? "").includes(trimmedQuery);
-    const matchesChannel = channel === "" || row.channel === channel;
-    return matchesQuery && matchesChannel;
+  const summaryQuery = useQuery({
+    queryKey: ["orders", "summary", since ?? "all", channel, search],
+    queryFn: () => getOrdersSummary({ since, channel, q: search }),
+    placeholderData: keepPreviousData,
+  });
+  const ordersQuery = useInfiniteQuery({
+    queryKey: ["orders", "window", since ?? "all", statuses.join(","), channel, search],
+    queryFn: ({ pageParam }) =>
+      listOrdersPage({ since, statuses, channel, q: search }, { cursor: pageParam, limit: PAGE_SIZE }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const page = Math.min(requestedPage, totalPages);
-  const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const rangeEnd = Math.min(page * PAGE_SIZE, filteredRows.length);
-  const rangeStart = filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const valueMinor = filteredRows.reduce((sum, row) => sum + row.totalMinor, 0);
-  const currency = filteredRows[0]?.currency ?? "EGP";
-  const cod = filteredRows.filter((row) => row.paymentMethod === "cod");
-  const codMinor = cod.reduce((sum, row) => sum + row.totalMinor, 0);
-  const now = Date.now();
-  const stale = filteredRows.filter(
-    (row) =>
-      stageOf(row.status) === "action" && now - new Date(row.createdAt).getTime() > 3 * 86_400_000,
-  ).length;
+  const rows: readonly OrderListItem[] = ordersQuery.data?.pages.flatMap((p) => p.orders) ?? [];
+  const summary = summaryQuery.data;
+  const counts = summary ? summaryCounts(summary.statuses) : null;
+  const totals = summary ? summaryTotals(summary.statuses, statuses) : null;
+  const currency = summary?.currency ?? "EGP";
+  const wider = search ? null : nextRange(range);
+
+  // Loads the next page when the bottom of the list comes into view.
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = ordersQuery;
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || !hasNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const rangeOptions = ORDER_RANGES.map((value) => ({ value, label: t(`orders.range.${value}`) }));
 
   return (
     <div className="flex flex-col gap-4">
@@ -107,38 +118,51 @@ export function OrdersPage() {
         }
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmented
+          ariaLabel={t("orders.range.label")}
+          options={rangeOptions}
+          value={range}
+          onChange={(value) => setParam("range", value)}
+          className="max-w-full overflow-x-auto scroll-thin"
+        />
+        {search ? (
+          <span className="text-caption text-ink-600">{t("orders.range.searchAll")}</span>
+        ) : null}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t("orders.summary.count")}
-          value={formatNumber(filteredRows.length)}
-          loading={ordersQuery.isLoading}
-          hint={t("orders.summary.ofAll", { total: formatNumber(allRows.length) })}
+          value={formatNumber(totals?.count ?? 0)}
+          loading={summaryQuery.isLoading}
+          hint={t("orders.summary.ofAll", { total: formatNumber(counts?.total ?? 0) })}
         />
         <StatCard
           label={t("orders.summary.value")}
-          value={<span dir="ltr">{formatMoney(valueMinor, currency)}</span>}
-          loading={ordersQuery.isLoading}
+          value={<span dir="ltr">{formatMoney(totals?.valueMinor ?? 0, currency)}</span>}
+          loading={summaryQuery.isLoading}
           hint={
-            filteredRows.length > 0
+            totals && totals.count > 0
               ? t("orders.summary.average", {
-                  amount: formatMoney(Math.round(valueMinor / filteredRows.length), currency),
+                  amount: formatMoney(Math.round(totals.valueMinor / totals.count), currency),
                 })
               : undefined
           }
         />
         <StatCard
           label={t("orders.summary.cod")}
-          value={<span dir="ltr">{formatMoney(codMinor, currency)}</span>}
-          loading={ordersQuery.isLoading}
-          hint={t("orders.summary.codOrders", { count: cod.length })}
+          value={<span dir="ltr">{formatMoney(totals?.codMinor ?? 0, currency)}</span>}
+          loading={summaryQuery.isLoading}
+          hint={t("orders.summary.codOrders", { count: totals?.codCount ?? 0 })}
         />
         <StatCard
           label={t("orders.summary.stale")}
-          value={formatNumber(stale)}
-          tone={stale > 0 ? "warning" : "neutral"}
-          loading={ordersQuery.isLoading}
+          value={formatNumber(totals?.stale ?? 0)}
+          tone={(totals?.stale ?? 0) > 0 ? "warning" : "neutral"}
+          loading={summaryQuery.isLoading}
           hint={t("orders.summary.staleHint")}
-          to={stale > 0 ? "/orders?stage=action" : undefined}
+          to={(totals?.stale ?? 0) > 0 ? "/orders?stage=action" : undefined}
         />
       </div>
 
@@ -162,10 +186,9 @@ export function OrdersPage() {
       />
 
       <p className="text-caption text-ink-600" role="status">
-        {t("table.showing", {
-          from: rangeStart,
-          to: rangeEnd,
-          total: filteredRows.length,
+        {t("orders.range.loaded", {
+          shown: formatNumber(rows.length),
+          total: formatNumber(totals?.count ?? rows.length),
         })}
       </p>
 
@@ -194,7 +217,7 @@ export function OrdersPage() {
               }
             : undefined
         }
-        rows={pageRows}
+        rows={rows}
         isLoading={ordersQuery.isLoading}
         isError={ordersQuery.isError}
         error={ordersQuery.error}
@@ -202,14 +225,38 @@ export function OrdersPage() {
         emptyTitle={t("orders.empty.title")}
         emptyDescription={t("orders.empty.hint")}
         footer={
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            onPageChange={(next) => setParam("page", String(next))}
-            className="justify-center"
-          />
+          <div ref={sentinel} className="flex min-h-12 flex-col items-center justify-center gap-2 py-3">
+            {isFetchingNextPage ? (
+              <span className="text-caption text-ink-600">{t("orders.range.loading")}</span>
+            ) : hasNextPage ? (
+              <Button variant="ghost" size="sm" onClick={() => void fetchNextPage()}>
+                {t("orders.range.more")}
+              </Button>
+            ) : rows.length > 0 || wider ? (
+              <>
+                <span className="text-caption text-ink-600">
+                  {t("orders.range.end", { range: t(`orders.range.${range}`) })}
+                </span>
+                {wider ? (
+                  <Button variant="outlined" size="sm" onClick={() => setParam("range", wider)}>
+                    {t("orders.range.wider", { range: t(`orders.range.${wider}`) })}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         }
       />
     </div>
   );
+}
+
+/** The value, once it has stopped changing for `ms` (search as you type). */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
 }

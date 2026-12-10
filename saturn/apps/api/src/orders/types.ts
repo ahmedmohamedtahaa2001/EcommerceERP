@@ -78,6 +78,30 @@ export interface OrderWithDetails {
   address: AddressRecord | null;
 }
 
+/** Narrows a list to a date window, statuses, channel and a search. */
+export interface OrderWindowFilter {
+  /** Orders placed at or after this instant (ISO 8601). */
+  since?: string;
+  statuses?: string[];
+  channel?: string;
+  /** Matches order number, Shopify order name, phone or customer name. */
+  search?: string;
+}
+
+export interface OrderSummary {
+  /** The most used currency in the window. */
+  currency: string;
+  statuses: Array<{
+    status: string;
+    count: number;
+    totalMinor: number;
+    codCount: number;
+    codMinor: number;
+    /** Orders older than three days (for "waiting too long"). */
+    staleCount: number;
+  }>;
+}
+
 export interface OrderStore {
   getByIdempotencyKey(
     tenantId: string,
@@ -95,8 +119,10 @@ export interface OrderStore {
       orderNumber?: string;
       limit: number;
       cursor: { createdAt: string; id: string } | null;
-    },
+    } & OrderWindowFilter,
   ): Promise<OrderListItem[]>;
+  /** Counts and money per status for the orders matching a window filter. */
+  summary(tenantId: string, filter: OrderWindowFilter): Promise<OrderSummary>;
   /** Everything below runs in one transaction: customer upsert, address
    * insert, order number allocation, order + lines + payment insert. */
   createOrder(

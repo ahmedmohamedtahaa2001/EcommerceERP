@@ -1,0 +1,184 @@
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { PgVariantStore } from "../src/catalog/pg-store";
+import type { AdminTokenManager } from "../src/integrations/shopify/admin-token";
+import { ShopifyOrderBackfill } from "../src/integrations/shopify/order-backfill";
+import { ShopifyService } from "../src/integrations/shopify/service";
+import { PgOrderEventStore } from "../src/orders/pg-order-event-store";
+import { PgOrderStore } from "../src/orders/pg-store";
+import { OrderService } from "../src/orders/service";
+import { OperixPool } from "../src/supabase/pool";
+
+const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
+const runDbTests = process.env.RUN_DB_TESTS === "1";
+const tenantId = "00000000-0000-4000-8000-00000000c7a1";
+const SHOP = "history-test.myshopify.com";
+const DAY = 86_400_000;
+const TOTAL = 120;
+
+/** 120 Shopify orders, one every 12 hours going back from now. */
+const now = Date.now();
+const shopifyOrders = Array.from({ length: TOTAL }, (_, i) => {
+  const createdAt = new Date(now - (i + 1) * 12 * 3_600_000).toISOString();
+  return {
+    id: `gid://shopify/Order/${9000 + i}`,
+    name: `#${9000 + i}`,
+    createdAt,
+    updatedAt: createdAt,
+    email: null,
+    phone: "01012345678",
+    currencyCode: "EGP",
+    displayFinancialStatus: "PENDING",
+    cancelledAt: null,
+    displayFulfillmentStatus: "UNFULFILLED",
+    totalRefundedSet: { shopMoney: { amount: "0.00" } },
+    fulfillments: [],
+    customer: { firstName: "Mona", lastName: "Ali", phone: "01012345678" },
+    shippingAddress: {
+      firstName: "Mona", lastName: "Ali", address1: "1 Nile St", city: "Cairo",
+      province: "Cairo", phone: "01012345678", zip: null, country: "Egypt",
+    },
+    billingAddress: null,
+    lineItems: {
+      nodes: [{ sku: "HIST-SKU", title: "Old dress", quantity: 1, originalUnitPriceSet: { shopMoney: { amount: "100.00" } } }],
+    },
+  };
+});
+
+/** Answers the order query the way Shopify does: search, sort, pages of 50. */
+const requests: Array<{ q: string | null; sort: string; reverse: boolean }> = [];
+const fakeShopify = (async (_url: string, init: RequestInit) => {
+  const { variables } = JSON.parse(String(init.body)) as {
+    variables: { cursor: string | null; q: string | null; sort: string; reverse: boolean };
+  };
+  requests.push({ q: variables.q, sort: variables.sort, reverse: variables.reverse });
+  let rows = [...shopifyOrders];
+  const created = /created_at:<='([^']+)'/.exec(variables.q ?? "");
+  if (created) rows = rows.filter((o) => o.createdAt <= created[1]!);
+  const updated = /updated_at:>='([^']+)'/.exec(variables.q ?? "");
+  if (updated) rows = rows.filter((o) => o.updatedAt >= updated[1]!);
+  const key = variables.sort === "CREATED_AT" ? "createdAt" : "updatedAt";
+  rows.sort((a, b) => a[key].localeCompare(b[key]) * (variables.reverse ? -1 : 1));
+  const start = variables.cursor ? Number(variables.cursor) : 0;
+  const nodes = rows.slice(start, start + 50);
+  const end = start + nodes.length;
+  return new Response(
+    JSON.stringify({
+      data: { orders: { pageInfo: { hasNextPage: end < rows.length, endCursor: String(end) }, nodes } },
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}) as unknown as typeof fetch;
+
+describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
+  const pool = new OperixPool({ connectionString: databaseUrl });
+  const client = new Client({ connectionString: databaseUrl });
+  const orders = new OrderService({
+    store: new PgOrderStore(pool),
+    variants: new PgVariantStore(pool),
+    events: new PgOrderEventStore(pool),
+  });
+  const shopify = new ShopifyService(pool, orders);
+  const tokens = { getAccessToken: async () => "test-token" } as unknown as AdminTokenManager;
+  const backfill = new ShopifyOrderBackfill(pool, tokens, shopify, fakeShopify);
+
+  async function cleanup() {
+    for (const table of [
+      "order_events", "shopify_order_imports", "shopify_connections", "order_lines", "payments",
+      "orders", "order_number_counters", "addresses", "customers", "variants", "products",
+    ]) {
+      await client.query(`delete from ${table} where organization_id = $1`, [tenantId]);
+    }
+  }
+
+  beforeAll(async () => {
+    await client.connect();
+    await cleanup();
+    await client.query("delete from organizations where id = $1", [tenantId]);
+    await client.query("insert into organizations (id, slug, name) values ($1, 'history-test', 'history-test')", [tenantId]);
+    await client.query(
+      `insert into shopify_connections
+         (organization_id, shop_domain, webhook_secret, active, auth_type, client_id, client_secret)
+       values ($1, $2, '', true, 'dev_dashboard', 'client-id', 'secret')`,
+      [tenantId, SHOP],
+    );
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await client.query("delete from organizations where id = $1", [tenantId]);
+    await client.end();
+    await pool.end();
+  });
+
+  it("first sync imports the newest page, dated as in Shopify, and remembers where it stopped", async () => {
+    let progress = 0;
+    const report = await backfill.run(tenantId, { historyBudgetMs: 0, onProgress: () => (progress += 1) });
+    expect(report).toMatchObject({ status: "success", imported: 50, failed: 0, historyComplete: false });
+    expect(report.historyFrom).toBe(shopifyOrders[49]!.createdAt);
+    expect(progress).toBe(1);
+    // No change pass on the first sync; history newest first.
+    expect(requests).toEqual([{ q: null, sort: "CREATED_AT", reverse: true }]);
+
+    const newest = await client.query<{ created_at: Date }>(
+      `select o.created_at from orders o where o.organization_id = $1 and o.external_order_id = '9000'`,
+      [tenantId],
+    );
+    expect(newest.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[0]!.createdAt);
+  });
+
+  it("later syncs read changes, then continue back until all history is in, without duplicates", async () => {
+    requests.length = 0;
+    const report = await backfill.run(tenantId);
+    expect(report).toMatchObject({ status: "success", failed: 0, historyComplete: true, historyFrom: null });
+    expect(report.imported).toBe(TOTAL - 50);
+    expect(requests[0]).toMatchObject({ sort: "UPDATED_AT", reverse: false });
+    expect(requests.at(-1)).toMatchObject({ sort: "CREATED_AT", reverse: true });
+
+    const count = await client.query<{ n: number }>(
+      `select count(*)::int as n from orders where organization_id = $1`,
+      [tenantId],
+    );
+    expect(count.rows[0]!.n).toBe(TOTAL);
+  });
+
+  it("a finished history is not read again", async () => {
+    requests.length = 0;
+    await backfill.run(tenantId);
+    expect(requests.every((r) => r.sort === "UPDATED_AT")).toBe(true);
+  });
+
+  it("an order imported with the wrong date gets Shopify's date on the history walk", async () => {
+    await client.query(
+      `update orders set created_at = now() where organization_id = $1 and external_order_id = '9100'`,
+      [tenantId],
+    );
+    await client.query(
+      `update shopify_connections set orders_history_before = null, orders_history_done = false where organization_id = $1`,
+      [tenantId],
+    );
+    await backfill.run(tenantId);
+    const fixed = await client.query<{ created_at: Date }>(
+      `select created_at from orders where organization_id = $1 and external_order_id = '9100'`,
+      [tenantId],
+    );
+    expect(fixed.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[100]!.createdAt);
+  });
+
+  it("summary and list read one date window, exactly", async () => {
+    const since = new Date(now - 10 * DAY).toISOString();
+    const inWindow = shopifyOrders.filter((o) => o.createdAt >= since).length;
+    const summary = await orders.summary(tenantId, { since });
+    expect(summary.currency).toBe("EGP");
+    expect(summary.statuses.reduce((n, s) => n + s.count, 0)).toBe(inWindow);
+    expect(summary.statuses.reduce((n, s) => n + s.totalMinor, 0)).toBe(inWindow * 10_000);
+
+    const page = await orders.list(tenantId, { since, limit: 100 });
+    expect(page).toHaveLength(inWindow);
+    const found = await orders.list(tenantId, { search: "#9005", limit: 10 });
+    expect(found.map((o) => o.externalOrderId)).toEqual(["9005"]);
+    const byPhone = await orders.summary(tenantId, { search: "0101234" });
+    expect(byPhone.statuses.reduce((n, s) => n + s.count, 0)).toBe(TOTAL);
+  });
+});

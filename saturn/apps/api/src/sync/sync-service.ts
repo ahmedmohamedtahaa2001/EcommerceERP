@@ -35,6 +35,8 @@ export interface SyncRun {
   durationMs: number | null;
   steps: SyncStep[];
   error: string | null;
+  /** More order history is waiting in Shopify: run again soon (not stored). */
+  continues?: boolean;
 }
 
 export interface SyncDeps {
@@ -146,6 +148,7 @@ export class SyncService {
 
     const connections = await this.connections(tenantId);
     const steps: SyncStep[] = [];
+    let continues = false;
     const step = async (
       name: SyncStep["name"],
       enabled: boolean,
@@ -194,10 +197,20 @@ export class SyncService {
       };
     });
     await step("orders", connections.shopify && !!orderBackfill, async () => {
-      const r = await orderBackfill!.run(tenantId);
+      // Each page of orders refreshes every console, so recent orders show
+      // while older history is still coming in.
+      const r = await orderBackfill!.run(tenantId, {
+        onProgress: () => events.changed(tenantId, "orders", null),
+      });
+      continues = r.status === "success" && !r.historyComplete;
+      const history = r.historyComplete
+        ? "all history in"
+        : r.historyFrom
+          ? `history back to ${r.historyFrom.slice(0, 10)}, more next sync`
+          : "history pending";
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.failed} failed`,
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.failed} failed · ${history}`,
         error: r.error,
       };
     });
@@ -244,7 +257,7 @@ export class SyncService {
         returning id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error`,
       [id, status, durationMs, JSON.stringify(steps), error],
     );
-    const run = toRun(updated.rows[0]!);
+    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}) };
 
     await this.deps.audit
       .record({

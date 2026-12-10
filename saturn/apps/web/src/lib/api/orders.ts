@@ -187,6 +187,52 @@ export async function listOrders(params: {
   return { orders: await fetchAllPages("orders", fetchPage), nextCursor: null };
 }
 
+/** A date window and filters for the orders list and its summary. */
+export interface OrderWindow {
+  /** Orders placed at or after this instant (ISO); omitted = all time. */
+  since?: string | undefined;
+  statuses?: readonly string[] | undefined;
+  channel?: string | undefined;
+  /** Order number, Shopify order name, phone or customer name. */
+  q?: string | undefined;
+}
+
+function windowParams(w: OrderWindow): Record<string, string | undefined> {
+  return {
+    since: w.since,
+    statuses: w.statuses && w.statuses.length > 0 ? w.statuses.join(",") : undefined,
+    channel: w.channel || undefined,
+    q: w.q?.trim() || undefined,
+  };
+}
+
+/** One page of `GET /v1/orders` for a window, newest first. */
+export function listOrdersPage(
+  window: OrderWindow,
+  page: { cursor?: string | undefined; limit?: number },
+): Promise<{ orders: OrderListItem[]; nextCursor: string | null }> {
+  return apiFetch<{ orders: OrderListItem[]; nextCursor: string | null }>("/v1/orders", {
+    searchParams: { ...windowParams(window), limit: page.limit ?? 50, cursor: page.cursor },
+  });
+}
+
+export interface OrderSummary {
+  currency: string;
+  statuses: Array<{
+    status: string;
+    count: number;
+    totalMinor: number;
+    codCount: number;
+    codMinor: number;
+    staleCount: number;
+  }>;
+}
+
+/** `GET /v1/orders/summary`: exact counts and money per status for a window. */
+export function getOrdersSummary(window: Omit<OrderWindow, "statuses">): Promise<OrderSummary> {
+  return apiFetch<OrderSummary>("/v1/orders/summary", { searchParams: windowParams(window) });
+}
+
 /** `GET /v1/orders/:id` → 200. */
 export function getOrder(id: string): Promise<OrderDetail> {
   return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}`);
