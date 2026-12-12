@@ -145,6 +145,7 @@ saturn/
 | Building UI | an existing page in `apps/web/src/pages/` and `components/ui/` |
 | Planning or prioritising | `saturn/docs/product/ROADMAP.md`, `saturn/docs/plans/` |
 | Checking what the owner still owes (keys, scopes, decisions) | `saturn/docs/product/NEEDS_FROM_YOU.md` (add to it when you need something) |
+| Seeing what changed recently | `saturn/docs/product/CHANGELOG.md` (add an entry for each change you ship) |
 | Explaining a feature to users | `saturn/docs/product/USER_GUIDE.md` |
 | Past audits and competitor notes | `saturn/docs/research/` (background only) |
 
