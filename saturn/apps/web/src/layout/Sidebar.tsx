@@ -193,8 +193,8 @@ export function Sidebar({
                 </span>
               </button>
             )}
-            {open ? (
-            <ul id={listId} role="list" className="mt-0.5 flex flex-col gap-0.5">
+            {/* Kept mounted (hidden when folded) so aria-controls always points at it. */}
+            <ul id={listId} role="list" hidden={!open} className="mt-0.5 flex-col gap-0.5 [&:not([hidden])]:flex">
               {section.items.map((item) => (
                 <li key={item.to}>
                   <NavLink
@@ -212,12 +212,11 @@ export function Sidebar({
                     }}
                   >
                     <span className="shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px]">{ICONS[item.icon]}</span>
-                    {collapsed ? null : <span>{t(item.labelKey)}</span>}
+                    <span className={collapsed ? "sr-only" : undefined}>{t(item.labelKey)}</span>
                   </NavLink>
                 </li>
               ))}
             </ul>
-            ) : null}
           </div>
           );
         })}

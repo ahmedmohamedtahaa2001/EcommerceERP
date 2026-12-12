@@ -291,9 +291,8 @@ export function UsersPage() {
                               {member.active ? t("users.deactivate") : t("users.activate")}
                             </Button>
                             <Button
-                              variant="text"
+                              variant="danger-text"
                               size="sm"
-                              className="text-alert hover:text-alert"
                               onClick={() => setRemoving(member)}
                             >
                               {t("users.remove")}
@@ -310,11 +309,14 @@ export function UsersPage() {
         </div>
       )}
 
-      <AddMemberModal
-        open={adding}
-        onClose={() => setAdding(false)}
-        roles={ROLES.filter((role) => assignable.includes(role))}
-      />
+      {/* Mounted only while open, so a cancelled draft (email, password) never comes back. */}
+      {adding ? (
+        <AddMemberModal
+          open
+          onClose={() => setAdding(false)}
+          roles={ROLES.filter((role) => assignable.includes(role))}
+        />
+      ) : null}
       {placing && (
         <LocationsModal member={placing} onClose={() => setPlacing(null)} />
       )}

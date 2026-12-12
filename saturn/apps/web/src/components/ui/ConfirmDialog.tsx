@@ -38,7 +38,7 @@ export function ConfirmDialog({
           <Button
             loading={loading}
             onClick={onConfirm}
-            className="bg-alert hover:bg-alert"
+            variant="danger"
           >
             {confirmLabel ?? t("action.confirm")}
           </Button>

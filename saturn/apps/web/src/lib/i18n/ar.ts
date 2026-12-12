@@ -8,6 +8,7 @@ export const ar: Record<string, string> = {
   "app.name": "ساترن",
 
   "topbar.jumpTo": "انتقال سريع",
+  "topbar.compactRows": "صفوف متقاربة",
   "nav.section.operations": "العمليات",
   "nav.section.overview": "نظرة عامة",
   "nav.section.sales": "المبيعات",
@@ -25,6 +26,7 @@ export const ar: Record<string, string> = {
   "nav.section.admin": "الإدارة",
 
   "nav.dashboard": "لوحة التحكم",
+  "nav.breadcrumb": "مسار التنقل",
   "nav.orders": "الطلبات",
   "nav.exceptions": "المشكلات",
   "nav.availability": "التوافر",
@@ -64,6 +66,9 @@ export const ar: Record<string, string> = {
   "state.loading": "جارٍ التحميل…",
   "state.error": "حدث خطأ غير متوقع",
   "state.errorDetail": "التفاصيل",
+  "state.refreshFailed": "تعذر التحديث. نعرض آخر بيانات تم تحميلها.",
+  "state.serverUnreachable": "تعذر الوصول إلى SATURN الآن",
+  "state.serverUnreachableHint": "ما زلت مسجلًا للدخول. تحقق من الاتصال ثم حاول مرة أخرى.",
   "sync.title": "مزامنة النظام",
   "sync.running": "جارٍ مزامنة كل شيء…",
   "sync.lastSynced": "آخر مزامنة {when}",

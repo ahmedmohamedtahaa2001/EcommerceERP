@@ -139,7 +139,7 @@ export function PlatformPage() {
         </div>
       )}
 
-      <CreateStoreModal open={creating} onClose={() => setCreating(false)} />
+      {creating ? <CreateStoreModal open onClose={() => setCreating(false)} /> : null}
     </div>
   );
 }

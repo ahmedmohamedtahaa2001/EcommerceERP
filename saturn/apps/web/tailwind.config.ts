@@ -3,6 +3,9 @@ import type { Config } from "tailwindcss";
 /**
  * Flora.ds tokens (see UI_PLAN.md §2 and design.md at the repo root),
  * mirrored one-to-one with the CSS variables in src/styles/globals.css.
+ * Colours read the `--flora-*-rgb` channel variables through
+ * `rgb(var(...) / <alpha-value>)` so opacity modifiers (`bg-ink-900/70`)
+ * generate CSS; a plain `var(--hex)` colour makes Tailwind 3 drop them.
  */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -10,51 +13,51 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: "var(--flora-primary)",
-          light: "var(--flora-primary-light)",
-          lightest: "var(--flora-primary-lightest)",
-          dark: "var(--flora-primary-dark)",
-          darkest: "var(--flora-primary-darkest)",
+          DEFAULT: "rgb(var(--flora-primary-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-primary-light-rgb) / <alpha-value>)",
+          lightest: "rgb(var(--flora-primary-lightest-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-primary-dark-rgb) / <alpha-value>)",
+          darkest: "rgb(var(--flora-primary-darkest-rgb) / <alpha-value>)",
         },
         secondary: {
-          DEFAULT: "var(--flora-secondary)",
-          light: "var(--flora-secondary-light)",
-          lightest: "var(--flora-secondary-lightest)",
-          dark: "var(--flora-secondary-dark)",
-          darkest: "var(--flora-secondary-darkest)",
+          DEFAULT: "rgb(var(--flora-secondary-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-secondary-light-rgb) / <alpha-value>)",
+          lightest: "rgb(var(--flora-secondary-lightest-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-secondary-dark-rgb) / <alpha-value>)",
+          darkest: "rgb(var(--flora-secondary-darkest-rgb) / <alpha-value>)",
         },
-        bg: "var(--flora-bg)",
-        surface: "var(--flora-surface)",
+        bg: "rgb(var(--flora-bg-rgb) / <alpha-value>)",
+        surface: "rgb(var(--flora-surface-rgb) / <alpha-value>)",
         ink: {
-          100: "var(--flora-ink-100)",
-          200: "var(--flora-ink-200)",
-          300: "var(--flora-ink-300)",
-          400: "var(--flora-ink-400)",
-          500: "var(--flora-ink-500)",
-          600: "var(--flora-ink-600)",
-          700: "var(--flora-ink-700)",
-          800: "var(--flora-ink-800)",
-          900: "var(--flora-ink-900)",
+          100: "rgb(var(--flora-ink-100-rgb) / <alpha-value>)",
+          200: "rgb(var(--flora-ink-200-rgb) / <alpha-value>)",
+          300: "rgb(var(--flora-ink-300-rgb) / <alpha-value>)",
+          400: "rgb(var(--flora-ink-400-rgb) / <alpha-value>)",
+          500: "rgb(var(--flora-ink-500-rgb) / <alpha-value>)",
+          600: "rgb(var(--flora-ink-600-rgb) / <alpha-value>)",
+          700: "rgb(var(--flora-ink-700-rgb) / <alpha-value>)",
+          800: "rgb(var(--flora-ink-800-rgb) / <alpha-value>)",
+          900: "rgb(var(--flora-ink-900-rgb) / <alpha-value>)",
         },
         success: {
-          DEFAULT: "var(--flora-success)",
-          light: "var(--flora-success-light)",
-          dark: "var(--flora-success-dark)",
+          DEFAULT: "rgb(var(--flora-success-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-success-light-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-success-dark-rgb) / <alpha-value>)",
         },
         warning: {
-          DEFAULT: "var(--flora-warning)",
-          light: "var(--flora-warning-light)",
-          dark: "var(--flora-warning-dark)",
+          DEFAULT: "rgb(var(--flora-warning-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-warning-light-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-warning-dark-rgb) / <alpha-value>)",
         },
         alert: {
-          DEFAULT: "var(--flora-alert)",
-          light: "var(--flora-alert-light)",
-          dark: "var(--flora-alert-dark)",
+          DEFAULT: "rgb(var(--flora-alert-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-alert-light-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-alert-dark-rgb) / <alpha-value>)",
         },
         info: {
-          DEFAULT: "var(--flora-info)",
-          light: "var(--flora-info-light)",
-          dark: "var(--flora-info-dark)",
+          DEFAULT: "rgb(var(--flora-info-rgb) / <alpha-value>)",
+          light: "rgb(var(--flora-info-light-rgb) / <alpha-value>)",
+          dark: "rgb(var(--flora-info-dark-rgb) / <alpha-value>)",
         },
       },
       fontFamily: {

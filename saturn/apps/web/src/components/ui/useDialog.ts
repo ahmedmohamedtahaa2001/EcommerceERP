@@ -1,6 +1,21 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
+/** Open dialogs, so nested ones only release the background when the last closes. */
+let openDialogs = 0;
+
+/**
+ * Makes the app behind open dialogs inert (no focus, clicks or screen-reader
+ * browsing). Dialogs and toasts portal into `document.body`, outside `#root`.
+ * Set as an attribute because React 18 does not know the `inert` prop.
+ */
+function setBackgroundInert(inert: boolean): void {
+  const root = document.getElementById("root");
+  if (root === null) return;
+  if (inert) root.setAttribute("inert", "");
+  else root.removeAttribute("inert");
+}
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -26,6 +41,8 @@ export function useDialog(
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openDialogs += 1;
+    setBackgroundInert(true);
     initialFocusRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -53,6 +70,9 @@ export function useDialog(
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      openDialogs -= 1;
+      // Release the background before restoring focus: inert elements can't take focus.
+      if (openDialogs === 0) setBackgroundInert(false);
       if (opener?.isConnected) opener.focus();
     };
   }, [open, panelRef, initialFocusRef]);

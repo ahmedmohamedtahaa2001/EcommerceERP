@@ -1,6 +1,15 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "outlined" | "ghost" | "text";
+type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "outlined"
+  | "ghost"
+  | "text"
+  /** Destructive actions (delete, disconnect). Use these instead of adding alert colours via className, which lose to the variant classes. */
+  | "danger"
+  | "danger-outlined"
+  | "danger-text";
 type ButtonSize = "sm" | "md";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -23,6 +32,12 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   ghost:
     "bg-transparent text-ink-700 hover:bg-ink-100 focus-visible:outline-primary",
   text: "bg-transparent text-primary hover:text-primary-dark focus-visible:outline-primary",
+  danger:
+    "bg-alert text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1px_2px_rgba(98,16,16,0.25)] hover:bg-alert-dark active:translate-y-px focus-visible:outline-alert",
+  "danger-outlined":
+    "border border-alert/60 bg-surface text-alert-dark shadow-xs hover:border-alert hover:bg-alert-light/40 active:translate-y-px focus-visible:outline-alert",
+  "danger-text":
+    "bg-transparent text-alert hover:bg-alert-light/40 hover:text-alert-dark focus-visible:outline-alert",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

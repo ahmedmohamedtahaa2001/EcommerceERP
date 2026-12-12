@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router-dom";
 import { AppProviders } from "./app/providers";
 import { router } from "./app/router";
 import { isChunkLoadError, makeReference, reportClientError } from "./lib/errors/report";
+import { applyDensity } from "./lib/ui-prefs/density";
 import "./styles/globals.css";
 
 // Errors outside React rendering (event handlers, timers, `void promise`
@@ -29,6 +30,9 @@ const container = document.getElementById("root");
 if (container === null) {
   throw new Error("Root container #root is missing from index.html.");
 }
+
+// Before the first paint, so compact rows don't flash comfortable first.
+applyDensity();
 
 createRoot(container).render(
   <StrictMode>

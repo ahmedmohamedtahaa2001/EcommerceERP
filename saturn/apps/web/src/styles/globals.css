@@ -2,47 +2,89 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Flora.ds tokens — mirrored in tailwind.config.ts (UI_PLAN.md §2). */
+/* Flora.ds tokens — mirrored in tailwind.config.ts (UI_PLAN.md §2).
+   v1.7 calm palette: green-tinted neutrals, softer fills, and text greys that
+   pass WCAG AA (ink-500 ≥ 4.5:1 on surface, bg and ink-100).
+   Each colour is stored as space-separated RGB channels (`--flora-x-rgb`) so
+   Tailwind opacity modifiers such as `bg-ink-900/70` work. `--flora-x` stays
+   as a full colour for inline styles, SVG and plain CSS. */
 :root {
-  --flora-primary: #006b3f;
-  --flora-primary-light: #1a8a5c;
-  --flora-primary-lightest: #e6f5ef;
-  --flora-primary-dark: #004d2d;
-  --flora-primary-darkest: #003520;
+  --flora-primary-rgb: 0 107 63; /* #006b3f */
+  --flora-primary: rgb(var(--flora-primary-rgb));
+  --flora-primary-light-rgb: 26 138 92; /* #1a8a5c */
+  --flora-primary-light: rgb(var(--flora-primary-light-rgb));
+  --flora-primary-lightest-rgb: 230 245 239; /* #e6f5ef */
+  --flora-primary-lightest: rgb(var(--flora-primary-lightest-rgb));
+  --flora-primary-dark-rgb: 0 77 45; /* #004d2d */
+  --flora-primary-dark: rgb(var(--flora-primary-dark-rgb));
+  --flora-primary-darkest-rgb: 0 53 32; /* #003520 */
+  --flora-primary-darkest: rgb(var(--flora-primary-darkest-rgb));
 
-  --flora-secondary: #c5a34d;
-  --flora-secondary-light: #d4b86e;
-  --flora-secondary-lightest: #f5edda;
-  --flora-secondary-dark: #a6873d;
-  --flora-secondary-darkest: #7a632d;
+  --flora-secondary-rgb: 197 163 77; /* #c5a34d */
 
-  --flora-bg: #f6f7f5;
-  --flora-surface: #ffffff;
+  --flora-secondary: rgb(var(--flora-secondary-rgb));
+  --flora-secondary-light-rgb: 212 184 110; /* #d4b86e */
+  --flora-secondary-light: rgb(var(--flora-secondary-light-rgb));
+  --flora-secondary-lightest-rgb: 245 237 218; /* #f5edda */
+  --flora-secondary-lightest: rgb(var(--flora-secondary-lightest-rgb));
+  --flora-secondary-dark-rgb: 166 135 61; /* #a6873d */
+  --flora-secondary-dark: rgb(var(--flora-secondary-dark-rgb));
+  --flora-secondary-darkest-rgb: 122 99 45; /* #7a632d */
+  --flora-secondary-darkest: rgb(var(--flora-secondary-darkest-rgb));
 
-  --flora-ink-100: #f5f5f3;
-  --flora-ink-200: #eeeeec;
-  --flora-ink-300: #e0e0de;
-  --flora-ink-400: #bdbdbb;
-  --flora-ink-500: #9e9e9c;
-  --flora-ink-600: #6b6b6b;
-  --flora-ink-700: #4a4a4a;
-  --flora-ink-800: #2d2d2d;
-  --flora-ink-900: #1a1a1a;
+  --flora-bg-rgb: 244 245 242; /* #f4f5f2 */
 
-  --flora-success: #2e7d32;
-  --flora-success-light: #c8e6c9;
-  --flora-warning: #f9a825;
-  --flora-warning-light: #fff9c4;
-  --flora-alert: #c62828;
-  --flora-alert-light: #ffcdd2;
-  --flora-info: #1565c0;
-  --flora-info-light: #bbdefb;
+  --flora-bg: rgb(var(--flora-bg-rgb));
+  --flora-surface-rgb: 255 255 255; /* #ffffff */
+  --flora-surface: rgb(var(--flora-surface-rgb));
+
+  --flora-ink-100-rgb: 241 243 239; /* #f1f3ef */
+
+  --flora-ink-100: rgb(var(--flora-ink-100-rgb));
+  --flora-ink-200-rgb: 228 231 226; /* #e4e7e2 */
+  --flora-ink-200: rgb(var(--flora-ink-200-rgb));
+  --flora-ink-300-rgb: 212 216 210; /* #d4d8d2 */
+  --flora-ink-300: rgb(var(--flora-ink-300-rgb));
+  --flora-ink-400-rgb: 178 184 179; /* #b2b8b3 */
+  --flora-ink-400: rgb(var(--flora-ink-400-rgb));
+  --flora-ink-500-rgb: 105 112 107; /* #69706b */
+  --flora-ink-500: rgb(var(--flora-ink-500-rgb));
+  --flora-ink-600-rgb: 83 90 85; /* #535a55 */
+  --flora-ink-600: rgb(var(--flora-ink-600-rgb));
+  --flora-ink-700-rgb: 63 70 65; /* #3f4641 */
+  --flora-ink-700: rgb(var(--flora-ink-700-rgb));
+  --flora-ink-800-rgb: 43 49 45; /* #2b312d */
+  --flora-ink-800: rgb(var(--flora-ink-800-rgb));
+  --flora-ink-900-rgb: 29 34 31; /* #1d221f */
+  --flora-ink-900: rgb(var(--flora-ink-900-rgb));
+
+  --flora-success-rgb: 46 125 50; /* #2e7d32 */
+
+  --flora-success: rgb(var(--flora-success-rgb));
+  --flora-success-light-rgb: 221 239 223; /* #ddefdf */
+  --flora-success-light: rgb(var(--flora-success-light-rgb));
+  --flora-warning-rgb: 249 168 37; /* #f9a825 */
+  --flora-warning: rgb(var(--flora-warning-rgb));
+  --flora-warning-light-rgb: 252 241 207; /* #fcf1cf */
+  --flora-warning-light: rgb(var(--flora-warning-light-rgb));
+  --flora-alert-rgb: 198 40 40; /* #c62828 */
+  --flora-alert: rgb(var(--flora-alert-rgb));
+  --flora-alert-light-rgb: 251 227 227; /* #fbe3e3 */
+  --flora-alert-light: rgb(var(--flora-alert-light-rgb));
+  --flora-info-rgb: 21 101 192; /* #1565c0 */
+  --flora-info: rgb(var(--flora-info-rgb));
+  --flora-info-light-rgb: 223 234 248; /* #dfeaf8 */
+  --flora-info-light: rgb(var(--flora-info-light-rgb));
 
   /* Readable text on the matching light fills (WCAG AA). */
-  --flora-success-dark: #1b5e20;
-  --flora-warning-dark: #8a5300;
-  --flora-alert-dark: #a11b1b;
-  --flora-info-dark: #0d47a1;
+  --flora-success-dark-rgb: 27 94 32; /* #1b5e20 */
+  --flora-success-dark: rgb(var(--flora-success-dark-rgb));
+  --flora-warning-dark-rgb: 138 83 0; /* #8a5300 */
+  --flora-warning-dark: rgb(var(--flora-warning-dark-rgb));
+  --flora-alert-dark-rgb: 161 27 27; /* #a11b1b */
+  --flora-alert-dark: rgb(var(--flora-alert-dark-rgb));
+  --flora-info-dark-rgb: 13 71 161; /* #0d47a1 */
+  --flora-info-dark: rgb(var(--flora-info-dark-rgb));
 }
 
 body {
@@ -92,6 +134,18 @@ td {
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+/* Compact density (topbar toggle, lib/ui-prefs/density.ts): tighter table
+   rows for people scanning long lists. Beats the cells' py-* utilities by
+   specificity, so it works on every table without touching each page. */
+html[data-density="compact"] td {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+html[data-density="compact"] th {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -37,7 +37,7 @@ export function Table({
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="sticky top-0 z-10 bg-ink-100/80 text-start backdrop-blur">
+    <thead className="sticky top-0 z-10 bg-ink-100/90 text-start backdrop-blur">
       {children}
     </thead>
   );
@@ -51,7 +51,7 @@ export function TH({
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-start text-[11px] font-bold uppercase tracking-wider text-ink-500 ${className}`}
+      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-start text-caption font-bold uppercase tracking-wide text-ink-600 ${className}`}
       {...rest}
     >
       {children}

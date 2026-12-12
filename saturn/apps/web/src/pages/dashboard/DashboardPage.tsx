@@ -33,6 +33,9 @@ export function DashboardPage() {
   const openExceptions = useQuery({
     queryKey: ["exceptions", "open"],
     queryFn: () => listExceptions({ status: "open" }),
+    // The API refuses this without orders:read; don't ask for it, and don't
+    // show a red error to someone who was never meant to see it.
+    enabled: canReadOrders,
   });
 
   return (
@@ -47,9 +50,11 @@ export function DashboardPage() {
                 {t("dashboard.quick.createOrder")}
               </Button>
             ) : null}
-            <Button variant="outlined" onClick={() => void navigate("/orders")}>
-              {t("dashboard.quick.goToOrders")}
-            </Button>
+            {canReadOrders ? (
+              <Button variant="outlined" onClick={() => void navigate("/orders")}>
+                {t("dashboard.quick.goToOrders")}
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -65,13 +70,15 @@ export function DashboardPage() {
         isLoading={openExceptions.isLoading}
       />
 
-      <AttentionPanel
-        exceptions={openExceptions.data?.exceptions}
-        isLoading={openExceptions.isLoading}
-        isError={openExceptions.isError}
-        error={openExceptions.error}
-        onRetry={() => void openExceptions.refetch()}
-      />
+      {canReadOrders ? (
+        <AttentionPanel
+          exceptions={openExceptions.data?.exceptions}
+          isLoading={openExceptions.isLoading}
+          isError={openExceptions.isError}
+          error={openExceptions.error}
+          onRetry={() => void openExceptions.refetch()}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StaleDataNotice } from "./StaleDataNotice";
 import { useT } from "../../lib/i18n";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
@@ -104,7 +105,8 @@ export function DataTable<T>({
     );
   }
 
-  if (state.isError) {
+  // A failed background refresh keeps the rows on screen (see StaleDataNotice).
+  if (state.isError && rows.length === 0) {
     return (
       <ErrorState
         error={state.error}
@@ -141,6 +143,7 @@ export function DataTable<T>({
 
   return (
     <div className="flex flex-col gap-3">
+      {state.isError ? <StaleDataNotice onRetry={state.refetch} /> : null}
       <div className="rounded-lg bg-surface shadow-sm">
         <Table ariaLabel={ariaLabel} zebra>
           <THead>

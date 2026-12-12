@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
+import { useT } from "../../lib/i18n";
 
 export interface Crumb {
   label: string;
@@ -13,9 +14,10 @@ export interface BreadcrumbsProps {
 
 /** aria-labelled breadcrumb nav; separator flips with direction via RTL-safe SVG. */
 export function Breadcrumbs({ items, className = "" }: BreadcrumbsProps) {
+  const t = useT();
   return (
     <nav
-      aria-label="Breadcrumb"
+      aria-label={t("nav.breadcrumb")}
       className={`text-body2 text-ink-600 ${className}`}
     >
       <ol className="flex flex-wrap items-center gap-1">

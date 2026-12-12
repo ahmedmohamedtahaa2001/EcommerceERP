@@ -16,7 +16,7 @@ import { useLiveUpdates } from "../lib/realtime/useLiveUpdates";
 import { useActivityToasts } from "../lib/realtime/useActivityToasts";
 
 /**
- * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, warm `#FAFAF8`
+ * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, calm `--flora-bg`
  * content area with `max-w` 1280, breadcrumbs above the routed page.
  * Collapses to icon-only on the sidebar toggle (kept for md+; the sidebar
  * itself is the only chrome on small screens).
@@ -33,6 +33,16 @@ export function AppShell() {
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
+
+  // Esc closes the phone menu, like any other overlay.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
 
   const toggleSidebar = () => {
     if (window.matchMedia(DESKTOP_QUERY).matches) {

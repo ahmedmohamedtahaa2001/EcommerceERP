@@ -159,8 +159,7 @@ function DangerZoneCard({ store }: { store: StoreDetail }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-body2 text-ink-700">{t("platform.store.deleteHint")}</p>
         <Button
-          variant="outlined"
-          className="border-alert text-alert"
+          variant="danger-outlined"
           onClick={() => {
             setTyped("");
             setOpen(true);
@@ -181,7 +180,7 @@ function DangerZoneCard({ store }: { store: StoreDetail }) {
             <Button
               loading={mutation.isPending}
               disabled={!matches}
-              className="bg-alert hover:bg-alert"
+              variant="danger"
               onClick={() => mutation.mutate()}
             >
               {t("platform.store.deleteConfirm")}
@@ -342,8 +341,7 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
       <div className="flex flex-wrap justify-end gap-2">
         {connection !== null ? (
           <Button
-            variant="outlined"
-            className="border-alert text-alert"
+            variant="danger-outlined"
             onClick={() => setConfirmingDisconnect(true)}
           >
             {t("platform.store.disconnect")}
@@ -540,9 +538,8 @@ function AccountsCard({ store }: { store: StoreDetail }) {
                       {member.active ? t("platform.store.deactivate") : t("platform.store.activate")}
                     </Button>
                     <Button
-                      variant="text"
+                      variant="danger-text"
                       size="sm"
-                      className="text-alert hover:text-alert"
                       onClick={() => setRemoving(member)}
                     >
                       {t("platform.store.remove")}
@@ -555,7 +552,7 @@ function AccountsCard({ store }: { store: StoreDetail }) {
         </Table>
       )}
 
-      <AddAccountModal storeId={store.id} open={adding} onClose={() => setAdding(false)} />
+      {adding ? <AddAccountModal storeId={store.id} open onClose={() => setAdding(false)} /> : null}
       {resetting ? (
         <PasswordModal storeId={store.id} member={resetting} onClose={() => setResetting(null)} />
       ) : null}

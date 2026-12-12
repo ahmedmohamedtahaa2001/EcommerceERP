@@ -7,6 +7,7 @@ import {
   EmptyState,
   ErrorState,
   Skeleton,
+  StaleDataNotice,
   StatusPill,
   Table,
   TD,
@@ -152,7 +153,8 @@ export function OrdersTable({
     );
   }
 
-  if (isError) {
+  // A failed background refresh keeps the rows on screen.
+  if (isError && rows.length === 0) {
     return (
       <ErrorState
         error={error}
@@ -175,6 +177,7 @@ export function OrdersTable({
 
   return (
     <div className="flex flex-col gap-3">
+      {isError ? <StaleDataNotice onRetry={onRetry} /> : null}
       <div className="rounded-lg bg-surface shadow-sm">
         <Table ariaLabel={t("orders.title")}>
           <THead>

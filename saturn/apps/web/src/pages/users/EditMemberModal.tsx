@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Button, Input, Modal } from "../../components/ui";
 import { problemMessage } from "../../lib/api/problem-message";
@@ -10,30 +10,34 @@ import { validateDetails } from "./member-form";
  * Edits a member's name and sign-in email. Used on the Team page (owners and
  * managers) and on the platform store page (super admin); the caller says
  * how to save.
+ *
+ * The form is mounted only while a member is being edited and keyed by the
+ * member, so every opening starts from that member's saved values (no
+ * reset effect, no frame showing the previous or empty values).
  */
-export function EditMemberModal({
-  member,
-  onClose,
-  onSave,
-  saving,
-}: {
+interface EditMemberModalProps {
   member: TeamMember | null;
   onClose: () => void;
   onSave: (change: { fullName: string | null; email: string }) => Promise<unknown>;
   saving: boolean;
-}) {
+}
+
+export function EditMemberModal({ member, ...rest }: EditMemberModalProps) {
+  if (member === null) return null;
+  return <EditMemberForm key={member.id} member={member} {...rest} />;
+}
+
+function EditMemberForm({
+  member,
+  onClose,
+  onSave,
+  saving,
+}: Omit<EditMemberModalProps, "member"> & { member: TeamMember }) {
   const t = useT();
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState(member.fullName ?? "");
+  const [email, setEmail] = useState(member.email);
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFullName(member?.fullName ?? "");
-    setEmail(member?.email ?? "");
-    setTouched(false);
-    setServerError(null);
-  }, [member]);
 
   const errors = validateDetails({ email });
 
@@ -50,7 +54,7 @@ export function EditMemberModal({
 
   return (
     <Modal
-      open={member !== null}
+      open
       onClose={onClose}
       title={t("users.edit.title")}
       footer={

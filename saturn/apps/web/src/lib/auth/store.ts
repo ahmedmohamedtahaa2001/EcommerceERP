@@ -131,6 +131,9 @@ export function useSetSession(): (session: Session) => void {
 export function useSession(): {
   session: Session | null;
   isLoading: boolean;
+  /** The session check failed for a reason other than a refused token (network, 5xx). */
+  isUnreachable: boolean;
+  retry: () => void;
 } {
   const queryClient = useQueryClient();
 
@@ -155,5 +158,8 @@ export function useSession(): {
   return {
     session: query.data ?? null,
     isLoading: query.isLoading,
+    // fetchSession returns null on a 401, so an error here is never "signed out".
+    isUnreachable: query.isError && query.data === undefined,
+    retry: () => void query.refetch(),
   };
 }

@@ -20,7 +20,7 @@ Everything that ships lives in `saturn/`.
   may use which, and a test enforces it. Read `saturn/docs/architecture/ddd.md`
   before adding a module or a dependency between contexts.
 - **Version:** shown under the logo, `apps/web/src/layout/SaturnVersion.tsx`
-  (now `v1.6`). Bump it when the user asks for a new version.
+  (now `v1.7`). Bump it when the user asks for a new version.
 - **The user** is the owner/operator. They write in English or Arabic. Explain
   in plain words; say what was checked and what was not.
 

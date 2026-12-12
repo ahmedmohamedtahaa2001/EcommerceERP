@@ -180,9 +180,8 @@ export function LocationsPage() {
                     </p>
                   </div>
                   <Button
-                    variant="ghost"
+                    variant="danger-text"
                     size="sm"
-                    className="text-alert hover:bg-alert-light"
                     onClick={() => setDeleteTarget(selected)}
                   >
                     {t("locations.delete")}

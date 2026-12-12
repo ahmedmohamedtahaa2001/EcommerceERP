@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { logout, useSession } from "../lib/auth/store";
 import { useLocale, useT } from "../lib/i18n";
+import { setDensity, useDensity } from "../lib/ui-prefs/density";
 import { BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon } from "./icons";
 
 export interface TopbarProps {
@@ -109,6 +110,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
       </button>
 
       <div className="ms-auto flex items-center gap-1">
+        <DensityToggleButton />
         <LocaleToggleButton />
 
         <div className="relative">
@@ -264,5 +266,25 @@ function LocaleToggleButton() {
     >
       {locale === "ar" ? "EN" : "ع"}
     </button>
+  );
+}
+
+/** Compact / comfortable table rows; remembered on this device. */
+function DensityToggleButton() {
+  const density = useDensity();
+  const t = useT();
+  const compact = density === "compact";
+  return (
+    <IconButton
+      aria-label={t("topbar.compactRows")}
+      aria-pressed={compact}
+      title={t("topbar.compactRows")}
+      onClick={() => setDensity(compact ? "comfortable" : "compact")}
+      className={`hidden sm:inline-flex ${compact ? "bg-primary-lightest" : ""}`}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        {compact ? <path d="M4 7h16M4 11h16M4 15h16M4 19h16" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
+      </svg>
+    </IconButton>
   );
 }

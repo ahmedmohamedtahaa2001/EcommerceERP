@@ -5,6 +5,51 @@ and what was not.
 
 ---
 
+## v1.7 (December 2026)
+
+### Calmer, easier-to-read console, and interface fixes (not yet live: see below)
+Found by the UI architecture research (`docs/ui-architecture-research/`).
+
+**Look and readability**
+- **Calmer palette.** The background and greys now have a slight green tint, and the tinted fills (success, warning, error, info) are softer. Every grey used for text now passes WCAG AA (at least 4.5:1). Before, table headers and hint text were about 2.5:1. The green and gold brand colours are unchanged.
+- **Table headers** are 12px and darker instead of 11px and pale.
+- **Compact rows toggle** in the top bar. It tightens every table and is remembered on this device. It also applies inside dialogs and drawers.
+
+**Fixes**
+- **See-through colours work.** About 43 colour classes with a transparency level produced no CSS. These include the dimmed backgrounds behind dialogs and drawers, status-pill tints, the green focus rings (they were Tailwind's default blue), table stripes and hover, and the top bar background. Colours are now stored as RGB channels (`--flora-x-rgb`); the `--flora-x` names still work.
+- **Danger buttons are red.** `Button` has three new variants: `danger`, `danger-outlined` and `danger-text`. They replace red added through `className`, which lost to the button's own green or grey. Used in the confirm dialog and on the product, platform store, users and locations pages.
+- **Tabs work with the keyboard.**
+  - Arrow keys move between tabs, reversed in Arabic, and Home and End jump to the ends.
+  - Screen readers are told which panel belongs to which tab.
+  - The tab list can be given a name of its own.
+- **"Can't reach SATURN" instead of a sign-in loop.** If the server can't be reached at start-up (network down, or a deploy in progress), a signed-in person now sees a Retry screen. Before, they bounced between the login page and the console.
+- **Lists keep their rows when a refresh fails.** If a background refresh fails, the rows stay on screen with a "couldn't refresh" note and a Retry link, instead of being replaced by an error box. This applies to orders and to `DataTable`.
+- **Forms open fresh.** Several forms are now mounted only while open: add member, edit member, add account, new product, edit product and create store. A cancelled draft (including a typed password) no longer comes back, and the edit form no longer shows empty fields for a moment.
+- **Dialogs.**
+  - While a dialog is open, the page behind it is `inert`: no Tab focus, no clicks, and screen readers can't wander into it.
+  - Toasts stay clickable.
+  - The ⌘K / Ctrl+K palette now traps focus, closes on Esc, returns focus to where it was, and starts empty each time.
+- **Sidebar.**
+  - Folded sections stay in the page as hidden lists, so the section buttons point at a real list.
+  - Links in the icon-only rail have names screen readers can read.
+  - Esc closes the phone menu.
+- **Offline notice** is announced by screen readers; it stays pinned to the top.
+- **Dashboard:** people without access to orders no longer trigger a refused exceptions request, and no longer see the "Go to orders" button or the attention panel.
+- The breadcrumb's screen-reader label is translated.
+
+**Checked**
+- Lint and typecheck.
+- All web unit tests, including new tests for Tabs, stale rows, the Modal inert background and focus return, and the unreachable-server screen.
+- A Tailwind build: every colour class with a transparency level now has a rule.
+- A production Vite build.
+- The login page in a real browser: palette, density attribute, and a 70% overlay computed as `rgba(29, 34, 31, 0.7)`.
+
+**Not checked**
+- Signed-in screens by eye, because there was no local API.
+- Arabic arrow direction in a real browser.
+- Screen-reader output.
+- DB integration tests (no API code changed).
+
 ## v1.6 (December 2026)
 
 ### Missing SKUs are retried every hour — commit `1941bf4d88` (live)

@@ -508,8 +508,7 @@ export function ProductDetailPage() {
                 </Button>
               )}
               <Button
-                variant="outlined"
-                className="border-alert text-alert"
+                variant="danger-outlined"
                 onClick={() => {
                   setBlockedByHistory(false);
                   setDeletingProduct(true);
@@ -564,7 +563,7 @@ export function ProductDetailPage() {
           onDelete={(variant) => setDeletingVariant(variant)}
         />
       </section>
-      <EditProductModal product={product} open={editOpen} onClose={() => setEditOpen(false)} />
+      {editOpen ? <EditProductModal product={product} open onClose={() => setEditOpen(false)} /> : null}
       <VariantFormModal
         productId={product.id}
         variant={variantForm?.variant ?? null}
@@ -599,7 +598,7 @@ export function ProductDetailPage() {
               ) : null
             ) : (
               <Button
-                className="bg-alert hover:bg-alert"
+                variant="danger"
                 loading={deleteProductMutation.isPending}
                 onClick={() => deleteProductMutation.mutate()}
               >
@@ -850,9 +849,8 @@ function VariantRows({
                   {t("detail.edit")}
                 </Button>
                 <Button
-                  variant="text"
+                  variant="danger-text"
                   size="sm"
-                  className="text-alert hover:text-alert"
                   aria-label={t("detail.deleteVariantTitle", { sku: variant.sku })}
                   onClick={onDelete}
                 >

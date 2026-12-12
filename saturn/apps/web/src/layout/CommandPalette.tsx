@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+
+import { useDialog } from "../components/ui/useDialog";
 
 import { useSession } from "../lib/auth/store";
 import { useT } from "../lib/i18n";
@@ -22,14 +25,7 @@ const fold = (s: string) =>
  * phone — from anywhere, without the mouse.
  */
 export function CommandPalette() {
-  const t = useT();
-  const navigate = useNavigate();
-  const { session } = useSession();
-  const permissions = session?.user.permissions ?? [];
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -42,17 +38,25 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setActive(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
-  }, [open]);
+  // Mounted only while open, so the query and highlight start fresh each time.
+  return open ? <CommandPaletteBody onClose={() => setOpen(false)} /> : null;
+}
+
+function CommandPaletteBody({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // Focus the search box, trap Tab, close on Esc, restore focus, inert background.
+  useDialog(true, onClose, panelRef, inputRef);
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => {
-      setOpen(false);
+      onClose();
       void navigate(to);
     };
     const pages = visibleNavSections(navSectionsFor(session?.user.platformAdmin), permissions).flatMap((section) =>
@@ -68,35 +72,33 @@ export function CommandPalette() {
       actions.push({ id: "new-order", label: t("cmd.newOrder"), hint: t("cmd.action"), run: go("/orders/new") });
     }
     return [...actions, ...pages];
-  }, [permissions, navigate, t]);
+  }, [permissions, navigate, t, onClose]);
 
   const term = fold(query);
   const results = useMemo(() => {
-    const matched = term === "" ? commands : commands.filter((c) => fold(c.label).includes(term) || fold(c.hint).includes(term));
+    const matched = term === "" ? [...commands] : commands.filter((c) => fold(c.label).includes(term) || fold(c.hint).includes(term));
     if (query.trim() !== "" && permissions.includes("orders:read")) {
       matched.push({
         id: "search-orders",
         label: t("cmd.searchOrders", { q: query.trim() }),
         hint: t("cmd.search"),
         run: () => {
-          setOpen(false);
+          onClose();
           void navigate(`/orders?q=${encodeURIComponent(query.trim())}`);
         },
       });
     }
     return matched.slice(0, 12);
-  }, [commands, term, query, permissions, navigate, t]);
+  }, [commands, term, query, permissions, navigate, t, onClose]);
 
-  if (!open) return null;
-
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-ink-900/40 px-4 pt-[12vh]"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setOpen(false);
+        if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label={t("cmd.title")} className="w-full max-w-lg overflow-hidden rounded-lg bg-surface shadow-lg">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t("cmd.title")} className="w-full max-w-lg overflow-hidden rounded-lg bg-surface shadow-lg">
         <input
           ref={inputRef}
           role="combobox"
@@ -110,8 +112,7 @@ export function CommandPalette() {
             setActive(0);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setOpen(false);
-            else if (e.key === "ArrowDown") {
+            if (e.key === "ArrowDown") {
               e.preventDefault();
               setActive((i) => Math.min(i + 1, results.length - 1));
             } else if (e.key === "ArrowUp") {
@@ -148,6 +149,7 @@ export function CommandPalette() {
         </ul>
         <div className="border-t border-ink-200 px-4 py-2 text-caption text-ink-500">{t("cmd.footer")}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

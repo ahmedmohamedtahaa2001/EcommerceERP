@@ -69,11 +69,24 @@ describe("DataTable", () => {
 
   it("shows an Arabic error, never the English server title, and a retry that refetches", async () => {
     const refetch = vi.fn();
-    renderTable({ state: { ...errorState, refetch } });
+    renderTable({ state: { ...errorState, refetch }, rows: [] });
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("حدث خطأ غير متوقع")).toBeInTheDocument();
     expect(screen.queryByText("Not Found")).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps loaded rows when a background refresh fails", async () => {
+    const refetch = vi.fn();
+    renderTable({ state: { ...errorState, refetch } });
+
+    expect(screen.getByText("طلب رقم 10231")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("تعذر التحديث. نعرض آخر بيانات تم تحميلها.")).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "إعادة المحاولة" }));

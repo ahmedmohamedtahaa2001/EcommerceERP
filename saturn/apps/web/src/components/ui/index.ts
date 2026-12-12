@@ -36,6 +36,7 @@ export {
 export { Skeleton, type SkeletonProps } from "./Skeleton";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { ErrorState, type ErrorStateProps } from "./ErrorState";
+export { StaleDataNotice, type StaleDataNoticeProps } from "./StaleDataNotice";
 export { Avatar, type AvatarProps } from "./Avatar";
 export { Timeline, type TimelineItem } from "./Timeline";
 export { ProgressBar, type ProgressBarProps } from "./ProgressBar";

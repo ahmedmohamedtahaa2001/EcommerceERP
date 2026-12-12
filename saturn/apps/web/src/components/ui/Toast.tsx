@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   createContext,
   useCallback,
@@ -99,56 +100,59 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto flex w-fit max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
-      >
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            data-testid="toast"
-            className={`pointer-events-auto flex items-center gap-2 rounded-pill px-4 py-2 text-body2 font-semibold shadow-md ${VARIANT_CLASSES[toast.variant]}`}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+      {createPortal(
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto flex w-fit max-w-[calc(100vw-2rem)] flex-col items-center gap-2"
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              data-testid="toast"
+              className={`pointer-events-auto flex items-center gap-2 rounded-pill px-4 py-2 text-body2 font-semibold shadow-md ${VARIANT_CLASSES[toast.variant]}`}
             >
-              <path d={VARIANT_ICONS[toast.variant]} />
-            </svg>
-            <span className="min-w-0 break-anywhere">{toast.message}</span>
-            {toast.action ? (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d={VARIANT_ICONS[toast.variant]} />
+              </svg>
+              <span className="min-w-0 break-anywhere">{toast.message}</span>
+              {toast.action ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.action!.onClick();
+                    dismiss(toast.id);
+                  }}
+                  className="ms-1 cursor-pointer rounded-pill bg-white/20 px-2.5 py-0.5 text-caption font-bold underline-offset-2 transition-colors hover:bg-white/30"
+                >
+                  {toast.action.label}
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={() => {
-                  toast.action!.onClick();
-                  dismiss(toast.id);
-                }}
-                className="ms-1 cursor-pointer rounded-pill bg-white/20 px-2.5 py-0.5 text-caption font-bold underline-offset-2 transition-colors hover:bg-white/30"
+                onClick={() => dismiss(toast.id)}
+                aria-label={t("action.close")}
+                className="-me-1 ms-1 cursor-pointer rounded-pill p-0.5 opacity-80 transition-opacity hover:opacity-100"
               >
-                {toast.action.label}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => dismiss(toast.id)}
-              aria-label={t("action.close")}
-              className="-me-1 ms-1 cursor-pointer rounded-pill p-0.5 opacity-80 transition-opacity hover:opacity-100"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        ))}
-      </div>
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
     </ToastContext.Provider>
   );
 }

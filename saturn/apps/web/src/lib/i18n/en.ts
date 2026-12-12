@@ -7,6 +7,7 @@ export const en: Record<string, string> = {
   "app.name": "SATURN",
 
   "topbar.jumpTo": "Jump to",
+  "topbar.compactRows": "Compact rows",
   "nav.section.operations": "Operations",
   "nav.section.overview": "Overview",
   "nav.section.sales": "Sales",
@@ -24,6 +25,7 @@ export const en: Record<string, string> = {
   "nav.section.admin": "Administration",
 
   "nav.dashboard": "Dashboard",
+  "nav.breadcrumb": "Breadcrumb",
   "nav.orders": "Orders",
   "nav.exceptions": "Exceptions",
   "nav.availability": "Availability",
@@ -63,6 +65,9 @@ export const en: Record<string, string> = {
   "state.loading": "Loading…",
   "state.error": "Something went wrong",
   "state.errorDetail": "Details",
+  "state.refreshFailed": "Couldn't refresh. Showing the last loaded data.",
+  "state.serverUnreachable": "Can't reach SATURN right now",
+  "state.serverUnreachableHint": "You are still signed in. Check your connection, then try again.",
   "sync.title": "System sync",
   "sync.running": "Syncing everything…",
   "sync.lastSynced": "Last synced {when}",

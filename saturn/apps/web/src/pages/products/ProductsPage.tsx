@@ -561,7 +561,7 @@ export function ProductsPage() {
       ) : (
         <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
       )}
-      <ProductFormModal open={createOpen} onClose={() => setCreateOpen(false)} />
+      {createOpen ? <ProductFormModal open onClose={() => setCreateOpen(false)} /> : null}
     </div>
   );
 }
