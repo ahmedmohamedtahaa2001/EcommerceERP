@@ -1,5 +1,5 @@
 /** The product generation shown under the SATURN wordmark. */
-export const SATURN_VERSION = "v1.3";
+export const SATURN_VERSION = "v1.4";
 
 /** A small, thin version tag that sits under the logo's wordmark. */
 export function SaturnVersion({ className = "" }: { className?: string }) {
