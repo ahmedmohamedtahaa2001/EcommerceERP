@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,7 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   OutboundWebhookService,
   signPayload,
-} from "../src/webhooks/outbound-service";
+} from "../src/contexts/integration/webhooks/outbound-service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

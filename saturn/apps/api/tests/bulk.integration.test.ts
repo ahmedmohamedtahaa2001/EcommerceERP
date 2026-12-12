@@ -1,10 +1,10 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { BulkService } from "../src/bulk/service";
+import { BulkService } from "../src/contexts/catalog/bulk/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { supabaseSettings, type SupabaseSettings } from "../../src/supabase/config";
-import { createOperixPool, type OperixPool } from "../../src/supabase/pool";
+import { supabaseSettings, type SupabaseSettings } from "../../src/infrastructure/supabase/config";
+import { createOperixPool, type OperixPool } from "../../src/infrastructure/supabase/pool";
 
 /**
  * Live Supabase tests run only with RUN_SUPABASE_TESTS=1 and:

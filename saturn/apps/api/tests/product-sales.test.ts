@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fillDays, rankProducts, resolveRange } from "../src/catalog/sales";
+import { fillDays, rankProducts, resolveRange } from "../src/contexts/catalog/catalog/sales";
 
 const row = (id: string, units: number, revenueMinor: number, orders: number, category: string | null = null) => ({
   productId: id,

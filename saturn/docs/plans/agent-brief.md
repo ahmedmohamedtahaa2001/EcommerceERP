@@ -40,7 +40,7 @@ Postgres with row-level security per tenant, Redis, Drizzle migrations
   `routes.ts`, errors as `DomainError` subclasses (`@saturn/shared`) carrying
   a kebab-case `code` and a 4xx `statusCode`. Errors with status >= 500 are
   hidden from users by the app's error handler, so business errors must be 4xx.
-- **Every mutating route calls `recordAudit`** (`apps/api/src/audit/record.ts`);
+- **Every mutating route calls `recordAudit`** (`apps/api/src/contexts/platform/audit/record.ts`);
   `tests/audit-coverage.test.ts` enforces this. Public webhooks pass an explicit
   `{ tenantId, actorType: "system", actorId: null }` context.
 - **Every route is listed in `packages/contracts/src/openapi.ts`**
@@ -48,7 +48,7 @@ Postgres with row-level security per tenant, Redis, Drizzle migrations
   `public: true` for webhooks.
 - **Permissions** come from `packages/domain/src/rbac.ts`; routes use
   `requirePermission(requestAuth, "<perm>")`. Look at
-  `apps/api/src/integrations/bosta/routes.ts` as a reference.
+  `apps/api/src/contexts/integration/integrations/bosta/routes.ts` as a reference.
 - **New tables**: Drizzle schema in `packages/db/src/schema/<name>.ts`, exported
   from `schema/index.ts`, migration via `pnpm --filter @saturn/db generate`,
   then append to the generated SQL: `GRANT ... TO saturn_app`, `ENABLE ROW

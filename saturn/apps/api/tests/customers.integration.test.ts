@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -9,9 +9,9 @@ import {
   CustomerNotFoundError,
   DuplicateCustomerEmailError,
   DuplicateCustomerPhoneError,
-} from "../src/customers/errors";
-import { PgCustomerStore } from "../src/customers/pg-store";
-import { CustomerService } from "../src/customers/service";
+} from "../src/contexts/customers/customers/errors";
+import { PgCustomerStore } from "../src/contexts/customers/customers/pg-store";
+import { CustomerService } from "../src/contexts/customers/customers/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

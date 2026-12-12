@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { AuthService } from "../src/auth/service";
+import { AuthService } from "../src/contexts/platform/auth/service";
 import {
   FakeClock,
   FakeDirectory,

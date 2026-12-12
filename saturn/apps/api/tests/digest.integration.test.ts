@@ -3,12 +3,12 @@ import { randomBytes } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { OrgMessenger } from "../src/connections/messaging";
-import { ConnectionService } from "../src/connections/service";
-import { SecretVault } from "../src/connections/vault";
-import { DigestService } from "../src/digest/service";
-import { TenantSettingsService } from "../src/settings/service";
-import { OperixPool } from "../src/supabase/pool";
+import { OrgMessenger } from "../src/contexts/integration/connections/messaging";
+import { ConnectionService } from "../src/contexts/integration/connections/service";
+import { SecretVault } from "../src/contexts/integration/connections/vault";
+import { DigestService } from "../src/contexts/analytics/digest/service";
+import { TenantSettingsService } from "../src/contexts/platform/settings/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 /** The morning report: right numbers, Arabic text, Telegram delivery, once a day at the set hour. */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

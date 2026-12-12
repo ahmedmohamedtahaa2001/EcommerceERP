@@ -39,7 +39,7 @@ HTTP status were recorded; p50/p95/p99 computed from the sorted sample.
 
 ## Finding fixed before the test could run
 
-`POST /v1/webhooks/carriers/:carrier` (`apps/api/src/shipments/webhook-routes.ts`)
+`POST /v1/webhooks/carriers/:carrier` (`apps/api/src/contexts/fulfillment/shipments/webhook-routes.ts`)
 was never registered in `app.ts`/`wiring.ts` — the route 404'd on every real
 deployment despite the handler existing. Fixed in the commit right before
 this one (`fix(shipments): wire the carrier webhook receiver into the

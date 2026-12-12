@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ShopifyPendingWrites } from "../src/integrations/shopify/pending-writes";
-import { guardShopifyWrites, mayWrite } from "../src/integrations/shopify/write-guard";
+import { ShopifyPendingWrites } from "../src/contexts/integration/integrations/shopify/pending-writes";
+import { guardShopifyWrites, mayWrite } from "../src/contexts/integration/integrations/shopify/write-guard";
 
 const databaseUrl = process.env.DATABASE_URL;
 const runDbTests = process.env.RUN_DB_TESTS === "1" && databaseUrl !== undefined;

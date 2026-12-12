@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertPublicUrl, isPrivateAddress, UnsafeUrlError } from "../src/net/public-url";
+import { assertPublicUrl, isPrivateAddress, UnsafeUrlError } from "../src/infrastructure/net/public-url";
 
 const publicDns = async () => ["93.184.216.34"];
 

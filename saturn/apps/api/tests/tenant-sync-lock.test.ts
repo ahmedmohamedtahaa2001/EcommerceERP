@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 
-import { tenantSyncLock } from "../src/sync/tenant-lock";
+import { tenantSyncLock } from "../src/contexts/integration/sync/tenant-lock";
 
 function fakePool(lockFree: boolean, unlockFails = false) {
   const queries: string[] = [];

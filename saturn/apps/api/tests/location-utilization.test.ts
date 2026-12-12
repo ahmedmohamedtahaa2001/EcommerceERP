@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { utilizationPercent } from "../src/inventory/utilization";
+import { utilizationPercent } from "../src/contexts/inventory/inventory/utilization";
 
 describe("utilizationPercent", () => {
   it("is null when the location has no capacity limit", () => {

@@ -1,9 +1,9 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
 
-import { argon2Hasher } from "../src/auth/passwords";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import Redis from "ioredis";
@@ -142,7 +142,7 @@ describe.skipIf(!runDbTests)(
 describe("Cursor helpers", () => {
   it("round-trips a cursor and rejects a broken one", async () => {
     const { encodeCursor, decodeCursor, readPagination } =
-      await import("../src/platform/service");
+      await import("../src/contexts/platform/platform/service");
     const cursor = { createdAt: "2026-02-01T00:00:00.000Z", id: randomUUID() };
     expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
     expect(decodeCursor("broken")).toBeNull();

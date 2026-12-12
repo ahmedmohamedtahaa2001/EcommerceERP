@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mapShopifyProduct, planProductPull } from "../src/integrations/shopify/product-sync";
+import { mapShopifyProduct, planProductPull } from "../src/contexts/integration/integrations/shopify/product-sync";
 
 const base = {
   id: "gid://shopify/Product/1",

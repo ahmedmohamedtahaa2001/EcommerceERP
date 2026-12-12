@@ -4,7 +4,7 @@ import type {
   AuditEntryInput,
   AuditEntryRecord,
   AuditReader,
-} from "../src/audit/types";
+} from "../src/contexts/platform/audit/types";
 import type {
   PasswordHasher,
   RateLimiter,
@@ -12,7 +12,7 @@ import type {
   SessionStore,
   UserDirectory,
   UserRecord,
-} from "../src/auth/types";
+} from "../src/contexts/platform/auth/types";
 
 export const SESSION_TTL_SECONDS = 8 * 60 * 60;
 export const LOGIN_ATTEMPT_LIMIT = 5;

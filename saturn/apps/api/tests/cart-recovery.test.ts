@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { OutboundMessage } from "../src/connections/messaging";
+import type { OutboundMessage } from "../src/contexts/integration/connections/messaging";
 import {
   CartRecoveryService,
   itemsText,
   type AbandonedCheckout,
-} from "../src/cart-recovery/service";
-import { toAbandonedCheckout } from "../src/cart-recovery/shopify-source";
-import { OperixPool } from "../src/supabase/pool";
+} from "../src/contexts/sales/cart-recovery/service";
+import { toAbandonedCheckout } from "../src/contexts/sales/cart-recovery/shopify-source";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

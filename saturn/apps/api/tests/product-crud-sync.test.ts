@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { mapShopifyProduct, planProductFiles } from "../src/integrations/shopify/product-sync";
-import { purgeOrder } from "../src/platform-admin/service";
+import { mapShopifyProduct, planProductFiles } from "../src/contexts/integration/integrations/shopify/product-sync";
+import { purgeOrder } from "../src/contexts/platform/platform-admin/service";
 
 const node = {
   id: "gid://shopify/Product/1",

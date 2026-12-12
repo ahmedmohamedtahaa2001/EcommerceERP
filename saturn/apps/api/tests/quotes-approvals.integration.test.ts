@@ -5,8 +5,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 
-import { argon2Hasher } from "../src/auth/passwords";
-import { OperixPool } from "../src/supabase/pool";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { buildFullApp } from "../src/wiring";
 
 /** Quotations and approvals end to end, over HTTP, with real roles. */

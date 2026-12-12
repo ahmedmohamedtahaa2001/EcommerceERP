@@ -57,7 +57,7 @@ describe.skipIf(!runDbTests)("shopify order backfill (I-05)", () => {
 
 describe("withoutField", () => {
   it("drops a refused field everywhere and prunes empty blocks", async () => {
-    const { withoutField } = await import("../src/integrations/shopify/order-backfill");
+    const { withoutField } = await import("../src/contexts/integration/integrations/shopify/order-backfill");
     const q = "nodes { id email phone customer { phone } lineItems(first: 1) { nodes { sku } } }";
     expect(withoutField(q, "email")).not.toMatch(/email/);
     const noPhone = withoutField(q, "phone");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EDITABLE_SETTINGS } from "../src/settings/tenant-settings-routes";
+import { EDITABLE_SETTINGS } from "../src/contexts/platform/settings/tenant-settings-routes";
 
 describe("Operations settings validation (MR-02, MR-06, MR-11, MR-16)", () => {
   it("accepts a valid return policy", () => {

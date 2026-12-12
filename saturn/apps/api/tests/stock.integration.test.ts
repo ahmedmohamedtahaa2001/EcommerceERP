@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -8,10 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   StockReferenceNotFoundError,
   StockValidationError,
-} from "../src/stock/errors";
-import { PgStockStore } from "../src/stock/pg-store";
-import { StockService } from "../src/stock/service";
-import type { StockBucket } from "../src/stock/types";
+} from "../src/contexts/inventory/stock/errors";
+import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { StockService } from "../src/contexts/inventory/stock/service";
+import type { StockBucket } from "../src/contexts/inventory/stock/types";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

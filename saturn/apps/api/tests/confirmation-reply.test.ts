@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeReply, parseConfirmationReply } from "../src/risk/service";
+import { normalizeReply, parseConfirmationReply } from "../src/contexts/sales/risk/service";
 
 describe("confirmation reply parsing (Egyptian Arabic and English)", () => {
   it.each([

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ShipmentStore } from "../src/shipments/types";
-import { ShipmentService } from "../src/shipments/service";
+import type { ShipmentStore } from "../src/contexts/fulfillment/shipments/types";
+import { ShipmentService } from "../src/contexts/fulfillment/shipments/service";
 
 const TENANT = "00000000-0000-4000-8000-00000000a901";
 

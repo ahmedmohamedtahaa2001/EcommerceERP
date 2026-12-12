@@ -1,11 +1,11 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { KpiService } from "../src/kpis/service";
+import { KpiService } from "../src/contexts/analytics/kpis/service";
 
 const docs = readFileSync(join(process.cwd(), "docs/kpis.md"), "utf8");
 

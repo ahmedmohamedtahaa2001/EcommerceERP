@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
+import { moduleId as idInModule } from "./helpers/module-id";
 import { describe, expect, it } from "vitest";
 
 const SRC_DIR = new URL("../src", import.meta.url).pathname;
@@ -50,7 +51,7 @@ describe("audit coverage of mutating routes", () => {
     const failures: string[] = [];
 
     for (const file of collectRouteFiles(SRC_DIR)) {
-      const moduleId = relative(SRC_DIR, file);
+      const moduleId = idInModule(SRC_DIR, file);
       const source = readFileSync(file, "utf8");
 
       const mutating = [...source.matchAll(

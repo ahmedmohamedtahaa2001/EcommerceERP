@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { LeadService } from "../src/leads/service";
-import { TenantSettingsService } from "../src/settings/service";
-import { OperixPool } from "../src/supabase/pool";
+import { LeadService } from "../src/contexts/customers/leads/service";
+import { TenantSettingsService } from "../src/contexts/platform/settings/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 /** Botopia's routing rules on leads: same owner for returning customers, SLA reassignment. */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

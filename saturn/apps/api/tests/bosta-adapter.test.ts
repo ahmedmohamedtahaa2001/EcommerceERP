@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { BostaAdapter } from "../src/integrations/bosta/adapter";
+import { BostaAdapter } from "../src/contexts/integration/integrations/bosta/adapter";
 
 const PORT = 4099;
 let proc: ChildProcess;

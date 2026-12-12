@@ -1,7 +1,7 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { ModuleAnalyticsService } from "../src/observability/module-analytics";
+import { ModuleAnalyticsService } from "../src/contexts/platform/observability/module-analytics";
 
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 const databaseUrl =

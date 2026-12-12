@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { currentLines, toWebhookPayload } from "../src/integrations/shopify/order-backfill";
-import { mapShopifyOrder, sameLines } from "../src/integrations/shopify/inbound";
+import { currentLines, toWebhookPayload } from "../src/contexts/integration/integrations/shopify/order-backfill";
+import { mapShopifyOrder, sameLines } from "../src/contexts/integration/integrations/shopify/inbound";
 
 const line = (sku: string, quantity: number, currentQuantity?: number) => ({
   sku,

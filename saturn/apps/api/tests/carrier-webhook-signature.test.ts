@@ -5,7 +5,7 @@ import type { ShippingCarrier } from "@saturn/integrations";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import type { ShipmentService } from "../src/shipments/service";
+import type { ShipmentService } from "../src/contexts/fulfillment/shipments/service";
 import { FakeAuditWriter } from "./fakes";
 
 const SECRET = "bosta-test-secret";

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 
-import { activityIdOf, resourceOf } from "../src/audit/activity";
-import { EventBus, type SystemEvent } from "../src/realtime/event-bus";
-import { SyncScheduler } from "../src/sync/scheduler";
-import { overallStatus, type SyncService, type SyncStep } from "../src/sync/sync-service";
+import { activityIdOf, resourceOf } from "../src/contexts/platform/audit/activity";
+import { EventBus, type SystemEvent } from "../src/infrastructure/realtime/event-bus";
+import { SyncScheduler } from "../src/contexts/integration/sync/scheduler";
+import { overallStatus, type SyncService, type SyncStep } from "../src/contexts/integration/sync/sync-service";
 
 const step = (status: SyncStep["status"]): SyncStep => ({
   name: "products",

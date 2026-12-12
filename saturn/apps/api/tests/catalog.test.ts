@@ -2,15 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { AuthService } from "../src/auth/service";
-import { LastVariantError } from "../src/catalog/errors";
-import { CatalogService } from "../src/catalog/service";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { LastVariantError } from "../src/contexts/catalog/catalog/errors";
+import { CatalogService } from "../src/contexts/catalog/catalog/service";
 import type {
   ProductRecord,
   ProductStore,
   VariantRecord,
   VariantStore,
-} from "../src/catalog/types";
+} from "../src/contexts/catalog/catalog/types";
 import {
   FakeAuditWriter,
   FakeClock,

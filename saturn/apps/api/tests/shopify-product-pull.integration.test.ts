@@ -1,8 +1,8 @@
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { AdminTokenManager } from "../src/integrations/shopify/admin-token";
-import { ShopifyProductSync } from "../src/integrations/shopify/product-sync";
+import type { AdminTokenManager } from "../src/contexts/integration/integrations/shopify/admin-token";
+import { ShopifyProductSync } from "../src/contexts/integration/integrations/shopify/product-sync";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

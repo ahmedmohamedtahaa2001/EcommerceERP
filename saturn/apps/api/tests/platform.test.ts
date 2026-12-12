@@ -8,7 +8,7 @@ import {
   redactAddress,
   redactPhone,
   SafetyGuard,
-} from "../src/platform/service";
+} from "../src/contexts/platform/platform/service";
 
 describe("Cursor pagination (P4-S13-T03)", () => {
   it("round-trips a cursor", () => {

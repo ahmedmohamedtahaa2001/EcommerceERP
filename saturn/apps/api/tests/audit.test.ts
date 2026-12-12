@@ -6,8 +6,8 @@ import type {
   AuditEntryRecord,
   AuditQuery,
   AuditReader,
-} from "../src/audit/types";
-import { AuthService } from "../src/auth/service";
+} from "../src/contexts/platform/audit/types";
+import { AuthService } from "../src/contexts/platform/auth/service";
 import {
   FakeAuditWriter,
   FakeClock,

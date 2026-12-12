@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { planLineEdit, shopifyProvince } from "../src/integrations/shopify/order-edits";
-import { parseAddressEdit, parseLinesEdit } from "../src/orders/edit-service";
+import { planLineEdit, shopifyProvince } from "../src/contexts/integration/integrations/shopify/order-edits";
+import { parseAddressEdit, parseLinesEdit } from "../src/contexts/sales/orders/edit-service";
 
 describe("planLineEdit", () => {
   const variants = new Map([

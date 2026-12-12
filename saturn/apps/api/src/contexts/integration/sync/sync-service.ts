@@ -1,0 +1,388 @@
+import type { ShopifyPendingWrites } from "../integrations/shopify/pending-writes";
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+
+import type { AuditWriter } from "../../platform/audit/types";
+import { tenantSyncLock } from "./tenant-lock";
+import type { BostaService } from "../integrations/bosta/service";
+import type { ShopifyOrderBackfill } from "../integrations/shopify/order-backfill";
+import type { ShopifyProductSync } from "../integrations/shopify/product-sync";
+import type { ShopifyStockSync } from "../integrations/shopify/stock-sync";
+import type { ShopifyOrderSync } from "../integrations/shopify/order-sync";
+import type { ShopifyCostSync } from "../integrations/shopify/cost-sync";
+import type { ShopifyCustomerSync } from "../integrations/shopify/customer-sync";
+import type { EventBus } from "../../../infrastructure/realtime/event-bus";
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { writableShops } from "../integrations/shopify/write-guard";
+
+export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
+export type SyncStatus = "running" | "success" | "partial" | "failed";
+
+export interface SyncStep {
+  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries";
+  status: "success" | "failed" | "skipped";
+  durationMs: number;
+  /** Short human summary, e.g. "51 read · 0 created · 2 updated". */
+  summary: string;
+  error: string | null;
+}
+
+export interface SyncRun {
+  id: string;
+  trigger: SyncTrigger;
+  status: SyncStatus;
+  requestedBy: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  steps: SyncStep[];
+  error: string | null;
+  /** More order history is waiting in Shopify: run again soon (not stored). */
+  continues?: boolean;
+}
+
+export interface SyncDeps {
+  pool: Pool;
+  /**
+   * Holds the per-business advisory lock for the whole run. A separate small
+   * pool, so long syncs never take connections from user requests.
+   */
+  lockPool?: Pool | undefined;
+  events: EventBus;
+  audit: AuditWriter;
+  productSync?: ShopifyProductSync | undefined;
+  stockSync?: ShopifyStockSync | undefined;
+  orderBackfill?: ShopifyOrderBackfill | undefined;
+  shopifyOrderSync?: ShopifyOrderSync | undefined;
+  costSync?: ShopifyCostSync | undefined;
+  customerSync?: ShopifyCustomerSync | undefined;
+  bosta?: BostaService | undefined;
+  /** Sends what people changed in SATURN to Shopify (first, before reading). */
+  pendingWrites?: Pick<ShopifyPendingWrites, "run"> | undefined;
+}
+
+interface RunRow {
+  id: string;
+  trigger: SyncTrigger;
+  status: SyncStatus;
+  requested_by: string | null;
+  started_at: Date;
+  finished_at: Date | null;
+  duration_ms: number | null;
+  steps: SyncStep[];
+  error: string | null;
+}
+
+function toRun(r: RunRow): SyncRun {
+  return {
+    id: r.id,
+    trigger: r.trigger,
+    status: r.status,
+    requestedBy: r.requested_by,
+    startedAt: r.started_at.toISOString(),
+    finishedAt: r.finished_at?.toISOString() ?? null,
+    durationMs: r.duration_ms,
+    steps: r.steps,
+    error: r.error,
+  };
+}
+
+/** Overall status from the steps that actually ran. */
+export function overallStatus(steps: SyncStep[]): Exclude<SyncStatus, "running"> {
+  const ran = steps.filter((s) => s.status !== "skipped");
+  if (ran.length === 0) return "success";
+  const failed = ran.filter((s) => s.status === "failed").length;
+  if (failed === 0) return "success";
+  return failed === ran.length ? "failed" : "partial";
+}
+
+/**
+ * Runs the whole-system sync for one business, always in the same order so
+ * each step can rely on the one before it:
+ *
+ *   products     – two-way catalog sync with Shopify (creates SKU links)
+ *   orders       – Shopify orders, customers and their status/history (needs SKUs)
+ *   order-status – SATURN cancellations/shipments/deliveries sent to Shopify
+ *   stock        – two-way stock merge (after fulfilments moved Shopify's stock)
+ *   deliveries   – Bosta delivery statuses (needs orders)
+ *
+ * Exactly one run per business at a time, across every API process: the run
+ * holds a Postgres advisory lock keyed on the business. A step that fails
+ * doesn't stop the next one; the run is then "partial". Every run is stored
+ * in `sync_runs`, written to the audit log with who/what started it, and
+ * announced to every connected console.
+ */
+export class SyncService {
+  constructor(private readonly deps: SyncDeps) {}
+
+  /**
+   * Runs a sync now, or returns null when one is already running for this
+   * business (the caller can show the running one instead).
+   */
+  async run(
+    tenantId: string,
+    trigger: SyncTrigger,
+    requestedBy: string | null,
+  ): Promise<SyncRun | null> {
+    const lock = tenantSyncLock(this.deps.lockPool ?? this.deps.pool);
+    return runAsServer(() => lock(tenantId, () => this.execute(tenantId, trigger, requestedBy)));
+  }
+
+  private async execute(
+    tenantId: string,
+    trigger: SyncTrigger,
+    requestedBy: string | null,
+  ): Promise<SyncRun> {
+    const { pool, events } = this.deps;
+    const id = randomUUID();
+    const started = Date.now();
+    // This run holds the business's sync lock, so any run still marked
+    // "running" died with its server (a deploy or restart): close it.
+    await pool.query(
+      `update sync_runs
+          set status = 'failed', finished_at = now(), error = 'Interrupted (the server restarted).'
+        where organization_id = $1 and status = 'running'`,
+      [tenantId],
+    );
+    await pool.query(
+      `insert into sync_runs (id, organization_id, trigger, status, requested_by)
+       values ($1, $2, $3, 'running', $4)`,
+      [id, tenantId, trigger, requestedBy],
+    );
+    await events.publish({
+      type: "sync",
+      tenantId,
+      runId: id,
+      status: "running",
+      trigger,
+      at: new Date().toISOString(),
+    });
+
+    const connections = await this.connections(tenantId);
+    const steps: SyncStep[] = [];
+    let continues = false;
+    const step = async (
+      name: SyncStep["name"],
+      enabled: boolean,
+      work: () => Promise<{ ok: boolean; summary: string; error: string | null }>,
+    ) => {
+      if (!enabled) {
+        steps.push({ name, status: "skipped", durationMs: 0, summary: "", error: null });
+        return;
+      }
+      const t0 = Date.now();
+      try {
+        const r = await work();
+        steps.push({
+          name,
+          status: r.ok ? "success" : "failed",
+          durationMs: Date.now() - t0,
+          summary: r.summary,
+          error: r.error,
+        });
+      } catch (error) {
+        steps.push({
+          name,
+          status: "failed",
+          durationMs: Date.now() - t0,
+          summary: "",
+          error: error instanceof Error ? error.message : "Unexpected error.",
+        });
+      }
+    };
+
+    const { productSync, stockSync, orderBackfill, shopifyOrderSync, costSync, customerSync, bosta, pendingWrites } = this.deps;
+    // People's edits made in SATURN go to Shopify first, so the reads that
+    // follow bring back the store with those edits in it.
+    await step("edits", connections.shopify && !!pendingWrites, async () => {
+      const r = await pendingWrites!.run(tenantId, connections.shopDomain!);
+      return {
+        ok: r.failed === 0,
+        summary: `${r.sent} sent to Shopify · ${r.skipped} nothing to send · ${r.failed} failed`,
+        error: r.errors[0] ?? null,
+      };
+    });
+    await step("products", connections.shopify && !!productSync, async () => {
+      const r = await productSync!.runFullSync(tenantId);
+      return {
+        ok: r.status === "success",
+        summary: `${r.fetched} read · ${r.createdProducts} created · ${r.updatedProducts} updated · ${r.pushed} pushed`,
+        error: r.error,
+      };
+    });
+    await step("costs", connections.shopify && !!costSync, async () => {
+      const r = await costSync!.run(tenantId, connections.shopDomain!, requestedBy);
+      return {
+        ok: r.failed === 0,
+        summary: `${r.fromShopify} from Shopify · ${r.toShopify} sent to Shopify · ${r.inStep} in step`,
+        error: r.failed ? `${r.failed} costs could not be synced` : null,
+      };
+    });
+    await step("orders", connections.shopify && !!orderBackfill, async () => {
+      // Each page of orders refreshes every console, so recent orders show
+      // while older history is still coming in.
+      const r = await orderBackfill!.run(tenantId, {
+        onProgress: () => events.changed(tenantId, "orders", null),
+      });
+      continues = r.status === "success" && !r.historyComplete;
+      const history = r.historyComplete
+        ? "all history in"
+        : r.historyFrom
+          ? `history back to ${r.historyFrom.slice(0, 10)}, more next sync`
+          : "history pending";
+      return {
+        ok: r.status === "success",
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.rechecked} dates checked · ${r.refreshed} items or address updated · ${r.failed} failed · ${history}`,
+        error: r.error,
+      };
+    });
+    await step("customers", connections.shopify && !!customerSync, async () => {
+      const r = await customerSync!.run(tenantId, connections.shopDomain!);
+      return {
+        ok: r.failed === 0,
+        summary: `${r.created} new from Shopify · ${r.updatedFromShopify} updated from Shopify · ${r.sentToShopify + r.createdInShopify} sent to Shopify · ${r.inStep} in step`,
+        error: r.failed ? `${r.failed} customers could not be synced` : null,
+      };
+    });
+    // Cancellations and shipments go to Shopify only for a store that accepts changes.
+    const shopifyWritable = connections.shopDomain !== null && writableShops()(connections.shopDomain);
+    await step("order-status", connections.shopify && shopifyWritable && !!shopifyOrderSync, async () => {
+      const r = await shopifyOrderSync!.push(tenantId, connections.shopDomain!);
+      return {
+        ok: r.failed === 0,
+        summary: `${r.pushed} sent to Shopify · ${r.failed} failed`,
+        error: r.errors[0] ?? null,
+      };
+    });
+    await step("stock", connections.shopify && !!stockSync, async () => {
+      const r = await stockSync!.run(tenantId, requestedBy);
+      return {
+        ok: r.status === "success",
+        summary: `${r.locations} locations · ${r.adjusted} updated from Shopify · ${r.pushed} sent to Shopify · ${r.unchanged} in step${r.conflicts ? ` · ${r.conflicts} to merge next sync` : ""}`,
+        error: r.error,
+      };
+    });
+    await step("deliveries", connections.bosta && !!bosta, async () => {
+      const r = await bosta!.sync(tenantId);
+      if (!r.historyComplete) continues = true;
+      return {
+        ok: true,
+        summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked · ${r.unmatched} not matched${r.historyComplete ? "" : " · older deliveries next sync"}`,
+        error: null,
+      };
+    });
+
+    const status = overallStatus(steps);
+    const durationMs = Date.now() - started;
+    const error = steps.find((s) => s.error)?.error ?? null;
+    const updated = await pool.query<RunRow>(
+      `update sync_runs
+          set status = $2, finished_at = now(), duration_ms = $3, steps = $4::jsonb, error = $5
+        where id = $1
+        returning id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error`,
+      [id, status, durationMs, JSON.stringify(steps), error],
+    );
+    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}) };
+
+    await this.deps.audit
+      .record({
+        tenantId,
+        actorType: requestedBy ? "user" : "system",
+        actorId: requestedBy,
+        action: `sync.${trigger}`,
+        objectType: "sync_run",
+        objectId: id,
+        after: { status, durationMs, steps },
+      })
+      .catch(() => undefined);
+    await events.publish({
+      type: "sync",
+      tenantId,
+      runId: id,
+      status,
+      trigger,
+      at: new Date().toISOString(),
+    });
+    // Everything may have changed: tell every console to refresh.
+    events.changed(tenantId, "*", requestedBy);
+    return run;
+  }
+
+  /** Which integrations this business has connected. */
+  async connections(tenantId: string): Promise<{ shopify: boolean; bosta: boolean; shopDomain: string | null }> {
+    const r = await this.deps.pool.query<{ shopify: boolean; bosta: boolean; shop_domain: string | null }>(
+      `select
+         exists(select 1 from shopify_connections
+                 where organization_id = $1 and active and auth_type is not null) as shopify,
+         (select shop_domain from shopify_connections
+           where organization_id = $1 and active and auth_type is not null limit 1) as shop_domain,
+         exists(select 1 from bosta_connections
+                 where organization_id = $1 and active) as bosta`,
+      [tenantId],
+    );
+    const row = r.rows[0];
+    return { shopify: row?.shopify ?? false, bosta: row?.bosta ?? false, shopDomain: row?.shop_domain ?? null };
+  }
+
+  /** Businesses that have something to sync (used by the schedule). */
+  async syncableTenants(): Promise<string[]> {
+    const r = await this.deps.pool.query<{ id: string }>(
+      `select organization_id as id from shopify_connections where active and auth_type is not null
+       union
+       select organization_id from bosta_connections where active`,
+    );
+    return r.rows.map((row) => row.id);
+  }
+
+  /**
+   * Businesses whose Shopify order history or Bosta delivery history is not
+   * fully read yet. Their next chunk should not wait for the hourly sync
+   * (a restart loses the in-memory "continue soon" timer).
+   */
+  async historyPendingTenants(): Promise<string[]> {
+    const r = await this.deps.pool.query<{ id: string }>(
+      `select organization_id as id from shopify_connections
+        where active and auth_type is not null and not orders_history_done
+       union
+       select organization_id from bosta_connections where active and not history_done`,
+    );
+    return r.rows.map((row) => row.id);
+  }
+
+  async listRuns(tenantId: string, limit = 20): Promise<SyncRun[]> {
+    const r = await this.deps.pool.query<RunRow>(
+      `select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
+         from sync_runs where organization_id = $1
+        order by started_at desc limit $2`,
+      [tenantId, Math.min(Math.max(limit, 1), 100)],
+    );
+    return r.rows.map(toRun);
+  }
+
+  /** The running run (if any) and the last finished one. */
+  async status(tenantId: string): Promise<{ running: SyncRun | null; last: SyncRun | null }> {
+    const r = await this.deps.pool.query<RunRow>(
+      `(select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
+          from sync_runs where organization_id = $1 and status = 'running'
+           and started_at > now() - interval '30 minutes'
+         order by started_at desc limit 1)
+       union all
+       (select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
+          from sync_runs where organization_id = $1 and status <> 'running'
+         order by started_at desc limit 1)`,
+      [tenantId],
+    );
+    const running = r.rows.find((row) => row.status === "running");
+    const last = r.rows.find((row) => row.status !== "running");
+    return { running: running ? toRun(running) : null, last: last ? toRun(last) : null };
+  }
+
+  /** When this business last finished a sync, or null. */
+  async lastFinishedAt(tenantId: string): Promise<Date | null> {
+    const r = await this.deps.pool.query<{ at: Date | null }>(
+      `select max(finished_at) as at from sync_runs where organization_id = $1`,
+      [tenantId],
+    );
+    return r.rows[0]?.at ?? null;
+  }
+}

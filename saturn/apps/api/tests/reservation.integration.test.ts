@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -9,15 +9,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   InsufficientStockError,
   ReservationAlreadyClosedError,
-} from "../src/stock/reservation-errors";
+} from "../src/contexts/inventory/stock/reservation-errors";
 import {
   PgReservationBalanceReader,
   PgReservationStore,
-} from "../src/stock/pg-reservation-store";
-import { RedisLock } from "../src/stock/redis-lock";
-import { ReservationService } from "../src/stock/reservation-service";
-import { PgStockStore } from "../src/stock/pg-store";
-import { StockService } from "../src/stock/service";
+} from "../src/contexts/inventory/stock/pg-reservation-store";
+import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
+import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
+import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { StockService } from "../src/contexts/inventory/stock/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

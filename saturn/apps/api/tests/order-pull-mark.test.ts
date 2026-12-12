@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pullMark } from "../src/integrations/shopify/order-backfill";
+import { pullMark } from "../src/contexts/integration/integrations/shopify/order-backfill";
 
 describe("pullMark (where the next Shopify order pull starts)", () => {
   const startedAt = new Date("2026-12-09T10:00:00Z");

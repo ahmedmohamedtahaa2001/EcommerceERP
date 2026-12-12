@@ -35,12 +35,12 @@ This workflow uses only SATURN. There's no Slack, Gmail, Google Sheets or separa
 
 | Change | Files |
 |---|---|
-| `POST /v1/alerts` raises a team alert (kind, severity info/warning/critical, message, dedupeKey, source). `GET /v1/alerts` lists open alerts (`?view=all` for all). `POST /v1/alerts/:id/acknowledge` acknowledges one. All are audited. | `apps/api/src/crm/service.ts`, `apps/api/src/kpis/routes.ts`, `packages/contracts/src/openapi.ts` |
+| `POST /v1/alerts` raises a team alert (kind, severity info/warning/critical, message, dedupeKey, source). `GET /v1/alerts` lists open alerts (`?view=all` for all). `POST /v1/alerts/:id/acknowledge` acknowledges one. All are audited. | `apps/api/src/contexts/customers/crm/service.ts`, `apps/api/src/contexts/analytics/kpis/routes.ts`, `packages/contracts/src/openapi.ts` |
 | Migration that adds `alerts.dedupe_key`, `alerts.source` and indexes | `supabase/migrations/20261121000200_alert_dedupe_key.sql` |
-| `/v1/notifications` WhatsApp **really sends now**. The stub is replaced by the org's messenger (WhatsApp Cloud, then Twilio SMS, simulated if neither is connected). A failed send no longer counts as "already sent", so a retry goes through. | `apps/api/src/notifications/service.ts`, `apps/api/src/wiring.ts` |
-| New `received` template (Arabic + English); optional `locale` per message | `apps/api/src/notifications/{templates,service,routes}.ts` |
+| `/v1/notifications` WhatsApp **really sends now**. The stub is replaced by the org's messenger (WhatsApp Cloud, then Twilio SMS, simulated if neither is connected). A failed send no longer counts as "already sent", so a retry goes through. | `apps/api/src/contexts/automation/notifications/service.ts`, `apps/api/src/wiring.ts` |
+| New `received` template (Arabic + English); optional `locale` per message | `apps/api/src/contexts/automation/notifications/{templates,service,routes}.ts` |
 | **Alerts page** in the web app (Operations → Alerts) | `apps/web/src/pages/alerts/*`, `apps/web/src/lib/api/alerts.ts`, router, nav, i18n |
-| `GET /v1/orders?externalOrderId=` filter | `apps/api/src/orders/{routes,service,pg-store}.ts` |
+| `GET /v1/orders?externalOrderId=` filter | `apps/api/src/contexts/sales/orders/{routes,service,pg-store}.ts` |
 
 Tests: `apps/api/tests/alerts.test.ts` (new) and `apps/api/tests/notifications.test.ts` (retry after failure, per-message language).
 

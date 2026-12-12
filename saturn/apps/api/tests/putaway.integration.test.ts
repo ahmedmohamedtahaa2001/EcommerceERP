@@ -1,20 +1,20 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgBinStore } from "../src/inventory/pg-store";
-import { PgStockStore } from "../src/stock/pg-store";
-import { StockService } from "../src/stock/service";
+import { PgBinStore } from "../src/contexts/inventory/inventory/pg-store";
+import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { StockService } from "../src/contexts/inventory/stock/service";
 import {
   BinCapacityError,
   BinNotFoundError,
   PutawayValidationError,
   UnassignedStockError,
-} from "../src/putaway/errors";
-import { PutawayService } from "../src/putaway/service";
+} from "../src/contexts/inventory/putaway/errors";
+import { PutawayService } from "../src/contexts/inventory/putaway/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

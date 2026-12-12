@@ -1,12 +1,12 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { systemClock } from "@saturn/shared";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { InvalidApiKeyError } from "../src/api-keys/errors";
-import { hashApiKey } from "../src/api-keys/keys";
-import { PgApiKeyStore } from "../src/api-keys/pg-store";
-import { ApiKeyService } from "../src/api-keys/service";
+import { InvalidApiKeyError } from "../src/contexts/platform/api-keys/errors";
+import { hashApiKey } from "../src/contexts/platform/api-keys/keys";
+import { PgApiKeyStore } from "../src/contexts/platform/api-keys/pg-store";
+import { ApiKeyService } from "../src/contexts/platform/api-keys/service";
 import { addTestMember, asUser } from "./helpers/act-as";
 
 const databaseUrl =

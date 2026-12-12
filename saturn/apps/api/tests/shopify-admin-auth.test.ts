@@ -6,7 +6,7 @@ import {
   fetchShopName,
   requestClientCredentialsToken,
   verifyLegacyToken,
-} from "../src/integrations/shopify/admin-auth";
+} from "../src/contexts/integration/integrations/shopify/admin-auth";
 
 const SHOP = "my-store.myshopify.com";
 

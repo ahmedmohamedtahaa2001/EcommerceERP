@@ -1,10 +1,10 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CustomerInsightsService } from "../src/customer-insights/service";
-import { TenantSettingsService } from "../src/settings/service";
-import { OperixPool } from "../src/supabase/pool";
-import { runWithUser } from "../src/supabase/request-context";
+import { CustomerInsightsService } from "../src/contexts/customers/customer-insights/service";
+import { TenantSettingsService } from "../src/contexts/platform/settings/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
 
 /** Lifecycle stages, ready-made lists and a full duplicate merge. */

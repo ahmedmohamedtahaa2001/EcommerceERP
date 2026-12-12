@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { availableOf, locationCode } from "../src/integrations/shopify/stock-sync";
+import { availableOf, locationCode } from "../src/contexts/integration/integrations/shopify/stock-sync";
 
 describe("Shopify stock sync helpers", () => {
   it("derives a stable SATURN location code from the Shopify location id", () => {

@@ -4,7 +4,7 @@ import {
   LEAD_STAGES,
   LEAD_TRANSITIONS,
   canMoveLead,
-} from "../src/leads/service";
+} from "../src/contexts/customers/leads/service";
 
 describe("Lead stages (MR-05)", () => {
   it("follows the lead-to-order flow forward", () => {
@@ -41,7 +41,7 @@ import {
   DEFAULT_LEAD_ROUTING,
   nextRoundRobin,
   resolveRoutingConfig,
-} from "../src/leads/service";
+} from "../src/contexts/customers/leads/service";
 
 describe("Lead routing (MR-06)", () => {
   it("starts with the first agent when nothing was assigned yet", () => {

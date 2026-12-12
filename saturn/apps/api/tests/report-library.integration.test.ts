@@ -2,9 +2,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 
-import { REPORTS } from "../src/report-library/catalogue";
-import { ReportLibraryService } from "../src/report-library/service";
-import { OperixPool } from "../src/supabase/pool";
+import { REPORTS } from "../src/contexts/analytics/report-library/catalogue";
+import { ReportLibraryService } from "../src/contexts/analytics/report-library/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 /** Every library report runs, and exports open as Excel / CSV with localized headers. */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

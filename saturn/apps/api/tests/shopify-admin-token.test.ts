@@ -1,21 +1,21 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { AuthService } from "../src/auth/service";
+import { AuthService } from "../src/contexts/platform/auth/service";
 import {
   LEGACY_TOKEN_PATTERN,
   ShopifyAdminAuthError,
-} from "../src/integrations/shopify/admin-auth";
-import { AdminTokenManager } from "../src/integrations/shopify/admin-token";
+} from "../src/contexts/integration/integrations/shopify/admin-auth";
+import { AdminTokenManager } from "../src/contexts/integration/integrations/shopify/admin-token";
 import {
   ShopifyService,
   ShopifySettingsError,
-} from "../src/integrations/shopify/service";
-import { OrderService } from "../src/orders/service";
+} from "../src/contexts/integration/integrations/shopify/service";
+import { OrderService } from "../src/contexts/sales/orders/service";
 import {
   FakeAuditWriter,
   FakeClock,

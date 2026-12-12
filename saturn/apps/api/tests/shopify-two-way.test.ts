@@ -5,8 +5,8 @@ import {
   pushTarget,
   shopifySideStatus,
   type ShopifyOrderState,
-} from "../src/integrations/shopify/order-sync";
-import { mergeStock, onHandOf } from "../src/integrations/shopify/stock-sync";
+} from "../src/contexts/integration/integrations/shopify/order-sync";
+import { mergeStock, onHandOf } from "../src/contexts/integration/integrations/shopify/stock-sync";
 
 describe("three-way stock merge", () => {
   it("first sync: Shopify's number wins", () => {
@@ -111,7 +111,7 @@ describe("order status between Shopify and SATURN", () => {
 
 describe("customers between SATURN and Shopify", () => {
   it("decides who wins", async () => {
-    const { customerDecision, fingerprint } = await import("../src/integrations/shopify/customer-sync");
+    const { customerDecision, fingerprint } = await import("../src/contexts/integration/integrations/shopify/customer-sync");
     const a = { fullName: "Mona Ibrahim", email: "mona@x.com", phone: "+201112345678" };
     const b = { ...a, fullName: "Mona I. Ali" };
     expect(customerDecision(a, { ...a, email: "MONA@x.com " }, fingerprint(a))).toBe("none");

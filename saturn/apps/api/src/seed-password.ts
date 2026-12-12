@@ -7,7 +7,7 @@
 
 import { createDb } from "@saturn/db";
 
-import { argon2Hasher } from "./auth/passwords";
+import { argon2Hasher } from "./contexts/platform/auth/passwords";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("Demo seed data must never run in production.");

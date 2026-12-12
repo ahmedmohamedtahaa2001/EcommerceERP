@@ -1,13 +1,13 @@
 import { PERMISSIONS } from "@saturn/domain";
 import { describe, expect, it } from "vitest";
 
-import { userCan } from "../src/auth/context";
-import type { AuthUser } from "../src/auth/types";
+import { userCan } from "../src/contexts/platform/auth/context";
+import type { AuthUser } from "../src/contexts/platform/auth/types";
 import {
   DB_PERMISSIONS_FOR,
   legacyPermissionsFrom,
   satisfies,
-} from "../src/supabase/permissions";
+} from "../src/infrastructure/supabase/permissions";
 
 // The system role grants from supabase/migrations/20261118000000_clean_rbac_schema.sql.
 const WAREHOUSE_STAFF = [

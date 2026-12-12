@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { FinanceService } from "../src/finance/service";
-import { OperixPool } from "../src/supabase/pool";
-import { runWithUser } from "../src/supabase/request-context";
+import { FinanceService } from "../src/contexts/finance/finance/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, asUser, removeTestMembers } from "./helpers/act-as";
 
 /**

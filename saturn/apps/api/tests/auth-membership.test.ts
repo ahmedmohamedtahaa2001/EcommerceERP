@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { AuthService } from "../src/auth/service";
-import { InvalidCredentialsError, UnauthorizedError } from "../src/auth/errors";
-import { SESSION_TTL_SECONDS } from "../src/auth/types";
-import type { UserRecord } from "../src/auth/types";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { InvalidCredentialsError, UnauthorizedError } from "../src/contexts/platform/auth/errors";
+import { SESSION_TTL_SECONDS } from "../src/contexts/platform/auth/types";
+import type { UserRecord } from "../src/contexts/platform/auth/types";
 import {
   FakeClock,
   FakeDirectory,

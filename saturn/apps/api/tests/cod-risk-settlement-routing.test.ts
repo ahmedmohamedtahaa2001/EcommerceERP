@@ -1,14 +1,14 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { parseConfirmationReply, scoreRisk } from "../src/risk/service";
-import { classifyAbc } from "../src/receiving/service";
-import { CircuitBreaker } from "../src/dlq/service";
-import { csvSettlementParser } from "../src/settlements/service";
-import { route } from "../src/routing/service";
+import { parseConfirmationReply, scoreRisk } from "../src/contexts/sales/risk/service";
+import { classifyAbc } from "../src/contexts/inventory/receiving/service";
+import { CircuitBreaker } from "../src/contexts/platform/dlq/service";
+import { csvSettlementParser } from "../src/contexts/finance/settlements/service";
+import { route } from "../src/contexts/sales/routing/service";
 
 describe("Confirmation reply parsing", () => {
   it("accepts Arabic and English yes/no, case-insensitively", () => {
@@ -291,7 +291,7 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
   });
 
   it("stores a COD task and counts unanswered attempts", async () => {
-    const { CodService } = await import("../src/risk/service");
+    const { CodService } = await import("../src/contexts/sales/risk/service");
     const service = new CodService({ pool, clock: { now: () => new Date() } });
     const task = await service.createTask(tenantId, { orderId: randomUUID() });
     expect(task.status).toBe("pending");
@@ -324,7 +324,7 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
   });
 
   it("imports a settlement file once", async () => {
-    const { SettlementService } = await import("../src/settlements/service");
+    const { SettlementService } = await import("../src/contexts/finance/settlements/service");
     const service = new SettlementService({
       pool,
       clock: { now: () => new Date() },
@@ -347,7 +347,7 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
   });
 
   it("replays a dead-lettered message exactly once", async () => {
-    const { DlqService } = await import("../src/dlq/service");
+    const { DlqService } = await import("../src/contexts/platform/dlq/service");
     const service = new DlqService({
       pool,
       clock: { now: () => new Date() },

@@ -4,7 +4,7 @@ import {
   DEFAULT_RETURN_POLICY,
   isStandardReturnReason,
   resolveReturnPolicy,
-} from "../src/returns/service";
+} from "../src/contexts/fulfillment/returns/service";
 
 describe("Return policy (MR-02)", () => {
   it("uses the 14-day window and no final-sale SKUs when nothing is stored", () => {

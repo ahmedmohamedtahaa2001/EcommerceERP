@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -9,9 +9,9 @@ import {
   DuplicateBinCodeError,
   LocationHasStockError,
   LocationNotFoundError,
-} from "../src/inventory/errors";
-import { PgBinStore, PgLocationStore } from "../src/inventory/pg-store";
-import { InventoryService } from "../src/inventory/service";
+} from "../src/contexts/inventory/inventory/errors";
+import { PgBinStore, PgLocationStore } from "../src/contexts/inventory/inventory/pg-store";
+import { InventoryService } from "../src/contexts/inventory/inventory/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

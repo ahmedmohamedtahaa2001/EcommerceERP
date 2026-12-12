@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { missingCarrierSettings } from "../src/integrations/carrier-config";
+import { missingCarrierSettings } from "../src/contexts/integration/integrations/carrier-config";
 
 describe("Production carrier settings (audit H3)", () => {
   it("does not check anything outside production", () => {

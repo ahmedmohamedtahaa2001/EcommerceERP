@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hashRequestBody } from "../src/orders/idempotency-hash";
+import { hashRequestBody } from "../src/contexts/sales/orders/idempotency-hash";
 
 describe("hashRequestBody", () => {
   it("is stable regardless of key order", () => {

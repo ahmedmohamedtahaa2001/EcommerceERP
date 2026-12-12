@@ -2,10 +2,10 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { digitsOnly, inboundWhatsAppTexts, verifyMetaSignature } from "../src/connections/messaging";
-import { PROVIDERS } from "../src/connections/providers";
-import { isPrivateAddress } from "../src/connections/service";
-import { secretHint, SecretVault, VaultError } from "../src/connections/vault";
+import { digitsOnly, inboundWhatsAppTexts, verifyMetaSignature } from "../src/contexts/integration/connections/messaging";
+import { PROVIDERS } from "../src/contexts/integration/connections/providers";
+import { isPrivateAddress } from "../src/contexts/integration/connections/service";
+import { secretHint, SecretVault, VaultError } from "../src/contexts/integration/connections/vault";
 
 const key = () => randomBytes(32).toString("base64");
 
@@ -121,7 +121,7 @@ describe("WhatsApp webhooks", () => {
 
 describe("secrets in provider errors", () => {
   it("are replaced by their hint", async () => {
-    const { redactSecrets } = await import("../src/connections/vault");
+    const { redactSecrets } = await import("../src/contexts/integration/connections/vault");
     expect(redactSecrets("Malformed access token EAAG-secret-1234", { access_token: "EAAG-secret-1234" }))
       .toBe("Malformed access token ••••1234");
   });
@@ -129,7 +129,7 @@ describe("secrets in provider errors", () => {
 
 describe("single-column secrets (Shopify, Bosta)", () => {
   it("seal and open round-trip, legacy plain values still read, no key leaves values as they are", async () => {
-    const { sealField, openField } = await import("../src/connections/vault");
+    const { sealField, openField } = await import("../src/contexts/integration/connections/vault");
     const previous = process.env.OPERIX_SECRETS_KEY;
     try {
       delete process.env.OPERIX_SECRETS_KEY;

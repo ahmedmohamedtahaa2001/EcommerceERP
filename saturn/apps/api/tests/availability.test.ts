@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { AvailabilityService } from "../src/availability/service";
-import { SkuNotFoundError } from "../src/availability/errors";
+import { AvailabilityService } from "../src/contexts/catalog/availability/service";
+import { SkuNotFoundError } from "../src/contexts/catalog/availability/errors";
 
 const TENANT = "tenant-1";
 const VARIANT_ID = "variant-1";

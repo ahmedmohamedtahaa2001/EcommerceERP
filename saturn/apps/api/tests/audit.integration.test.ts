@@ -1,10 +1,10 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgAuditReader, PgAuditWriter } from "../src/audit/pg";
+import { PgAuditReader, PgAuditWriter } from "../src/contexts/platform/audit/pg";
 import { addTestMember, asUser } from "./helpers/act-as";
-import type { AuditEntryRecord } from "../src/audit/types";
+import type { AuditEntryRecord } from "../src/contexts/platform/audit/types";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

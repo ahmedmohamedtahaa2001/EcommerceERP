@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toCsv } from "../src/exports/csv";
+import { toCsv } from "../src/contexts/analytics/exports/csv";
 
 describe("toCsv", () => {
   it("writes a header and CRLF-terminated rows", () => {

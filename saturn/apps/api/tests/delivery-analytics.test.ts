@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { hoursBetween, ratio } from "../src/delivery-analytics/service";
+import { hoursBetween, ratio } from "../src/contexts/fulfillment/delivery-analytics/service";
 import {
   DELIVERY_EXCEPTION_SLA_MINUTES,
   planDeliveryException,
-} from "../src/delivery-analytics/exception-routing";
+} from "../src/contexts/fulfillment/delivery-analytics/exception-routing";
 
 describe("Delivery KPI helpers (MR-09)", () => {
   it("divides safely and rounds to three decimals", () => {

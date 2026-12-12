@@ -5,7 +5,7 @@ import {
   matchScans,
   parseCutoff,
   ratePerHour,
-} from "../src/warehouse/rules";
+} from "../src/contexts/inventory/warehouse/rules";
 
 describe("Scan matching (MR-14)", () => {
   const order = [

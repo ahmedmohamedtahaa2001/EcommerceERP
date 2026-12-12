@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sandboxResetAllowed } from "../src/sandbox/routes";
+import { sandboxResetAllowed } from "../src/contexts/platform/sandbox/routes";
 
 describe("Sandbox reset gate (audit H1)", () => {
   it("refuses by default", () => {

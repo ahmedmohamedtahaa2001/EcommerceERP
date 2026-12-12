@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
@@ -8,10 +8,10 @@ import {
   IdempotencyConflictError,
   IdempotencyKeyRequiredError,
   UnknownSkuError,
-} from "../src/orders/errors";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderService } from "../src/orders/service";
-import { PgVariantStore } from "../src/catalog/pg-store";
+} from "../src/contexts/sales/orders/errors";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderService } from "../src/contexts/sales/orders/service";
+import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
@@ -8,11 +8,11 @@ import {
   detectWismoIntent,
   priorityForType,
   SLA_HOURS,
-} from "../src/inbox/service";
-import { SourcingService } from "../src/suppliers/service";
-import { InboxService } from "../src/inbox/service";
-import { CrmService } from "../src/crm/service";
-import { KpiService } from "../src/kpis/service";
+} from "../src/contexts/support/inbox/service";
+import { SourcingService } from "../src/contexts/inventory/suppliers/service";
+import { InboxService } from "../src/contexts/support/inbox/service";
+import { CrmService } from "../src/contexts/customers/crm/service";
+import { KpiService } from "../src/contexts/analytics/kpis/service";
 
 describe("Ticket priority and SLA", () => {
   it("derives priority from the type", () => {

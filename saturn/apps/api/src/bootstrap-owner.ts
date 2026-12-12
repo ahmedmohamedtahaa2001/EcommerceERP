@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 
 import { createDb } from "@saturn/db";
 
-import { argon2Hasher } from "./auth/passwords";
+import { argon2Hasher } from "./contexts/platform/auth/passwords";
 
 const MIN_PASSWORD_LENGTH = 12;
 

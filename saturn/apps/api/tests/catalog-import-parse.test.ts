@@ -1,7 +1,7 @@
 import { utils, write } from "xlsx";
 import { describe, expect, it } from "vitest";
 
-import { parseCsv, parseXlsx } from "../src/catalog/import-parse";
+import { parseCsv, parseXlsx } from "../src/contexts/catalog/catalog/import-parse";
 
 describe("parseCsv", () => {
   it("parses a header and data rows into keyed records", () => {

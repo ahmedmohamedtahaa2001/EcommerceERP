@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
 
 describe("argon2Hasher", () => {
   it("hashes with argon2id and verifies the original password", async () => {

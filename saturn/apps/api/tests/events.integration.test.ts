@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { OutboxDispatcher } from "@saturn/events/dispatcher";
@@ -7,12 +7,12 @@ import PgBoss from "pg-boss";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CatalogService } from "../src/catalog/service";
-import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
-import { PgBossQueueSender } from "../src/events/pg-boss-queue";
-import { PgOutboxStore } from "../src/events/pg-outbox-store";
-import { PgProcessedEventStore } from "../src/events/pg-processed-event-store";
-import { DOMAIN_EVENTS_QUEUE, type DomainEventJob } from "../src/events/worker";
+import { CatalogService } from "../src/contexts/catalog/catalog/service";
+import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { PgBossQueueSender } from "../src/infrastructure/events/pg-boss-queue";
+import { PgOutboxStore } from "../src/infrastructure/events/pg-outbox-store";
+import { PgProcessedEventStore } from "../src/infrastructure/events/pg-processed-event-store";
+import { DOMAIN_EVENTS_QUEUE, type DomainEventJob } from "../src/infrastructure/events/worker";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

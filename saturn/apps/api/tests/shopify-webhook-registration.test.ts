@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { orderWebhookUrl, ShopifyWebhookRegistrar } from "../src/integrations/shopify/webhook-registration";
+import { orderWebhookUrl, ShopifyWebhookRegistrar } from "../src/contexts/integration/integrations/shopify/webhook-registration";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const URL_ = orderWebhookUrl("https://saturn.example.com/", TENANT);

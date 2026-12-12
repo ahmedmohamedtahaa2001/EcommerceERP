@@ -1,8 +1,8 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { allocateOrderNumber } from "../src/orders/order-number";
+import { allocateOrderNumber } from "../src/contexts/sales/orders/order-number";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

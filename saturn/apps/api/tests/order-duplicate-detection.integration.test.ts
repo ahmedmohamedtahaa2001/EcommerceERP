@@ -1,19 +1,19 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgVariantStore } from "../src/catalog/pg-store";
-import { DuplicateDetectionService } from "../src/orders/duplicate-detection-service";
+import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { DuplicateDetectionService } from "../src/contexts/sales/orders/duplicate-detection-service";
 import {
   ExceptionAlreadyResolvedError,
   NotADuplicateExceptionError,
-} from "../src/orders/duplicate-errors";
-import { PgExceptionStore } from "../src/orders/pg-exception-store";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderService } from "../src/orders/service";
+} from "../src/contexts/sales/orders/duplicate-errors";
+import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderService } from "../src/contexts/sales/orders/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

@@ -12,8 +12,8 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { argon2Hasher } from "./auth/passwords";
-import { createOperixPool } from "./supabase/pool";
+import { argon2Hasher } from "./contexts/platform/auth/passwords";
+import { createOperixPool } from "./infrastructure/supabase/pool";
 
 const MIN_PASSWORD_LENGTH = 12;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

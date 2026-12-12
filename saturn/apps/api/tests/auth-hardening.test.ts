@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { InvalidCredentialsError } from "../src/auth/errors";
-import { AuthService } from "../src/auth/service";
-import { SESSION_TTL_SECONDS } from "../src/auth/types";
+import { InvalidCredentialsError } from "../src/contexts/platform/auth/errors";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { SESSION_TTL_SECONDS } from "../src/contexts/platform/auth/types";
 import { FakeClock, FakeDirectory, FakeHasher, FakeLoginLimiter, FakeSessions, ownerUser } from "./fakes";
 
 describe("login hardening", () => {

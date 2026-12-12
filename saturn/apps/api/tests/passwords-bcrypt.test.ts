@@ -1,7 +1,7 @@
 import { hash as bcryptHash } from "@node-rs/bcrypt";
 import { describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
 
 // Users moved off Supabase Auth keep its bcrypt hash ($2a$/$2b$) in
 // users.password_hash; they must still sign in with SATURN_AUTH=local.

@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -6,37 +6,37 @@ import Redis from "ioredis";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
+import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 import {
   BostaApiError,
   BostaClient,
   type BostaDelivery,
-} from "../src/integrations/bosta/client";
+} from "../src/contexts/integration/integrations/bosta/client";
 import {
   BostaInvalidTrackingError,
   BostaService,
   BostaSettingsError,
   BostaTrackingTakenError,
-} from "../src/integrations/bosta/service";
+} from "../src/contexts/integration/integrations/bosta/service";
 import {
   BOSTA_STATES,
   orderTargetFor,
   pathTo,
-} from "../src/integrations/bosta/status";
-import { PgExceptionStore } from "../src/orders/pg-exception-store";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderLifecycleService } from "../src/orders/lifecycle-service";
-import { OrderService } from "../src/orders/service";
-import { OrderValidationService } from "../src/orders/validation-service";
-import { PgShipmentStore } from "../src/shipments/pg-store";
+} from "../src/contexts/integration/integrations/bosta/status";
+import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderLifecycleService } from "../src/contexts/sales/orders/lifecycle-service";
+import { OrderService } from "../src/contexts/sales/orders/service";
+import { OrderValidationService } from "../src/contexts/sales/orders/validation-service";
+import { PgShipmentStore } from "../src/contexts/fulfillment/shipments/pg-store";
 import {
   PgReservationBalanceReader,
   PgReservationStore,
-} from "../src/stock/pg-reservation-store";
-import { PgStockStore } from "../src/stock/pg-store";
-import { RedisLock } from "../src/stock/redis-lock";
-import { ReservationService } from "../src/stock/reservation-service";
-import { StockService } from "../src/stock/service";
+} from "../src/contexts/inventory/stock/pg-reservation-store";
+import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
+import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
+import { StockService } from "../src/contexts/inventory/stock/service";
 
 describe("Bosta status mapping", () => {
   it("maps Bosta's real state codes", () => {
@@ -536,7 +536,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       await expect(service.toShip(tenantId)).resolves.toBeInstanceOf(Array);
       // A secret saved before encryption is upgraded in place and still opens.
       await client.query("update bosta_connections set webhook_secret = 'legacy-plain-secret' where organization_id = $1", [tenantId]);
-      const { encryptLegacyColumns } = await import("../src/connections/legacy");
+      const { encryptLegacyColumns } = await import("../src/contexts/integration/connections/legacy");
       // Only this test's business: other test files share the database.
       expect(await encryptLegacyColumns(pool, tenantId)).toBeGreaterThan(0);
       const view = await service.getConnection(tenantId, true);
@@ -550,7 +550,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
 
 describe("Bosta reference forms", () => {
   it("names the Shopify order however Bosta stores it", async () => {
-    const { referenceNames } = await import("../src/integrations/bosta/service");
+    const { referenceNames } = await import("../src/contexts/integration/integrations/bosta/service");
     expect(referenceNames("je-x-store:#1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));
     expect(referenceNames("#1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));
     expect(referenceNames("1250")).toEqual(expect.arrayContaining(["#1250", "1250"]));

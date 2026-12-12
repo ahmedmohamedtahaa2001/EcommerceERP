@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { RequestMetrics, percentile } from "../src/observability/request-metrics";
+import { RequestMetrics, percentile } from "../src/contexts/platform/observability/request-metrics";
 
 describe("Request metrics", () => {
   it("picks nearest-rank percentiles", () => {

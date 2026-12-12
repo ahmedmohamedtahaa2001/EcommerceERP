@@ -6,10 +6,10 @@ import {
   requirePermission,
   type Principal,
   type RequestAuthenticator,
-} from "../src/auth/context";
-import { bearerToken } from "../src/auth/http";
-import { UnauthorizedError } from "../src/auth/errors";
-import type { AuthUser } from "../src/auth/types";
+} from "../src/contexts/platform/auth/context";
+import { bearerToken } from "../src/contexts/platform/auth/http";
+import { UnauthorizedError } from "../src/contexts/platform/auth/errors";
+import type { AuthUser } from "../src/contexts/platform/auth/types";
 
 const viewer: AuthUser = {
   id: "11111111-1111-4111-8111-111111111111",

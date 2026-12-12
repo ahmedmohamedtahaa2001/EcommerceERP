@@ -5,13 +5,13 @@ import {
   CustomerValidationError,
   DuplicateCustomerEmailError,
   DuplicateCustomerPhoneError,
-} from "../src/customers/errors";
-import { CustomerService } from "../src/customers/service";
+} from "../src/contexts/customers/customers/errors";
+import { CustomerService } from "../src/contexts/customers/customers/service";
 import type {
   CustomerAddressRecord,
   CustomerRecord,
   CustomerStore,
-} from "../src/customers/types";
+} from "../src/contexts/customers/customers/types";
 
 const tenantId = "00000000-0000-4000-8000-00000000b001";
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { authProvider, supabaseSettings } from "../src/supabase/config";
-import { currentUserId, runWithUser } from "../src/supabase/request-context";
-import { withOrg } from "../src/supabase/with-org";
+import { authProvider, supabaseSettings } from "../src/infrastructure/supabase/config";
+import { currentUserId, runWithUser } from "../src/infrastructure/supabase/request-context";
+import { withOrg } from "../src/infrastructure/supabase/with-org";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -94,7 +94,7 @@ describe("withOrg", () => {
   });
 
   it("sends only begin when the connection already acts as the user", async () => {
-    const { CONNECTION_USER } = await import("../src/supabase/pool");
+    const { CONNECTION_USER } = await import("../src/infrastructure/supabase/pool");
     const f = fakePool();
     const client = await (f.pool as { connect: () => Promise<Record<symbol, unknown>> }).connect();
     client[CONNECTION_USER] = USER;
@@ -148,7 +148,7 @@ describe("request scope through Fastify", () => {
   it("a user bound in a preHandler is visible in the handler and its async work", async () => {
     const { default: Fastify } = await import("fastify");
     const { bindUser, openRequestScope } = await import(
-      "../src/supabase/request-context"
+      "../src/infrastructure/supabase/request-context"
     );
     const app = Fastify();
     app.addHook("onRequest", (_req, _reply, done) => openRequestScope(done));
@@ -177,7 +177,7 @@ describe("request scope through Fastify", () => {
   it("concurrent requests do not see each other's user", async () => {
     const { default: Fastify } = await import("fastify");
     const { bindUser, openRequestScope } = await import(
-      "../src/supabase/request-context"
+      "../src/infrastructure/supabase/request-context"
     );
     const app = Fastify();
     app.addHook("onRequest", (_req, _reply, done) => openRequestScope(done));

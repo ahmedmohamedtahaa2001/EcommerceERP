@@ -4,17 +4,17 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { PgAuditWriter } from "../src/audit/pg";
-import { PgUserDirectory } from "../src/auth/pg-directory";
-import { AuthService } from "../src/auth/service";
-import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
-import { ProductSalesService } from "../src/catalog/sales";
-import { CatalogService } from "../src/catalog/service";
-import { ShopifyService } from "../src/integrations/shopify/service";
-import type { OrderService } from "../src/orders/service";
-import { PlatformAdminService } from "../src/platform-admin/service";
-import { OperixPool } from "../src/supabase/pool";
-import { UserAdminService } from "../src/users/service";
+import { PgAuditWriter } from "../src/contexts/platform/audit/pg";
+import { PgUserDirectory } from "../src/contexts/platform/auth/pg-directory";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { ProductSalesService } from "../src/contexts/catalog/catalog/sales";
+import { CatalogService } from "../src/contexts/catalog/catalog/service";
+import { ShopifyService } from "../src/contexts/integration/integrations/shopify/service";
+import type { OrderService } from "../src/contexts/sales/orders/service";
+import { PlatformAdminService } from "../src/contexts/platform/platform-admin/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { UserAdminService } from "../src/contexts/platform/users/service";
 import { FakeClock, FakeHasher, FakeSessions, SESSION_TTL_SECONDS } from "./fakes";
 
 const databaseUrl =

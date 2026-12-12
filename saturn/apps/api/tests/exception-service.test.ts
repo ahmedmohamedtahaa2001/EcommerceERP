@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   ExceptionAlreadyResolvedError,
   ExceptionNotFoundError,
-} from "../src/orders/duplicate-errors";
-import { ExceptionService } from "../src/orders/exception-service";
-import type { ExceptionRecord, ExceptionStore } from "../src/orders/types";
+} from "../src/contexts/sales/orders/duplicate-errors";
+import { ExceptionService } from "../src/contexts/sales/orders/exception-service";
+import type { ExceptionRecord, ExceptionStore } from "../src/contexts/sales/orders/types";
 
 const TENANT = "tenant-1";
 

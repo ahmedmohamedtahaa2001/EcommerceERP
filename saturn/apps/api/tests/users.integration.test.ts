@@ -1,16 +1,16 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
-import { PgUserDirectory } from "../src/auth/pg-directory";
-import { AuthService } from "../src/auth/service";
-import { InvalidCredentialsError, UnauthorizedError } from "../src/auth/errors";
-import { SESSION_TTL_SECONDS } from "../src/auth/types";
-import { RedisSessionStore } from "../src/auth/redis-session-store";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { PgUserDirectory } from "../src/contexts/platform/auth/pg-directory";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { InvalidCredentialsError, UnauthorizedError } from "../src/contexts/platform/auth/errors";
+import { SESSION_TTL_SECONDS } from "../src/contexts/platform/auth/types";
+import { RedisSessionStore } from "../src/contexts/platform/auth/redis-session-store";
 import {
   EmailAlreadyRegisteredError,
   LastOwnerError,
@@ -18,8 +18,8 @@ import {
   OwnerOnlyError,
   SelfChangeError,
   UserValidationError,
-} from "../src/users/errors";
-import { UserAdminService } from "../src/users/service";
+} from "../src/contexts/platform/users/errors";
+import { UserAdminService } from "../src/contexts/platform/users/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

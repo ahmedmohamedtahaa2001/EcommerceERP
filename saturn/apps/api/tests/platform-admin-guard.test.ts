@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FastifyRequest } from "fastify";
 
-import { requirePlatformAdmin, type Principal } from "../src/auth/context";
+import { requirePlatformAdmin, type Principal } from "../src/contexts/platform/auth/context";
 
 const asRequest = () => ({}) as FastifyRequest;
 const guardFor = (principal: Principal) =>

@@ -4,15 +4,15 @@ import Redis from "ioredis";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
-import { ConfirmationService } from "../src/confirmations/service";
-import { inboundWhatsAppTexts, OrgMessenger } from "../src/connections/messaging";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { ConfirmationService } from "../src/contexts/sales/confirmations/service";
+import { inboundWhatsAppTexts, OrgMessenger } from "../src/contexts/integration/connections/messaging";
 import { systemClock } from "@saturn/shared";
-import { CodService } from "../src/risk/service";
-import { ConnectionService } from "../src/connections/service";
-import { SecretVault } from "../src/connections/vault";
-import { OperixPool } from "../src/supabase/pool";
-import { runWithUser } from "../src/supabase/request-context";
+import { CodService } from "../src/contexts/sales/risk/service";
+import { ConnectionService } from "../src/contexts/integration/connections/service";
+import { SecretVault } from "../src/contexts/integration/connections/vault";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { buildFullApp } from "../src/wiring";
 
 /**

@@ -1,18 +1,18 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { AuditWriter } from "../src/audit/types";
-import type { EventBus } from "../src/realtime/event-bus";
-import { SyncService } from "../src/sync/sync-service";
+import type { AuditWriter } from "../src/contexts/platform/audit/types";
+import type { EventBus } from "../src/infrastructure/realtime/event-bus";
+import { SyncService } from "../src/contexts/integration/sync/sync-service";
 
-import { PgVariantStore } from "../src/catalog/pg-store";
-import type { AdminTokenManager } from "../src/integrations/shopify/admin-token";
-import { ShopifyOrderBackfill } from "../src/integrations/shopify/order-backfill";
-import { ShopifyService } from "../src/integrations/shopify/service";
-import { PgOrderEventStore } from "../src/orders/pg-order-event-store";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderService } from "../src/orders/service";
-import { OperixPool } from "../src/supabase/pool";
+import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import type { AdminTokenManager } from "../src/contexts/integration/integrations/shopify/admin-token";
+import { ShopifyOrderBackfill } from "../src/contexts/integration/integrations/shopify/order-backfill";
+import { ShopifyService } from "../src/contexts/integration/integrations/shopify/service";
+import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderService } from "../src/contexts/sales/orders/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";

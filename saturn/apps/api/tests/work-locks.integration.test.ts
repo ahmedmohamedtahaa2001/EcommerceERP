@@ -4,10 +4,10 @@ import Redis from "ioredis";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
-import { OperixPool } from "../src/supabase/pool";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { buildFullApp } from "../src/wiring";
-import { LOCK_TTL_SECONDS } from "../src/work-locks/service";
+import { LOCK_TTL_SECONDS } from "../src/contexts/support/work-locks/service";
 
 /**
  * One person at a time on a ticket: Sara starts working, Omar sees her name

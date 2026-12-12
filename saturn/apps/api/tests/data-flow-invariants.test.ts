@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
+import { moduleId } from "./helpers/module-id";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -216,7 +217,7 @@ interface RouteModule {
 function readModules(): RouteModule[] {
   return collectRouteFiles(SRC_DIR).map((file) => {
     const source = readFileSync(file, "utf8");
-    const id = relative(SRC_DIR, file);
+    const id = moduleId(SRC_DIR, file);
     const routes = [...source.matchAll(MUTATING)].map((m) => ({
       method: (m[1] ?? "").toUpperCase(),
       url: m[2] ?? "",

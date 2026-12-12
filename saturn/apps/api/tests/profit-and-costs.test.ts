@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { computeProfit } from "../src/finance/order-profit";
-import { costDecision } from "../src/integrations/shopify/cost-sync";
+import { computeProfit } from "../src/contexts/finance/finance/order-profit";
+import { costDecision } from "../src/contexts/integration/integrations/shopify/cost-sync";
 
 describe("product cost between SATURN and Shopify", () => {
   it("in step: nothing to do", () => {
@@ -52,7 +52,7 @@ describe("profit per order", () => {
 
 describe("cost CSV import", () => {
   it("rejects a cost that isn't a number instead of saving 0", async () => {
-    const { FinanceService } = await import("../src/finance/service");
+    const { FinanceService } = await import("../src/contexts/finance/finance/service");
     const calls: number[] = [];
     const svc = Object.create(FinanceService.prototype) as InstanceType<typeof FinanceService>;
     Object.assign(svc, {
@@ -70,7 +70,7 @@ describe("cost CSV import", () => {
 
 describe("courier statement parser", () => {
   it("reads a Bosta-style export in pounds, one line per fee", async () => {
-    const { csvSettlementParser } = await import("../src/settlements/service");
+    const { csvSettlementParser } = await import("../src/contexts/finance/settlements/service");
     const csv = 'Tracking Number,Business Reference,COD,Shipping Fees,COD Fees\n5141234567,OP-10004,"1,200.50",65,12';
     const lines = csvSettlementParser("bosta").parse(csv)!;
     expect(lines).toEqual([
@@ -80,12 +80,12 @@ describe("courier statement parser", () => {
     ]);
   });
   it("reads Arabic headers", async () => {
-    const { csvSettlementParser } = await import("../src/settlements/service");
+    const { csvSettlementParser } = await import("../src/contexts/finance/settlements/service");
     const lines = csvSettlementParser("bosta").parse("رقم التتبع,المبلغ المحصل,رسوم الشحن\n999,500,60")!;
     expect(lines.map((l) => [l.amountMinor, l.deductionMinor ?? 0])).toEqual([[50000, 0], [0, 6000]]);
   });
   it("still reads SATURN's simple format and rejects files without tracking", async () => {
-    const { csvSettlementParser } = await import("../src/settlements/service");
+    const { csvSettlementParser } = await import("../src/contexts/finance/settlements/service");
     expect(csvSettlementParser("bosta").parse("tracking,amount\nA1,1500")![0]!.amountMinor).toBe(1500);
     expect(csvSettlementParser("bosta").parse("foo,bar\n1,2")).toBeNull();
   });

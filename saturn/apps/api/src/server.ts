@@ -1,8 +1,8 @@
 import Redis from "ioredis";
 
-import { installShopifyWriteGuard } from "./integrations/shopify/write-guard";
-import { RedisRateLimitStore } from "./platform/service";
-import { createOperixPool } from "./supabase/pool";
+import { installShopifyWriteGuard } from "./contexts/integration/integrations/shopify/write-guard";
+import { RedisRateLimitStore } from "./contexts/platform/platform/service";
+import { createOperixPool } from "./infrastructure/supabase/pool";
 import { registerWebConsole } from "./web-console";
 import { buildFullApp } from "./wiring";
 

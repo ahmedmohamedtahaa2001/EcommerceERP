@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { FulfillmentService } from "../src/fulfillment/service";
-import { TenantSettingsService } from "../src/settings/service";
-import { OperixPool } from "../src/supabase/pool";
+import { FulfillmentService } from "../src/contexts/fulfillment/fulfillment/service";
+import { TenantSettingsService } from "../src/contexts/platform/settings/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
 
 /** Fulfillment analytics on a known fixture: one order per stage, real pick and pack data. */
@@ -154,7 +154,7 @@ describe.skipIf(!runDbTests)("fulfillment analytics", () => {
   });
 
   it("CSV is formula-safe and keeps Arabic", async () => {
-    const { toCsv } = await import("../src/fulfillment/service");
+    const { toCsv } = await import("../src/contexts/fulfillment/fulfillment/service");
     const csv = toCsv(["a", "b"], [["=cmd()", "مستني"], [-5, null]]);
     expect(csv).toContain("'=cmd()");
     expect(csv).toContain("مستني");

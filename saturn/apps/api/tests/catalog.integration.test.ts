@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { systemClock } from "@saturn/shared";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,9 +8,9 @@ import {
   DuplicateSkuError,
   ProductNotFoundError,
   VariantNotFoundError,
-} from "../src/catalog/errors";
-import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
-import { CatalogService } from "../src/catalog/service";
+} from "../src/contexts/catalog/catalog/errors";
+import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { CatalogService } from "../src/contexts/catalog/catalog/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

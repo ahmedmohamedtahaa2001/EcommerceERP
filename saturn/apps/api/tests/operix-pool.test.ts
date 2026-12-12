@@ -6,8 +6,8 @@ import {
   OperixPool,
   RESET_STATEMENT,
   scopeStatement,
-} from "../src/supabase/pool";
-import { runWithUser } from "../src/supabase/request-context";
+} from "../src/infrastructure/supabase/pool";
+import { runWithUser } from "../src/infrastructure/supabase/request-context";
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "33333333-3333-4333-8333-333333333333";

@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   CatalogValidationError,
   DuplicateBarcodeError,
-} from "../src/catalog/errors";
-import { CatalogService } from "../src/catalog/service";
+} from "../src/contexts/catalog/catalog/errors";
+import { CatalogService } from "../src/contexts/catalog/catalog/service";
 import type {
   ProductRecord,
   ProductStore,
   VariantRecord,
   VariantStore,
-} from "../src/catalog/types";
+} from "../src/contexts/catalog/catalog/types";
 
 const tenantId = "00000000-0000-4000-8000-00000000a001";
 

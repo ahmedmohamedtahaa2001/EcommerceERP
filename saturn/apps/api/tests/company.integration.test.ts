@@ -1,9 +1,9 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgTenantPolicyReader } from "../src/availability/pg-tenant-policy";
-import { CompanyService } from "../src/company/service";
+import { PgTenantPolicyReader } from "../src/contexts/catalog/availability/pg-tenant-policy";
+import { CompanyService } from "../src/contexts/platform/company/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

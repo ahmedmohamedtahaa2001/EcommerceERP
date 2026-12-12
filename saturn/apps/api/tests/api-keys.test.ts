@@ -2,17 +2,17 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp, CENSOR, REDACT_PATHS } from "../src/app";
-import { ApiKeyService } from "../src/api-keys/service";
-import { hashApiKey } from "../src/api-keys/keys";
+import { ApiKeyService } from "../src/contexts/platform/api-keys/service";
+import { hashApiKey } from "../src/contexts/platform/api-keys/keys";
 import type {
   ApiKeyRecord,
   ApiKeyStore,
   ApiKeySummary,
-} from "../src/api-keys/types";
-import { requirePermission } from "../src/auth/context";
-import { AuthService } from "../src/auth/service";
-import { CompositeRequestAuthenticator } from "../src/auth/request-authenticator";
-import type { UserRecord } from "../src/auth/types";
+} from "../src/contexts/platform/api-keys/types";
+import { requirePermission } from "../src/contexts/platform/auth/context";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { CompositeRequestAuthenticator } from "../src/contexts/platform/auth/request-authenticator";
+import type { UserRecord } from "../src/contexts/platform/auth/types";
 import {
   FakeAuditWriter,
   FakeClock,

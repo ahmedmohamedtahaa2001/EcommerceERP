@@ -6,94 +6,94 @@ import Fastify, {
   type FastifyServerOptions,
 } from "fastify";
 
-import { registerApiKeyRoutes } from "./api-keys/routes";
-import type { ApiKeyService } from "./api-keys/service";
+import { registerApiKeyRoutes } from "./contexts/platform/api-keys/routes";
+import type { ApiKeyService } from "./contexts/platform/api-keys/service";
 import { buildOpenApiDocument } from "@saturn/contracts";
-import { registerAuditRoutes } from "./audit/routes";
-import type { AuditReader, AuditWriter } from "./audit/types";
-import { registerAuthRoutes } from "./auth/routes";
-import type { WorkspaceLookup } from "./auth/workspace";
-import { registerCatalogRoutes } from "./catalog/routes";
-import type { CatalogImportService } from "./catalog/import-service";
-import type { CatalogService } from "./catalog/service";
-import type { AuthProvider } from "./auth/service";
-import { CompositeRequestAuthenticator } from "./auth/request-authenticator";
-import { currentUserId, openRequestScope } from "./supabase/request-context";
-import { asPersonEdit } from "./integrations/shopify/write-guard";
-import { registerInventoryRoutes } from "./inventory/routes";
-import type { InventoryService } from "./inventory/service";
-import { registerGeoRoutes } from "./geo/routes";
-import { registerStockRoutes } from "./stock/routes";
-import type { StockService } from "./stock/service";
-import { registerAvailabilityRoutes } from "./availability/routes";
-import type { AvailabilityService } from "./availability/service";
-import { registerReservationRoutes } from "./stock/reservation-routes";
-import type { ReservationService } from "./stock/reservation-service";
-import { registerAdjustmentRoutes } from "./stock/adjustment-routes";
-import type { AdjustmentService } from "./stock/adjustment-service";
-import { registerMetaRoutes } from "./meta/routes";
-import { registerOrderRoutes } from "./orders/routes";
-import type { OrderEditService } from "./orders/edit-service";
-import { registerExceptionRoutes } from "./orders/exception-routes";
-import type { ExceptionService } from "./orders/exception-service";
-import { registerShipmentRoutes } from "./shipments/routes";
-import type { ShipmentService } from "./shipments/service";
+import { registerAuditRoutes } from "./contexts/platform/audit/routes";
+import type { AuditReader, AuditWriter } from "./contexts/platform/audit/types";
+import { registerAuthRoutes } from "./contexts/platform/auth/routes";
+import type { WorkspaceLookup } from "./contexts/platform/auth/workspace";
+import { registerCatalogRoutes } from "./contexts/catalog/catalog/routes";
+import type { CatalogImportService } from "./contexts/catalog/catalog/import-service";
+import type { CatalogService } from "./contexts/catalog/catalog/service";
+import type { AuthProvider } from "./contexts/platform/auth/service";
+import { CompositeRequestAuthenticator } from "./contexts/platform/auth/request-authenticator";
+import { currentUserId, openRequestScope } from "./infrastructure/supabase/request-context";
+import { asPersonEdit } from "./contexts/integration/integrations/shopify/write-guard";
+import { registerInventoryRoutes } from "./contexts/inventory/inventory/routes";
+import type { InventoryService } from "./contexts/inventory/inventory/service";
+import { registerGeoRoutes } from "./contexts/platform/geo/routes";
+import { registerStockRoutes } from "./contexts/inventory/stock/routes";
+import type { StockService } from "./contexts/inventory/stock/service";
+import { registerAvailabilityRoutes } from "./contexts/catalog/availability/routes";
+import type { AvailabilityService } from "./contexts/catalog/availability/service";
+import { registerReservationRoutes } from "./contexts/inventory/stock/reservation-routes";
+import type { ReservationService } from "./contexts/inventory/stock/reservation-service";
+import { registerAdjustmentRoutes } from "./contexts/inventory/stock/adjustment-routes";
+import type { AdjustmentService } from "./contexts/inventory/stock/adjustment-service";
+import { registerMetaRoutes } from "./contexts/platform/meta/routes";
+import { registerOrderRoutes } from "./contexts/sales/orders/routes";
+import type { OrderEditService } from "./contexts/sales/orders/edit-service";
+import { registerExceptionRoutes } from "./contexts/sales/orders/exception-routes";
+import type { ExceptionService } from "./contexts/sales/orders/exception-service";
+import { registerShipmentRoutes } from "./contexts/fulfillment/shipments/routes";
+import type { ShipmentService } from "./contexts/fulfillment/shipments/service";
 import {
   registerShipmentWebhookRoutes,
   type ProcessedEvents,
-} from "./shipments/webhook-routes";
-import type { StatusMapping } from "./shipments/normalize";
-import { registerCustomerRoutes } from "./customers/routes";
-import { registerPutawayRoutes } from "./putaway/routes";
-import { registerExportRoutes } from "./exports/routes";
-import { registerBulkRoutes } from "./bulk/routes";
-import { registerUserRoutes } from "./users/routes";
-import type { ProductSalesService } from "./catalog/sales";
-import { registerPlatformAdminRoutes } from "./platform-admin/routes";
-import type { PlatformAdminService } from "./platform-admin/service";
-import { registerCompanyRoutes } from "./company/routes";
-import type { CompanyService } from "./company/service";
-import { registerShopifyRoutes } from "./integrations/shopify/routes";
-import { registerBostaRoutes } from "./integrations/bosta/routes";
-import type { BostaService } from "./integrations/bosta/service";
-import type { ShopifyService } from "./integrations/shopify/service";
-import type { ShopifyProductSync } from "./integrations/shopify/product-sync";
-import type { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
-import type { ShopifyStockSync } from "./integrations/shopify/stock-sync";
-import { changeTracker, registerSyncRoutes, type SyncWiring } from "./sync/routes";
-import { registerClientErrorRoutes } from "./client-errors/routes";
-import { type CustomerTimelineService, registerCustomerTimelineRoutes } from "./customers/timeline";
-import type { OrderLifecycleService } from "./orders/lifecycle-service";
-import type { UserAdminService } from "./users/service";
-import type { BulkService } from "./bulk/service";
-import type { ExportService } from "./exports/service";
-import type { PutawayService } from "./putaway/service";
-import type { CustomerService } from "./customers/service";
+} from "./contexts/fulfillment/shipments/webhook-routes";
+import type { StatusMapping } from "./contexts/fulfillment/shipments/normalize";
+import { registerCustomerRoutes } from "./contexts/customers/customers/routes";
+import { registerPutawayRoutes } from "./contexts/inventory/putaway/routes";
+import { registerExportRoutes } from "./contexts/analytics/exports/routes";
+import { registerBulkRoutes } from "./contexts/catalog/bulk/routes";
+import { registerUserRoutes } from "./contexts/platform/users/routes";
+import type { ProductSalesService } from "./contexts/catalog/catalog/sales";
+import { registerPlatformAdminRoutes } from "./contexts/platform/platform-admin/routes";
+import type { PlatformAdminService } from "./contexts/platform/platform-admin/service";
+import { registerCompanyRoutes } from "./contexts/platform/company/routes";
+import type { CompanyService } from "./contexts/platform/company/service";
+import { registerShopifyRoutes } from "./contexts/integration/integrations/shopify/routes";
+import { registerBostaRoutes } from "./contexts/integration/integrations/bosta/routes";
+import type { BostaService } from "./contexts/integration/integrations/bosta/service";
+import type { ShopifyService } from "./contexts/integration/integrations/shopify/service";
+import type { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
+import type { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
+import type { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
+import { changeTracker, registerSyncRoutes, type SyncWiring } from "./contexts/integration/sync/routes";
+import { registerClientErrorRoutes } from "./contexts/platform/client-errors/routes";
+import { type CustomerTimelineService, registerCustomerTimelineRoutes } from "./contexts/customers/customers/timeline";
+import type { OrderLifecycleService } from "./contexts/sales/orders/lifecycle-service";
+import type { UserAdminService } from "./contexts/platform/users/service";
+import type { BulkService } from "./contexts/catalog/bulk/service";
+import type { ExportService } from "./contexts/analytics/exports/service";
+import type { PutawayService } from "./contexts/inventory/putaway/service";
+import type { CustomerService } from "./contexts/customers/customers/service";
 import type { ShippingCarrier } from "@saturn/integrations";
-import { registerOutboundWebhookRoutes } from "./webhooks/routes";
-import type { OutboundWebhookService } from "./webhooks/outbound-service";
-import { registerTrackingRoutes } from "./tracking/routes";
-import { registerReportRoutes } from "./reports/routes";
-import type { ReportsService } from "./reports/service";
+import { registerOutboundWebhookRoutes } from "./contexts/integration/webhooks/routes";
+import type { OutboundWebhookService } from "./contexts/integration/webhooks/outbound-service";
+import { registerTrackingRoutes } from "./contexts/fulfillment/tracking/routes";
+import { registerReportRoutes } from "./contexts/analytics/reports/routes";
+import type { ReportsService } from "./contexts/analytics/reports/service";
 import {
   registerOperationRoutes,
   type OperationsServices,
 } from "./operations/register";
-import { registerRateLimit, type RateLimitOptions } from "./platform/service";
-import { registerPagination } from "./platform/list-contract";
-import { registerNotificationRoutes } from "./notifications/routes";
-import type { NotificationService } from "./notifications/service";
-import { registerConnectorRoutes } from "./integrations/connectors/routes";
-import type { ConnectorHealthService } from "./integrations/connectors/health";
+import { registerRateLimit, type RateLimitOptions } from "./contexts/platform/platform/service";
+import { registerPagination } from "./contexts/platform/platform/list-contract";
+import { registerNotificationRoutes } from "./contexts/automation/notifications/routes";
+import type { NotificationService } from "./contexts/automation/notifications/service";
+import { registerConnectorRoutes } from "./contexts/integration/integrations/connectors/routes";
+import type { ConnectorHealthService } from "./contexts/integration/integrations/connectors/health";
 import type { Pool } from "pg";
-import type { OrderValidationService } from "./orders/validation-service";
-import type { DuplicateDetectionService } from "./orders/duplicate-detection-service";
-import type { OrderService } from "./orders/service";
-import { RequestMetrics } from "./observability/request-metrics";
-import { registerObservabilityRoutes } from "./observability/routes";
-import { installWorkLockGuard } from "./work-locks/guard";
-import { registerWorkLockRoutes } from "./work-locks/routes";
-import type { WorkLockService } from "./work-locks/service";
+import type { OrderValidationService } from "./contexts/sales/orders/validation-service";
+import type { DuplicateDetectionService } from "./contexts/sales/orders/duplicate-detection-service";
+import type { OrderService } from "./contexts/sales/orders/service";
+import { RequestMetrics } from "./contexts/platform/observability/request-metrics";
+import { registerObservabilityRoutes } from "./contexts/platform/observability/routes";
+import { installWorkLockGuard } from "./contexts/support/work-locks/guard";
+import { registerWorkLockRoutes } from "./contexts/support/work-locks/routes";
+import type { WorkLockService } from "./contexts/support/work-locks/service";
 
 export const REDACT_PATHS = [
   "req.headers.authorization",
@@ -132,7 +132,7 @@ export interface BuildAppOptions {
   logger?: FastifyServerOptions["logger"];
   /** Module analysis and system performance (observability). */
   observability?: {
-    analytics: import("./observability/module-analytics").ModuleAnalyticsService;
+    analytics: import("./contexts/platform/observability/module-analytics").ModuleAnalyticsService;
   };
   /** Observability hook: called for every registered route. Used by the
    * OpenAPI coverage check to assert that no route is missing from the
@@ -168,7 +168,7 @@ export interface BuildAppOptions {
   orderBackfill?: ShopifyOrderBackfill;
   stockSync?: ShopifyStockSync;
   /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
-  syncLock?: import("./sync/tenant-lock").TenantSyncLock;
+  syncLock?: import("./contexts/integration/sync/tenant-lock").TenantSyncLock;
   bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
   orderEdits?: OrderEditService;

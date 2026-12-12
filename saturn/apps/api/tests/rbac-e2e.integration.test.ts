@@ -4,8 +4,8 @@ import Redis from "ioredis";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { argon2Hasher } from "../src/auth/passwords";
-import { OperixPool } from "../src/supabase/pool";
+import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { buildFullApp } from "../src/wiring";
 
 /**

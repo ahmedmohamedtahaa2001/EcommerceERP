@@ -2,15 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { AuthService } from "../src/auth/service";
-import { ADJUSTMENT_REASONS } from "../src/stock/adjustment-reasons";
-import { AdjustmentService } from "../src/stock/adjustment-service";
-import { StockService } from "../src/stock/service";
+import { AuthService } from "../src/contexts/platform/auth/service";
+import { ADJUSTMENT_REASONS } from "../src/contexts/inventory/stock/adjustment-reasons";
+import { AdjustmentService } from "../src/contexts/inventory/stock/adjustment-service";
+import { StockService } from "../src/contexts/inventory/stock/service";
 import type {
   StockBalanceRecord,
   StockMovementRecord,
   StockStore,
-} from "../src/stock/types";
+} from "../src/contexts/inventory/stock/types";
 import {
   FakeAuditWriter,
   FakeClock,

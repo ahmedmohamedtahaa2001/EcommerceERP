@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { systemClock } from "@saturn/shared";
@@ -6,26 +6,26 @@ import Redis from "ioredis";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { PgProductStore, PgVariantStore } from "../src/catalog/pg-store";
-import { PgExceptionStore } from "../src/orders/pg-exception-store";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderService } from "../src/orders/service";
-import { OrderValidationService } from "../src/orders/validation-service";
+import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderService } from "../src/contexts/sales/orders/service";
+import { OrderValidationService } from "../src/contexts/sales/orders/validation-service";
 import {
   InvalidOrderTransitionError,
   OrderLifecycleService,
   ShipmentRequiredError,
-} from "../src/orders/lifecycle-service";
-import { PgShipmentStore } from "../src/shipments/pg-store";
-import { OrderValidationError } from "../src/orders/errors";
+} from "../src/contexts/sales/orders/lifecycle-service";
+import { PgShipmentStore } from "../src/contexts/fulfillment/shipments/pg-store";
+import { OrderValidationError } from "../src/contexts/sales/orders/errors";
 import {
   PgReservationBalanceReader,
   PgReservationStore,
-} from "../src/stock/pg-reservation-store";
-import { PgStockStore } from "../src/stock/pg-store";
-import { RedisLock } from "../src/stock/redis-lock";
-import { ReservationService } from "../src/stock/reservation-service";
-import { StockService } from "../src/stock/service";
+} from "../src/contexts/inventory/stock/pg-reservation-store";
+import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
+import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
+import { StockService } from "../src/contexts/inventory/stock/service";
 
 const databaseUrl =
   process.env.DATABASE_URL ??

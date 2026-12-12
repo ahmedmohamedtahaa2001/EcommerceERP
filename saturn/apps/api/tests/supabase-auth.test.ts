@@ -4,14 +4,14 @@ import {
   InvalidCredentialsError,
   RateLimitedError,
   UnauthorizedError,
-} from "../src/auth/errors";
-import type { RateLimiter } from "../src/auth/types";
+} from "../src/contexts/platform/auth/errors";
+import type { RateLimiter } from "../src/contexts/platform/auth/types";
 import {
   SupabaseAuthService,
   type FetchLike,
   type ProfileLoader,
   type StaffProfile,
-} from "../src/supabase/auth";
+} from "../src/infrastructure/supabase/auth";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";

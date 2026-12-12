@@ -289,14 +289,15 @@ EcommerceERP/
 ├─ saturn/                     # the product (pnpm monorepo) — everything lives here
 │  ├─ apps/
 │  │  ├─ api/                  # Fastify API, sync engine, workers, integrations
-│  │  │  └─ src/
-│  │  │     ├─ integrations/shopify/   # product, cost, stock, order, customer sync
-│  │  │     ├─ integrations/bosta/     # shipments and delivery status
-│  │  │     ├─ sync/                   # orchestrator, scheduler, routes
-│  │  │     ├─ realtime/               # event bus (LISTEN/NOTIFY)
-│  │  │     ├─ platform-admin/         # super admin: stores, accounts, Shopify links
-│  │  │     ├─ finance/ settlements/   # profit per order, COD reconciliation
-│  │  │     └─ …                       # orders, inventory, warehouse, support, …
+│  │  │  └─ src/                   # Domain-Driven Design: see docs/architecture/ddd.md
+│  │  │     ├─ app.ts wiring.ts server.ts  # composition root (routes, object graph, start)
+│  │  │     ├─ contexts/               # bounded contexts; context-map.ts says who may use whom
+│  │  │     │  ├─ sales/               # orders, confirmations, quotes, channels, risk, routing
+│  │  │     │  ├─ catalog/  inventory/  fulfillment/  finance/  customers/
+│  │  │     │  ├─ support/  analytics/  automation/
+│  │  │     │  ├─ integration/         # Shopify two-way sync, Bosta, connectors, sync engine
+│  │  │     │  └─ platform/            # shared kernel: auth, users, audit, settings, super admin
+│  │  │     └─ infrastructure/         # database (supabase/), events, realtime, jobs, net
 │  │  ├─ web/                  # React console (pages/, components/, lib/)
 │  │  └─ mcp/                  # MCP server for AI agents
 │  ├─ packages/                # contracts (Zod + OpenAPI), domain, db, events, integrations, shared

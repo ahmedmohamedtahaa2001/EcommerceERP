@@ -1,7 +1,7 @@
 import { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { advisoryJobLock } from "../src/jobs/exclusive";
+import { advisoryJobLock } from "../src/infrastructure/jobs/exclusive";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";

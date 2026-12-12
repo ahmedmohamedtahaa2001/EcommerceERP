@@ -1,4 +1,4 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { createHmac, randomUUID } from "node:crypto";
 
 import type { FastifyInstance } from "fastify";
@@ -6,7 +6,7 @@ import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
-import { PgVariantStore } from "../src/catalog/pg-store";
+import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 import {
   decimalToMinor,
   mapShopifyOrder,
@@ -15,16 +15,16 @@ import {
   ShopifyMappingError,
   verifyShopifyHmac,
   type ShopifyOrderPayload,
-} from "../src/integrations/shopify/inbound";
+} from "../src/contexts/integration/integrations/shopify/inbound";
 import { normalizePhone } from "@saturn/shared";
 import {
   normalizeShopDomain,
   ShopifyService,
   ShopifySettingsError,
-} from "../src/integrations/shopify/service";
-import { PgOrderEventStore } from "../src/orders/pg-order-event-store";
-import { PgOrderStore } from "../src/orders/pg-store";
-import { OrderService } from "../src/orders/service";
+} from "../src/contexts/integration/integrations/shopify/service";
+import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
+import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
+import { OrderService } from "../src/contexts/sales/orders/service";
 import { FakeAuditWriter } from "./fakes";
 
 const databaseUrl =

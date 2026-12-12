@@ -4,8 +4,8 @@ import {
   requireCompanyPatch,
   SUPPORTED_COUNTRIES,
   SUPPORTED_CURRENCIES,
-} from "../src/company/validation";
-import { CompanyValidationError } from "../src/company/errors";
+} from "../src/contexts/platform/company/validation";
+import { CompanyValidationError } from "../src/contexts/platform/company/errors";
 
 describe("requireCompanyPatch", () => {
   it("accepts a valid timezone, currency and country", () => {

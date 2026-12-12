@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
-import { registerTrackingRoutes } from "../src/tracking/routes";
+import { registerTrackingRoutes } from "../src/contexts/fulfillment/tracking/routes";
 
 function appWith(rows: unknown[]) {
   const query = vi.fn(async (_sql: string, _params: unknown[]) => ({ rows }));

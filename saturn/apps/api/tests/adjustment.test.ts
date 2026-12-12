@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { ADJUSTMENT_REASONS } from "../src/stock/adjustment-reasons";
-import { AdjustmentService } from "../src/stock/adjustment-service";
-import { StockValidationError } from "../src/stock/errors";
-import { StockService } from "../src/stock/service";
+import { ADJUSTMENT_REASONS } from "../src/contexts/inventory/stock/adjustment-reasons";
+import { AdjustmentService } from "../src/contexts/inventory/stock/adjustment-service";
+import { StockValidationError } from "../src/contexts/inventory/stock/errors";
+import { StockService } from "../src/contexts/inventory/stock/service";
 import type {
   StockBalanceRecord,
   StockMovementRecord,
   StockStore,
-} from "../src/stock/types";
+} from "../src/contexts/inventory/stock/types";
 
 const TENANT = "tenant-1";
 

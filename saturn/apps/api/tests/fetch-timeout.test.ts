@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fetchWithTimeout } from "../src/integrations/fetch-timeout";
+import { fetchWithTimeout } from "../src/contexts/integration/integrations/fetch-timeout";
 
 describe("Outbound timeout (audit: no timeouts)", () => {
   let url = "";

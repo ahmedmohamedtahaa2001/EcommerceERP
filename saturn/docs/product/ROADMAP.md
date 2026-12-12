@@ -327,7 +327,7 @@ Each sprint is 2 weeks. Dates are relative; set real dates when the sprint start
   - Owner: claude (2026-11-12)
   - Deps: T01, T02
   - AC: contract suite passes against the fake server; adapter never logs the API key; unknown carrier error codes map to internal error types. **Note:** verify real endpoints in Bosta's docs before enabling live; record findings in `docs/decisions/0004-bosta.md`.
-  - Note: `apps/api/src/integrations/bosta/adapter.ts`; endpoints are placeholder paths (`/v1/...`) pending verification against real Bosta docs; runs against the fake courier. Commit 9447c004.
+  - Note: `apps/api/src/contexts/integration/integrations/bosta/adapter.ts`; endpoints are placeholder paths (`/v1/...`) pending verification against real Bosta docs; runs against the fake courier. Commit 9447c004.
 
 - [x] **P1-S4-T04** Shipments schema and idempotent creation: `shipments` with unique `(order_id, sequence)`; `shipment_requests` log with request/response bodies.
   - Owner: claude (2026-11-12)
@@ -345,19 +345,19 @@ Each sprint is 2 weeks. Dates are relative; set real dates when the sprint start
   - Owner: claude (2026-11-12)
   - Deps: T03
   - AC: mapping table is data (JSON per carrier), not code; unknown raw code creates an exception `UNMAPPED_CARRIER_STATUS` instead of failing; `shipment_events` is append-only.
-  - Note: `apps/api/src/shipments/normalize.ts` with `normalizeStatus` + `BOSTA_STATUS_MAP` (placeholder). Commit 8961276d.
+  - Note: `apps/api/src/contexts/fulfillment/shipments/normalize.ts` with `normalizeStatus` + `BOSTA_STATUS_MAP` (placeholder). Commit 8961276d.
 
 - [x] **P1-S4-T07** Carrier webhook receiver: verify signature, store raw payload, ACK 200 fast, process via queue; duplicate webhook ignored by `(carrier, event_id)`.
   - Owner: claude (2026-11-12)
   - Deps: T06, P0-S2-T09
   - AC: replaying the same webhook 10 times produces one event row; invalid signature returns 401 and stores nothing.
-  - Note: `apps/api/src/shipments/webhook-routes.ts` (placeholder signature check, in-memory dedup). Commit 8961276d.
+  - Note: `apps/api/src/contexts/fulfillment/shipments/webhook-routes.ts` (placeholder signature check, in-memory dedup). Commit 8961276d.
 
 - [x] **P1-S4-T08** Scan-gap and stalled-shipment monitor.
   - Owner: claude (2026-11-12)
   - Deps: T06
   - AC: fake clock test flags shipment at N+1 hours, not at N; creates exception `SCAN_GAP`.
-  - Note: `apps/api/src/shipments/scan-gap.ts`. Commit 8961276d.
+  - Note: `apps/api/src/contexts/fulfillment/shipments/scan-gap.ts`. Commit 8961276d.
 
 **Sprint 4 demo:** confirm an order, see exactly one Bosta shipment on the fake server, push 10 duplicate webhooks, see one shipment event, simulate a timeout and show no double label, then show the scan-gap exception.
 
@@ -371,37 +371,37 @@ Each sprint is 2 weeks. Dates are relative; set real dates when the sprint start
   - Owner: claude (2026-11-12)
   - Deps: P1-S3-T03
   - AC: fixture payloads from `fixtures/shopify/` map correctly; duplicate webhook produces one order; HMAC verified.
-  - Note: `apps/api/src/integrations/shopify/{inbound,routes}.ts` (placeholder HMAC, single tenant). Commit 2bd9f7cb.
+  - Note: `apps/api/src/contexts/integration/integrations/shopify/{inbound,routes}.ts` (placeholder HMAC, single tenant). Commit 2bd9f7cb.
 
 - [x] **P1-S5-T02** Shopify connector (outbound): push inventory availability per variant and write fulfillment + tracking number back to Shopify when shipped.
   - Deps: T01, P1-S4-T05, P0-S2-T06
   - AC: contract test with recorded responses; failed push retried and surfaces in exceptions after max attempts.
   - Owner: claude (2026-11-12)
-  - Note: `apps/api/src/integrations/shopify/outbound.ts` — inventory push and fulfillment write against Shopify's Admin REST conventions; endpoint paths are configurable and not verified against a live shop.
+  - Note: `apps/api/src/contexts/integration/integrations/shopify/outbound.ts` — inventory push and fulfillment write against Shopify's Admin REST conventions; endpoint paths are configurable and not verified against a live shop.
 
 - [x] **P1-S5-T03** Connector health: `connectors` table with last success, last error, token expiry, error rate; alert when no successful sync in N minutes.
   - Deps: T01
   - AC: expired token creates exception `CONNECTOR_AUTH_FAILED` and pauses that connector's writes.
   - Owner: claude (2026-11-12)
-  - Note: `apps/api/src/integrations/connectors/health.ts` — `connectors` table (migration 0018) with last success, last error, token expiry and error rate; an expired token pauses the connector's writes.
+  - Note: `apps/api/src/contexts/integration/integrations/connectors/health.ts` — `connectors` table (migration 0018) with last success, last error, token expiry and error rate; an expired token pauses the connector's writes.
 
 - [x] **P1-S5-T04** COD payment record: method `cod`, expected amount, status `pending_collection → collected | failed | returned`.
   - Owner: claude (2026-11-12)
   - Deps: P1-S3-T01
   - AC: order cannot be marked `paid` for COD until a collection event exists (enforced in domain, tested).
-  - Note: `apps/api/src/payments/cod-service.ts`. Commit 2bd9f7cb.
+  - Note: `apps/api/src/contexts/finance/payments/cod-service.ts`. Commit 2bd9f7cb.
 
 - [x] **P1-S5-T05** Basic COD settlement import (CSV/XLSX, one courier format for pilot): match lines by tracking number and order reference; unmatched lines go to exception queue.
   - Deps: T04, P1-S4-T04
   - AC: fixture settlement file with 100 lines: correct matched count, unmatched count, and total variance.
   - Owner: claude (2026-11-12)
-  - Note: `apps/api/src/settlements/service.ts` — CSV parser registry, idempotent import by file hash, matched/unmatched counts and deduction totals.
+  - Note: `apps/api/src/contexts/finance/settlements/service.ts` — CSV parser registry, idempotent import by file hash, matched/unmatched counts and deduction totals.
 
 - [x] **P1-S5-T06** Public tracking page: `GET /v1/track?order=&phone=` (phone required).
   - Owner: claude (2026-11-12)
   - Deps: P1-S4-T06
   - AC: wrong phone returns the same generic 404 as unknown order (no enumeration); rate limit tested; Arabic and English labels.
-  - Note: `apps/api/src/tracking/routes.ts` (no rate limit yet, no web page). Commit 2bd9f7cb.
+  - Note: `apps/api/src/contexts/fulfillment/tracking/routes.ts` (no rate limit yet, no web page). Commit 2bd9f7cb.
   - Owner: claude (2026-11-12)
   - Note: API route `GET /v1/track` (no enumeration) plus the public page at `/track` in the ops console (`apps/web/src/pages/tracking/TrackPage.tsx`). Rate limiting is not applied to this route yet.
 
@@ -409,7 +409,7 @@ Each sprint is 2 weeks. Dates are relative; set real dates when the sprint start
   - Deps: P1-S4-T06
   - AC: each status change produces at most one notification per template (idempotent); templates have AR and EN text.
   - Owner: claude (2026-11-12)
-  - Note: `apps/api/src/notifications/service.ts` — AR/EN templates, one notification per (order, template) via a unique index, an SMTP sender for Mailpit and a WhatsApp stub sender.
+  - Note: `apps/api/src/contexts/automation/notifications/service.ts` — AR/EN templates, one notification per (order, template) via a unique index, an SMTP sender for Mailpit and a WhatsApp stub sender.
 
 - [x] **P1-S5-T08** Ops console v1 (web): login, orders list with filters, order detail with timeline, exception queue, shipment detail.
   - Deps: P0-S1-T07, P1-S3-T07, P1-S4-T04
@@ -1054,7 +1054,7 @@ and the full suite is green.
 - [x] **M-02** Product pricing and attributes. Price, currency, category, brand, barcode, weight, dimensions, tags and hazard flag are validated, stored and returned by the catalog API and shown in the product screens. Commit: see git log for "M-02". Also fixed: the routed product screens were placeholders, while the real implementation sat unrouted in `pages/catalog/`; it now lives in `pages/products/` and `pages/catalog/` is gone. Verified in a browser (create priced variant, edit category/brand/tags/hazard). Checks: 423 API/package tests, 26 web tests, 4 Postgres integration tests.
   - [ ] **M-02b** Bulk import (`POST /v1/products/import`) does not yet read the new columns. Follow-up, not required to close M-02.
   - Known, out of scope: the product edit dialog reuses the "product created" toast on update (existing copy in `pages/products/i18n.ts`, to fix in M-08 bulk work).
-- [x] **M-03** Customers: create, edit, search, and a detail page with order history. Feature folder `apps/api/src/customers/` (`GET/POST /v1/customers`, `GET/PATCH /v1/customers/:id`). Phone is normalized to E.164 and unique per tenant; email is unique per tenant, case-insensitively. Search matches name, email or phone, with wildcard characters taken literally. Order history reuses `GET /v1/orders?phone=`. Replaces the customers stub screen. Verified in the browser: list, detail with address and order, inline email error, duplicate-phone message. Checks: 445 API/package tests, 30 web tests, Postgres integration tests.
+- [x] **M-03** Customers: create, edit, search, and a detail page with order history. Feature folder `apps/api/src/contexts/customers/customers/` (`GET/POST /v1/customers`, `GET/PATCH /v1/customers/:id`). Phone is normalized to E.164 and unique per tenant; email is unique per tenant, case-insensitively. Search matches name, email or phone, with wildcard characters taken literally. Order history reuses `GET /v1/orders?phone=`. Replaces the customers stub screen. Verified in the browser: list, detail with address and order, inline email error, duplicate-phone message. Checks: 445 API/package tests, 30 web tests, Postgres integration tests.
   - [ ] **M-03b** Saved addresses are shown read-only. Creating and editing addresses from the customer screen is not ported yet.
 
 - [x] **M-04** Create-order screen at `/orders/new`. Pick an existing customer or type a phone, enter the delivery address, add products by variant (price pre-filled from the variant, editable), choose payment and channel, then submit through `POST /v1/orders`. Each submit gets an idempotency key that is reused only for an identical payload, so retries can't create duplicates while an edited order always gets a fresh key. The dashboard's "create order" button now opens this screen instead of a placeholder modal. Money parsing moved to `lib/money`. Verified in the browser: built an order with a typed price, the detail page showed the right lines and total. Checks: 455 API/package tests, 40 web tests.

@@ -1,11 +1,11 @@
-import { OperixPool } from "../src/supabase/pool";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { randomUUID } from "node:crypto";
 
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CrmService } from "../src/crm/service";
-import { KpiService } from "../src/kpis/service";
+import { CrmService } from "../src/contexts/customers/crm/service";
+import { KpiService } from "../src/contexts/analytics/kpis/service";
 
 /**
  * Segment refresh (Phase 5): membership is computed in one query and written

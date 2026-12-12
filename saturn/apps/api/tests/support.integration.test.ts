@@ -2,10 +2,10 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@saturn/shared";
 
-import { InboxService } from "../src/inbox/service";
-import { SupportService } from "../src/support/service";
-import { OperixPool } from "../src/supabase/pool";
-import { runWithUser } from "../src/supabase/request-context";
+import { InboxService } from "../src/contexts/support/inbox/service";
+import { SupportService } from "../src/contexts/support/support/service";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
 
 /** The CS desk: first response, reopen tracking, and the manager numbers. */

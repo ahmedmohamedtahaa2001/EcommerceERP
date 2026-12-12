@@ -1,8 +1,8 @@
 import Redis from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RedisRateLimiter } from "../src/auth/redis-rate-limiter";
-import { RedisSessionStore } from "../src/auth/redis-session-store";
+import { RedisRateLimiter } from "../src/contexts/platform/auth/redis-rate-limiter";
+import { RedisSessionStore } from "../src/contexts/platform/auth/redis-session-store";
 
 const runDbTests = process.env.RUN_DB_TESTS === "1";
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";

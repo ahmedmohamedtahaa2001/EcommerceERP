@@ -4,8 +4,8 @@ import {
   requireIds,
   requirePriceChange,
   MAX_BULK_ITEMS,
-} from "../src/bulk/validation";
-import { BulkValidationError } from "../src/bulk/errors";
+} from "../src/contexts/catalog/bulk/validation";
+import { BulkValidationError } from "../src/contexts/catalog/bulk/errors";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
 const B = "00000000-0000-4000-8000-0000000000b2";
