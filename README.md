@@ -194,6 +194,13 @@ Every sync runs these steps in a fixed order. Each step relies on the one before
 - Scopes for products, inventory, orders, fulfillments and customers.
 - **Protected customer data** access (name, email, phone, address), set in the Shopify Dev Dashboard.
 - Webhooks need a public URL. Locally, use a tunnel (`cloudflared tunnel --url http://localhost:5173`).
+- **Easiest: give the app every Admin API scope.** SATURN's write guard still refuses every Shopify change except edits a signed-in person makes, so extra scopes can't change the store by themselves. Ready-made Claude in Chrome prompts for this are in [`saturn/docs/prompts/claude-in-chrome-shopify.md`](saturn/docs/prompts/claude-in-chrome-shopify.md).
+
+**Instant updates (optional, new in v1.5):**
+- Off by default. The platform super admin turns it on from the store page (card "Instant updates from Shopify").
+- SATURN then subscribes the store's change webhooks through its own app: products created/updated/deleted, stock levels, orders updated, customers created/updated.
+- Each webhook (`POST /v1/webhooks/shopify/:tenantId/changes`) is checked against the store's signature and only asks for a sync within seconds; its body is not used. Every one is written to the audit log.
+- The hourly and after-change sync stays the main path: a missed webhook loses nothing. Disconnecting the store also removes these subscriptions.
 
 ## 7. Money, profit & COD
 

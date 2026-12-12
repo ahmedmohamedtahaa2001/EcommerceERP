@@ -36,6 +36,8 @@ export function registerShopifyRoutes(
     stockSync?: ShopifyStockSync;
     /** The per-business sync lock shared with scheduled and change-triggered syncs. */
     syncLock?: TenantSyncLock;
+    /** Asks for a sync of this business soon (optional store-change webhooks). */
+    onStoreChange?: (tenantId: string) => void;
   },
 ): void {
   const { service, requestAuth, audit, productSync, orderBackfill, stockSync } = options;
@@ -96,6 +98,54 @@ export function registerShopifyRoutes(
     }
   });
 
+  /**
+   * Optional instant updates: Shopify's store-change webhooks (products/*,
+   * inventory_levels/*, orders/*, customers/*…) start a sync within seconds.
+   * The scheduled sync is the main path and reads the same data, so this
+   * endpoint only speeds things up. Signed by the connected store; the body
+   * is not used. Each accepted change is audited as a system action.
+   */
+  app.post("/v1/webhooks/shopify/:tenantId/changes", async (request, reply) => {
+    const { tenantId } = request.params as { tenantId: string };
+    if (!UUID_PATTERN.test(tenantId)) {
+      reply.status(404);
+      return { error: "unknown business" };
+    }
+    const outcome = await service.receiveStoreChange(
+      tenantId,
+      {
+        hmac: header(request.headers["x-shopify-hmac-sha256"]),
+        shopDomain: header(request.headers["x-shopify-shop-domain"]),
+        topic: header(request.headers["x-shopify-topic"]),
+      },
+      request.rawBody ?? "",
+    );
+    switch (outcome.kind) {
+      case "not-connected":
+        reply.status(404);
+        return { error: "no Shopify store is connected" };
+      case "bad-signature":
+        reply.status(401);
+        return { error: "invalid signature" };
+      case "ignored":
+        return { ok: true, ignored: outcome.topic };
+      case "sync":
+        options.onStoreChange?.(tenantId);
+        await recordAudit(
+          request,
+          audit,
+          {
+            action: "shopify.store_change_received",
+            objectType: "shopify_webhook",
+            objectId: outcome.topic,
+            after: { topic: outcome.topic, sync: "soon" },
+          },
+          { tenantId, actorType: "system", actorId: null },
+        );
+        return { ok: true, sync: "soon" };
+    }
+  });
+
   app.get(
     "/v1/integrations/shopify",
     { preHandler: requirePermission(requestAuth, "settings:read") },
@@ -105,6 +155,7 @@ export function registerShopifyRoutes(
       return {
         connection,
         webhookPath: `/v1/webhooks/shopify/${tenantId}/orders`,
+        changesWebhookPath: `/v1/webhooks/shopify/${tenantId}/changes`,
       };
     },
   );

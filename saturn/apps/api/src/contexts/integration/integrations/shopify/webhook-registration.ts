@@ -7,6 +7,44 @@ export function orderWebhookUrl(publicBaseUrl: string, tenantId: string): string
   return `${publicBaseUrl.replace(/\/+$/, "")}/v1/webhooks/shopify/${tenantId}/orders`;
 }
 
+/** Where Shopify sends one business's store changes (optional instant updates). */
+export function changesWebhookUrl(publicBaseUrl: string, tenantId: string): string {
+  return `${publicBaseUrl.replace(/\/+$/, "")}/v1/webhooks/shopify/${tenantId}/changes`;
+}
+
+/** Store changes that start a sync when instant updates are on. */
+export const CHANGE_TOPICS = [
+  "PRODUCTS_CREATE",
+  "PRODUCTS_UPDATE",
+  "PRODUCTS_DELETE",
+  "INVENTORY_LEVELS_UPDATE",
+  "ORDERS_UPDATED",
+  "CUSTOMERS_CREATE",
+  "CUSTOMERS_UPDATE",
+] as const;
+
+/** Instant updates for one store: which change topics are subscribed, and what went wrong. */
+export interface InstantUpdates {
+  enabled: boolean;
+  topics: string[];
+  errors: string[];
+}
+
+const LIST_CHANGES = `
+  query saturnChangeWebhooks($topics: [WebhookSubscriptionTopic!]) {
+    webhookSubscriptions(first: 50, topics: $topics) { nodes { id topic uri } }
+  }
+`;
+
+const CREATE_CHANGE = `
+  mutation saturnChangeWebhookCreate($topic: WebhookSubscriptionTopic!, $url: String!) {
+    webhookSubscriptionCreate(topic: $topic, webhookSubscription: { uri: $url, format: JSON }) {
+      webhookSubscription { id }
+      userErrors { message }
+    }
+  }
+`;
+
 export interface WebhookRegistration {
   registered: boolean;
   /** Why it could not be registered (orders still arrive with the scheduled sync). */
@@ -89,6 +127,60 @@ export class ShopifyWebhookRegistrar {
     } catch {
       return 0;
     }
+  }
+
+  /** Which change topics this store sends to SATURN now. */
+  async instantUpdates(tenantId: string, shop: string, callbackUrl: string): Promise<InstantUpdates> {
+    try {
+      const token = await this.tokens.getAccessToken(tenantId);
+      const topics = (await this.listChanges(shop, token)).filter((s) => s.uri === callbackUrl).map((s) => s.topic);
+      return { enabled: topics.length > 0, topics, errors: [] };
+    } catch (error) {
+      return { enabled: false, topics: [], errors: [error instanceof Error ? error.message : "Unexpected error."] };
+    }
+  }
+
+  /**
+   * Turns optional instant updates on (subscribes every change topic to
+   * SATURN's changes address) or off (removes those subscriptions). Webhook
+   * subscriptions change no store data, so the write guard lets them through.
+   */
+  async setInstantUpdates(tenantId: string, shop: string, callbackUrl: string, enabled: boolean): Promise<InstantUpdates> {
+    if (enabled && !callbackUrl.startsWith("https://")) {
+      return { enabled: false, topics: [], errors: ["Shopify only sends webhooks to an https address."] };
+    }
+    const errors: string[] = [];
+    try {
+      const token = await this.tokens.getAccessToken(tenantId);
+      const ours = (await this.listChanges(shop, token)).filter((s) => s.uri === callbackUrl);
+      if (enabled) {
+        const have = new Set(ours.map((s) => s.topic));
+        for (const topic of CHANGE_TOPICS.filter((t) => !have.has(t))) {
+          const data = await this.call<{
+            webhookSubscriptionCreate: { webhookSubscription: { id: string } | null; userErrors: Array<{ message: string }> };
+          }>(shop, token, CREATE_CHANGE, { topic, url: callbackUrl });
+          if (!data.webhookSubscriptionCreate.webhookSubscription) {
+            errors.push(`${topic}: ${data.webhookSubscriptionCreate.userErrors[0]?.message ?? "not created"}`);
+          }
+        }
+      } else {
+        for (const s of ours) await this.call(shop, token, DELETE, { id: s.id });
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : "Unexpected error.");
+    }
+    const now = await this.instantUpdates(tenantId, shop, callbackUrl);
+    return { ...now, errors: [...errors, ...now.errors] };
+  }
+
+  private async listChanges(shop: string, token: string): Promise<Array<{ id: string; topic: string; uri: string }>> {
+    const data = await this.call<{ webhookSubscriptions: { nodes: Array<{ id: string; topic: string; uri: string }> } }>(
+      shop,
+      token,
+      LIST_CHANGES,
+      { topics: [...CHANGE_TOPICS] },
+    );
+    return data.webhookSubscriptions.nodes;
   }
 
   private async list(shop: string, token: string): Promise<Subscription[]> {

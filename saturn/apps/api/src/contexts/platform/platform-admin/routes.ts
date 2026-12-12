@@ -182,6 +182,33 @@ export function registerPlatformAdminRoutes(
     return { store: after };
   });
 
+  app.get("/v1/platform/stores/:id/shopify/instant-updates", guard, async (request) => ({
+    instantUpdates: await service.instantUpdates(params(request).id, linkOptions(request)),
+  }));
+
+  app.put("/v1/platform/stores/:id/shopify/instant-updates", guard, async (request) => {
+    const body = asObject(request.body);
+    const { id } = params(request);
+    const { before, after } = await service.setInstantUpdates(id, body.enabled, linkOptions(request));
+    // In the service context: the administrator is a member of no business,
+    // so RLS would refuse the entry in that business's log.
+    await runAsServer(() =>
+      recordAudit(
+        request,
+        audit,
+        {
+          action: after.enabled ? "platform.instant_updates_on" : "platform.instant_updates_off",
+          objectType: "shopify_connection",
+          objectId: id,
+          before,
+          after,
+        },
+        inStore(request, id),
+      ),
+    );
+    return { instantUpdates: after };
+  });
+
   app.delete("/v1/platform/stores/:id/shopify", guard, async (request) => {
     const { id } = params(request);
     const { before, after } = await service.disconnectStore(id, linkOptions(request));

@@ -69,6 +69,25 @@ export function updateStoreLink(id: string, body: StoreLink): Promise<{ store: S
   );
 }
 
+/** Optional instant updates: which store-change webhooks Shopify sends to SATURN. */
+export interface InstantUpdates {
+  enabled: boolean;
+  topics: string[];
+  errors: string[];
+}
+
+export function getInstantUpdates(id: string): Promise<{ instantUpdates: InstantUpdates }> {
+  return apiFetch(`/v1/platform/stores/${encodeURIComponent(id)}/shopify/instant-updates`);
+}
+
+/** Turns instant updates on (subscribes the change webhooks) or off (removes them). */
+export function setInstantUpdates(id: string, enabled: boolean): Promise<{ instantUpdates: InstantUpdates }> {
+  return apiFetch(`/v1/platform/stores/${encodeURIComponent(id)}/shopify/instant-updates`, {
+    method: "PUT",
+    body: { enabled },
+  });
+}
+
 /** Removes the store's Shopify link; the business and its data stay. */
 export function disconnectStore(id: string): Promise<{ store: StoreDetail }> {
   return apiFetch<{ store: StoreDetail }>(

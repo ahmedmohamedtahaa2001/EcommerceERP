@@ -432,6 +432,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     platformAdmin: true,
   },
   {
+    method: "get",
+    path: "/v1/platform/stores/:id/shopify/instant-updates",
+    summary: "Whether the store sends its changes (products, stock, orders, customers) to SATURN as they happen (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
+    method: "put",
+    path: "/v1/platform/stores/:id/shopify/instant-updates",
+    summary: "Turn optional instant updates on or off: SATURN subscribes the store's change webhooks through its app (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
     method: "put",
     path: "/v1/platform/stores/:id/shopify",
     summary:
@@ -1061,6 +1075,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/webhooks/shopify/:tenantId/orders",
     summary:
       "Shopify orders/create webhook for one business, signed with the store's webhook secret",
+    tag: "Webhooks",
+    public: true,
+  },
+  {
+    method: "post",
+    path: "/v1/webhooks/shopify/:tenantId/changes",
+    summary:
+      "Optional Shopify store-change webhook (products/*, inventory_levels/*, orders/*, customers/*…): signed by the store, starts a sync within seconds; the scheduled sync stays the main path",
     tag: "Webhooks",
     public: true,
   },

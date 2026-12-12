@@ -25,7 +25,9 @@ import {
   addStoreMember,
   deleteStore,
   disconnectStore,
+  getInstantUpdates,
   getStore,
+  setInstantUpdates,
   removeStoreMember,
   renameStore,
   setStoreMemberPassword,
@@ -77,6 +79,7 @@ export function PlatformStorePage() {
         actions={<RenameStoreButton store={store} />}
       />
       <StoreLinkCard store={store} />
+      {store.connection?.active ? <InstantUpdatesCard storeId={store.id} /> : null}
       <AccountsCard store={store} />
       <DangerZoneCard store={store} />
     </div>
@@ -363,6 +366,66 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         confirmLabel={t("platform.store.disconnect")}
         loading={disconnect.isPending}
       />
+    </Card>
+  );
+}
+
+/**
+ * Optional: Shopify sends product, stock, order and customer changes to
+ * SATURN as they happen, each starting a sync within seconds. The hourly
+ * and after-change sync stays the main path either way.
+ */
+function InstantUpdatesCard({ storeId }: { storeId: string }) {
+  const t = useT();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const key = ["platform-instant-updates", storeId];
+  const query = useQuery({ queryKey: key, queryFn: () => getInstantUpdates(storeId) });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => setInstantUpdates(storeId, enabled),
+    onSuccess: (r) => {
+      queryClient.setQueryData(key, r);
+      if (r.instantUpdates.errors.length > 0) {
+        toast.showToast("error", `${t("platform.instant.partial")}: ${r.instantUpdates.errors[0] ?? ""}`);
+      } else {
+        toast.showToast("success", r.instantUpdates.enabled ? t("platform.instant.turnedOn") : t("platform.instant.turnedOff"));
+      }
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("platform.instant.failed"))),
+  });
+  const state = query.data?.instantUpdates;
+
+  return (
+    <Card className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-subtitle1 font-bold text-ink-900">{t("platform.instant.title")}</h2>
+        {state ? (
+          <Tag tone={state.enabled ? "success" : "neutral"}>
+            {state.enabled ? t("platform.instant.on") : t("platform.instant.off")}
+          </Tag>
+        ) : null}
+      </div>
+      <p className="text-body2 text-ink-600">{t("platform.instant.body")}</p>
+      {state && state.topics.length > 0 ? (
+        <ul dir="ltr" className="flex flex-wrap gap-1">
+          {state.topics.map((topic) => (
+            <li key={topic} className="rounded-sm bg-ink-100 px-1.5 py-0.5 font-mono text-caption text-ink-700">
+              {topic}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {state && state.errors.length > 0 ? <Tag tone="alert">{state.errors[0]}</Tag> : null}
+      <div className="flex justify-end">
+        <Button
+          size="sm"
+          variant={state?.enabled ? "outlined" : "primary"}
+          loading={toggle.isPending || query.isLoading}
+          onClick={() => toggle.mutate(!state?.enabled)}
+        >
+          {state?.enabled ? t("platform.instant.turnOff") : t("platform.instant.turnOn")}
+        </Button>
+      </div>
     </Card>
   );
 }

@@ -264,6 +264,25 @@ function ShopifyConnectionCard() {
         <p className="text-caption text-ink-600">{t("sync.auto")}</p>
       </div>
 
+      {connection !== null && query.data?.changesWebhookPath ? (
+        <details className="rounded border border-ink-200 p-3 text-body2 text-ink-700">
+          <summary className="cursor-pointer select-none font-semibold text-ink-800">
+            {t("shopify.instant.title")}
+          </summary>
+          <p className="mt-2">{t("shopify.instant.body")}</p>
+          <label className="mt-2 flex flex-col gap-1">
+            <span className="text-caption font-semibold text-ink-600">{t("shopify.instant.url")}</span>
+            <input
+              readOnly
+              dir="ltr"
+              className="h-9 rounded-md border border-ink-300 bg-ink-100 px-2 font-mono text-caption text-ink-900"
+              value={webhookUrl(window.location.origin, query.data.changesWebhookPath)}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+        </details>
+      ) : null}
+
     </Card>
   );
 }

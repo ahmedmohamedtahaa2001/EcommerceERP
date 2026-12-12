@@ -20,7 +20,7 @@ Everything that ships lives in `saturn/`.
   may use which, and a test enforces it. Read `saturn/docs/architecture/ddd.md`
   before adding a module or a dependency between contexts.
 - **Version:** shown under the logo, `apps/web/src/layout/SaturnVersion.tsx`
-  (now `v1.4`). Bump it when the user asks for a new version.
+  (now `v1.5`). Bump it when the user asks for a new version.
 - **The user** is the owner/operator. They write in English or Arabic. Explain
   in plain words; say what was checked and what was not.
 
@@ -67,6 +67,10 @@ deliveries** (floating button, hourly, ~20 s after changes).
   `pending-writes.ts` inside `asPersonEdit`. Background work has no session
   user (`app_session_user()` is null), so it never queues anything.
 - The pull never overwrites an edit still waiting in the queue.
+- Optional **instant updates**: the super admin can subscribe the store's
+  change webhooks (products, stock, orders, customers) to
+  `POST /v1/webhooks/shopify/:tenantId/changes`; each one only asks the
+  scheduler for a sync soon. Off by default; the sync stays the main path.
 - Order items change in SATURN only while `pending`/`on_hold` with no active
   reservation; later Shopify item changes become an order note instead.
 - Shopify Admin API version is pinned to `2026-01` in each Shopify file.

@@ -7,6 +7,10 @@ export const dict = {
     "shopify.status.notConnected": "غير مربوط",
     "shopify.status.connected": "مربوط",
     "shopify.status.paused": "متوقف مؤقتًا",
+    "shopify.instant.title": "تحديث فوري (اختياري)",
+    "shopify.instant.body":
+      "المزامنة كل ساعة وبعد أي تغيير تكفي. لو أردت أن يصل إنشاء وتعديل المنتجات والمخزون والطلبات والعملاء من Shopify خلال ثوانٍ، اطلب من مسؤول SATURN تشغيل التحديث الفوري. هذا هو العنوان الذي يرسل إليه Shopify.",
+    "shopify.instant.url": "عنوان التحديث الفوري",
     "shopify.intro":
       "عند ربط متجر Shopify يصل كل طلب جديد إلى هنا تلقائيًا ويُسجَّل كطلب بقناة Shopify.",
     "shopify.step1":
@@ -100,6 +104,10 @@ export const dict = {
     "shopify.status.notConnected": "Not connected",
     "shopify.status.connected": "Connected",
     "shopify.status.paused": "Paused",
+    "shopify.instant.title": "Instant updates (optional)",
+    "shopify.instant.body":
+      "The hourly and after-change sync is enough. To have product, stock, order and customer creates and changes from Shopify arrive within seconds, ask the SATURN administrator to turn on instant updates. This is the address Shopify sends them to.",
+    "shopify.instant.url": "Instant updates address",
     "shopify.intro":
       "Once your Shopify store is linked, every new order arrives here automatically as a Shopify order.",
     "shopify.step1":

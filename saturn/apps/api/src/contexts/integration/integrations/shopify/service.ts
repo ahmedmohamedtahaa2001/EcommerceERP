@@ -595,12 +595,49 @@ export class ShopifyService {
    * Handles one webhook call. The signature is checked against the exact
    * body Shopify sent, and the sending store must be the connected one.
    */
-  async receiveWebhook(
+  /**
+   * Optional instant updates: any signed store-change webhook (product,
+   * stock, order, customer…) asks for a sync of this business within
+   * seconds. The scheduled sync stays the main path and reads the same
+   * data, so a missed or absent webhook loses nothing. Pure ack: nothing
+   * from the body is trusted or stored.
+   */
+  async receiveStoreChange(
     tenantId: string,
     headers: { hmac?: string; shopDomain?: string; topic?: string },
     rawBody: string,
-  ): Promise<WebhookOutcome> {
-    const connection = await withOrg(this.pool, tenantId, async (client) => {
+  ): Promise<{ kind: "not-connected" } | { kind: "bad-signature" } | { kind: "ignored"; topic: string } | { kind: "sync"; topic: string }> {
+    const check = await this.checkSignature(tenantId, headers, rawBody);
+    if (check !== "ok") return { kind: check };
+    const topic = headers.topic ?? "";
+    return storeChangeTopic(topic) ? { kind: "sync", topic } : { kind: "ignored", topic };
+  }
+
+  /** Whether the webhook comes, signed, from the connected store. */
+  private async checkSignature(
+    tenantId: string,
+    headers: { hmac?: string; shopDomain?: string },
+    rawBody: string,
+  ): Promise<"ok" | "not-connected" | "bad-signature"> {
+    const connection = await this.webhookSecrets(tenantId);
+    if (!connection) return "not-connected";
+    // Webhooks SATURN registered (or the app's own subscriptions) are signed
+    // with the app's client secret; ones added by hand in the Shopify admin
+    // with the store's webhook secret.
+    const signedByApp =
+      connection.client_secret !== null &&
+      verifyShopifyHmac(connection.client_secret, rawBody, headers.hmac);
+    if (
+      !(signedByApp || verifyShopifyHmac(connection.webhook_secret, rawBody, headers.hmac)) ||
+      headers.shopDomain?.toLowerCase() !== connection.shop_domain
+    ) {
+      return "bad-signature";
+    }
+    return "ok";
+  }
+
+  private async webhookSecrets(tenantId: string) {
+    return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         shop_domain: string;
         webhook_secret: string;
@@ -619,19 +656,16 @@ export class ShopifyService {
           }
         : null;
     });
-    if (!connection) return { kind: "not-connected" };
+  }
 
-    // Webhooks SATURN registered are signed with the app's client secret;
-    // ones added by hand in the Shopify admin with the store's webhook secret.
-    const signedByApp =
-      connection.client_secret !== null &&
-      verifyShopifyHmac(connection.client_secret, rawBody, headers.hmac);
-    if (
-      !(signedByApp || verifyShopifyHmac(connection.webhook_secret, rawBody, headers.hmac)) ||
-      headers.shopDomain?.toLowerCase() !== connection.shop_domain
-    ) {
-      return { kind: "bad-signature" };
-    }
+  async receiveWebhook(
+    tenantId: string,
+    headers: { hmac?: string; shopDomain?: string; topic?: string },
+    rawBody: string,
+  ): Promise<WebhookOutcome> {
+    const check = await this.checkSignature(tenantId, headers, rawBody);
+    if (check === "not-connected") return { kind: "not-connected" };
+    if (check === "bad-signature") return { kind: "bad-signature" };
     if (headers.topic !== "orders/create") {
       return { kind: "ignored", topic: headers.topic ?? "" };
     }
@@ -969,4 +1003,12 @@ function mapShopifyOrderLines(payload: ShopifyOrderPayload, lineItems: unknown[]
   } catch {
     return null;
   }
+}
+
+/** Shopify topics whose change SATURN's sync reads (products, stock, orders, customers). */
+const STORE_CHANGE_TOPICS = /^(products|inventory_levels|inventory_items|orders|customers|refunds|fulfillments|fulfillment_events|order_transactions)\//;
+
+/** True for a webhook topic that should trigger a sync. Pure, for tests. */
+export function storeChangeTopic(topic: string): boolean {
+  return STORE_CHANGE_TOPICS.test(topic);
 }

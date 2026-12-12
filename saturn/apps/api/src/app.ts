@@ -551,6 +551,9 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
         ...(options.stockSync ? { stockSync: options.stockSync } : {}),
         ...(options.syncLock ? { syncLock: options.syncLock } : {}),
+        ...(options.sync
+          ? { onStoreChange: (tenantId: string) => options.sync!.scheduler.requestSoon(tenantId, null) }
+          : {}),
       });
     }
     if (options.audit) {

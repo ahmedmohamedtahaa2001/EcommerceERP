@@ -35,6 +35,8 @@ export interface ShopifyOrderImport {
 export function getShopifyConnection(): Promise<{
   connection: ShopifyConnection | null;
   webhookPath: string;
+  /** Optional store-change webhooks (products, stock, orders, customers) start a sync within seconds. */
+  changesWebhookPath?: string;
 }> {
   return apiFetch("/v1/integrations/shopify");
 }

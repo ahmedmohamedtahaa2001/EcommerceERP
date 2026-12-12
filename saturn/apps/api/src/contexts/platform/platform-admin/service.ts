@@ -10,7 +10,9 @@ import {
   type ShopifyService,
 } from "../../integration/integrations/shopify/service";
 import {
+  changesWebhookUrl,
   orderWebhookUrl,
+  type InstantUpdates,
   type ShopifyWebhookRegistrar,
   type WebhookRegistration,
 } from "../../integration/integrations/shopify/webhook-registration";
@@ -94,7 +96,8 @@ export interface PlatformAdminDeps {
   /** Ends the member's open sessions after a password reset. */
   sessions?: Pick<SessionStore, "deleteAllForUser">;
   /** Registers and removes the store's order webhook in Shopify. */
-  webhooks?: Pick<ShopifyWebhookRegistrar, "ensureOrderWebhook" | "removeOrderWebhook">;
+  webhooks?: Pick<ShopifyWebhookRegistrar, "ensureOrderWebhook" | "removeOrderWebhook"> &
+    Partial<Pick<ShopifyWebhookRegistrar, "instantUpdates" | "setInstantUpdates">>;
 }
 
 function slugify(name: string): string {
@@ -422,8 +425,40 @@ export class PlatformAdminService {
     );
   }
 
+  /** Optional instant updates: whether the store sends its changes to SATURN. */
+  async instantUpdates(storeId: string, options: LinkOptions): Promise<InstantUpdates> {
+    const store = await this.getStore(storeId);
+    const webhooks = this.deps.webhooks;
+    if (!webhooks?.instantUpdates || !store.connection?.active || !options.publicBaseUrl) {
+      return { enabled: false, topics: [], errors: [] };
+    }
+    return webhooks.instantUpdates(store.id, store.connection.shopDomain, changesWebhookUrl(options.publicBaseUrl, store.id));
+  }
+
+  /** Turns optional instant updates on or off for a linked store. */
+  async setInstantUpdates(
+    storeId: string,
+    enabled: unknown,
+    options: LinkOptions,
+  ): Promise<{ before: InstantUpdates; after: InstantUpdates }> {
+    if (typeof enabled !== "boolean") throw new UserValidationError("enabled must be true or false.");
+    const store = await this.getStore(storeId);
+    const webhooks = this.deps.webhooks;
+    if (!webhooks?.setInstantUpdates || !store.connection?.active || !options.publicBaseUrl) {
+      throw new UserValidationError("Link an active Shopify store first.");
+    }
+    const url = changesWebhookUrl(options.publicBaseUrl, store.id);
+    const before = await this.instantUpdates(storeId, options);
+    const after = await webhooks.setInstantUpdates(store.id, store.connection.shopDomain, url, enabled);
+    return { before, after };
+  }
+
   private async unregisterWebhook(store: StoreDetail, options: LinkOptions): Promise<void> {
     if (!this.deps.webhooks || !store.connection || !options.publicBaseUrl) return;
+    // Instant updates go with the order webhook (best effort, never throws).
+    await this.deps.webhooks
+      .setInstantUpdates?.(store.id, store.connection.shopDomain, changesWebhookUrl(options.publicBaseUrl, store.id), false)
+      .catch(() => undefined);
     await this.deps.webhooks.removeOrderWebhook(
       store.id,
       store.connection.shopDomain,
