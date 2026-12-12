@@ -5,9 +5,9 @@ and what was not.
 
 ---
 
-## After v1.5 (December 2026)
+## v1.6 (December 2026)
 
-### Missing SKUs are retried every hour — commit `1941bf4d88` (not pushed yet)
+### Missing SKUs are retried every hour — commit `1941bf4d88` (live)
 - The hourly product sync re-reads from Shopify every product the previous
   run could not save, so a fixed problem shows up within the hour instead of
   waiting for the daily full listing.
