@@ -31,6 +31,8 @@ export interface OrderBackfillReport {
   statusUpdates: number;
   /** Orders whose date and money were re-checked against Shopify by id. */
   rechecked: number;
+  /** Imported orders whose address or items were brought in line with Shopify. */
+  refreshed: number;
   /** True once every older order has been read at least once. */
   historyComplete: boolean;
   /** Orders placed on or after this date are in SATURN (null: none yet). */
@@ -50,6 +52,7 @@ interface GqlAddress {
   firstName: string | null;
   lastName: string | null;
   address1: string | null;
+  address2?: string | null;
   city: string | null;
   province: string | null;
   phone: string | null;
@@ -85,6 +88,8 @@ interface GqlOrder {
       sku: string | null;
       title: string;
       quantity: number;
+      /** After order edits, removals and refunds (0: no longer in the order). */
+      currentQuantity?: number;
       originalUnitPriceSet: { shopMoney: { amount: string } };
     }>;
   };
@@ -102,10 +107,10 @@ const ORDER_FIELDS = `
         totalRefundedSet { shopMoney { amount } }
         fulfillments(first: 5) { displayStatus trackingInfo(first: 3) { number company } }
         customer { firstName lastName phone }
-        shippingAddress { firstName lastName address1 city province phone zip country }
-        billingAddress { firstName lastName address1 city province phone zip country }
+        shippingAddress { firstName lastName address1 address2 city province phone zip country }
+        billingAddress { firstName lastName address1 address2 city province phone zip country }
         lineItems(first: 100) {
-          nodes { sku title quantity originalUnitPriceSet { shopMoney { amount } } }
+          nodes { sku title quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }
         }
 `;
 
@@ -133,6 +138,7 @@ function address(a: GqlAddress | null) {
     first_name: a.firstName ?? null,
     last_name: a.lastName ?? null,
     address1: a.address1 ?? null,
+    address2: a.address2 ?? null,
     city: a.city ?? null,
     province: a.province ?? null,
     phone: a.phone ?? null,
@@ -179,6 +185,19 @@ export function withoutField(query: string, field: string): string {
   }
 }
 
+/**
+ * The items the order holds now, as the Shopify admin shows them: lines
+ * removed or swapped in an order edit (current quantity 0) are left out.
+ * When nothing is left (a cancelled or fully refunded order), the original
+ * items are kept, so the order still shows what was bought. Pure, for tests.
+ */
+export function currentLines<T extends { quantity: number; currentQuantity?: number }>(items: readonly T[]): T[] {
+  const now = items
+    .map((item) => (item.currentQuantity === undefined ? item : { ...item, quantity: item.currentQuantity }))
+    .filter((item) => item.quantity > 0);
+  return now.length > 0 ? now : [...items];
+}
+
 /** GraphQL order → the webhook body shape the existing importer reads. */
 export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
   const numericId = order.id.slice(order.id.lastIndexOf("/") + 1);
@@ -195,7 +214,7 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
     phone: order.phone ?? null,
     currency: order.currencyCode,
     financial_status: order.displayFinancialStatus?.toLowerCase() ?? null,
-    line_items: order.lineItems.nodes.map((item) => ({
+    line_items: currentLines(order.lineItems.nodes).map((item) => ({
       sku: item.sku,
       title: item.title,
       quantity: item.quantity,
@@ -251,6 +270,7 @@ export class ShopifyOrderBackfill {
       failed: 0,
       statusUpdates: 0,
       rechecked: 0,
+      refreshed: 0,
       historyComplete: false,
       historyFrom: null,
       error: null,
@@ -436,6 +456,12 @@ export class ShopifyOrderBackfill {
         await this.fillMissingEmail(tenantId, payload);
       } else {
         refresh.push({ id: known, placed: order.createdAt ?? null, amounts: orderAmounts(payload) });
+        // Staff edit orders in Shopify after they arrive: take its items and address.
+        const changed = await this.shopify.refreshImported(tenantId, known, payload).catch((error: unknown) => {
+          console.warn(`[shopify] order ${payload.name ?? payload.id} could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
+          return null;
+        });
+        if (changed && (changed.address || changed.lines !== "same")) report.refreshed += 1;
       }
       if (this.orderSync) {
         const moved = await this.orderSync.applyPull(tenantId, String(payload.id), {

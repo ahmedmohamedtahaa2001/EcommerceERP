@@ -218,6 +218,11 @@ export function OrdersTable({
                   >
                     {row.orderNumber}
                   </Link>
+                  {row.sourceOrderName ? (
+                    <div className="font-mono text-caption text-ink-500" dir="ltr">
+                      {t("orders.shopifyNumber", { name: row.sourceOrderName })}
+                    </div>
+                  ) : null}
                 </TD>
                 <TD>
                   <div className="flex flex-col gap-0.5">

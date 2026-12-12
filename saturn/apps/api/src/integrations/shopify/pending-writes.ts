@@ -4,7 +4,9 @@ import { withOrg } from "../../supabase/with-org";
 import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
 import type { ShopifyCustomerSync } from "./customer-sync";
+import type { ShopifyOrderEdits } from "./order-edits";
 import type { ShopifyOrderSync } from "./order-sync";
+import type { ShopifyProductSync } from "./product-sync";
 import { asPersonEdit } from "./write-guard";
 
 const API_VERSION = "2026-01";
@@ -23,7 +25,7 @@ const ADJUST_STOCK = `
 
 interface PendingRow {
   id: string;
-  kind: "order" | "stock" | "customer" | "cost";
+  kind: "order" | "stock" | "customer" | "cost" | "product" | "order_address" | "order_lines";
   entity_id: string;
   detail: { delta?: number; location_id?: string; movement_id?: string };
   requested_by: string | null;
@@ -46,8 +48,10 @@ export function shopifyLocationGid(code: string | null): string | null {
 /**
  * Sends to Shopify what PEOPLE changed in SATURN, and nothing else.
  *
- * Database triggers queue an order status, stock count, customer or cost a
- * signed-in person changed (see migration 20261210000500). Each queued edit
+ * Database triggers queue an order status, address or items, a stock
+ * change, customer or cost a signed-in person changed (migrations
+ * 20261210000500 and 20261212000200); a product whose immediate send failed
+ * is queued by `ShopifyProductSync.pushOrQueue`. Each queued edit
  * is sent on its own inside `asPersonEdit`, the only place the write guard
  * lets a store change out. The rest of the sync only reads Shopify.
  */
@@ -59,6 +63,8 @@ export class ShopifyPendingWrites {
       orders?: Pick<ShopifyOrderSync, "push"> | undefined;
       customers?: Pick<ShopifyCustomerSync, "pushOne"> | undefined;
       costs?: Pick<ShopifyCostSync, "pushOne"> | undefined;
+      products?: Pick<ShopifyProductSync, "pushProduct"> | undefined;
+      orderEdits?: Pick<ShopifyOrderEdits, "sendAddress" | "sendLines"> | undefined;
     },
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
@@ -112,6 +118,16 @@ export class ShopifyPendingWrites {
         return this.parts.costs ? this.parts.costs.pushOne(tenantId, shop, row.entity_id) : false;
       case "stock":
         return this.adjustStock(tenantId, shop, row);
+      case "product": {
+        if (!this.parts.products) return false;
+        const r = await this.parts.products.pushProduct(tenantId, row.entity_id);
+        if (r?.status === "failed") throw new Error(r.error ?? "Shopify refused the product.");
+        return r !== null;
+      }
+      case "order_address":
+        return this.parts.orderEdits ? this.parts.orderEdits.sendAddress(tenantId, shop, row.entity_id) : false;
+      case "order_lines":
+        return this.parts.orderEdits ? this.parts.orderEdits.sendLines(tenantId, shop, row.entity_id) : false;
     }
   }
 

@@ -61,14 +61,17 @@ describe("mapShopifyProduct", () => {
       variants: {
         nodes: [
           { ...base.variants.nodes[0]!, sku: "  " },
-          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/11", sku: "bad sku!" },
+          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/11", sku: "bad\u0007sku" },
+          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/13", sku: "x".repeat(101) },
+          { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/14", sku: "8031-82-2 / L" },
           { ...base.variants.nodes[0]!, id: "gid://shopify/ProductVariant/12", sku: "OK-1" },
         ],
       },
     };
     const mapped = mapShopifyProduct(node, problems as never)!;
-    expect(problems.map((p) => p.code)).toEqual(["missing-sku", "invalid-sku"]);
-    expect(mapped.variants.map((v) => v.sku)).toEqual(["OK-1"]);
+    expect(problems.map((p) => p.code)).toEqual(["missing-sku", "invalid-sku", "invalid-sku"]);
+    // Any SKU Shopify holds is kept as it is, spaces and slashes included.
+    expect(mapped.variants.map((v) => v.sku)).toEqual(["8031-82-2 / L", "OK-1"]);
   });
 
   it("skips a product with no usable variant and reports it", () => {

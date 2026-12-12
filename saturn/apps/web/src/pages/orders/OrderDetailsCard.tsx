@@ -1,7 +1,10 @@
+import { useState } from "react";
+
 import { useT } from "../../lib/i18n";
 import { formatMoney } from "../../lib/format";
 import type { OrderDetail } from "../../lib/api/orders";
-import { Card, Table, TD, TH, THead, TR, Tag } from "../../components/ui";
+import { Button, Card, Table, TD, TH, THead, TR, Tag } from "../../components/ui";
+import { ADDRESS_EDITABLE, EditAddressDialog, EditItemsDialog, ITEMS_EDITABLE } from "./EditOrderDialogs";
 
 export interface OrderDetailsCardProps {
   detail: OrderDetail;
@@ -55,6 +58,9 @@ function PaymentTag({ detail }: { detail: OrderDetail }) {
 export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const t = useT();
   const { order, customer, address } = detail;
+  const [editing, setEditing] = useState<"address" | "items" | null>(null);
+  const canEditAddress = ADDRESS_EDITABLE.includes(order.status);
+  const canEditItems = ITEMS_EDITABLE.includes(order.status);
 
   const totalMinor = detail.lines.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity,
@@ -63,9 +69,16 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
 
   return (
     <Card className="p-6">
-      <h2 className="text-subtitle2 font-bold text-ink-900">
-        {t("orders.detail.detailsTitle")}
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-subtitle2 font-bold text-ink-900">
+          {t("orders.detail.detailsTitle")}
+        </h2>
+        {canEditAddress ? (
+          <Button variant="outlined" size="sm" onClick={() => setEditing("address")}>
+            {t("orders.edit.address")}
+          </Button>
+        ) : null}
+      </div>
 
       <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label={t("orders.detail.customer")}>
@@ -100,9 +113,22 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Field>
       </dl>
 
-      <h3 className="mt-6 text-body1 font-bold text-ink-900">
-        {t("orders.detail.lines")}
-      </h3>
+      <div className="mt-6 flex items-center justify-between gap-2">
+        <h3 className="text-body1 font-bold text-ink-900">
+          {t("orders.detail.lines")}
+        </h3>
+        {canEditItems ? (
+          <Button variant="outlined" size="sm" onClick={() => setEditing("items")}>
+            {t("orders.edit.items")}
+          </Button>
+        ) : null}
+      </div>
+      {editing === "address" ? (
+        <EditAddressDialog detail={detail} open onClose={() => setEditing(null)} />
+      ) : null}
+      {editing === "items" ? (
+        <EditItemsDialog detail={detail} open onClose={() => setEditing(null)} />
+      ) : null}
       <div className="mt-2 rounded-lg border border-ink-200">
         <Table ariaLabel={t("orders.detail.lines")}>
           <THead>

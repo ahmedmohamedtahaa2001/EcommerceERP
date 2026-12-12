@@ -11,7 +11,13 @@ import { AdminTokenManager } from "./admin-token";
 import { ShopifySettingsError } from "./service";
 
 const API_VERSION = "2026-01";
-const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/**
+ * Shopify is the source of truth, so any SKU it holds is taken as it is
+ * (spaces, slashes, Arabic letters…). Only control characters, which no
+ * one can type or search for, are refused.
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const SKU_PATTERN = /^[^\u0000-\u001f\u007f]+$/;
 const MAX_SKU_LENGTH = 100;
 const MAX_PROBLEMS = 200;
 const DEFAULT_OPTION = "Title";
@@ -304,7 +310,7 @@ export function mapShopifyProduct(
         shopifyProductId: node.id,
         shopifyVariantId: variant.id,
         sku,
-        detail: "SKU must start with a letter or digit and use only letters, digits, '.', '_' and '-'.",
+        detail: `"${node.title}" has a SKU longer than ${MAX_SKU_LENGTH} characters or with hidden control characters; it was skipped.`,
       });
       continue;
     }
@@ -474,7 +480,7 @@ export class ShopifyProductSync {
           const mapped = mapShopifyProduct(node, ctx.report.problems);
           if (!mapped) continue;
           try {
-            const outcome = await this.pullOne(tenantId, mapped, currency, ctx.report.problems);
+            const outcome = await this.pullOne(tenantId, mapped, currency, ctx.report.problems, !writableShops()(shop));
             if (outcome.pushProductId) pendingPush.add(outcome.pushProductId);
             ctx.report.createdProducts += outcome.createdProduct ? 1 : 0;
             ctx.report.updatedProducts += outcome.updatedProduct ? 1 : 0;
@@ -545,6 +551,34 @@ export class ShopifyProductSync {
       }
       return ctx;
     });
+  }
+
+  /**
+   * Sends a product a person just saved. If it can't go now (a sync is
+   * running, Shopify is down…), the edit is queued and the sync's "edits"
+   * step sends it, so it is never lost and never overwritten by the pull.
+   */
+  async pushOrQueue(tenantId: string, productId: string, by: string | null): Promise<ProductSyncReport | null> {
+    let report: ProductSyncReport | null = null;
+    let failure: string | null = null;
+    try {
+      report = await this.pushProduct(tenantId, productId);
+      if (report?.status === "failed") failure = report.error ?? "Shopify refused the product.";
+    } catch (error) {
+      failure = errorMessage(error);
+    }
+    if (failure !== null) {
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `insert into shopify_pending_writes (organization_id, kind, entity_id, requested_by, last_error)
+           values ($1, 'product', $2, $3, $4)
+           on conflict (organization_id, kind, entity_id) where done_at is null and kind <> 'stock'
+           do update set last_error = excluded.last_error`,
+          [tenantId, productId, by, failure.slice(0, 500)],
+        ),
+      );
+    }
+    return report;
   }
 
   /** Push one ERP product (create, update or archive) to Shopify. */
@@ -678,6 +712,11 @@ export class ShopifyProductSync {
     mapped: MappedProduct,
     currency: string,
     problems: SyncProblem[],
+    /**
+     * A read-only store is never sent products, and people's edits reached it
+     * in the "edits" step before this pull: Shopify's copy is the truth.
+     */
+    shopifyWins = false,
   ): Promise<{
     pushProductId: string | null;
     createdProduct: boolean;
@@ -706,26 +745,22 @@ export class ShopifyProductSync {
       );
 
       if (link.rows.length === 0) {
-        // Not linked yet: adopt an ERP product that already uses one of these SKUs, otherwise create one.
+        // Not linked yet: adopt an ERP product (not linked to another Shopify
+        // product) that already uses one of these SKUs, otherwise create one.
+        // A SKU another linked product holds skips only that variant, never
+        // the whole product.
         const skus = mapped.variants.map((variant) => variant.sku);
-        const existing = await client.query<{ product_id: string; linked: boolean }>(
-          `select v.product_id,
-                  exists(select 1 from shopify_product_links l
-                          where l.organization_id = v.organization_id and l.product_id = v.product_id) as linked
+        const existing = await client.query<{ product_id: string }>(
+          `select v.product_id
              from variants v
             where v.organization_id = $1 and v.sku = any($2::text[])
+              and not exists (select 1 from shopify_product_links l
+                               where l.organization_id = v.organization_id and l.product_id = v.product_id)
+            order by v.created_at
             limit 1`,
           [tenantId, skus],
         );
         const hit = existing.rows[0];
-        if (hit?.linked) {
-          this.addProblem(problems, {
-            code: "sku-linked-elsewhere",
-            shopifyProductId: mapped.shopifyProductId,
-            detail: "A SKU of this Shopify product already belongs to another linked ERP product.",
-          });
-          return result;
-        }
         let productId: string;
         if (hit) {
           productId = hit.product_id;
@@ -733,8 +768,18 @@ export class ShopifyProductSync {
           result.updatedProduct = true;
         } else {
           productId = await this.insertProduct(client, tenantId, mapped, now);
-          result.createdProduct = true;
           await this.applyVariants(client, tenantId, productId, mapped, currency, now, problems, result);
+          if (result.createdVariants + result.updatedVariants === 0) {
+            // Every SKU belongs to other linked products: nothing to keep.
+            await client.query(`delete from products where organization_id = $1 and id = $2`, [tenantId, productId]);
+            this.addProblem(problems, {
+              code: "sku-linked-elsewhere",
+              shopifyProductId: mapped.shopifyProductId,
+              detail: `Every SKU of "${mapped.title}" already belongs to another linked product.`,
+            });
+            return result;
+          }
+          result.createdProduct = true;
         }
         await client.query(
           `insert into shopify_product_links (id, organization_id, product_id, shopify_product_id, shopify_updated_at, shopify_hash, synced_at)
@@ -746,6 +791,20 @@ export class ShopifyProductSync {
 
       const productId = link.rows[0]!.product_id;
       const syncedAt = link.rows[0]!.synced_at;
+      const waiting = await client.query(
+        `select 1 from shopify_pending_writes
+          where organization_id = $1 and kind = 'product' and entity_id = $2 and done_at is null`,
+        [tenantId, productId],
+      );
+      if ((waiting.rowCount ?? 0) > 0) {
+        // A person's edit is still on its way to Shopify: keep it.
+        this.addProblem(problems, {
+          code: "edit-waiting",
+          shopifyProductId: mapped.shopifyProductId,
+          detail: `"${mapped.title}" was edited in SATURN and is waiting to be sent to Shopify; Shopify's copy was not applied.`,
+        });
+        return result;
+      }
       const changes = await client.query<{ erp_changed_at: Date | null }>(
         `select greatest(
                   (select updated_at from products where id = $1 and organization_id = $2),
@@ -758,11 +817,13 @@ export class ShopifyProductSync {
       const shopifyChanged = link.rows[0]!.shopify_hash !== mapped.hash;
 
       if (shopifyChanged && erpChanged) {
-        if (mapped.shopifyUpdatedAt >= erpChangedAt!) {
+        if (shopifyWins || mapped.shopifyUpdatedAt >= erpChangedAt!) {
           this.addProblem(problems, {
             code: "conflict",
             shopifyProductId: mapped.shopifyProductId,
-            detail: "Both sides changed; the Shopify edit is newer and was applied to the ERP.",
+            detail: shopifyWins
+              ? "Both sides changed; Shopify's copy was applied to SATURN (the store is read-only)."
+              : "Both sides changed; the Shopify edit is newer and was applied to the ERP.",
           });
           await this.applyFromShopify(client, tenantId, productId, mapped, currency, now, problems, result);
           result.updatedProduct = true;
@@ -889,6 +950,39 @@ export class ShopifyProductSync {
         [tenantId, variant.sku],
       );
       const sameSku = bySku.rows[0];
+      if (sameSku && sameSku.product_id !== productId && (await this.isOrderPlaceholder(client, tenantId, sameSku.product_id))) {
+        // An order named this SKU before its product reached SATURN, so it was
+        // filed under a placeholder. Move it (with its orders and stock) into
+        // the real product, and drop the placeholder once it is empty.
+        await client.query(
+          `update variants
+              set product_id = $3, barcode = $4, price_minor = $5, currency = $6, attributes = $7::jsonb,
+                  updated_at = $8, compare_at_price_minor = $9
+            where id = $2 and organization_id = $1`,
+          [tenantId, sameSku.id, productId, variant.barcode, variant.priceMinor, currency, JSON.stringify(variant.attributes), now, variant.compareAtPriceMinor],
+        );
+        await client.query(
+          `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [randomUUID(), tenantId, sameSku.id, variant.shopifyVariantId, variant.inventoryItemId, now],
+        );
+        await client.query("savepoint placeholder_gone");
+        try {
+          await client.query(
+            `delete from products p
+              where p.organization_id = $1 and p.id = $2
+                and not exists (select 1 from variants v where v.organization_id = $1 and v.product_id = p.id)`,
+            [tenantId, sameSku.product_id],
+          );
+          await client.query("release savepoint placeholder_gone");
+        } catch (error) {
+          // Something else still points at the empty placeholder: keep it.
+          await client.query("rollback to savepoint placeholder_gone");
+          if ((error as { code?: string }).code !== "23503") throw error;
+        }
+        result.updatedVariants += 1;
+        continue;
+      }
       if (sameSku && sameSku.product_id !== productId) {
         this.addProblem(problems, {
           code: "sku-taken",
@@ -930,6 +1024,18 @@ export class ShopifyProductSync {
       result.createdVariants += 1;
     }
     await this.removeVariantsGoneFromShopify(client, tenantId, productId, mapped, problems);
+  }
+
+  /** True for an archived stand-in an order created for an unknown SKU (never linked to Shopify). */
+  private async isOrderPlaceholder(client: PoolClient, tenantId: string, productId: string): Promise<boolean> {
+    const r = await client.query(
+      `select 1 from products p
+        where p.organization_id = $1 and p.id = $2 and p.tags ? 'shopify-order-only'
+          and not exists (select 1 from shopify_product_links l
+                           where l.organization_id = p.organization_id and l.product_id = p.id)`,
+      [tenantId, productId],
+    );
+    return (r.rowCount ?? 0) > 0;
   }
 
   /**

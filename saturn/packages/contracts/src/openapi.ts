@@ -739,6 +739,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     scope: "orders:write",
   },
   {
+    method: "put",
+    path: "/v1/orders/:id/address",
+    summary: "Change an order's delivery address (until it ships); a Shopify order is changed in Shopify too",
+    tag: "Orders",
+    scope: "orders:write",
+  },
+  {
+    method: "put",
+    path: "/v1/orders/:id/lines",
+    summary: "Replace an order's items (while pending or on hold); a Shopify order is edited in Shopify too",
+    tag: "Orders",
+    scope: "orders:write",
+  },
+  {
     method: "get",
     path: "/v1/orders/:id/events",
     summary: "Order event timeline",

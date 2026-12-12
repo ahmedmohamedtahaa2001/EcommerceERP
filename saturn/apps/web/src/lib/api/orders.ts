@@ -25,6 +25,8 @@ export interface Order {
   currency: string;
   channel: string;
   externalOrderId: string | null;
+  /** The order's number in Shopify ("#1234"), for orders imported from it. */
+  sourceOrderName?: string | null;
   idempotencyKey: string | null;
   idempotencyBodyHash: string | null;
   createdAt: string;
@@ -338,4 +340,20 @@ export function reviewDuplicate(
     `/v1/order-exceptions/${encodeURIComponent(id)}/duplicate-review`,
     { method: "POST", body: { action } },
   );
+}
+
+/** `PUT /v1/orders/:id/address` → the order. A Shopify order is changed in Shopify too. */
+export function updateOrderAddress(
+  id: string,
+  body: { line1: string; line2?: string | null; city?: string | null; governorate: string },
+): Promise<OrderDetail> {
+  return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}/address`, { method: "PUT", body });
+}
+
+/** `PUT /v1/orders/:id/lines` → the order. A Shopify order is edited in Shopify too. */
+export function updateOrderLines(
+  id: string,
+  body: { lines: Array<{ sku: string; quantity: number }> },
+): Promise<OrderDetail> {
+  return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}/lines`, { method: "PUT", body });
 }

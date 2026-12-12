@@ -113,6 +113,10 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 - [ ] **Shopify**: store address (`your-store.myshopify.com`) and the Client ID
   and Client secret from an app created in the Shopify Dev Dashboard and
   installed on your store.
+- [ ] **Shopify app access for two-way order edits**: in the Dev Dashboard, give
+  the app the `write_orders` and `write_order_edits` scopes and reinstall it on
+  the store. Without them, address and item changes made in SATURN wait in the
+  sync's queue with the error Shopify gives, and are not lost.
 - [ ] **Shopify SKU check**: make every product's SKU in Shopify identical to the
   ERP's SKU, before the first import.
 - [ ] **Bosta webhook**: after the server is live, set the webhook in Bosta's

@@ -113,6 +113,8 @@ import { ShopifyProductSync } from "./integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./integrations/shopify/stock-sync";
 import { ShopifyOrderSync } from "./integrations/shopify/order-sync";
+import { ShopifyOrderEdits } from "./integrations/shopify/order-edits";
+import { OrderEditService } from "./orders/edit-service";
 import { ShopifyPendingWrites } from "./integrations/shopify/pending-writes";
 import { ShopifyCostSync } from "./integrations/shopify/cost-sync";
 import { ShopifyCustomerSync } from "./integrations/shopify/customer-sync";
@@ -442,6 +444,8 @@ export function buildFullApp(
       orders: shopifyOrderSync,
       customers: customerSync,
       costs: costSync,
+      products: productSync,
+      orderEdits: new ShopifyOrderEdits(pool, shopifyTokens),
     }),
   });
   const testing = process.env.NODE_ENV === "test";
@@ -491,6 +495,7 @@ export function buildFullApp(
     stockSync,
     bosta,
     orderLifecycle,
+    orderEdits: new OrderEditService(pool),
     carrierEvents: new PgProcessedEventStore(pool),
     carrierStatusMappings: { bosta: BOSTA_STATUS_MAP },
     catalogImport,

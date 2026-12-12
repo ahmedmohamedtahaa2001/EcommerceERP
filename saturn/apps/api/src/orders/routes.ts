@@ -14,6 +14,7 @@ import { paginationOf, toPage } from "../platform/list-contract";
 import type { AuditWriter } from "../audit/types";
 import { OrderValidationError } from "./errors";
 import type { DuplicateDetectionService } from "./duplicate-detection-service";
+import { parseAddressEdit, parseLinesEdit, type OrderEditService } from "./edit-service";
 import type { OrderService } from "./service";
 import type { OrderValidationService } from "./validation-service";
 
@@ -24,6 +25,8 @@ export function registerOrderRoutes(
     validation: OrderValidationService;
     duplicateDetection: DuplicateDetectionService;
     lifecycle?: OrderLifecycleService;
+    /** Editing an order's address and items (sent to Shopify for imported orders). */
+    edits?: OrderEditService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
@@ -255,6 +258,46 @@ export function registerOrderRoutes(
       return result;
     },
   );
+
+  if (options.edits) {
+    const edits = options.edits;
+    app.put(
+      "/v1/orders/:id/address",
+      { preHandler: requirePermission(requestAuth, "orders:write") },
+      async (request) => {
+        const { id } = request.params as { id: string };
+        const edit = parseAddressEdit(request.body);
+        const { tenantId } = actorAndTenant(requirePrincipal(request));
+        const result = await edits.editAddress(tenantId, id, edit);
+        await recordAudit(request, audit, {
+          action: "order.address_changed",
+          objectType: "order",
+          objectId: id,
+          before: result.before,
+          after: result.after,
+        });
+        return service.getById(tenantId, id);
+      },
+    );
+    app.put(
+      "/v1/orders/:id/lines",
+      { preHandler: requirePermission(requestAuth, "orders:write") },
+      async (request) => {
+        const { id } = request.params as { id: string };
+        const edit = parseLinesEdit(request.body);
+        const { tenantId } = actorAndTenant(requirePrincipal(request));
+        const result = await edits.editLines(tenantId, id, edit);
+        await recordAudit(request, audit, {
+          action: "order.items_changed",
+          objectType: "order",
+          objectId: id,
+          before: result.before,
+          after: result.after,
+        });
+        return service.getById(tenantId, id);
+      },
+    );
+  }
 
   app.post(
     "/v1/order-exceptions/:id/duplicate-review",

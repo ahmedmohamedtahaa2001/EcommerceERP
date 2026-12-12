@@ -158,6 +158,14 @@ export function OrderDetailPage() {
               </time>
               <span aria-hidden="true">·</span>
               <span>{t(`orders.channel.${detail.order.channel}`)}</span>
+              {detail.order.sourceOrderName ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono" dir="ltr">
+                    {t("orders.shopifyNumber", { name: detail.order.sourceOrderName })}
+                  </span>
+                </>
+              ) : null}
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-ink-900" dir="ltr">
                 {formatMoney(

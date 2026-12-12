@@ -196,6 +196,23 @@ export function orderLineItems(
   return [...seen.values()];
 }
 
+/** One order line as SATURN compares it with Shopify's. */
+export interface LineFact {
+  sku: string;
+  quantity: number;
+  unitPriceMinor: number;
+}
+
+/**
+ * True when two orders carry the same items (SKU, quantity and price),
+ * whatever their order. Pure, for tests.
+ */
+export function sameLines(a: readonly LineFact[], b: readonly LineFact[]): boolean {
+  const key = (lines: readonly LineFact[]) =>
+    lines.map((l) => `${l.sku}\u0000${l.quantity}\u0000${l.unitPriceMinor}`).sort().join("\n");
+  return key(a) === key(b);
+}
+
 /** Turns a Shopify order into an SATURN order request, or explains why it can't. */
 export function mapShopifyOrder(
   payload: ShopifyOrderPayload,

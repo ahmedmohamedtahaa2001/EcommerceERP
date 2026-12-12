@@ -29,6 +29,7 @@ interface OrderRow {
   currency: string;
   channel: string;
   external_order_id: string | null;
+  source_order_name?: string | null;
   idempotency_key: string | null;
   idempotency_body_hash: string | null;
   created_at: Date;
@@ -111,6 +112,7 @@ function toOrder(row: OrderRow): OrderRecord {
     currency: row.currency,
     channel: row.channel,
     externalOrderId: row.external_order_id,
+    sourceOrderName: row.source_order_name ?? null,
     idempotencyKey: row.idempotency_key,
     idempotencyBodyHash: row.idempotency_body_hash,
     createdAt: row.created_at,
@@ -170,13 +172,18 @@ function toAddress(row: AddressRow): AddressRecord {
   };
 }
 
+/** The Shopify order number ("#1234") of an imported order (orders `o`). */
+const SOURCE_ORDER_NAME = `(select i.shopify_order_name from shopify_order_imports i
+   where i.organization_id = o.organization_id and i.order_id = o.id
+   limit 1) as source_order_name`;
+
 async function loadDetails(
   client: PoolClient,
   tenantId: string,
   orderId: string,
 ): Promise<OrderWithDetails | null> {
   const orderResult = await client.query<OrderRow>(
-    `select * from orders where organization_id = $1 and id = $2`,
+    `select o.*, ${SOURCE_ORDER_NAME} from orders o where o.organization_id = $1 and o.id = $2`,
     [tenantId, orderId],
   );
   const orderRow = orderResult.rows[0];
@@ -325,7 +332,7 @@ export class PgOrderStore implements OrderStore {
       const limitParam = params.length;
 
       const result = await client.query<OrderListRow>(
-        `select o.*,
+        `select o.*, ${SOURCE_ORDER_NAME},
                 c.full_name as customer_name,
                 c.phone as customer_phone,
                 a.raw_governorate as governorate,

@@ -33,6 +33,7 @@ import { registerAdjustmentRoutes } from "./stock/adjustment-routes";
 import type { AdjustmentService } from "./stock/adjustment-service";
 import { registerMetaRoutes } from "./meta/routes";
 import { registerOrderRoutes } from "./orders/routes";
+import type { OrderEditService } from "./orders/edit-service";
 import { registerExceptionRoutes } from "./orders/exception-routes";
 import type { ExceptionService } from "./orders/exception-service";
 import { registerShipmentRoutes } from "./shipments/routes";
@@ -170,6 +171,7 @@ export interface BuildAppOptions {
   syncLock?: import("./sync/tenant-lock").TenantSyncLock;
   bosta?: BostaService;
   orderLifecycle?: OrderLifecycleService;
+  orderEdits?: OrderEditService;
   carrierEvents?: ProcessedEvents;
   carrierStatusMappings?: Record<string, StatusMapping>;
   carriers?: Record<string, ShippingCarrier>;
@@ -435,7 +437,7 @@ ${Object.entries(buildOpenApiDocument().paths)
           ? {
               // A person changed the catalog: their edit goes to Shopify.
               onCatalogChange: (tenantId: string, productId: string) =>
-                asPersonEdit(currentUserId(), () => productSync.pushProduct(tenantId, productId)),
+                asPersonEdit(currentUserId(), () => productSync.pushOrQueue(tenantId, productId, currentUserId())),
               onProductDelete: (tenantId: string, shopifyProductId: string) =>
                 asPersonEdit(currentUserId(), () => productSync.deleteRemoteProduct(tenantId, shopifyProductId)),
             }
@@ -510,6 +512,7 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(options.orderLifecycle
           ? { lifecycle: options.orderLifecycle }
           : {}),
+        ...(options.orderEdits ? { edits: options.orderEdits } : {}),
         requestAuth,
         audit: options.audit,
       });

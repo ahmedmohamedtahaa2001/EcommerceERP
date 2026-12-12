@@ -54,6 +54,8 @@ export interface OrderRecord {
   currency: string;
   channel: string;
   externalOrderId: string | null;
+  /** The order's number in its source store, as staff know it there (Shopify "#1234"). */
+  sourceOrderName?: string | null;
   idempotencyKey: string | null;
   idempotencyBodyHash: string | null;
   createdAt: Date;
