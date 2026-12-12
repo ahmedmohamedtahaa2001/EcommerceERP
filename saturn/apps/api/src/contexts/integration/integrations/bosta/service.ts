@@ -366,7 +366,10 @@ export class BostaService {
       );
       if (r.rows[0]) return r.rows[0].order_id;
       const own = await client.query<{ id: string }>(
-        `select id from orders where organization_id = $1 and order_number = any($2::text[]) limit 1`,
+        `select id from orders
+          where organization_id = $1
+            and (order_number = any($2::text[]) or previous_order_number = any($2::text[]))
+          limit 1`,
         [tenantId, [reference.trim(), ...names]],
       );
       return own.rows[0]?.id ?? null;

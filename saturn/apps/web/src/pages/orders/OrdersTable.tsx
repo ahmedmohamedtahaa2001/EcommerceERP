@@ -218,7 +218,7 @@ export function OrdersTable({
                   >
                     {row.orderNumber}
                   </Link>
-                  {row.sourceOrderName ? (
+                  {row.sourceOrderName && row.sourceOrderName !== row.orderNumber ? (
                     <div className="font-mono text-caption text-ink-500" dir="ltr">
                       {t("orders.shopifyNumber", { name: row.sourceOrderName })}
                     </div>

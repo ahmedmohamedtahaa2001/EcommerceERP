@@ -311,7 +311,7 @@ export interface TicketPrefill {
   customerName?: string | null;
 }
 
-/** Looks up an order by its number (e.g. OP-10012) in this business. */
+/** Looks up an order by its number (e.g. #1012) in this business. */
 async function findOrder(orderNumber: string): Promise<OrderListItem | null> {
   const r = await apiFetch<{ orders: OrderListItem[] }>("/v1/orders", {
     searchParams: { orderNumber: orderNumber.trim().toUpperCase(), limit: 1 },
@@ -399,7 +399,7 @@ export function NewTicket({ onClose, prefill }: { onClose: () => void; prefill?:
             </>
           )}
         </div>
-        <Input label={t("cs.orderLabel")} placeholder="OP-10012" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} />
+        <Input label={t("cs.orderLabel")} placeholder="#1012" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} />
         <label className="flex flex-col gap-1 text-body2">
           {t("cs.typeLabel")}
           <select value={type} onChange={(e) => setType(e.target.value)} className="h-10 rounded border border-ink-300 bg-surface px-2">

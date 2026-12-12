@@ -294,6 +294,8 @@ export function mapShopifyOrder(
     },
     channel: "shopify",
     externalOrderId: String(payload.id),
+    // SATURN shows Shopify's own order number ("#1001"), not one of its own.
+    ...(payload.name?.trim() ? { channelOrderNumber: payload.name.trim() } : {}),
     ...(placedAt(payload.created_at) ? { placedAt: placedAt(payload.created_at)! } : {}),
     ...(orderAmounts(payload) ? { amounts: orderAmounts(payload)! } : {}),
   };

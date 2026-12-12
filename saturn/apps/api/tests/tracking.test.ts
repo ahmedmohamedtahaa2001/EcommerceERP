@@ -17,7 +17,7 @@ describe("public order tracking", () => {
     const res = await app.inject({ url: "/v1/track?order=%231001&phone=01012345678" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ orderNumber: "#1001", status: "shipped" });
-    expect(query.mock.calls[0]![1]).toEqual(["#1001", "+201012345678"]);
+    expect(query.mock.calls[0]![1]).toEqual([["#1001", "1001"], "+201012345678"]);
   });
 
   it("answers 404 when nothing matches", async () => {

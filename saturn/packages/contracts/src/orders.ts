@@ -36,6 +36,9 @@ export const createOrderRequestSchema = z.object({
   payment: createOrderPaymentSchema,
   channel: z.string().optional(),
   externalOrderId: z.string().optional(),
+  /** The order's own number on its channel (Shopify "#1001"). Used as the
+   * SATURN order number when no other order of the business has it. */
+  channelOrderNumber: z.string().trim().min(1).max(40).optional(),
   /** When the customer placed the order on its channel (ISO 8601); the
    * order is dated then instead of when SATURN received it. */
   placedAt: z.string().datetime({ offset: true }).optional(),

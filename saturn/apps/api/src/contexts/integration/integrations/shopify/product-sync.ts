@@ -920,6 +920,37 @@ export class ShopifyProductSync {
     result: { createdVariants: number; updatedVariants: number },
   ): Promise<void> {
     for (const variant of mapped.variants) {
+      // One variant that can't be saved must not drop the whole product (and
+      // with it every other SKU's update): it is reported and skipped.
+      await client.query("savepoint shopify_variant");
+      try {
+        await this.applyVariant(client, tenantId, productId, mapped, variant, currency, now, problems, result);
+        await client.query("release savepoint shopify_variant");
+      } catch (error) {
+        await client.query("rollback to savepoint shopify_variant");
+        this.addProblem(problems, {
+          code: "variant-failed",
+          shopifyVariantId: variant.shopifyVariantId,
+          sku: variant.sku,
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    await this.removeVariantsGoneFromShopify(client, tenantId, productId, mapped, problems);
+  }
+
+  private async applyVariant(
+    client: PoolClient,
+    tenantId: string,
+    productId: string,
+    mapped: MappedProduct,
+    variant: MappedProduct["variants"][number],
+    currency: string,
+    now: Date,
+    problems: SyncProblem[],
+    result: { createdVariants: number; updatedVariants: number },
+  ): Promise<void> {
+    {
       const byShopify = await client.query<{ id: string; product_id: string }>(
         `select v.id, v.product_id from shopify_variant_links l
            join variants v on v.id = l.variant_id
@@ -928,6 +959,20 @@ export class ShopifyProductSync {
       );
       if (byShopify.rows.length > 0) {
         const row = byShopify.rows[0]!;
+        // Shopify renamed this SKU to one another SATURN variant still holds.
+        const holder = await client.query<{ id: string }>(
+          `select id, product_id from variants where organization_id = $1 and sku = $2 and id <> $3`,
+          [tenantId, variant.sku, row.id],
+        );
+        if (holder.rows[0]) {
+          this.addProblem(problems, {
+            code: "sku-taken",
+            shopifyVariantId: variant.shopifyVariantId,
+            sku: variant.sku,
+            detail: "Shopify renamed this variant's SKU to one another SATURN variant still uses.",
+          });
+          return;
+        }
         await client.query(
           `update variants
               set sku = $3, barcode = $4, price_minor = $5, currency = $6,
@@ -941,7 +986,7 @@ export class ShopifyProductSync {
           [tenantId, row.id, variant.inventoryItemId, now],
         );
         result.updatedVariants += 1;
-        continue;
+        return;
       }
 
       const bySku = await client.query<ErpVariantRow>(
@@ -981,7 +1026,7 @@ export class ShopifyProductSync {
           if ((error as { code?: string }).code !== "23503") throw error;
         }
         result.updatedVariants += 1;
-        continue;
+        return;
       }
       if (sameSku && sameSku.product_id !== productId) {
         this.addProblem(problems, {
@@ -990,9 +1035,38 @@ export class ShopifyProductSync {
           sku: variant.sku,
           detail: "This SKU already belongs to a different ERP product.",
         });
-        continue;
+        return;
       }
       if (sameSku) {
+        const linked = await client.query<{ shopify_variant_id: string }>(
+          `select shopify_variant_id from shopify_variant_links where organization_id = $1 and variant_id = $2`,
+          [tenantId, sameSku.id],
+        );
+        const linkedTo = linked.rows[0]?.shopify_variant_id;
+        const linkState = linkedTo && linkedTo !== variant.shopifyVariantId ? otherLinkState(mapped, linkedTo, variant.sku) : "none";
+        if (linkState === "duplicate") {
+          // Two Shopify variants share one SKU: SATURN keeps the first link.
+          this.addProblem(problems, {
+            code: "duplicate-sku-in-shopify",
+            shopifyVariantId: variant.shopifyVariantId,
+            sku: variant.sku,
+            detail: "Another Shopify variant already uses this SKU; give each variant its own SKU in Shopify.",
+          });
+          return;
+        }
+        if (linkState === "renamed") {
+          // SKUs moved between variants in Shopify: the linked variant takes
+          // its new SKU in this run, and this one is added on the next sync.
+          this.addProblem(problems, {
+            code: "sku-moving",
+            shopifyVariantId: variant.shopifyVariantId,
+            sku: variant.sku,
+            detail: "This SKU moved between variants in Shopify; it is finished on the next sync.",
+          });
+          return;
+        }
+        // Otherwise the SATURN variant was linked to a Shopify variant that
+        // was deleted and re-created with the same SKU: move the link over.
         await client.query(
           `update variants
               set barcode = $3, price_minor = $4, currency = $5, attributes = $6::jsonb, updated_at = $7,
@@ -1002,11 +1076,15 @@ export class ShopifyProductSync {
         );
         await client.query(
           `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
-           values ($1, $2, $3, $4, $5, $6)`,
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (organization_id, variant_id)
+           do update set shopify_variant_id = excluded.shopify_variant_id,
+                         inventory_item_id = excluded.inventory_item_id,
+                         synced_at = excluded.synced_at`,
           [randomUUID(), tenantId, sameSku.id, variant.shopifyVariantId, variant.inventoryItemId, now],
         );
         result.updatedVariants += 1;
-        continue;
+        return;
       }
 
       const inserted = await client.query<{ id: string }>(
@@ -1023,7 +1101,6 @@ export class ShopifyProductSync {
       );
       result.createdVariants += 1;
     }
-    await this.removeVariantsGoneFromShopify(client, tenantId, productId, mapped, problems);
   }
 
   /** True for an archived stand-in an order created for an unknown SKU (never linked to Shopify). */
@@ -1344,4 +1421,20 @@ function emptyReport(runId: string, kind: "full" | "push", startedAt: Date): Pro
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected error.";
+}
+
+/**
+ * The Shopify variant a SATURN variant is linked to, seen from another
+ * Shopify variant that has the same SKU: "duplicate" when the linked one is
+ * still in the product with that SKU, "renamed" when it is still there with
+ * another SKU, "gone" when it was deleted (the link may move). Pure, for tests.
+ */
+export function otherLinkState(
+  mapped: Pick<MappedProduct, "variants">,
+  linkedShopifyVariantId: string,
+  sku: string,
+): "duplicate" | "renamed" | "gone" {
+  const linked = mapped.variants.find((v) => v.shopifyVariantId === linkedShopifyVariantId);
+  if (!linked) return "gone";
+  return linked.sku === sku ? "duplicate" : "renamed";
 }

@@ -158,7 +158,7 @@ export function OrderDetailPage() {
               </time>
               <span aria-hidden="true">·</span>
               <span>{t(`orders.channel.${detail.order.channel}`)}</span>
-              {detail.order.sourceOrderName ? (
+              {detail.order.sourceOrderName && detail.order.sourceOrderName !== detail.order.orderNumber ? (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono" dir="ltr">

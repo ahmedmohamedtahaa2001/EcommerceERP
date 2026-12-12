@@ -34,10 +34,12 @@ export function registerTrackingRoutes(
     const r = await pool.query<{ status: string; order_number: string }>(
       `select o.status, o.order_number
          from orders o join customers c on c.id = o.customer_id
-        where o.order_number = $1 and c.phone = $2
+        where (o.order_number = any($1::text[]) or o.previous_order_number = any($1::text[]))
+          and c.phone = $2
         order by o.created_at desc
         limit 1`,
-      [orderRef, normalized],
+      // "1002" and "#1002" both find Shopify's order #1002.
+      [[orderRef, orderRef.startsWith("#") ? orderRef.slice(1) : `#${orderRef}`], normalized],
     );
     const row = r.rows[0];
     if (!row) {

@@ -254,7 +254,7 @@ function windowConditions(filter: OrderWindowFilter, conditions: string[], param
       phone = `c.phone like $${params.length}`;
     }
     conditions.push(
-      `(o.order_number ilike ${like} or c.full_name ilike ${like} or ${phone}
+      `(o.order_number ilike ${like} or o.previous_order_number ilike ${like} or c.full_name ilike ${like} or ${phone}
         or exists (select 1 from shopify_order_imports i
                     where i.organization_id = o.organization_id and i.order_id = o.id
                       and i.shopify_order_name ilike ${like}))`,
@@ -307,8 +307,12 @@ export class PgOrderStore implements OrderStore {
         conditions.push(`o.status = $${params.length}`);
       }
       if (filter.orderNumber) {
-        params.push(filter.orderNumber);
-        conditions.push(`o.order_number = $${params.length}`);
+        // "1002", "#1002" and the order's old OP- number all find it.
+        const ref = filter.orderNumber.trim();
+        params.push([ref, ref.startsWith("#") ? ref.slice(1) : `#${ref}`]);
+        conditions.push(
+          `(o.order_number = any($${params.length}::text[]) or o.previous_order_number = any($${params.length}::text[]))`,
+        );
       }
       if (filter.externalOrderId) {
         params.push(filter.externalOrderId);
@@ -452,7 +456,19 @@ export class PgOrderStore implements OrderStore {
       );
       const addressId = addressResult.rows[0]!.id;
 
-      const orderNumber = await allocateOrderNumber(client, tenantId);
+      // The channel's own number (Shopify "#1001") when it is free in this
+      // business; otherwise SATURN's next OP- number.
+      const channelNumber = request.channelOrderNumber ?? null;
+      const numberTaken =
+        channelNumber !== null &&
+        (
+          await client.query(
+            `select 1 from orders where organization_id = $1 and order_number = $2`,
+            [tenantId, channelNumber],
+          )
+        ).rows.length > 0;
+      const orderNumber =
+        channelNumber !== null && !numberTaken ? channelNumber : await allocateOrderNumber(client, tenantId);
       const orderId = randomUUID();
       const totalMinor = request.lines.reduce(
         (sum, line) => sum + line.unitPriceMinor * line.quantity,
