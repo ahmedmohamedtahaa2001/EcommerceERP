@@ -44,3 +44,14 @@ describe("otherLinkState (SKU links follow Shopify)", () => {
     expect(otherLinkState(mapped, "gid://shopify/ProductVariant/99", "A-1")).toBe("gone");
   });
 });
+
+describe("typed order references (pick batches, packing)", () => {
+  it("finds Shopify's #1002 whether typed with or without #, and by its old OP- number", async () => {
+    const { matchesOrderRef } = await import("../src/contexts/inventory/warehouse/service");
+    const order = { order_number: "#1002", previous_order_number: "OP-10012" };
+    expect(matchesOrderRef(order, "#1002")).toBe(true);
+    expect(matchesOrderRef(order, "1002")).toBe(true);
+    expect(matchesOrderRef(order, "OP-10012")).toBe(true);
+    expect(matchesOrderRef(order, "1003")).toBe(false);
+  });
+});

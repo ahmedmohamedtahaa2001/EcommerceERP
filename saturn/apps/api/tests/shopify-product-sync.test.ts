@@ -111,4 +111,13 @@ describe("planProductPull", () => {
   it("lists everything when asked", () => {
     expect(planProductPull({ pulledAt: hoursAgo(1), fullAt: hoursAgo(1) }, now, true).full).toBe(true);
   });
+  it("retries the products the last run failed to save", () => {
+    const plan = planProductPull({ pulledAt: hoursAgo(1), fullAt: hoursAgo(5) }, now, false, [
+      "gid://shopify/Product/111",
+      "gid://shopify/Product/222",
+      "gid://shopify/Product/111",
+      "not-an-id",
+    ]);
+    expect(plan.query).toBe("(updated_at:>='2026-12-01T10:50:00.000Z') OR id:111 OR id:222");
+  });
 });

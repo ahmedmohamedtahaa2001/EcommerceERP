@@ -163,7 +163,7 @@ Leads can also arrive automatically from your chat tool (see [n8n templates](#n8
 ### Warehouse (pick, pack, hand over)
 **Purpose:** the floor workflow. Built for a phone or a scanner.
 
-1. **Create a pick batch**: type or scan order numbers (e.g. `OP-10006`). Only validated, confirmed or allocated orders are accepted. An order already in another batch is refused, with its number shown.
+1. **Create a pick batch**: type or scan order numbers (Shopify orders use their Shopify number, e.g. `#1006` or `1006`; an order's old `OP-` number still works). Only validated, confirmed or allocated orders are accepted. An order already in another batch is refused, with its number shown.
 2. **Pick**: the batch lists each line (order, SKU, quantity). Pick the items and press **Pick** on each line.
 3. **Pack**: scan the order, then scan each item. The barcode is used, or the **SKU** if a product has no barcode. A wrong item is refused and logged, showing what's missing and what was unexpected.
 4. **Hand over**: scan the packed orders when the courier collects them.

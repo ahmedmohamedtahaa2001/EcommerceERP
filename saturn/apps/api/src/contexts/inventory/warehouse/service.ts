@@ -147,12 +147,13 @@ export class WarehouseService {
     const refs = [...new Set(orderRefs.map((r) => r.trim()).filter(Boolean))];
     if (refs.length === 0) throw new WarehouseError("A batch needs at least one order.");
     return withOrg(this.pool, tenantId, async (client) => {
-      const orders = await client.query<{ id: string; status: string; order_number: string }>(
-        `select id, status, order_number from orders
-          where organization_id=$1 and (order_number = any($2::text[]) or id::text = any($2::text[]))`,
-        [tenantId, refs],
+      const orders = await client.query<{ id: string; status: string; order_number: string; previous_order_number: string | null }>(
+        `select id, status, order_number, previous_order_number from orders
+          where organization_id=$1
+            and (order_number = any($2::text[]) or previous_order_number = any($2::text[]) or id::text = any($2::text[]))`,
+        [tenantId, refs.flatMap(orderRefForms)],
       );
-      const found = (r: string) => orders.rows.some((o) => o.order_number === r || o.id === r);
+      const found = (r: string) => orders.rows.some((o) => o.id === r || matchesOrderRef(o, r));
       const missing = refs.filter((r) => !found(r));
       // An order already in a batch would be picked twice.
       const batched = (
@@ -269,11 +270,15 @@ export class WarehouseService {
     for (const r of refs) if (UUID.test(r)) map.set(r, r);
     if (numbers.length > 0) {
       await withOrg(this.pool, tenantId, async (client) => {
-        const { rows } = await client.query<{ id: string; order_number: string }>(
-          "select id, order_number from orders where organization_id = $1 and order_number = any($2::text[])",
-          [tenantId, numbers],
+        const { rows } = await client.query<{ id: string; order_number: string; previous_order_number: string | null }>(
+          `select id, order_number, previous_order_number from orders
+            where organization_id = $1 and (order_number = any($2::text[]) or previous_order_number = any($2::text[]))`,
+          [tenantId, numbers.flatMap(orderRefForms)],
         );
-        for (const row of rows) map.set(row.order_number, row.id);
+        for (const ref of numbers) {
+          const row = rows.find((o) => matchesOrderRef(o, ref));
+          if (row) map.set(ref, row.id);
+        }
       });
     }
     return map;
@@ -472,4 +477,18 @@ export class WarehouseService {
       });
     });
   }
+}
+
+/** What a typed order reference can mean: "1002" and "#1002" are the same Shopify order. */
+export function orderRefForms(ref: string): string[] {
+  return [ref, ref.startsWith("#") ? ref.slice(1) : `#${ref}`];
+}
+
+/** Whether an order is the one a typed reference names (its number, in either form, or its old OP- number). */
+export function matchesOrderRef(
+  order: { order_number: string; previous_order_number: string | null },
+  ref: string,
+): boolean {
+  const forms = orderRefForms(ref);
+  return forms.includes(order.order_number) || (order.previous_order_number !== null && forms.includes(order.previous_order_number));
 }

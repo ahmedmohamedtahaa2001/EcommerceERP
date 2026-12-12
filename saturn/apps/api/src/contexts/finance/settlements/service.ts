@@ -237,7 +237,8 @@ export class SettlementService {
                union all
                select o.id, 3 from orders o
                 where o.organization_id = $1 and $3::text <> ''
-                  and (o.order_number = $3 or o.external_order_id = $3
+                  and (o.order_number in ($3, '#' || $3) or o.previous_order_number = $3
+                       or o.external_order_id = $3
                        or o.id in (select order_id from shopify_order_imports
                                     where organization_id = $1 and shopify_order_name in ($3, '#' || $3)))
              ) m where id is not null order by rank limit 1`,

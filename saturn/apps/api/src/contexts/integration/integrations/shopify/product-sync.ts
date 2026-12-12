@@ -66,6 +66,8 @@ interface ConnectionRow {
   shop_domain: string;
   products_pulled_at: Date | null;
   products_full_at: Date | null;
+  /** Shopify products the latest run could not save: retried on the next run. */
+  failed_product_ids: string[] | null;
 }
 
 export interface ProductSyncOptions {
@@ -81,6 +83,7 @@ export function planProductPull(
   marks: { pulledAt: Date | null; fullAt: Date | null },
   now: Date,
   forceFull = false,
+  retryProductIds: readonly string[] = [],
 ): { full: boolean; query: string | null } {
   const full =
     forceFull ||
@@ -89,7 +92,18 @@ export function planProductPull(
     now.getTime() - marks.fullAt.getTime() >= FULL_RECONCILE_MS;
   if (full) return { full: true, query: null };
   const since = new Date(marks.pulledAt!.getTime() - PULL_OVERLAP_MS);
-  return { full: false, query: `updated_at:>='${since.toISOString()}'` };
+  const changed = `updated_at:>='${since.toISOString()}'`;
+  // Products the last run failed to save are listed again even if Shopify
+  // didn't change them (a fix in SATURN may now let them through).
+  const retry = [...new Set(retryProductIds.map(numericShopifyId).filter((id): id is string => id !== null))].slice(0, 50);
+  if (retry.length === 0) return { full: false, query: changed };
+  return { full: false, query: `(${changed}) OR ${retry.map((id) => `id:${id}`).join(" OR ")}` };
+}
+
+/** "gid://shopify/Product/123" or "123" → "123"; anything else → null. */
+function numericShopifyId(value: string): string | null {
+  const match = /(?:^|\/)(\d+)$/.exec(value.trim());
+  return match ? match[1]! : null;
 }
 
 interface MappedVariant {
@@ -459,6 +473,7 @@ export class ShopifyProductSync {
         { pulledAt: ctx.marks.products_pulled_at, fullAt: ctx.marks.products_full_at },
         pullStartedAt,
         options.full === true,
+        ctx.marks.failed_product_ids ?? [],
       );
       let currency = "EGP";
       let cursor: string | null = null;
@@ -694,8 +709,15 @@ export class ShopifyProductSync {
   private async loadConnection(tenantId: string): Promise<ConnectionRow> {
     const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ConnectionRow>(
-        `select shop_domain, products_pulled_at, products_full_at from shopify_connections
-          where organization_id = $1 and active and auth_type is not null`,
+        `select c.shop_domain, c.products_pulled_at, c.products_full_at,
+                (select array_agg(distinct p ->> 'shopifyProductId')
+                   from (select s.problems from shopify_product_syncs s
+                          where s.organization_id = c.organization_id
+                          order by s.started_at desc limit 1) last,
+                        jsonb_array_elements(last.problems) p
+                  where p ->> 'code' = 'product-failed' and p ? 'shopifyProductId') as failed_product_ids
+           from shopify_connections c
+          where c.organization_id = $1 and c.active and c.auth_type is not null`,
         [tenantId],
       );
       return r.rows[0] ?? null;
