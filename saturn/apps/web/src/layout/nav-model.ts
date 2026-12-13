@@ -400,3 +400,29 @@ export function requiredPermissionFor(
   }
   return best?.permission;
 }
+
+/** Label of the per-role section that sits at the top of the menu. */
+export const MY_WORK_SECTION_KEY = "nav.section.myWork";
+
+/**
+ * Puts the role's daily screens first, under "My work", in the role's order,
+ * and removes them from their usual sections (sections left empty are
+ * dropped). Pass sections already filtered by `visibleNavSections`, so a
+ * focus path the person can't open never appears.
+ */
+export function workspaceNavSections(
+  visible: readonly NavSection[],
+  focus: readonly string[],
+): NavSection[] {
+  const byPath = new Map(visible.flatMap((section) => section.items).map((item) => [item.to, item]));
+  const mine = focus.flatMap((to) => {
+    const item = byPath.get(to);
+    return item ? [item] : [];
+  });
+  if (mine.length === 0) return [...visible];
+  const taken = new Set(mine.map((item) => item.to));
+  const rest = visible
+    .map((section) => ({ ...section, items: section.items.filter((item) => !taken.has(item.to)) }))
+    .filter((section) => section.items.length > 0);
+  return [{ labelKey: MY_WORK_SECTION_KEY, items: mine }, ...rest];
+}

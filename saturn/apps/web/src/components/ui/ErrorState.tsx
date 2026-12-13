@@ -1,3 +1,4 @@
+import { ApiError } from "../../lib/api/client";
 import { describeProblem, errorReference } from "../../lib/api/problem-message";
 import { useLocale, useT } from "../../lib/i18n";
 import { Button } from "./Button";
@@ -11,6 +12,9 @@ export interface ErrorStateProps {
 /**
  * A generic heading, plus the problem in the reader's language when the
  * server sent a known code. Retry re-runs the failed query.
+ *
+ * A 403 is not a failure: the person lacks a permission, so retrying can't
+ * help. It gets a calm "not available to you" message and no Retry.
  */
 export function ErrorState({
   error,
@@ -19,6 +23,17 @@ export function ErrorState({
 }: ErrorStateProps) {
   const t = useT();
   const { locale } = useLocale();
+  if (error instanceof ApiError && error.status === 403) {
+    return (
+      <div
+        role="status"
+        className={`flex flex-col items-center justify-center gap-2 px-6 py-12 text-center ${className}`}
+      >
+        <h3 className="text-subtitle2 font-bold text-ink-900">{t("access.deniedTitle")}</h3>
+        <p className="max-w-md text-body2 text-ink-600">{t("access.deniedBody")}</p>
+      </div>
+    );
+  }
   const title = t("state.error");
   const detail = describeProblem(error, t, locale);
   const reference = errorReference(error);

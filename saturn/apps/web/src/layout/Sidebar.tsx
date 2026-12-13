@@ -41,7 +41,8 @@ import {
   ChevronDownIcon,
 } from "./icons";
 import type { NavIconKey } from "./nav-model";
-import { navSectionsFor, visibleNavSections } from "./nav-model";
+import { MY_WORK_SECTION_KEY, navSectionsFor, visibleNavSections, workspaceNavSections } from "./nav-model";
+import { useWorkspace } from "../lib/workspace/useWorkspace";
 import { useSession } from "../lib/auth/store";
 
 const ICONS: Record<NavIconKey, ReactNode> = {
@@ -78,6 +79,11 @@ const ICONS: Record<NavIconKey, ReactNode> = {
   plug: <PlugIcon />,
   inbox: <InboxIcon />,
 };
+
+/** A menu item's icon, for other places that list menu pages (e.g. the work home). */
+export function NavIcon({ icon }: { icon: NavIconKey }) {
+  return <>{ICONS[icon]}</>;
+}
 
 const EXPANDED_KEY = "saturn.sidebar.expanded";
 
@@ -134,9 +140,11 @@ export function Sidebar({
       }
       return next;
     });
-  const sections = visibleNavSections(
-    navSectionsFor(session?.user.platformAdmin),
-    session?.user.permissions ?? [],
+  const workspace = useWorkspace();
+  // The role's daily screens come first, under "My work"; the rest keep their sections.
+  const sections = workspaceNavSections(
+    visibleNavSections(navSectionsFor(session?.user.platformAdmin), session?.user.permissions ?? []),
+    workspace.focus,
   );
   // The most specific item wins, so /customers/insights lights up "Customer
   // lifecycle" and not "Customers" too (while /customers/:id keeps Customers).
@@ -169,7 +177,9 @@ export function Sidebar({
       >
         {sections.map((section) => {
           const holdsCurrent = section.items.some((item) => item.to === current);
-          const open = collapsed || holdsCurrent || expanded.has(section.labelKey);
+          const isMyWork = section.labelKey === MY_WORK_SECTION_KEY;
+          // "My work" is always open; it is the point of the role menu.
+          const open = collapsed || holdsCurrent || isMyWork || expanded.has(section.labelKey);
           const listId = `nav-${section.labelKey.replace(/\W/g, "-")}`;
           return (
           <div key={section.labelKey} className="mt-3 first:mt-1">
@@ -183,12 +193,12 @@ export function Sidebar({
                 type="button"
                 aria-expanded={open}
                 aria-controls={listId}
-                disabled={holdsCurrent}
+                disabled={holdsCurrent || isMyWork}
                 onClick={() => toggleSection(section.labelKey)}
                 className="group flex w-full items-center justify-between rounded-md px-3 py-1 text-caption font-bold uppercase tracking-wide text-white/45 transition-colors hover:text-white/80 disabled:cursor-default disabled:hover:text-white/45"
               >
                 {t(section.labelKey)}
-                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent ? "opacity-0" : "opacity-60 group-hover:opacity-100"}`}>
+                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent || isMyWork ? "opacity-0" : "opacity-60 group-hover:opacity-100"}`}>
                   <ChevronDownIcon size={14} />
                 </span>
               </button>

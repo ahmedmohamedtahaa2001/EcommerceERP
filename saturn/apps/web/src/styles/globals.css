@@ -139,13 +139,32 @@ td {
 /* Compact density (topbar toggle, lib/ui-prefs/density.ts): tighter table
    rows for people scanning long lists. Beats the cells' py-* utilities by
    specificity, so it works on every table without touching each page. */
-html[data-density="compact"] td {
+html[data-density="compact"]:not([data-layout="floor"]) td {
   padding-top: 0.375rem;
   padding-bottom: 0.375rem;
 }
-html[data-density="compact"] th {
+html[data-density="compact"]:not([data-layout="floor"]) th {
   padding-top: 0.375rem;
   padding-bottom: 0.375rem;
+}
+
+/* Floor layout (warehouse role, lib/workspace/role-workspace.ts): tablets
+   and phones on the warehouse floor. Touch targets at least 44px (WCAG 2.5.5)
+   and roomier, larger table rows. Compact density never applies here. */
+html[data-layout="floor"] [data-ui="button"] {
+  min-height: 2.75rem;
+  padding-inline: 1.125rem;
+  font-size: 1rem;
+}
+html[data-layout="floor"] td {
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+  font-size: 1rem;
+}
+html[data-layout="floor"] input,
+html[data-layout="floor"] select {
+  min-height: 2.75rem;
+  font-size: 1rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

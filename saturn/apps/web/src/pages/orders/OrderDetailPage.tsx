@@ -49,7 +49,11 @@ export function OrderDetailPage() {
   const [returnOpen, setReturnOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(false);
-  const canSeeProfit = (useSession().session?.user.permissions ?? []).includes("finance:read");
+  const permissions = useSession().session?.user.permissions ?? [];
+  const canSeeProfit = permissions.includes("finance:read");
+  // Validate, status moves, cancel and returns all need orders:write on the
+  // server; the API lists next statuses regardless, so hide them here.
+  const canWrite = permissions.includes("orders:write");
   const [cancelNote, setCancelNote] = useState("");
   const [validationResult, setValidationResult] =
     useState<OrderValidationResult | null>(null);
@@ -183,12 +187,12 @@ export function OrderDetailPage() {
         actions={
           detail ? (
             <div className="flex flex-wrap items-center gap-2">
-              {detail.canStartReturn ? (
+              {canWrite && detail.canStartReturn ? (
                 <Button variant="outlined" onClick={() => setReturnOpen(true)}>
                   {t("returns.startAction")}
                 </Button>
               ) : null}
-              {(detail.nextStatuses ?? []).includes("validated") ? (
+              {canWrite && (detail.nextStatuses ?? []).includes("validated") ? (
                 <Button
                   onClick={() => {
                     setValidationResult(null);
@@ -198,7 +202,7 @@ export function OrderDetailPage() {
                   {t("action.validate")}
                 </Button>
               ) : null}
-              {(detail.nextStatuses ?? [])
+              {(canWrite ? detail.nextStatuses ?? [] : [])
                 .filter(
                   (status) =>
                     status !== "validated" &&
@@ -215,12 +219,14 @@ export function OrderDetailPage() {
                       transitionMutation.isPending &&
                       transitionMutation.variables?.to === status
                     }
+                    // One status move at a time: a second click can't race the first.
+                    disabled={transitionMutation.isPending}
                     onClick={() => transitionMutation.mutate({ to: status })}
                   >
                     {t(`orders.moveTo.${status}`)}
                   </Button>
                 ))}
-              {(detail.nextStatuses ?? []).includes("cancelled") ? (
+              {canWrite && (detail.nextStatuses ?? []).includes("cancelled") ? (
                 <Button variant="ghost" onClick={() => setCancelOpen(true)}>
                   {t("orders.moveTo.cancelled")}
                 </Button>
@@ -288,7 +294,11 @@ export function OrderDetailPage() {
 
       <ConfirmDialog
         open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
+        onClose={() => {
+          // A dismissed cancel starts empty next time.
+          setCancelOpen(false);
+          setCancelNote("");
+        }}
         onConfirm={() =>
           transitionMutation.mutate({
             to: "cancelled",

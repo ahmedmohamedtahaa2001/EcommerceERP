@@ -5,9 +5,32 @@ and what was not.
 
 ---
 
+## v1.8 (December 2026)
+
+### The console adapts to each role
+Owner decision: fixed in code per role, keeping SATURN's 8 roles. Everything is set in one file, `apps/web/src/lib/workspace/role-workspace.ts`. Permission checks still apply on top, and the API still decides what anyone may do.
+- **Home page per role.** Owner and manager keep the business dashboard. Warehouse, warehouse supervisor, sales, finance, support and viewer get a work home: their daily screens as big tiles, then today's order panels if they can read orders.
+- **Menu per role.** A "My work" section at the top of the menu holds the role's daily screens, in the role's order. Those pages move out of their usual sections, and everything else stays folded below.
+- **Quick actions per role.**
+  - The role's main action is a button in the top bar: "New order" for sales, "Pick & pack" for warehouse, "COD reconciliation" for finance, "Find customer" for support.
+  - ⌘K lists the role's actions and pages first.
+- **Floor layout for the warehouse role.** Bigger buttons and inputs (at least 44px), and roomier table rows with larger text, for tablets and phones. The compact-rows switch is hidden for this role.
+- Unknown roles and the platform admin see today's console unchanged.
+- Checked:
+  - lint and typecheck;
+  - 137 web unit tests, including 6 new ones: role config, menu building, quick-action permissions and work-home tiles.
+- Not checked: signed-in screens in a browser for each role.
+
+### No-access messages and safer order actions
+- **"Not available to you" instead of an error.** When the server refuses data because of a missing permission (403), lists and panels show a calm message without a Retry button, instead of a red error whose Retry could never work.
+- **Order page actions follow permissions.** Validate, status moves, cancel and start-return are hidden from people without `orders:write`; the server already refused them.
+- **One status move at a time.** While a status change is being sent, the other move buttons are disabled.
+- **The cancel note starts empty** after the cancel dialog is dismissed.
+- Checked: lint, typecheck, 131 web unit tests. Not checked: in a browser.
+
 ## v1.7 (December 2026)
 
-### Calmer, easier-to-read console, and interface fixes (not yet live: see below)
+### Calmer, easier-to-read console, and interface fixes
 Found by the UI architecture research (`docs/ui-architecture-research/`).
 
 **Look and readability**

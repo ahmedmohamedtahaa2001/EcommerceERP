@@ -60,6 +60,7 @@ export function Button({
   return (
     <button
       type={type}
+      data-ui="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={`inline-flex select-none items-center justify-center whitespace-nowrap rounded-md font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}

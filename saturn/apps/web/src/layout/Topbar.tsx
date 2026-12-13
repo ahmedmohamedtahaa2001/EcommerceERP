@@ -13,6 +13,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { logout, useSession } from "../lib/auth/store";
 import { useLocale, useT } from "../lib/i18n";
 import { setDensity, useDensity } from "../lib/ui-prefs/density";
+import { allowedQuickActions } from "../lib/workspace/role-workspace";
+import { useWorkspace } from "../lib/workspace/useWorkspace";
+import { Button } from "../components/ui/Button";
 import { BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon } from "./icons";
 
 export interface TopbarProps {
@@ -110,6 +113,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
       </button>
 
       <div className="ms-auto flex items-center gap-1">
+        <PrimaryQuickAction />
         <DensityToggleButton />
         <LocaleToggleButton />
 
@@ -273,6 +277,8 @@ function LocaleToggleButton() {
 function DensityToggleButton() {
   const density = useDensity();
   const t = useT();
+  // The floor layout keeps roomy rows for touch; no compact switch there.
+  if (useWorkspace().layout === "floor") return null;
   const compact = density === "compact";
   return (
     <IconButton
@@ -286,5 +292,20 @@ function DensityToggleButton() {
         {compact ? <path d="M4 7h16M4 11h16M4 15h16M4 19h16" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
       </svg>
     </IconButton>
+  );
+}
+
+/** The role's main action (e.g. "New order", "Pick & pack"), one click away. */
+function PrimaryQuickAction() {
+  const t = useT();
+  const navigate = useNavigate();
+  const workspace = useWorkspace();
+  const { session } = useSession();
+  const action = allowedQuickActions(workspace, session?.user.permissions ?? [])[0];
+  if (action === undefined) return null;
+  return (
+    <Button size="sm" className="me-1 hidden sm:inline-flex" onClick={() => void navigate(action.to)}>
+      {t(action.labelKey)}
+    </Button>
   );
 }

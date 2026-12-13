@@ -14,6 +14,7 @@ import { OfflineBanner } from "./OfflineBanner";
 import { ErrorBoundary } from "../components/ErrorScreen";
 import { useLiveUpdates } from "../lib/realtime/useLiveUpdates";
 import { useActivityToasts } from "../lib/realtime/useActivityToasts";
+import { useApplyWorkspaceLayout, useWorkspace } from "../lib/workspace/useWorkspace";
 
 /**
  * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, calm `--flora-bg`
@@ -58,6 +59,8 @@ export function AppShell() {
   const onLiveEvent = useActivityToasts();
   const { session } = useSession();
   useLiveUpdates(onLiveEvent, session?.user.platformAdmin !== true);
+  // Role layout: "floor" gives warehouse staff bigger touch targets.
+  useApplyWorkspaceLayout(useWorkspace());
 
   return (
     <div className="flex min-h-dvh bg-bg" dir="inherit">

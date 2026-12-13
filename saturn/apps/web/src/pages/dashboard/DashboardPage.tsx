@@ -10,6 +10,8 @@ import { AttentionPanel } from "./AttentionPanel";
 import { NeedsYouNow, SetupChecklist } from "./NeedsYouNow";
 import { TodayPanel } from "./TodayPanel";
 import { SalesOverview } from "./SalesOverview";
+import { WorkHome } from "./WorkHome";
+import { useWorkspace } from "../../lib/workspace/useWorkspace";
 
 /**
  * Dashboard (`/`, UI_PLAN §7): KPI row, open-exceptions attention panel,
@@ -20,6 +22,7 @@ export function DashboardPage() {
   const t = useT();
   const navigate = useNavigate();
   const { session } = useSession();
+  const workspace = useWorkspace();
   const canCreateOrder =
     session?.user.permissions?.includes("orders:write") ?? false;
   const canSetup = session?.user.permissions?.includes("settings:write") ?? false;
@@ -35,9 +38,14 @@ export function DashboardPage() {
     queryFn: () => listExceptions({ status: "open" }),
     // The API refuses this without orders:read; don't ask for it, and don't
     // show a red error to someone who was never meant to see it.
-    enabled: canReadOrders,
+    enabled: canReadOrders && workspace.home === "business",
   });
 
+
+  // Roles that work from a few screens get their own home (lib/workspace).
+  if (workspace.home === "work") {
+    return <WorkHome greeting={greeting} workspace={workspace} />;
+  }
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

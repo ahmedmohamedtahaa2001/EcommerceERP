@@ -6,7 +6,9 @@ import { useDialog } from "../components/ui/useDialog";
 
 import { useSession } from "../lib/auth/store";
 import { useT } from "../lib/i18n";
-import { navSectionsFor, visibleNavSections } from "./nav-model";
+import { navSectionsFor, visibleNavSections, workspaceNavSections } from "./nav-model";
+import { allowedQuickActions } from "../lib/workspace/role-workspace";
+import { useWorkspace } from "../lib/workspace/useWorkspace";
 
 interface Command {
   id: string;
@@ -49,6 +51,7 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
   const permissions = session?.user.permissions ?? [];
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const workspace = useWorkspace();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   // Focus the search box, trap Tab, close on Esc, restore focus, inert background.
@@ -59,7 +62,11 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
       onClose();
       void navigate(to);
     };
-    const pages = visibleNavSections(navSectionsFor(session?.user.platformAdmin), permissions).flatMap((section) =>
+    // Same order as the menu: the role's "My work" pages first.
+    const pages = workspaceNavSections(
+      visibleNavSections(navSectionsFor(session?.user.platformAdmin), permissions),
+      workspace.focus,
+    ).flatMap((section) =>
       section.items.map((item) => ({
         id: `page:${item.to}`,
         label: t(item.labelKey),
@@ -67,12 +74,15 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
         run: go(item.to),
       })),
     );
-    const actions: Command[] = [];
-    if (permissions.includes("orders:write")) {
-      actions.push({ id: "new-order", label: t("cmd.newOrder"), hint: t("cmd.action"), run: go("/orders/new") });
-    }
+    // The role's quick actions first, in its priority order.
+    const actions: Command[] = allowedQuickActions(workspace, permissions).map((action) => ({
+      id: `action:${action.id}`,
+      label: t(action.labelKey),
+      hint: t("cmd.action"),
+      run: go(action.to),
+    }));
     return [...actions, ...pages];
-  }, [permissions, navigate, t, onClose]);
+  }, [permissions, navigate, t, onClose, workspace, session?.user.platformAdmin]);
 
   const term = fold(query);
   const results = useMemo(() => {
