@@ -127,19 +127,19 @@ export const ROLE_WORKSPACES: Readonly<Record<WorkspaceRole, RoleWorkspace>> = {
   },
   production_manager: {
     home: "work",
-    focus: ["/manufacturing", "/manufacturing/orders", "/manufacturing/planning", "/manufacturing/materials", "/manufacturing/cutting", "/manufacturing/floor", "/manufacturing/scan", "/manufacturing/engineering", "/manufacturing/setup"],
+    focus: ["/manufacturing", "/manufacturing/orders", "/manufacturing/planning", "/manufacturing/materials", "/manufacturing/cutting", "/manufacturing/floor", "/manufacturing/scan", "/manufacturing/lines", "/manufacturing/people", "/manufacturing/engineering", "/manufacturing/setup"],
     quickActions: ["newManufacturingOrder", "shopFloor"],
     layout: "desk",
   },
   production_supervisor: {
     home: "work",
-    focus: ["/manufacturing/floor", "/manufacturing/scan", "/manufacturing/cutting", "/manufacturing/orders", "/manufacturing/materials", "/manufacturing"],
+    focus: ["/manufacturing/floor", "/manufacturing/scan", "/manufacturing/lines", "/manufacturing/cutting", "/manufacturing/orders", "/manufacturing/materials", "/manufacturing/people", "/manufacturing"],
     quickActions: ["shopFloor"],
     layout: "floor",
   },
   production_operator: {
     home: "work",
-    focus: ["/manufacturing/floor", "/manufacturing/scan"],
+    focus: ["/manufacturing/floor", "/manufacturing/scan", "/manufacturing/lines"],
     quickActions: ["shopFloor"],
     layout: "floor",
   },

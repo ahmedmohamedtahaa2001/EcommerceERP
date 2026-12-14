@@ -49,6 +49,8 @@ export interface Job {
   name: string;
   operationId: string | null;
   workCenterId: string | null;
+  /** The line this step runs on (Phase 3b). */
+  lineId: string | null;
   department: MfgDepartment;
   executionType: MfgExecutionType;
   standardMinutes: number;
@@ -83,6 +85,9 @@ export interface JobRun {
   scrapQty: number;
   holdQty: number;
   notes: string | null;
+  /** The line the step ran on, and who did the work. */
+  lineName: string | null;
+  workerNames: string[];
 }
 
 export interface MaterialRequirement {

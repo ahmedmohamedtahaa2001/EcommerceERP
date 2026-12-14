@@ -243,6 +243,9 @@ export interface Job {
   moId: string;
   stepKey: string;
   name: string;
+  operationId?: string | null;
+  /** The line this step runs on. */
+  lineId?: string | null;
   department: Department;
   executionType: ExecutionType;
   standardMinutes: number;
@@ -273,6 +276,8 @@ export interface JobRun {
   scrapQty: number;
   holdQty: number;
   notes: string | null;
+  lineName?: string | null;
+  workerNames?: string[];
 }
 
 export interface MoDetail extends MoSummary {
@@ -334,6 +339,8 @@ export interface RunCounts {
   scrap: number;
   hold: number;
   notes?: string | null;
+  /** Who did the work; a team shares the good pieces. */
+  workerIds?: string[];
 }
 
 const base = "/v1/manufacturing";
@@ -621,6 +628,8 @@ export interface BundleStep {
   name: string;
   department: string;
   jobStatus: string;
+  operationId?: string | null;
+  lineId?: string | null;
   passed: boolean;
   next: boolean;
 }
@@ -668,8 +677,138 @@ export const receiveBundle = (id: string, jobId: string, requestKey: string) =>
   post<BundleView>(`/bundles/${id}/receive`, { jobId, idempotencyKey: requestKey });
 export const recordBundle = (
   id: string,
-  input: { jobId: string; good: number; rework: number; scrap: number; hold: number; workstation: string | null; notes: string | null },
+  input: {
+    jobId: string;
+    good: number;
+    rework: number;
+    scrap: number;
+    hold: number;
+    workstation: string | null;
+    notes: string | null;
+    workerIds?: string[];
+  },
   requestKey: string,
 ) => post<BundleView>(`/bundles/${id}/record`, { ...input, idempotencyKey: requestKey });
 export const settleBundle = (id: string, input: { toGood: number; toScrap: number; reason: string | null }) =>
   post<BundleView>(`/bundles/${id}/settle`, input);
+
+// ---- People, lines, shifts, downtime (Phase 3b) ----------------------------------
+
+export const SKILL_LEVELS = ["learning", "able", "skilled", "trainer"] as const;
+export type SkillLevel = (typeof SKILL_LEVELS)[number];
+export const DOWNTIME_REASONS = ["machine", "material", "power", "quality", "no_operator", "changeover", "waiting_work", "other"] as const;
+export type DowntimeReason = (typeof DOWNTIME_REASONS)[number];
+
+export interface Line {
+  id: string;
+  code: string;
+  name: string;
+  department: Department;
+  workCenterId: string | null;
+  active: boolean;
+  workerCount: number;
+}
+
+export interface Worker {
+  id: string;
+  code: string;
+  name: string;
+  department: Department | null;
+  lineId: string | null;
+  lineName: string | null;
+  userId: string | null;
+  active: boolean;
+  skills: { operationId: string; level: SkillLevel }[];
+}
+
+export interface Shift {
+  id: string;
+  code: string;
+  name: string;
+  startsAt: string;
+  endsAt: string;
+  active: boolean;
+}
+
+export interface Downtime {
+  id: string;
+  lineId: string | null;
+  lineName: string | null;
+  workCenterId: string | null;
+  jobId: string | null;
+  reason: DowntimeReason;
+  notes: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  minutes: number;
+  createdByName: string | null;
+}
+
+export interface Handover {
+  id: string;
+  day: string;
+  shiftId: string | null;
+  shiftName: string | null;
+  lineId: string | null;
+  lineName: string | null;
+  notes: string;
+  openIssues: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface LineDay {
+  line: Line;
+  target: number | null;
+  good: number;
+  rework: number;
+  scrap: number;
+  runs: number;
+  downtimeMinutes: number;
+  openDowntime: Downtime | null;
+  activeWorkers: number;
+}
+
+export interface LineBoard {
+  day: string;
+  currentShift: Shift | null;
+  lines: LineDay[];
+  downtime: Downtime[];
+  handovers: Handover[];
+}
+
+export interface WorkerOutput {
+  workerId: string;
+  code: string;
+  name: string;
+  lineName: string | null;
+  runs: number;
+  good: number;
+  alone: number;
+}
+
+type LineInput = { code: string; name: string; department: Department; workCenterId: string | null; active: boolean };
+type WorkerInput = { code: string; name: string; department: Department | null; lineId: string | null; userId: string | null; active: boolean };
+type ShiftInput = { code: string; name: string; startsAt: string; endsAt: string; active: boolean };
+
+export const listLines = () => apiFetch<{ items: Line[] }>(`${base}/lines`);
+export const saveLine = (input: LineInput, id?: string) => (id ? put<Line>(`/lines/${id}`, input) : post<Line>("/lines", input));
+export const setLineTarget = (lineId: string, day: string, targetPieces: number) =>
+  put<{ lineId: string; day: string; targetPieces: number }>(`/lines/${lineId}/target`, { day, targetPieces });
+export const setJobLine = (jobId: string, lineId: string | null) => put<{ jobId: string; lineId: string | null }>(`/jobs/${jobId}/line`, { lineId });
+
+export const listWorkers = () => apiFetch<{ items: Worker[] }>(`${base}/workers`);
+export const saveWorker = (input: WorkerInput, id?: string) => (id ? put<Worker>(`/workers/${id}`, input) : post<Worker>("/workers", input));
+export const setWorkerSkills = (id: string, skills: { operationId: string; level: SkillLevel }[]) => put<Worker>(`/workers/${id}/skills`, { skills });
+export const getWorkerOutput = (from: string, to: string) =>
+  apiFetch<{ items: WorkerOutput[] }>(`${base}/workers/output?from=${from}&to=${to}`);
+
+export const listShifts = () => apiFetch<{ items: Shift[] }>(`${base}/shifts`);
+export const saveShift = (input: ShiftInput, id?: string) => (id ? put<Shift>(`/shifts/${id}`, input) : post<Shift>("/shifts", input));
+
+export const getLineBoard = (day?: string) => apiFetch<LineBoard>(`${base}/line-board${day ? `?day=${day}` : ""}`);
+export const startDowntime = (input: { lineId: string | null; workCenterId?: string | null; reason: DowntimeReason; notes: string | null }) =>
+  post<Downtime>("/downtime", input);
+export const endDowntime = (id: string) => post<Downtime>(`/downtime/${id}/end`, {});
+export const addHandover = (input: { day: string; shiftId: string | null; lineId: string | null; notes: string; openIssues: string | null }) =>
+  post<Handover>("/handovers", input);

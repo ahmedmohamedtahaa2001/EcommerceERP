@@ -91,8 +91,8 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
     uses: ["finance", "fulfillment", "inventory", "sales"],
   },
   manufacturing: {
-    purpose: "Making what is sold: work centers, operations, materials (inventory items kept away from Shopify), fabric rolls and issues to orders, cutting (markers, lays, bundles), floor (bundles through the steps, WIP), BOM and routing versions, production demand, manufacturing orders, operation jobs and runs.",
-    modules: ["engineering", "planning", "production", "materials", "cutting", "floor"],
+    purpose: "Making what is sold: work centers, operations, materials (inventory items kept away from Shopify), fabric rolls and issues to orders, cutting (markers, lays, bundles), floor (bundles through the steps, WIP), workforce (lines, workers and skills, shifts, downtime, handovers, targets), BOM and routing versions, production demand, manufacturing orders, operation jobs and runs.",
+    modules: ["engineering", "planning", "production", "materials", "cutting", "floor", "workforce"],
     uses: [],
   },
   platform: {

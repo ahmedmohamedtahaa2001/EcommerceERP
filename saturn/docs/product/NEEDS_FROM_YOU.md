@@ -107,7 +107,8 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
   `20261214000100_manufacturing_core.sql` and
   `20261215000100_manufacturing_materials.sql` and
   `20261216000100_manufacturing_cutting.sql`,
-  `20261217000100_manufacturing_floor.sql` must be applied to the live
+  `20261217000100_manufacturing_floor.sql`,
+  `20261218000100_manufacturing_workforce.sql` must be applied to the live
   database *before* the manufacturing code is deployed (I will ask before
   doing it). Before that, one read-only check on the live data: that no
   existing SKU starts with `MAT-` (that prefix is now kept for factory

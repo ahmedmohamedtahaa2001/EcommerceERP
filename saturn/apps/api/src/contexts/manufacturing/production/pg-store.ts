@@ -389,6 +389,7 @@ const toJob = (j: Row): Job => {
     name: j.name as string,
     operationId: (j.operation_id as string | null) ?? null,
     workCenterId: (j.work_center_id as string | null) ?? null,
+    lineId: (j.line_id as string | null) ?? null,
     department: j.department as MfgDepartment,
     executionType: j.execution_type as Job["executionType"],
     standardMinutes: num(j.standard_minutes),
@@ -456,7 +457,10 @@ export async function floorJobs(
 // ---- Runs --------------------------------------------------------------------
 
 const RUN_SELECT = `
-  select x.*, j.step_key, app_mfg_member_name(x.organization_id, x.operator_id) as operator_name
+  select x.*, j.step_key, app_mfg_member_name(x.organization_id, x.operator_id) as operator_name,
+         (select ln.name from mfg_lines ln where ln.id = x.line_id) as line_name,
+         (select array_agg(w.name order by w.name) from mfg_run_workers rw join mfg_workers w on w.id = rw.worker_id
+           where rw.run_id = x.id) as worker_names
     from mfg_job_runs x join mfg_jobs j on j.id = x.job_id`;
 
 const toRun = (r: Row): JobRun => ({
@@ -474,6 +478,8 @@ const toRun = (r: Row): JobRun => ({
   scrapQty: num(r.scrap_qty),
   holdQty: num(r.hold_qty),
   notes: (r.notes as string | null) ?? null,
+  lineName: (r.line_name as string | null) ?? null,
+  workerNames: (r.worker_names as string[] | null) ?? [],
 });
 
 export async function listRuns(c: PoolClient, org: string, moId: string): Promise<JobRun[]> {
@@ -514,8 +520,9 @@ export async function insertRun(
 ): Promise<string> {
   const res = await c.query(
     `insert into mfg_job_runs (organization_id, job_id, mo_id, status, started_at, ended_at, operator_id, workstation,
-                               good_qty, rework_qty, scrap_qty, hold_qty, notes, idempotency_key, created_by, bundle_id)
-     values ($1,$2,$3,$4,coalesce($5::timestamptz, now()),$6::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
+                               good_qty, rework_qty, scrap_qty, hold_qty, notes, idempotency_key, created_by, bundle_id, line_id)
+     values ($1,$2,$3,$4,coalesce($5::timestamptz, now()),$6::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+             (select line_id from mfg_jobs where organization_id = $1 and id = $2)) returning id`,
     [org, r.jobId, r.moId, r.status, r.startedAt, r.endedAt, r.operatorId, r.workstation, r.good, r.rework, r.scrap, r.hold, r.notes, r.idempotencyKey, r.createdBy, r.bundleId ?? null],
   );
   return res.rows[0].id as string;
@@ -741,4 +748,23 @@ export async function materialStatus(
 export async function hasOpenRuns(c: PoolClient, org: string, moId: string): Promise<boolean> {
   const r = await c.query(`select 1 from mfg_job_runs where organization_id = $1 and mo_id = $2 and status = 'open' limit 1`, [org, moId]);
   return (r.rowCount ?? 0) > 0;
+}
+
+/** How many of these workers exist in the business and are active. */
+export async function countActiveWorkers(c: PoolClient, org: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const r = await c.query<{ n: string }>(
+    `select count(*) as n from mfg_workers where organization_id = $1 and id = any($2::uuid[]) and active`,
+    [org, ids],
+  );
+  return Number(r.rows[0]?.n ?? 0);
+}
+
+export async function insertRunWorkers(c: PoolClient, org: string, runId: string, shares: { workerId: string; good: number }[]): Promise<void> {
+  for (const s of shares) {
+    await c.query(
+      `insert into mfg_run_workers (organization_id, run_id, worker_id, good_share, team_size) values ($1,$2,$3,$4,$5)`,
+      [org, runId, s.workerId, s.good, shares.length],
+    );
+  }
 }

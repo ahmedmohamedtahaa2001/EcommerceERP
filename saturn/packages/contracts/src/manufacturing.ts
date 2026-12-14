@@ -161,6 +161,8 @@ export const mfgRunCountsSchema = z.object({
   scrap: pieces.default(0),
   hold: pieces.default(0),
   notes: z.string().max(2000).nullable().default(null),
+  /** Who did the work: one worker, or a team that shares the good pieces. */
+  workerIds: z.array(uuid).max(50).default([]),
 });
 
 export const mfgStartRunSchema = z.object({
@@ -300,6 +302,7 @@ export const mfgBundleRecordSchema = z.object({
   hold: pieces.default(0),
   workstation: z.string().trim().max(100).nullable().default(null),
   notes: z.string().max(1000).nullable().default(null),
+  workerIds: z.array(uuid).max(50).default([]),
   idempotencyKey: requestKey,
 });
 export type MfgBundleRecordInput = z.infer<typeof mfgBundleRecordSchema>;
@@ -311,3 +314,65 @@ export const mfgBundleSettleSchema = z.object({
   reason: z.string().max(500).nullable().default(null),
 });
 export type MfgBundleSettleInput = z.infer<typeof mfgBundleSettleSchema>;
+
+// ---- People, lines, shifts, downtime (Phase 3b) --------------------------------------
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24 hours).");
+const skillLevel = z.enum(["learning", "able", "skilled", "trainer"]);
+const downtimeReason = z.enum(["machine", "material", "power", "quality", "no_operator", "changeover", "waiting_work", "other"]);
+
+export const mfgLineInputSchema = z.object({
+  code,
+  name,
+  department,
+  workCenterId: uuid.nullable().default(null),
+  active: z.boolean().default(true),
+});
+
+export const mfgWorkerInputSchema = z.object({
+  code,
+  name,
+  department: department.nullable().default(null),
+  lineId: uuid.nullable().default(null),
+  /** Optional link to the worker's SATURN account. */
+  userId: uuid.nullable().default(null),
+  active: z.boolean().default(true),
+});
+
+export const mfgWorkerSkillsSchema = z.object({
+  skills: z.array(z.object({ operationId: uuid, level: skillLevel })).max(200),
+});
+
+export const mfgShiftInputSchema = z.object({
+  code: z.string().trim().min(1).max(20),
+  name: z.string().trim().min(1).max(100),
+  startsAt: hhmm,
+  endsAt: hhmm,
+  active: z.boolean().default(true),
+});
+
+export const mfgLineTargetSchema = z.object({ day: isoDate, targetPieces: z.number().int().min(1).max(1_000_000) });
+
+export const mfgJobLineSchema = z.object({ lineId: uuid.nullable() });
+
+export const mfgDowntimeInputSchema = z
+  .object({
+    lineId: uuid.nullable().default(null),
+    workCenterId: uuid.nullable().default(null),
+    jobId: uuid.nullable().default(null),
+    reason: downtimeReason,
+    notes: z.string().max(1000).nullable().default(null),
+    /** When it stopped; now if left out. */
+    startedAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine((v) => v.lineId !== null || v.workCenterId !== null, { message: "Name the line or work center that stopped.", path: ["lineId"] });
+
+export const mfgDowntimeEndSchema = z.object({ endedAt: z.string().datetime({ offset: true }).optional() });
+
+export const mfgHandoverInputSchema = z.object({
+  day: isoDate,
+  shiftId: uuid.nullable().default(null),
+  lineId: uuid.nullable().default(null),
+  notes: z.string().trim().min(1).max(4000),
+  openIssues: z.string().trim().max(2000).nullable().default(null),
+});

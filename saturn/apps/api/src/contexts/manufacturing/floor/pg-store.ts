@@ -93,12 +93,14 @@ export interface StepRow {
   department: MfgDepartment;
   status: JobStatus;
   skipped: boolean;
+  operationId: string | null;
+  lineId: string | null;
 }
 
 /** The order's steps in position order, and its links by step key. */
 export async function stepsOf(c: PoolClient, org: string, moId: string): Promise<{ steps: StepRow[]; links: { from: string; to: string }[] }> {
   const jobs = await c.query(
-    `select id, step_key, name, department, status, skipped from mfg_jobs where organization_id = $1 and mo_id = $2 order by position, step_key`,
+    `select id, step_key, name, department, status, skipped, operation_id, line_id from mfg_jobs where organization_id = $1 and mo_id = $2 order by position, step_key`,
     [org, moId],
   );
   const links = await c.query(
@@ -115,6 +117,8 @@ export async function stepsOf(c: PoolClient, org: string, moId: string): Promise
       department: j.department as MfgDepartment,
       status: j.status as JobStatus,
       skipped: j.skipped === true,
+      operationId: (j.operation_id as string | null) ?? null,
+      lineId: (j.line_id as string | null) ?? null,
     })),
     links: links.rows.map((l: Row) => ({ from: l.from_key as string, to: l.to_key as string })),
   };

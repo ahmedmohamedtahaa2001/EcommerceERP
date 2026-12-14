@@ -39,6 +39,7 @@ import { registerEngineeringRoutes } from "../contexts/manufacturing/engineering
 import { registerPlanningRoutes } from "../contexts/manufacturing/planning/routes";
 import { registerCuttingRoutes } from "../contexts/manufacturing/cutting/routes";
 import { registerFloorRoutes } from "../contexts/manufacturing/floor/routes";
+import { registerWorkforceRoutes } from "../contexts/manufacturing/workforce/routes";
 import { registerMaterialsRoutes } from "../contexts/manufacturing/materials/routes";
 import { registerProductionRoutes } from "../contexts/manufacturing/production/routes";
 
@@ -94,6 +95,7 @@ export type OperationsServices = Omit<
     materials?: import("../contexts/manufacturing/materials/service").MaterialsService;
     cutting?: import("../contexts/manufacturing/cutting/service").CuttingService;
     floor?: import("../contexts/manufacturing/floor/service").FloorService;
+    workforce?: import("../contexts/manufacturing/workforce/service").WorkforceService;
   };
 };
 
@@ -206,6 +208,9 @@ export function registerOperationRoutes(
     }
     if (services.manufacturing.floor) {
       registerFloorRoutes(app, { floor: services.manufacturing.floor, requestAuth, audit });
+    }
+    if (services.manufacturing.workforce) {
+      registerWorkforceRoutes(app, { workforce: services.manufacturing.workforce, requestAuth, audit });
     }
   }
 

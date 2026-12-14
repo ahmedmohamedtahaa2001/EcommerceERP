@@ -9,6 +9,7 @@ import {
   moOutput,
   processedQty,
   receivedByJob,
+  splitOutput,
   toStockUnits,
   type JobState,
   type MoStatus,
@@ -390,7 +391,7 @@ export class ProductionService {
   async finishRun(
     org: string,
     runId: string,
-    counts: { good: number; rework: number; scrap: number; hold: number; notes: string | null },
+    counts: { good: number; rework: number; scrap: number; hold: number; notes: string | null; workerIds?: string[] | undefined },
   ): Promise<JobRun> {
     return this.run(org, async (c) => {
       const mo = await store.lockOrderOfRun(c, org, runId);
@@ -403,8 +404,10 @@ export class ProductionService {
       const graph = await this.refresh(c, org, mo.id as string);
       const job = graph.byId.get(run.jobId)!;
       this.assertQuantities(counts, graph.received.get(job.stepKey)!, processedQty(job));
+      await this.assertWorkers(c, org, counts.workerIds ?? []);
       await store.closeRun(c, org, runId, counts);
       await store.addJobCounts(c, org, run.jobId, RUN_COUNTS(counts));
+      await this.creditWorkers(c, org, runId, counts.workerIds ?? [], counts.good);
       await this.refresh(c, org, mo.id as string);
       return (await store.getRun(c, org, runId))!;
     });
@@ -449,6 +452,7 @@ export class ProductionService {
       endedAt?: string | undefined;
       idempotencyKey?: string | undefined;
       bundleId?: string | undefined;
+      workerIds?: string[] | undefined;
     },
     actor: ProductionActor,
   ): Promise<JobRun> {
@@ -462,6 +466,7 @@ export class ProductionService {
       const job = graph.byId.get(jobId)!;
       this.assertWorkable(job.status);
       this.assertQuantities(input, graph.received.get(job.stepKey)!, processedQty(job));
+      await this.assertWorkers(c, org, input.workerIds ?? []);
       const now = this.deps.clock.now().toISOString();
       const endedAt = input.endedAt ?? now;
       const startedAt = input.startedAt ?? endedAt;
@@ -481,6 +486,7 @@ export class ProductionService {
         bundleId: input.bundleId ?? null,
       });
       await store.addJobCounts(c, org, jobId, RUN_COUNTS(input));
+      await this.creditWorkers(c, org, runId, input.workerIds ?? [], input.good);
       await this.markStarted(c, org, mo);
       await this.refresh(c, org, mo.id as string);
       return (await store.getRun(c, org, runId))!;
@@ -630,6 +636,22 @@ export class ProductionService {
       );
     }
     if (problem) throw new ManufacturingValidationError("Pieces must be whole numbers, 0 or more.");
+  }
+
+  /** Workers named on a run must be active workers of this business, each named once. */
+  private async assertWorkers(c: PoolClient, org: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    if (new Set(ids).size !== ids.length) throw new ManufacturingValidationError("Name each worker once.", { field: "workerIds" });
+    if ((await store.countActiveWorkers(c, org, ids)) !== ids.length) {
+      throw new ManufacturingValidationError("A worker on this run isn't an active worker here.", { field: "workerIds" });
+    }
+  }
+
+  /** A team shares the run's good pieces in whole pieces (`splitOutput`). */
+  private async creditWorkers(c: PoolClient, org: string, runId: string, ids: string[], good: number): Promise<void> {
+    if (ids.length === 0) return;
+    const shares = splitOutput(good, ids.length);
+    await store.insertRunWorkers(c, org, runId, ids.map((workerId, i) => ({ workerId, good: shares[i]! })));
   }
 
   private sameJob(run: JobRun, jobId: string): JobRun {

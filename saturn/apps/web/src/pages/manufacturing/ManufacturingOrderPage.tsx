@@ -42,6 +42,7 @@ import { CutLayModal, LayStatusTag, PlanLayModal, RatioText, invalidateCutting }
 import { WipBoard } from "./FloorParts";
 import { MaterialMoveModal } from "./MaterialDialogs";
 import { JobStatusTag, MoStatusTag, PriorityTag, useCan, wholeNumber } from "./shared";
+import { StepLine } from "./WorkerPicker";
 
 /** One manufacturing order: lines and demand, the steps with their pieces, materials and runs. */
 export function ManufacturingOrderPage() {
@@ -51,6 +52,7 @@ export function ManufacturingOrderPage() {
   const { showToast } = useToast();
   const canApprove = useCan("manufacturing:approve");
   const canExecute = useCan("manufacturing:execute");
+  const canPlan = useCan("manufacturing:write");
   const [recording, setRecording] = useState<Job | null>(null);
   const [settling, setSettling] = useState<Job | null>(null);
   const [completing, setCompleting] = useState(false);
@@ -186,6 +188,7 @@ export function ManufacturingOrderPage() {
                       {j.qcGate ? ` · ${t("mfg.qcGate")}` : ""}
                       {j.optional ? ` · ${t("mfg.optional")}` : ""}
                     </div>
+                    <StepLine jobId={j.id} lineId={j.lineId} canPlan={canPlan} />
                   </TD>
                   <TD className="text-caption">{j.predecessors.length === 0
                       ? "—"
@@ -313,7 +316,11 @@ export function ManufacturingOrderPage() {
                 <TR key={r.id}>
                   <TD>{r.status === "open" ? <Tag tone="primary">{t("mfg.run.open")}</Tag> : <When iso={r.endedAt ?? r.startedAt} />}</TD>
                   <TD>{mo.jobs.find((j) => j.id === r.jobId)?.name ?? r.stepKey}</TD>
-                  <TD>{r.operatorName ?? "—"}{r.workstation ? ` · ${r.workstation}` : ""}</TD>
+                  <TD>
+                    {r.workerNames && r.workerNames.length > 0 ? r.workerNames.join("، ") : (r.operatorName ?? "—")}
+                    {r.workstation ? ` · ${r.workstation}` : ""}
+                    {r.lineName ? <div className="text-caption text-ink-600">{r.lineName}</div> : null}
+                  </TD>
                   <TD>{formatNumber(r.goodQty)}</TD>
                   <TD>{formatNumber(r.reworkQty)}</TD>
                   <TD>{formatNumber(r.scrapQty)}</TD>

@@ -132,6 +132,7 @@ const OUTBOX_BASELINE = new Set<string>([
   "materials/routes.ts",
   "cutting/routes.ts",
   "floor/routes.ts",
+  "workforce/routes.ts",
 ]);
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
@@ -216,6 +217,11 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   // first answer); a decided bundle isn't waiting any more, so a repeated
   // settle is refused.
   "floor/routes.ts",
+  // Workforce: lines, workers and shifts have unique codes (a repeat is a
+  // 409); a line or work center can have one open stoppage (a repeat is
+  // mfg-downtime-open) and an ended one can't end again; a repeated
+  // handover note only adds the same note twice.
+  "workforce/routes.ts",
 ]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {

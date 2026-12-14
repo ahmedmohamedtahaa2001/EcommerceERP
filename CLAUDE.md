@@ -52,6 +52,9 @@ Everything that ships lives in `saturn/`.
   Phase 3: bundles move through the steps (scan screen; each bundle record is
   one run on the job via `ProductionService.recordRunWith`, rework/held pieces
   split into child bundles settled via `settleWith`), WIP board, order hold/resume.
+  Phase 3b (`workforce/`): lines, workers (badge codes, no login needed) and skills,
+  shifts, daily line targets, downtime, handover notes; runs name their workers
+  (`mfg_run_workers`, a team shares good pieces via `splitOutput`).
 - **Money:** profit per order/product/governorate, COD with the courier,
   settlements, business costs.
 - **People & service:** customers (profiles, lifecycle, segments), leads and
@@ -109,7 +112,7 @@ saturn/
       support/               support, tickets, inbox, work-locks
       analytics/             dashboard, kpis, reports, report-library, scorecards, digest, exports
       automation/            automations, recipes, playbooks, approvals, notifications
-      manufacturing/         engineering (setup, BOMs, routings), planning (demand), production (MOs, jobs, runs), materials (rolls, issues), cutting (markers, lays, bundles), floor (bundles through steps)
+      manufacturing/         engineering (setup, BOMs, routings), planning (demand), production (MOs, jobs, runs), materials (rolls, issues), cutting (markers, lays, bundles), floor (bundles through steps), workforce (lines, people, shifts, downtime)
       integration/           integrations/{shopify,bosta,connectors}, connections, webhooks, sync
       platform/              shared kernel: auth, users, api-keys, audit, company, settings, platform,
                              platform-admin, meta, sandbox, observability, dlq, client-errors, geo

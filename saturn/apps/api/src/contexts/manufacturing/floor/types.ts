@@ -34,6 +34,8 @@ export interface BundleStep {
   name: string;
   department: MfgDepartment;
   jobStatus: JobStatus;
+  operationId: string | null;
+  lineId: string | null;
   /** The bundle has been through this step. */
   passed: boolean;
   /** The bundle can be worked here now. */

@@ -124,7 +124,7 @@ export class FloorService {
         c,
         org,
         input.jobId,
-        { ...counts, notes: input.notes, workstation: input.workstation, bundleId },
+        { ...counts, notes: input.notes, workstation: input.workstation, bundleId, workerIds: input.workerIds },
         actor,
       );
       const moId = bundle.mo_id as string;
@@ -300,6 +300,8 @@ export class FloorService {
         name: s.name,
         department: s.department,
         jobStatus: s.status,
+        operationId: s.operationId,
+        lineId: s.lineId,
         passed: passed.has(s.stepKey),
         next: next.has(s.stepKey),
       })),

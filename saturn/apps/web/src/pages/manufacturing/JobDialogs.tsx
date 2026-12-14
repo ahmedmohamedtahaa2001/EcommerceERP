@@ -6,6 +6,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { finishRun, recordRun, settleJob, type Job } from "../../lib/api/manufacturing";
 import { formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { WorkerPicker } from "./WorkerPicker";
 
 const n = (text: string) => {
   const v = Number(text);
@@ -33,6 +34,7 @@ export function RecordRunModal({ job, runId, onClose }: { job: Job; runId?: stri
   const [scrap, setScrap] = useState("0");
   const [hold, setHold] = useState("0");
   const [notes, setNotes] = useState("");
+  const [workerIds, setWorkerIds] = useState<string[]>([]);
   const counts = { good: n(good), rework: n(rework), scrap: n(scrap), hold: n(hold) };
   const total = counts.good + counts.rework + counts.scrap + counts.hold;
   const invalid = Object.values(counts).some(Number.isNaN);
@@ -40,8 +42,8 @@ export function RecordRunModal({ job, runId, onClose }: { job: Job; runId?: stri
   const save = useMutation({
     mutationFn: () =>
       runId
-        ? finishRun(runId, { ...counts, notes: notes || null })
-        : recordRun(job.id, { ...counts, notes: notes || null }, requestKey),
+        ? finishRun(runId, { ...counts, notes: notes || null, workerIds })
+        : recordRun(job.id, { ...counts, notes: notes || null, workerIds }, requestKey),
     onSuccess: () => {
       invalidateAll(qc);
       showToast("success", t("mfg.run.saved", { count: formatNumber(counts.good) }));
@@ -72,6 +74,7 @@ export function RecordRunModal({ job, runId, onClose }: { job: Job; runId?: stri
           <Input label={t("mfg.qty.hold")} type="number" inputMode="numeric" min={0} value={hold} onChange={(e) => setHold(e.target.value)} />
         </div>
         <Input label={t("mfg.notes")} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <WorkerPicker value={workerIds} onChange={setWorkerIds} lineId={job.lineId} operationId={job.operationId} />
         <p className={`text-body-sm ${tooMany ? "text-alert" : "text-ink-600"}`}>
           {tooMany
             ? t("mfg.run.tooMany", { total: formatNumber(total), available: formatNumber(job.availableQty) })

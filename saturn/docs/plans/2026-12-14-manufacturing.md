@@ -205,8 +205,23 @@ Migration `20261217000100_manufacturing_floor.sql`; module `contexts/manufacturi
 - **Screens:** Scan bundles (works with a keyboard-wedge barcode scanner: code + Enter), WIP board and hold on the
   order page.
 
-**Phase 3b (next):** production lines, employees and skills matrix, operator assignment and team vs individual
-output, shifts and handover, downtime, department boards with targets.
+## 4d. Phase 3b: people, lines, shifts and downtime (built)
+
+Migration `20261218000100_manufacturing_workforce.sql`; module `contexts/manufacturing/workforce/`.
+
+- **Workers** are floor staff with a badge code and a name (no wages or personal details); a SATURN login is
+  optional (`user_id`, must be a member). **Skills**: one level per operation (learning, able, skilled, trainer).
+- **Lines** (per department) and the **line a step runs on** (`mfg_jobs.line_id`); a run takes its step's line.
+- **Who did a run** (`workerIds` on runs and bundle records): active workers only, each once. A team shares the
+  good pieces in whole pieces (`splitOutput`); output per worker reads `mfg_run_workers`. A worker without the
+  step's skill is a warning on screen, not a refusal.
+- **Shifts** (a shift ending before it starts runs over midnight; `shiftAt`), **daily targets** per line,
+  **downtime** (one open stoppage per line or work center; minutes inside the day via `overlapMinutes`) and
+  **handover notes**. Days are Cairo days.
+- **Screens:** Line board (target vs good, people, downtime, stop/restart, handovers) and People and lines
+  (workers, skills, lines, shifts, output).
+
+Not built: wages/piece-rate pay (Phase 5 costing), attendance, automatic downtime from machines.
 
 ## 5. Later phases (specified, not built)
 
@@ -214,7 +229,7 @@ output, shifts and handover, downtime, department boards with targets.
 plies cover the order), CAD marker import, MO release checking material availability (`waiting_materials`).
 Depend on answers 1 and 5 in section 6.
 
-**Phase 3 — Execution on the floor** (3a built, see 4c). Originally: bundle genealogy, WIP movements
+**Phase 3 — Execution on the floor** (built: 3a in 4c, 3b in 4d). Originally: bundle genealogy, WIP movements
 (`mfg_wip_movements`: from/to operation and location, released by/received by, accepted qty), bundle scan screen,
 department workspaces (cutting, sewing line board, washing recipes and batches, printing/embroidery artwork versions,
 finishing, packing), production lines, employees and skills matrix, operator assignment with team vs individual output,

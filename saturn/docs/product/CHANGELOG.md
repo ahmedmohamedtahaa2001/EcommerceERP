@@ -5,6 +5,27 @@ and what was not.
 
 ---
 
+## Unreleased: Manufacturing, phase 3b: people, lines and downtime (branch `feature/manufacturing`)
+
+### Who made what, and why a line is behind
+- **People and lines** (new page in the Factory menu): workers with a badge code (no SATURN login needed), their skill level for each operation, production lines and shifts (a night shift can run past midnight).
+- **Who did it:** recording a run or a bundle now asks who did the work. Scan or type a badge code, or pick from the step's line. A team shares the good pieces equally. You get a warning if someone has no recorded skill for that step.
+- **Each step of an order can be put on a line**, so its work counts on that line.
+- **Line board** (new page): for each line and day, the target against good pieces, rework and scrap, how many people worked, and stoppages. Report a stop with a reason (machine, material, power…) and mark it running again; the minutes count themselves. Shift handover notes sit at the bottom.
+- **Output per worker** for up to three months, on the People page.
+
+### Checked
+- Typecheck and lint pass; all unit tests pass (856), including how a team shares pieces, night shifts and downtime that crosses midnight.
+- Database tests on a throwaway local database: all manufacturing tests (people 4, floor 5, cutting 4, materials 5, core 9), row-level security, permissions, audit and the context map. All 61 pass.
+- In the browser (local, Arabic and English): picked workers by badge and by tap on the scan screen (with the skill warning), recorded a bundle, saw the names and line on the order, set a target, stopped and restarted a line, wrote a handover note, and read the output per worker.
+
+### Not done
+- Pay (piece rates, wages) and attendance. Costing comes in phase 5.
+- Not tried with a physical badge scanner or on a phone.
+- Nothing applied to the live database.
+
+---
+
 ## Unreleased: Manufacturing, phase 3a: bundles on the floor (branch `feature/manufacturing`)
 
 ### Bundles move through the steps

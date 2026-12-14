@@ -107,6 +107,7 @@ import { EngineeringService } from "./contexts/manufacturing/engineering/service
 import { PlanningService } from "./contexts/manufacturing/planning/service";
 import { CuttingService } from "./contexts/manufacturing/cutting/service";
 import { FloorService } from "./contexts/manufacturing/floor/service";
+import { WorkforceService } from "./contexts/manufacturing/workforce/service";
 import { MaterialsService } from "./contexts/manufacturing/materials/service";
 import { ProductionService } from "./contexts/manufacturing/production/service";
 import { ExportService } from "./contexts/analytics/exports/service";
@@ -397,6 +398,7 @@ export function buildFullApp(
     materials: new MaterialsService({ pool, stock }),
     cutting: new CuttingService({ pool, stock }),
     floor: new FloorService({ pool, production }),
+    workforce: new WorkforceService({ pool }),
   };
   const inbox = new InboxService({ pool, clock: systemClock });
   const kpiService = new KpiService({ pool, clock: systemClock });

@@ -184,6 +184,8 @@ const lazyImports = {
   ShopFloorPage: () =>
     import("../pages/manufacturing/ShopFloorPage").then((m) => ({ Component: m.ShopFloorPage })),
   ScanPage: () => import("../pages/manufacturing/ScanPage").then((m) => ({ Component: m.ScanPage })),
+  LineBoardPage: () => import("../pages/manufacturing/LineBoardPage").then((m) => ({ Component: m.LineBoardPage })),
+  PeoplePage: () => import("../pages/manufacturing/PeoplePage").then((m) => ({ Component: m.PeoplePage })),
   CuttingPage: () => import("../pages/manufacturing/CuttingPage").then((m) => ({ Component: m.CuttingPage })),
   BundleTicketsPage: () =>
     import("../pages/manufacturing/BundleTicketsPage").then((m) => ({ Component: m.BundleTicketsPage })),
@@ -313,6 +315,8 @@ export const router = createBrowserRouter([
       { path: "manufacturing/materials", lazy: lazyImports.MaterialsStorePage },
       { path: "manufacturing/cutting", lazy: lazyImports.CuttingPage },
       { path: "manufacturing/scan", lazy: lazyImports.ScanPage },
+      { path: "manufacturing/lines", lazy: lazyImports.LineBoardPage },
+      { path: "manufacturing/people", lazy: lazyImports.PeoplePage },
       { path: "manufacturing/lays/:layId/tickets", lazy: lazyImports.BundleTicketsPage },
       { path: "customers/new", lazy: lazyImports.NewCustomerPage },
       { path: "customers/:customerId", lazy: lazyImports.CustomerDetailPage },

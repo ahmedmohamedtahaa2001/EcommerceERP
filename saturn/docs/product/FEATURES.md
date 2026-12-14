@@ -422,6 +422,15 @@ of bundles per step, and an order can be put on hold with a reason.
 traceable to the bundle and roll they came from, and a held order can't be
 worked on by mistake.
 
+### People, lines and the line board
+**What it is:** floor workers with badge codes and their skills, production
+lines, shifts, a daily target per line, stoppages with a reason, and shift
+handover notes. When work is recorded you pick who did it (scan the badge);
+a team shares its pieces. The line board shows each line's day.
+**How it helps:** you see which line is behind its target and why (stopped,
+short of people), what each worker made, and the next shift knows what
+happened.
+
 ---
 
 ## 12. Reports and Analysis

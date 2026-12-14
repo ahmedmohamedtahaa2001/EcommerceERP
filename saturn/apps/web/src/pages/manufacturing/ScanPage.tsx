@@ -16,6 +16,7 @@ import { formatDayAndTime, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { BundleStatusTag, scanLink } from "./FloorParts";
 import { MoStatusTag, useCan } from "./shared";
+import { WorkerPicker } from "./WorkerPicker";
 
 const SCAN_ID = "bundle-scan";
 /** Ready for the next scan: focus the box and select its text, so the scanner's input replaces it. */
@@ -210,6 +211,7 @@ function StepActions({ view, step, onDone }: { view: BundleView; step: BundleSte
   const [scrap, setScrap] = useState("0");
   const [hold, setHold] = useState("0");
   const [notes, setNotes] = useState("");
+  const [workerIds, setWorkerIds] = useState<string[]>([]);
   const onError = (e: unknown) => showToast("error", problemMessage(e, t("mfg.error")));
   const receive = useMutation({
     mutationFn: () => receiveBundle(bundle.id, step.jobId, receiveKey),
@@ -223,7 +225,7 @@ function StepActions({ view, step, onDone }: { view: BundleView; step: BundleSte
   const total = counts.good + counts.rework + counts.scrap + counts.hold;
   const valid = Object.values(counts).every((n) => Number.isInteger(n) && n >= 0) && total === bundle.pieces;
   const record = useMutation({
-    mutationFn: () => recordBundle(bundle.id, { jobId: step.jobId, ...counts, workstation: null, notes: notes.trim() || null }, recordKey),
+    mutationFn: () => recordBundle(bundle.id, { jobId: step.jobId, ...counts, workstation: null, notes: notes.trim() || null, workerIds }, recordKey),
     onSuccess: (v) => {
       invalidateFloor(qc);
       onDone(v);
@@ -250,6 +252,7 @@ function StepActions({ view, step, onDone }: { view: BundleView; step: BundleSte
         <Input label={t("mfg.qty.hold")} type="number" min={0} step="1" value={hold} onChange={(e) => setHold(e.target.value)} />
       </div>
       <Input label={t("mfg.notes")} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <WorkerPicker value={workerIds} onChange={setWorkerIds} lineId={step.lineId} operationId={step.operationId} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={`text-caption ${valid ? "text-ink-600" : "text-alert"}`}>
           {t("mfg.scan.accountFor", { total: Number.isNaN(total) ? "—" : formatNumber(total), pieces: formatNumber(bundle.pieces) })}

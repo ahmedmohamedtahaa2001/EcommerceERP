@@ -627,3 +627,72 @@ export function checkBundleRecord(pieces: number, counts: JobCounts): BundleReco
 export function childBundleCode(parent: string, kind: "rework" | "hold", sequence: number): string {
   return `${parent}-${kind === "rework" ? "R" : "H"}${sequence}`;
 }
+
+// ---------------------------------------------------------------------------
+// People, lines, shifts and downtime (Phase 3b)
+// ---------------------------------------------------------------------------
+
+/** How well a worker does an operation. */
+export const MFG_SKILL_LEVELS = ["learning", "able", "skilled", "trainer"] as const;
+export type MfgSkillLevel = (typeof MFG_SKILL_LEVELS)[number];
+
+export const MFG_DOWNTIME_REASONS = [
+  "machine",
+  "material",
+  "power",
+  "quality",
+  "no_operator",
+  "changeover",
+  "waiting_work",
+  "other",
+] as const;
+export type MfgDowntimeReason = (typeof MFG_DOWNTIME_REASONS)[number];
+
+/**
+ * A team's good pieces shared between its workers in whole pieces: equal
+ * shares, the remainder one each to the first workers. Shares add up to the
+ * pieces.
+ */
+export function splitOutput(pieces: number, workers: number): number[] {
+  if (workers <= 0) return [];
+  const base = Math.floor(pieces / workers);
+  const extra = pieces - base * workers;
+  return Array.from({ length: workers }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** Whole minutes of [start, end) inside [from, to); `end` null means still going (counted to `now`). */
+export function overlapMinutes(start: Date, end: Date | null, from: Date, to: Date, now: Date): number {
+  const s = Math.max(start.getTime(), from.getTime());
+  const e = Math.min((end ?? now).getTime(), to.getTime());
+  return e > s ? Math.floor((e - s) / 60_000) : 0;
+}
+
+const minuteOfDay = (hhmm: string): number => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};
+
+/**
+ * The shift running at a time of day ("HH:MM"). A shift that ends before it
+ * starts runs over midnight (22:00–06:00).
+ */
+export function shiftAt<T extends { startsAt: string; endsAt: string }>(time: string, shifts: readonly T[]): T | null {
+  const t = minuteOfDay(time);
+  return (
+    shifts.find((s) => {
+      const a = minuteOfDay(s.startsAt);
+      const b = minuteOfDay(s.endsAt);
+      return a < b ? t >= a && t < b : t >= a || t < b;
+    }) ?? null
+  );
+}
+
+/** Workers named on a run who have no skill recorded for its operation (a warning, not a refusal). */
+export function skillGaps(
+  workerIds: readonly string[],
+  skills: ReadonlyMap<string, ReadonlySet<string>>,
+  operationId: string | null,
+): string[] {
+  if (!operationId) return [];
+  return workerIds.filter((w) => !skills.get(w)?.has(operationId));
+}
