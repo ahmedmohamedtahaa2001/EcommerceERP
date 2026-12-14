@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { isMaterialSku, MATERIAL_SKU_PREFIX } from "@saturn/domain";
+
 import {
   CatalogValidationError,
   DuplicateBarcodeError,
@@ -148,6 +150,11 @@ function requireSku(value: unknown): string {
   if (sku === "" || sku.length > MAX_SKU_LENGTH || !SKU_PATTERN.test(sku)) {
     throw new CatalogValidationError(
       "sku must be 1-100 characters, starting alphanumeric, using only letters, digits, '.', '_' and '-'.",
+    );
+  }
+  if (isMaterialSku(sku)) {
+    throw new CatalogValidationError(
+      `SKUs starting with ${MATERIAL_SKU_PREFIX} are kept for factory materials; choose another SKU.`,
     );
   }
   return sku;

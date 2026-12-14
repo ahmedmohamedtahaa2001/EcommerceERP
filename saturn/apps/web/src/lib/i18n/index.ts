@@ -33,6 +33,7 @@ import { dict as customerInsightsDict } from "../../pages/customers/insights-i18
 import { dict as supportDict } from "../../pages/support/i18n";
 import { dict as recipesDict } from "../../pages/automations/i18n";
 import { dict as purchasingDict } from "../../pages/purchasing/i18n";
+import { dict as manufacturingDict } from "../../pages/manufacturing/i18n";
 import { dict as alertsDict } from "../../pages/alerts/i18n";
 import { dict as workLocksDict } from "../work-locks/i18n";
 import { dict as platformDict } from "../../pages/platform/i18n";
@@ -48,6 +49,7 @@ const DOMAIN_DICTS = [
   supportDict,
   recipesDict,
   purchasingDict,
+  manufacturingDict,
   alertsDict,
   dashboardDict,
   ordersDict,

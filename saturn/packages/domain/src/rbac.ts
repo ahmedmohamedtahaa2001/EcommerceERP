@@ -23,6 +23,11 @@ export const PERMISSIONS = [
   "finance:write",
   "approvals:decide",
   "customers:merge",
+  "manufacturing:read",
+  "manufacturing:write",
+  "manufacturing:approve",
+  "manufacturing:execute",
+  "manufacturing:materials",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -36,6 +41,9 @@ export const ROLES = [
   "finance",
   "support",
   "viewer",
+  "production_manager",
+  "production_supervisor",
+  "production_operator",
 ] as const;
 
 export type Role = (typeof ROLES)[number];
@@ -63,6 +71,11 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     // role (the database refuses owners, finance and warehouse supervisors).
     "users:write",
     "settings:read",
+    "manufacturing:read",
+    "manufacturing:write",
+    "manufacturing:approve",
+    "manufacturing:execute",
+    "manufacturing:materials",
   ],
   // Sees every location (with owner); runs all stock operations and approvals.
   warehouse_supervisor: [
@@ -74,6 +87,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "shipments:write",
     "reports:read",
     "settings:read",
+    "manufacturing:read",
+    "manufacturing:materials",
   ],
   sales_agent: [
     "products:read",
@@ -93,6 +108,8 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "shipments:read",
     "shipments:write",
     "settings:read",
+    "manufacturing:read",
+    "manufacturing:materials",
   ],
   finance: [
     "approvals:decide",
@@ -120,6 +137,36 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "inventory:read",
     "shipments:read",
     "reports:read",
+    "settings:read",
+    "manufacturing:read",
+  ],
+  // The factory (docs/plans/2026-12-14-manufacturing.md): plans, approves and runs production.
+  production_manager: [
+    "manufacturing:read",
+    "manufacturing:write",
+    "manufacturing:approve",
+    "manufacturing:execute",
+    "manufacturing:materials",
+    "products:read",
+    "orders:read",
+    "inventory:read",
+    "reports:read",
+    "settings:read",
+  ],
+  // Runs a department on the floor: records work, reads plans.
+  production_supervisor: [
+    "manufacturing:read",
+    "manufacturing:execute",
+    "manufacturing:materials",
+    "products:read",
+    "inventory:read",
+    "settings:read",
+  ],
+  // Records their own work on the shop floor screen.
+  production_operator: [
+    "manufacturing:read",
+    "manufacturing:execute",
+    "products:read",
     "settings:read",
   ],
 };

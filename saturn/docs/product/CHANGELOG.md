@@ -5,6 +5,106 @@ and what was not.
 
 ---
 
+## Unreleased: Manufacturing, phase 3a: bundles on the floor (branch `feature/manufacturing`)
+
+### Bundles move through the steps
+- **Scan bundles** (new page in the Factory menu). Scan a bundle ticket, or type its code, to see the order, the steps it has been through and where it can go next. Parallel steps open together, and a step that joins several branches waits for all of them.
+- **Take in and record.** A department takes the bundle in (so everyone knows who has it), then records it: good, rework, scrap or held, adding up to every piece in the bundle. The record also counts on that step of the order, exactly like a run.
+- **Rework and held pieces become their own bundle** (`…-R1`, `…-H1`). It waits at that step until someone decides it: repaired pieces carry on from there, the rest is scrap. The order's step totals can't settle pieces that belong to such a bundle by mistake.
+- **Bundles on the floor board** on the order page: for each step, bundles taken in, coming, waiting for a decision, and done.
+- **Hold an order** with a reason (managers). While it is held, nothing can be recorded on it: no runs, bundles, cutting or material issues. Resume returns it to where it was. There's a new *On hold* filter on the orders list.
+
+### Checked
+- Typecheck and lint pass; all unit tests pass (849), including where a bundle can go next, splitting, and the hold rules.
+- Database tests on a throwaway local database: all manufacturing tests (floor 5, cutting 4, materials 5, core 9), row-level security, permissions, audit and the context map. All 57 pass. The floor test takes two bundles through cut → print / embroider (skipped) → sew with rework, a hold and a resume, then completes the order with the right totals.
+- In the browser (local, English and Arabic): scanned a typed code, took the bundle in, recorded 17 good, 2 rework and 1 scrap, followed the link to the rework bundle and repaired it, held the order with a reason, saw the board, and saw the scan screen refuse work while held.
+
+### Not done
+- Production lines, people and skills, shifts, downtime and department targets (Phase 3b).
+- Not tried with a physical barcode scanner (it types the code and Enter, which is what was tested) or on a phone.
+- Nothing applied to the live database.
+
+---
+
+## Unreleased: Manufacturing, phase 2b: the cutting room (branch `feature/manufacturing`)
+
+### Markers, lays and the cut
+- **Markers.** A new *Cutting room* page (Factory menu) keeps each product's markers: the fabric, the ply length, and how many pieces of each size one ply gives (for example M × 2, L × 1, XL × 1).
+- **Lays.** On a released order, *Plan a lay* picks a marker and a number of plies and shows the pieces and fabric it will take. Lays are numbered after the order (`MO-2026-0001-L1`, `-L2`…).
+- **Recording the cut.** Tick the rolls that were spread (only rolls already issued to this order are offered) and give each one's plies, the end bit lost and any reusable remnant. The screen refuses more than the order holds of a roll. The remnant goes back to the store as its own roll (`R-0001-R1`, same lot and shade), in the stock ledger. Only people with the materials-store permission can send a remnant back.
+- **Bundles and tickets.** The cut makes bundles per roll and size (so a bundle never mixes shades), split by the bundle size (20 by default). Each lay has a ticket page to print, with a barcode per bundle. Printing shows only the tickets.
+- **Small fix:** the factory's product search no longer lists materials (fabric was showing up as a product).
+
+### Checked
+- Typecheck and lint pass; all unit tests pass (840), including the cutting rules and the barcode encoder.
+- Database tests on a throwaway local database: manufacturing (cutting 4, materials 5, core 9), row-level security shape, permissions, audit coverage and the context map. All 52 pass.
+- In the browser (local), Arabic and English: made a marker, planned an 18-ply lay, saw the screen refuse 11 plies on a 45 m roll, then cut 10 + 8 plies on two rolls with end bits and remnants. The ledger came out exact: 83.5 m in, 75 m used, 8.5 m back as two child rolls, nothing queued for Shopify. All six barcodes scanned back to their codes with the browser's barcode reader. The print view shows only the tickets.
+
+### Not done
+- Recording a cut doesn't also record the cutting step's run; the supervisor still records it on the floor screen.
+- No automatic lay planning, CAD marker import, or blocking release on a fabric shortage.
+- Not checked on a real label printer or on phone-sized screens; nothing applied to the live database.
+
+---
+
+## Unreleased: Manufacturing, phase 2a: the materials store (branch `feature/manufacturing`)
+
+### Materials live in SATURN's stock, and never reach Shopify
+- **Every material is now a stock item.** Saving a material also creates its item in inventory, with SKU `MAT-<CODE>`. Fabric is counted in centimetres and yarn in grams behind the scenes, so stock stays in whole numbers; screens show metres and kilos.
+- **Kept away from the store, by the database itself.** A material can never be linked to a Shopify product, its stock can never sit at a Shopify location (so no stock change is ever queued for Shopify), and it can't turn into a store product. The sync skips materials before sending anything, and a Shopify product whose SKU starts with `MAT-` is set aside with a clear note instead of being matched. The catalog page lists only what the store sells. People can't give a store product a `MAT-` SKU.
+- **Fabric rolls.** Fabric is received one roll at a time (roll code, dye lot, shade, width, weight, grade, supplier lot). A roll can be put on hold (it stops counting as available), released, or re-measured (the difference goes into the stock ledger with the reason).
+- **Issuing to orders.** On a manufacturing order, the store keeper issues each material (fabric from a named roll) and takes back what was not used. You can't issue more than is in stock or on the roll, or return more than the order took. The order shows, per material: needed, issued, still to issue, available now, and a warning when stock is short; plus a history of every movement and who made it.
+- **New page "Materials store"** under Factory, and a new permission for it (owner, manager, warehouse supervisor, warehouse staff, production manager and supervisor). Warehouse staff can now see the factory pages.
+
+### Checked
+- Typecheck, lint, all 825 unit tests (11 new: SKU prefix, unit conversion, issue/return limits, the Shopify guard).
+- Database tests on a throwaway local database (never the live one): the new materials test (5 scenarios: Shopify refusals, rolls once per request, issue/return limits and roll balances, hold and re-measure, unit lock), the phase 1 manufacturing test and the RLS policy shape test all pass. The whole database suite was run too: 3 tests fail the same way on untouched `main` (Shopify admin token, duplicate orders, ticket automation), so they are not caused by this change; one product-import test failed once in the full run and passes alone.
+- In the browser (English, and Arabic right-to-left): received a roll and labels, tried to issue more than the roll holds (clear refusal), issued 70 m, returned 5 m, put the roll on hold. The stock ledger in the database matched exactly, and nothing was queued for Shopify. Fixed while checking: the returned amount now shows its unit, a return no longer pre-fills the whole issued amount, the roll code no longer wraps, and an outdated "comes in phase 2" note.
+
+### Not done yet / not checked
+- Cutting (lays, markers, remnants, bundles with QR) is the next part (phase 2b). Releasing an order still doesn't wait for materials; the order screen shows the shortage instead.
+- Not migrated live and not deployed. Before that, a read-only check that no live SKU already starts with `MAT-` (see NEEDS_FROM_YOU 4.15).
+- Phone-size screens were not checked.
+
+---
+
+## Unreleased: Manufacturing, phase 1 (branch `feature/manufacturing`)
+
+### A factory module: how products are made, what to make, and the shop floor
+Owner decision: build it in phases (plan: `docs/plans/2026-12-14-manufacturing.md`). Materials will be items in SATURN's existing inventory. Phase 1 is planning and execution; nothing in it moves stock or touches Shopify.
+- **Factory setup.** Work centers (a line, machine or table, with capacity and cost per hour), operations (cutting, side seams…, with standard minutes, in house or outsourced, quality check), and materials (fabric, trims, thread… with unit and standard cost).
+- **BOMs and routings, in versions.**
+  - A BOM is the materials per piece, with expected waste, for all variants or one.
+  - A routing is the steps in order. Steps can run side by side (for example printing and embroidery), and the next step waits for both.
+  - Only a draft is edited, and a product has one draft at a time. Activating a draft retires the old version.
+  - A loop in the steps is refused with a clear message.
+- **Production demand.** Made to order (every line of a sales order, found by its number, `#1234` or `OP-…`) or made to stock. The planning board shows, per variant: open demand − in production − available stock = to make.
+- **Manufacturing orders.**
+  - One product, pieces per variant. Open demand is linked automatically, earliest due first.
+  - Releasing an order freezes the BOM and routing it uses, so later changes don't affect it. It then creates one job per step, and shows the materials needed.
+  - Numbers are `MO-2026-0001`, counted per year (Cairo time).
+- **Shop floor screen (tablet first).**
+  - The jobs each department can work on now, most urgent first.
+  - Start and finish work, or record finished work in one go, as good, rework, scrap and on hold.
+  - Rework and held pieces are decided later (to good or to scrap).
+  - Pieces are always accounted for: a step can't record more than reached it. Two people recording at the same moment can't both use the same pieces, and a double tap records once.
+- **Completing an order** needs every step finished and the variants to add up to the last step's good pieces. It then marks the demand as fulfilled.
+- **New roles:** production manager (everything, approvals), production supervisor and production operator (shop floor). Managers get every manufacturing permission; viewer and warehouse supervisor can see it.
+- **Database:** one new migration, `20261214000100_manufacturing_core.sql` (new `mfg_*` tables with row security, four permissions, the three roles for every business). **It must be applied to the live database before this code is deployed.**
+- Checked:
+  - lint and typecheck;
+  - all unit tests (813), including 17 new ones for the quantity and routing rules;
+  - 8 new database tests on a throwaway local database (never the live one). They cover permissions, version locking, loops, demand by order number, a merge of two parallel steps, over-recording, two simultaneous recordings, repeated requests, rework, completion and cancel rules;
+  - the migration on an empty database and on a database with an existing business;
+  - in a browser, on a local test database: a BOM and a routing with parallel steps, demand from order `#1001` (typed as `1001`), a manufacturing order, the shop floor in Arabic at tablet size (record, start/finish, deciding rework), completion, the overview, and a production operator added from the Team page.
+- Fixed during the browser check:
+  - Step links in the routing editor got mixed up when several steps were added at once.
+  - An order that finished short still counted its missing pieces as "in production", so they couldn't be planned again.
+- Not checked:
+  - the live database (not migrated);
+  - other screen sizes besides desktop and tablet.
+- Known: a production operator doesn't get the live-updates connection (that needs `orders:read`). Their shop floor refreshes every 20 seconds instead.
+
 ## v1.8 (December 2026)
 
 ### The console adapts to each role

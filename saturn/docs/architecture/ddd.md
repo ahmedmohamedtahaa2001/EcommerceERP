@@ -43,6 +43,7 @@ packages/contracts                             published language: Zod schemas +
 | **support** | Customer service: tickets, inbox, SLAs, work locks | support, tickets, inbox, work-locks |
 | **analytics** | Read models: dashboard, KPIs, reports, scorecards, digest, exports | dashboard, kpis, reports, report-library, scorecards, digest, exports |
 | **automation** | Rules that act for people: automations, recipes, playbooks, approvals, notifications | automations, recipes, playbooks, approvals, notifications |
+| **manufacturing** | Making products: factory setup, versioned BOMs and routings, production demand and planning, manufacturing orders, jobs per step, shop-floor runs, materials store (fabric rolls, issues to orders), cutting (markers, lays, bundles), floor (bundles through the steps, WIP board) (plan: `docs/plans/2026-12-14-manufacturing.md`) | engineering, planning, production, materials, cutting, floor |
 | **integration** | The outside world: Shopify two-way sync, Bosta and carriers, connectors, outbound webhooks, sync engine | integrations, connections, webhooks, sync |
 | **platform** | Shared kernel: sign-in, members and roles, API keys, audit, company and settings, super admin, reference data, system health | auth, users, api-keys, audit, company, settings, platform, platform-admin, meta, sandbox, observability, dlq, client-errors, geo |
 
@@ -80,6 +81,7 @@ automation   → customers, integration
 integration  → finance, fulfillment, inventory, sales
 platform     → integration, inventory
 catalog      → (none)
+manufacturing → (none by import; reads product, order and stock rows through its own SQL and writes mfg_* tables plus each material's own product/variant row. Material stock moves through the inventory StockService, handed in by wiring.ts as the MaterialStockLedger port, so the movement and the factory record share one transaction)
 ```
 
 This baseline is what the code does today. A new arrow needs a deliberate edit
@@ -110,6 +112,17 @@ Use these words in code, UI text and conversation, with these meanings.
 | Governorate | Egypt's first-level region (`packages/domain/src/geo.ts`); the delivery address's main key. |
 | Pending write | A person's SATURN edit queued to be sent to Shopify (`shopify_pending_writes`). |
 | Source of truth | Shopify and Bosta. The sync reads them; only a person's edits are sent back. |
+| Work center | A line, machine or table in the factory, with capacity (minutes a day) and cost per hour. |
+| Operation | A reusable factory step (cutting, side seams…), with standard minutes, in house or outsourced. |
+| BOM | Bill of materials: the materials one piece needs, with waste, per product version. |
+| Routing | The steps a product goes through, as a graph (steps can run side by side), per product version. |
+| Version (BOM/routing) | `draft → active → archived`. Only a draft is edited; one active and at most one draft per product. |
+| Production demand | Pieces of a variant needed, from a sales order line (to order) or for stock. Numbered `DM-YYYY-nnnn`. |
+| Manufacturing order (MO) | Making one product in pieces per variant. Freezes the active BOM and routing at release. `draft → released → in_progress → completed`, or `cancelled`. Numbered `MO-YYYY-nnnn`. |
+| Allocation | Pieces of an MO line set aside for one demand. |
+| Job | One routing step of one MO. Receives pieces from the steps before it; a step after two parallel steps receives the smaller of the two. |
+| Run | A piece of recorded work on a job: good, rework, scrap and hold. A job can never record more than it received. |
+| Settlement (job) | Deciding rework or held pieces later: to good or to scrap. |
 
 ## 4. Layers inside a module
 

@@ -20,6 +20,11 @@ Scopes are the permissions in `packages/domain/src/rbac.ts`:
 | `users:read` / `users:write`         | Staff accounts and memberships                          |
 | `api_keys:read` / `api_keys:write`   | API keys                                                |
 | `settings:write`                     | Connectors, webhooks, automations, DLQ, sandbox, safety |
+| `manufacturing:read`                 | Factory overview, setup, BOMs/routings, demand, MOs, shop-floor queue |
+| `manufacturing:write`                | Factory setup, BOM/routing drafts, demand, draft MOs    |
+| `manufacturing:approve`              | Activate/archive versions; release, cancel, complete MOs; skip steps |
+| `manufacturing:execute`              | Record shop-floor work (runs) and decide rework/held pieces |
+| `manufacturing:materials`            | Receive materials and fabric rolls, hold/re-measure rolls, issue and return materials for MOs |
 
 ## Public routes
 

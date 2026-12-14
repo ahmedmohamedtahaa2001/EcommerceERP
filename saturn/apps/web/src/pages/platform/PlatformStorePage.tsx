@@ -52,6 +52,9 @@ const ROLES: MemberRole[] = [
   "finance",
   "support",
   "viewer",
+  "production_manager",
+  "production_supervisor",
+  "production_operator",
 ];
 
 const storeKey = (id: string) => ["platform-store", id] as const;

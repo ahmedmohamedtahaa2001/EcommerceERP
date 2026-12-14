@@ -143,7 +143,9 @@ export class PgProductStore implements ProductStore {
     filter: ProductListFilter = {},
   ): Promise<ProductRecord[]> {
     return withOrg(this.pool, tenantId, async (client) => {
-      const conditions = ["p.organization_id = $1"];
+      // Factory materials are inventory items, not store products: the
+      // catalog lists only what the store sells.
+      const conditions = ["p.organization_id = $1", "p.kind <> 'material'"];
       const params: unknown[] = [tenantId];
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);

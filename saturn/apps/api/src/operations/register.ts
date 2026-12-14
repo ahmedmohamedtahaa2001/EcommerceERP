@@ -35,6 +35,12 @@ import { registerLeadRoutes } from "../contexts/customers/leads/routes";
 import { registerTenantSettingsRoutes } from "../contexts/platform/settings/tenant-settings-routes";
 import { registerWarehouseRoutes } from "../contexts/inventory/warehouse/routes";
 import { registerDeliveryAnalyticsRoutes } from "../contexts/fulfillment/delivery-analytics/routes";
+import { registerEngineeringRoutes } from "../contexts/manufacturing/engineering/routes";
+import { registerPlanningRoutes } from "../contexts/manufacturing/planning/routes";
+import { registerCuttingRoutes } from "../contexts/manufacturing/cutting/routes";
+import { registerFloorRoutes } from "../contexts/manufacturing/floor/routes";
+import { registerMaterialsRoutes } from "../contexts/manufacturing/materials/routes";
+import { registerProductionRoutes } from "../contexts/manufacturing/production/routes";
 
 type SharedDeps = "requestAuth" | "audit" | "sandboxTenantId";
 
@@ -80,6 +86,15 @@ export type OperationsServices = Omit<
   pool?: import("pg").Pool;
   channels?: import("../contexts/sales/channels/service").ChannelImportService;
   workLocks?: import("../contexts/support/work-locks/service").WorkLockService;
+  /** The factory: engineering, planning and production (docs/plans/2026-12-14-manufacturing.md). */
+  manufacturing?: {
+    engineering: import("../contexts/manufacturing/engineering/service").EngineeringService;
+    planning: import("../contexts/manufacturing/planning/service").PlanningService;
+    production: import("../contexts/manufacturing/production/service").ProductionService;
+    materials?: import("../contexts/manufacturing/materials/service").MaterialsService;
+    cutting?: import("../contexts/manufacturing/cutting/service").CuttingService;
+    floor?: import("../contexts/manufacturing/floor/service").FloorService;
+  };
 };
 
 export interface OperationsRouteOptions {
@@ -177,6 +192,21 @@ export function registerOperationRoutes(
   }
   if (services.finance) {
     registerFinanceRoutes(app, { finance: services.finance, requestAuth, audit });
+  }
+  if (services.manufacturing) {
+    const { engineering, planning, production } = services.manufacturing;
+    registerEngineeringRoutes(app, { engineering, requestAuth, audit });
+    registerPlanningRoutes(app, { planning, requestAuth, audit });
+    registerProductionRoutes(app, { production, requestAuth, audit });
+    if (services.manufacturing.materials) {
+      registerMaterialsRoutes(app, { materials: services.manufacturing.materials, requestAuth, audit });
+    }
+    if (services.manufacturing.cutting) {
+      registerCuttingRoutes(app, { cutting: services.manufacturing.cutting, requestAuth, audit });
+    }
+    if (services.manufacturing.floor) {
+      registerFloorRoutes(app, { floor: services.manufacturing.floor, requestAuth, audit });
+    }
   }
 
   registerPlaybookRoutes(app, deps);

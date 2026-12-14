@@ -8,6 +8,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
+import { MATERIAL_SKU_PREFIX, mayPushProductKind, splitReservedSkus } from "./material-guard";
 import { ShopifySettingsError } from "./service";
 
 const API_VERSION = "2026-01";
@@ -429,6 +430,8 @@ interface ErpProductRow {
   tags: string[];
   images: string[];
   status: string;
+  /** simple, bundle, or material (a factory material: never pushed). */
+  kind?: string;
 }
 
 interface ErpVariantRow {
@@ -522,7 +525,7 @@ export class ShopifyProductSync {
         const unlinked = await client.query<{ id: string }>(
           `select p.id from products p
             left join shopify_product_links l on l.product_id = p.id
-            where l.id is null and p.status <> 'archived'`,
+            where l.id is null and p.status <> 'archived' and p.kind <> 'material'`,
         );
         if (plan.full) return unlinked.rows.map((row) => row.id);
         // Not listed in an incremental pull, so pullOne did not compare them:
@@ -746,6 +749,16 @@ export class ShopifyProductSync {
     createdVariants: number;
     updatedVariants: number;
   }> {
+    const { usable, reserved } = splitReservedSkus(mapped.variants);
+    for (const v of reserved) {
+      this.addProblem(problems, {
+        code: "sku-reserved-for-materials",
+        shopifyProductId: mapped.shopifyProductId,
+        sku: v.sku,
+        detail: `SKUs starting with ${MATERIAL_SKU_PREFIX} are kept for factory materials, so this Shopify variant was not brought in.`,
+      });
+    }
+    if (reserved.length > 0) mapped = { ...mapped, variants: usable };
     return withOrg(this.pool, tenantId, async (client) => {
       const result = {
         pushProductId: null as string | null,
@@ -1270,7 +1283,7 @@ export class ShopifyProductSync {
   private async pushOne(ctx: RunContext, productId: string): Promise<void> {
     const snapshot = await withOrg(this.pool, ctx.tenantId, async (client) => {
       const product = await client.query<ErpProductRow>(
-        `select id, name_en, name_ar, description_en, category, brand, tags, images, status
+        `select id, name_en, name_ar, description_en, category, brand, tags, images, status, kind
            from products where id = $1 and organization_id = $2`,
         [productId, ctx.tenantId],
       );
@@ -1291,6 +1304,10 @@ export class ShopifyProductSync {
       return { product: product.rows[0]!, variants: variants.rows, shopifyProductId: link.rows[0]?.shopify_product_id ?? null };
     });
     if (!snapshot) return;
+    if (!mayPushProductKind(snapshot.product.kind)) {
+      // A factory material: never part of the store.
+      return;
+    }
     if (!snapshot.shopifyProductId && snapshot.product.status === "archived") {
       // Archived ERP products are never created in Shopify.
       return;

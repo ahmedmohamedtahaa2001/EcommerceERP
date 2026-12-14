@@ -17,6 +17,9 @@ export const WORKSPACE_ROLES = [
   "finance",
   "support",
   "viewer",
+  "production_manager",
+  "production_supervisor",
+  "production_operator",
 ] as const;
 
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
@@ -40,7 +43,9 @@ export type QuickActionId =
   | "toShip"
   | "codReconcile"
   | "openTickets"
-  | "receiveStock";
+  | "receiveStock"
+  | "newManufacturingOrder"
+  | "shopFloor";
 
 export interface QuickAction {
   id: QuickActionId;
@@ -58,6 +63,8 @@ export const QUICK_ACTIONS: Readonly<Record<QuickActionId, QuickAction>> = {
   codReconcile: { id: "codReconcile", labelKey: "work.action.codReconcile", to: "/finance/cod", permission: "finance:read" },
   openTickets: { id: "openTickets", labelKey: "work.action.openTickets", to: "/support", permission: "orders:read" },
   receiveStock: { id: "receiveStock", labelKey: "work.action.receiveStock", to: "/purchasing", permission: "inventory:read" },
+  newManufacturingOrder: { id: "newManufacturingOrder", labelKey: "work.action.newManufacturingOrder", to: "/manufacturing/planning", permission: "manufacturing:write" },
+  shopFloor: { id: "shopFloor", labelKey: "work.action.shopFloor", to: "/manufacturing/floor", permission: "manufacturing:execute" },
 };
 
 export interface RoleWorkspace {
@@ -96,7 +103,7 @@ export const ROLE_WORKSPACES: Readonly<Record<WorkspaceRole, RoleWorkspace>> = {
   },
   warehouse: {
     home: "work",
-    focus: ["/warehouse", "/shipping", "/fulfillment", "/returns", "/inventory/availability"],
+    focus: ["/warehouse", "/shipping", "/fulfillment", "/returns", "/inventory/availability", "/manufacturing/materials"],
     quickActions: ["pickPack", "toShip"],
     layout: "floor",
   },
@@ -117,6 +124,24 @@ export const ROLE_WORKSPACES: Readonly<Record<WorkspaceRole, RoleWorkspace>> = {
     focus: ["/orders", "/reports", "/inventory/availability", "/products"],
     quickActions: [],
     layout: "desk",
+  },
+  production_manager: {
+    home: "work",
+    focus: ["/manufacturing", "/manufacturing/orders", "/manufacturing/planning", "/manufacturing/materials", "/manufacturing/cutting", "/manufacturing/floor", "/manufacturing/scan", "/manufacturing/engineering", "/manufacturing/setup"],
+    quickActions: ["newManufacturingOrder", "shopFloor"],
+    layout: "desk",
+  },
+  production_supervisor: {
+    home: "work",
+    focus: ["/manufacturing/floor", "/manufacturing/scan", "/manufacturing/cutting", "/manufacturing/orders", "/manufacturing/materials", "/manufacturing"],
+    quickActions: ["shopFloor"],
+    layout: "floor",
+  },
+  production_operator: {
+    home: "work",
+    focus: ["/manufacturing/floor", "/manufacturing/scan"],
+    quickActions: ["shopFloor"],
+    layout: "floor",
   },
 };
 

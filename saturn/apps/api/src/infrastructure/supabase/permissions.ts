@@ -45,6 +45,13 @@ export const DB_PERMISSIONS_FOR: Readonly<Record<Permission, readonly string[]>>
   "approvals:decide": ["users:read", "refunds:approve"],
   // Merging deletes the duplicate record: owners and managers (users:read) only.
   "customers:merge": ["users:read"],
+  // The factory (migration 20261214000100_manufacturing_core.sql).
+  "manufacturing:read": ["manufacturing:read"],
+  "manufacturing:write": ["manufacturing:plan"],
+  "manufacturing:approve": ["manufacturing:approve"],
+  "manufacturing:execute": ["manufacturing:execute"],
+  // Store keepers: fabric rolls, issuing and returning materials (20261215000100).
+  "manufacturing:materials": ["manufacturing:materials"],
 };
 
 /** True when a holder of `dbKeys` passes the guard for `permission`. */

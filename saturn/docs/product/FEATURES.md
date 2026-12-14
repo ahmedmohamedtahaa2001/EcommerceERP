@@ -364,6 +364,66 @@ supplier's promised delivery time against their actual one.
 
 ---
 
+## 11b. Manufacturing (phases 1 and 2a, not yet live)
+
+### Factory setup
+**What it is:** work centers (lines, machines, tables) with capacity and cost
+per hour, the operations the factory performs with their standard minutes,
+and the materials (fabric, trims, thread) with unit and cost.
+**How it helps:** one shared description of the factory that every product
+and order builds on.
+
+### BOMs and routings
+**What it is:** for each product, the materials one piece needs (with waste)
+and the steps it goes through, in order, with steps that can run side by
+side. Kept in versions; a new version doesn't change orders already running.
+**How it helps:** everyone makes the product the same way, and changes are
+controlled.
+
+### Production planning
+**What it is:** demand from sales orders or for stock, set against stock and
+what is already in production, per variant, with a one-click manufacturing
+order.
+**How it helps:** you make what is needed, not what is guessed.
+
+### Manufacturing orders and the shop floor
+**What it is:** an order follows its steps one by one. On a tablet, each
+department sees what it can work on now and records good, rework, scrap and
+held pieces. Pieces can never be counted twice or go missing between steps.
+**How it helps:** you see where every piece is, what is late, and what each
+step lost.
+
+### Materials store
+**What it is:** every material is an item in SATURN's stock (SKU `MAT-…`),
+never part of the Shopify store. Fabric is received one roll at a time with
+its dye lot, shade, width and weight; a roll can be held or re-measured. The
+store keeper issues material to a manufacturing order and takes back what is
+left; the order shows what was needed, issued, still to issue and available.
+**How it helps:** you know how much fabric each order really took, from which
+roll and lot, and the stock count stays right.
+
+### Cutting room
+**What it is:** a marker library (how each product is laid out on a fabric:
+ply length and pieces per size per ply), lays planned for an order, and the
+cut itself: which rolls were spread, how many plies each, the end bit lost
+and any remnant, which goes back to the store as its own roll. Each cut ties
+the pieces into bundles of one shade, with printable barcode tickets.
+**How it helps:** you see what each lay really used against the plan, shades
+never mix inside a bundle, and leftover fabric is back in stock and traceable
+to its parent roll.
+
+### Bundles on the floor
+**What it is:** a scan screen (works with a barcode scanner) where a
+department takes a bundle in and records it at the step it is due at: good,
+rework, scrap or held. Rework and held pieces become their own bundle that
+waits for a decision; repaired pieces carry on. The order page shows a board
+of bundles per step, and an order can be put on hold with a reason.
+**How it helps:** you know where every bundle is and who has it, defects stay
+traceable to the bundle and roll they came from, and a held order can't be
+worked on by mistake.
+
+---
+
 ## 12. Reports and Analysis
 
 ### Report library

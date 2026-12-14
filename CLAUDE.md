@@ -39,6 +39,19 @@ Everything that ships lives in `saturn/`.
   movements ledger.
 - **Fulfilment & delivery:** pick/pack, to-ship list, Bosta shipments and
   tracking, failed deliveries, returns and exchanges, delivery analytics.
+- **Manufacturing (phase 1 of 6, plan in `saturn/docs/plans/2026-12-14-manufacturing.md`):**
+  work centers, operations, materials, versioned BOMs and routings (parallel
+  steps), demand (to order/to stock) and planning board, manufacturing orders
+  with frozen BOM/routing, shop-floor runs (good/rework/scrap/hold, never more
+  than reached a step). Phase 2a: materials are inventory items (product kind
+  `material`, SKU `MAT-…`, never linked or sent to Shopify, refused at
+  `SHOPIFY-` locations by DB triggers), fabric rolls, issue/return to orders
+  through the stock ledger (`StockService.recordInTransaction`). Phase 2b:
+  cutting (markers, lays, roll use with end bits and remnant child rolls,
+  bundles of one shade, printable Code 128 tickets in `apps/web/src/lib/barcode`).
+  Phase 3: bundles move through the steps (scan screen; each bundle record is
+  one run on the job via `ProductionService.recordRunWith`, rework/held pieces
+  split into child bundles settled via `settleWith`), WIP board, order hold/resume.
 - **Money:** profit per order/product/governorate, COD with the courier,
   settlements, business costs.
 - **People & service:** customers (profiles, lifecycle, segments), leads and
@@ -96,6 +109,7 @@ saturn/
       support/               support, tickets, inbox, work-locks
       analytics/             dashboard, kpis, reports, report-library, scorecards, digest, exports
       automation/            automations, recipes, playbooks, approvals, notifications
+      manufacturing/         engineering (setup, BOMs, routings), planning (demand), production (MOs, jobs, runs), materials (rolls, issues), cutting (markers, lays, bundles), floor (bundles through steps)
       integration/           integrations/{shopify,bosta,connectors}, connections, webhooks, sync
       platform/              shared kernel: auth, users, api-keys, audit, company, settings, platform,
                              platform-admin, meta, sandbox, observability, dlq, client-errors, geo

@@ -8,7 +8,10 @@ export type MemberRole =
   | "warehouse"
   | "finance"
   | "support"
-  | "viewer";
+  | "viewer"
+  | "production_manager"
+  | "production_supervisor"
+  | "production_operator";
 
 export interface TeamMember {
   id: string;

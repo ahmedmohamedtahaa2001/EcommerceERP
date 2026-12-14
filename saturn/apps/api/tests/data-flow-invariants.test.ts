@@ -122,6 +122,16 @@ const OUTBOX_BASELINE = new Set<string>([
   "platform-admin/routes.ts",
   "warehouse/routes.ts",
   "webhooks/routes.ts",
+  // Manufacturing: every change is audited and nothing consumes manufacturing
+  // events yet. Material receipts and issues (phase 2) are written straight
+  // into the stock ledger in the same transaction, so inventory needs no
+  // event. Costing (phase 5) adds the outbox events it will listen to.
+  "engineering/routes.ts",
+  "planning/routes.ts",
+  "production/routes.ts",
+  "materials/routes.ts",
+  "cutting/routes.ts",
+  "floor/routes.ts",
 ]);
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
@@ -190,6 +200,22 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   "users/routes.ts",
   "warehouse/routes.ts",
   "webhooks/routes.ts",
+  // Manufacturing setup refuses a repeat: a second work center, operation or
+  // material with the same code is a 409; a second new version while a draft
+  // is open is a 409 (mfg-draft-exists); activate/archive refuse a version
+  // that has already moved on.
+  "engineering/routes.ts",
+  // Demand from an order refuses a repeat (409 mfg-demand-exists); cancel
+  // refuses demand that is no longer open.
+  "planning/routes.ts",
+  // Cutting: a marker with the same code is a 409; a lay is cut once (a
+  // repeat is refused with mfg-lay-not-planned); planning a lay twice on
+  // purpose makes a second lay.
+  "cutting/routes.ts",
+  // Floor: receive and record take a request key (the repeat returns the
+  // first answer); a decided bundle isn't waiting any more, so a repeated
+  // settle is refused.
+  "floor/routes.ts",
 ]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
 
+import { isMaterialSku, MATERIAL_SKU_PREFIX } from "@saturn/domain";
+
 import { PRODUCT_KINDS, PRODUCT_STATUSES } from "./types";
 import type { ImportRow } from "./import-parse";
 
@@ -105,6 +107,9 @@ function validateRow(
       reason:
         "sku must be 1-100 characters, starting alphanumeric, using only letters, digits, '.', '_' and '-'.",
     };
+  }
+  if (isMaterialSku(sku)) {
+    return { ok: false, reason: `SKUs starting with ${MATERIAL_SKU_PREFIX} are kept for factory materials.` };
   }
 
   const kind = v.kind?.trim() || "simple";

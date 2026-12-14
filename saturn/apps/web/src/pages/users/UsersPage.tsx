@@ -47,6 +47,9 @@ const ROLES: MemberRole[] = [
   "finance",
   "support",
   "viewer",
+  "production_manager",
+  "production_supervisor",
+  "production_operator",
 ];
 
 function problemDetail(error: unknown): string | undefined {

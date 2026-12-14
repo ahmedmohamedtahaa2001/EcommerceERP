@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { StockReferenceNotFoundError, StockValidationError } from "./errors";
+import type { PoolClient } from "pg";
+
+import { InsufficientStockError, StockReferenceNotFoundError, StockValidationError } from "./errors";
 import {
   STOCK_BUCKETS,
   type CreateMovementRequest,
@@ -37,6 +39,50 @@ export class StockService {
     tenantId: string,
     actor: MovementActor | null,
   ): Promise<{ movement: StockMovementRecord; balance: StockBalanceRecord }> {
+    const record = this.toRecord(request, tenantId, actor);
+    try {
+      return await this.deps.store.recordMovement(record);
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        throw new StockReferenceNotFoundError();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Records a movement inside the caller's open transaction (`client` runs
+   * under withOrg). With `requireAvailable`, the balance row is locked first
+   * and a removal larger than what is available is refused.
+   */
+  async recordInTransaction(
+    client: PoolClient,
+    request: CreateMovementRequest & { requireAvailable?: boolean },
+    tenantId: string,
+    actor: MovementActor | null,
+  ): Promise<{ movement: StockMovementRecord; balance: StockBalanceRecord }> {
+    const tx = this.deps.transactions;
+    if (!tx) throw new Error("StockService was built without a transaction store.");
+    const record = this.toRecord(request, tenantId, actor);
+    if (request.requireAvailable && record.delta < 0 && record.locationId) {
+      const available = await tx.lockAvailable(client, tenantId, record.variantId, record.locationId);
+      if (available < -record.delta) throw new InsufficientStockError(available, -record.delta);
+    }
+    try {
+      return await tx.recordMovementWith(client, record);
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        throw new StockReferenceNotFoundError();
+      }
+      throw error;
+    }
+  }
+
+  private toRecord(
+    request: CreateMovementRequest,
+    tenantId: string,
+    actor: MovementActor | null,
+  ): StockMovementRecord {
     if (!(STOCK_BUCKETS as readonly string[]).includes(request.bucket)) {
       throw new StockValidationError(
         `bucket must be one of: ${STOCK_BUCKETS.join(", ")}.`,
@@ -74,15 +120,7 @@ export class StockService {
       actorId: actor?.id ?? null,
       createdAt: this.deps.clock.now(),
     };
-
-    try {
-      return await this.deps.store.recordMovement(record);
-    } catch (error) {
-      if (isForeignKeyViolation(error)) {
-        throw new StockReferenceNotFoundError();
-      }
-      throw error;
-    }
+    return record;
   }
 
   async transfer(

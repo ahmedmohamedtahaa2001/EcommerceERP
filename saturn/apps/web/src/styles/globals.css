@@ -172,3 +172,19 @@ html[data-layout="floor"] select {
     animation: none;
   }
 }
+
+/* Printing a page with a `.print-area` (bundle tickets) prints only that area:
+   every branch of the page that doesn't hold it is left out. */
+@media print {
+  body:has(.print-area) *:not(:has(.print-area)):not(.print-area):not(.print-area *) {
+    display: none !important;
+  }
+  body:has(.print-area),
+  body:has(.print-area) * {
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  body:has(.print-area) .print-area {
+    margin: 0;
+  }
+}

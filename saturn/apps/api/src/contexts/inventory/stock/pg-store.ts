@@ -11,6 +11,7 @@ import type {
   StockBucket,
   StockMovementRecord,
   StockStore,
+  StockTransactionStore,
   StockTransferInput,
   StockTransferResult,
 } from "./types";
@@ -126,7 +127,23 @@ async function writeMovement(
   };
 }
 
-export class PgStockStore implements StockStore {
+export class PgStockStore implements StockStore, StockTransactionStore {
+  recordMovementWith(client: PoolClient, record: StockMovementRecord): Promise<MovementWithBalance> {
+    return writeMovement(client, record);
+  }
+
+  async lockAvailable(client: PoolClient, tenantId: string, variantId: string, locationId: string): Promise<number> {
+    const locked = await client.query<{ bucket: string; quantity: number }>(
+      `select bucket, quantity from stock_balances
+        where organization_id = $1 and variant_id = $2 and location_id = $3
+          and bucket in ('on_hand', 'reserved', 'quarantined', 'damaged')
+        for update`,
+      [tenantId, variantId, locationId],
+    );
+    const by = new Map(locked.rows.map((r) => [r.bucket, r.quantity]));
+    return (by.get("on_hand") ?? 0) - (by.get("reserved") ?? 0) - (by.get("quarantined") ?? 0) - (by.get("damaged") ?? 0);
+  }
+
   constructor(private readonly pool: Pool) {}
 
   async recordMovement(

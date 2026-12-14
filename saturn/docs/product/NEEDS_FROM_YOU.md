@@ -103,6 +103,30 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 - [ ] **4.13 WhatsApp in production.** The WhatsApp channel is still a stub in
   production wiring. Is WhatsApp needed for launch? If yes, which provider and
   account (see section 5).
+- [ ] **4.15 Manufacturing: before going live.** The migrations
+  `20261214000100_manufacturing_core.sql` and
+  `20261215000100_manufacturing_materials.sql` and
+  `20261216000100_manufacturing_cutting.sql`,
+  `20261217000100_manufacturing_floor.sql` must be applied to the live
+  database *before* the manufacturing code is deployed (I will ask before
+  doing it). Before that, one read-only check on the live data: that no
+  existing SKU starts with `MAT-` (that prefix is now kept for factory
+  materials) and that every product's kind is `simple` or `bundle`.
+- [ ] **4.16 Manufacturing: questions about the factory** (they shape phases 2–6,
+  see `docs/plans/2026-12-14-manufacturing.md`):
+  1. Cutting: do you plan lays/markers in CAD (which program, what does it
+     export), or by hand? How many plies per lay, and is each fabric roll
+     tracked separately (shade, width, length)?
+  2. Sewing: one line per order, or several lines sharing an order? Do you
+     count by bundle (how many pieces per bundle)?
+  3. Washing: which recipes (stone, enzyme, bleach…), and do they change the
+     size or need a re-check after?
+  4. Printing and embroidery: before sewing (on cut panels) or after (on the
+     garment)? In house or outsourced?
+  5. Materials: where are fabric and trims stored, and in which units do you
+     buy and use them (meters, kilos, rolls)?
+  6. Subcontractors: what do they receive (cut panels, garments, fabric), and
+     how are they paid (per piece, per batch)?
 - [ ] **4.14 Automatic status for the warehouse "packed" step.** Should an order
   move to a "packed" status in the ERP, or stay "validated" until handover?
 

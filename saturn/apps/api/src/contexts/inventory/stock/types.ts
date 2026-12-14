@@ -115,8 +115,22 @@ export interface StockStore {
   ): Promise<StockBalanceRecord[]>;
 }
 
+/**
+ * Recording a movement inside a caller's open transaction (the caller's
+ * client already runs under withOrg), so another module can change stock
+ * and its own rows atomically. Same ledger rule: the movement and its
+ * derived balance are written together.
+ */
+export interface StockTransactionStore {
+  recordMovementWith(client: import("pg").PoolClient, record: StockMovementRecord): Promise<MovementWithBalance>;
+  /** Locks the on-hand row and returns available (on hand - reserved - quarantined - damaged). */
+  lockAvailable(client: import("pg").PoolClient, tenantId: string, variantId: string, locationId: string): Promise<number>;
+}
+
 export interface StockServiceDeps {
   store: StockStore;
+  /** Present in the real wiring; needed only by recordInTransaction. */
+  transactions?: StockTransactionStore;
   clock: { now(): Date };
   /** Absent means strict: stock never goes negative. */
   policy?: TenantStockPolicyReader;

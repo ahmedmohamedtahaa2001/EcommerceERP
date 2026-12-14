@@ -103,6 +103,12 @@ import { ShipmentService } from "./contexts/fulfillment/shipments/service";
 import { PgShipmentStore } from "./contexts/fulfillment/shipments/pg-store";
 import { CustomerService } from "./contexts/customers/customers/service";
 import { PutawayService } from "./contexts/inventory/putaway/service";
+import { EngineeringService } from "./contexts/manufacturing/engineering/service";
+import { PlanningService } from "./contexts/manufacturing/planning/service";
+import { CuttingService } from "./contexts/manufacturing/cutting/service";
+import { FloorService } from "./contexts/manufacturing/floor/service";
+import { MaterialsService } from "./contexts/manufacturing/materials/service";
+import { ProductionService } from "./contexts/manufacturing/production/service";
 import { ExportService } from "./contexts/analytics/exports/service";
 import { BulkService } from "./contexts/catalog/bulk/service";
 import { UserAdminService } from "./contexts/platform/users/service";
@@ -215,6 +221,7 @@ export function buildFullApp(
   const stockStore = new PgStockStore(pool);
   const stock = new StockService({
     store: stockStore,
+    transactions: stockStore,
     clock: systemClock,
     policy: new PgTenantPolicyReader(pool),
   });
@@ -381,6 +388,16 @@ export function buildFullApp(
     ),
   });
   const scorecards = new ScorecardService({ pool, clock: systemClock });
+  const engineering = new EngineeringService(pool);
+  const production = new ProductionService({ pool, clock: systemClock, engineering });
+  const manufacturing = {
+    engineering,
+    planning: new PlanningService({ pool, clock: systemClock }),
+    production,
+    materials: new MaterialsService({ pool, stock }),
+    cutting: new CuttingService({ pool, stock }),
+    floor: new FloorService({ pool, production }),
+  };
   const inbox = new InboxService({ pool, clock: systemClock });
   const kpiService = new KpiService({ pool, clock: systemClock });
   const crm = new CrmService({ pool, clock: systemClock, kpis: kpiService });
@@ -533,6 +550,7 @@ export function buildFullApp(
       settings,
       sourcing,
       scorecards,
+      manufacturing,
       inbox,
       crm,
       starterAutomations,

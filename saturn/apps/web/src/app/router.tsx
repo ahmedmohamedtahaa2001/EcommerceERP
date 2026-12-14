@@ -169,6 +169,26 @@ const lazyImports = {
     })),
   PurchasingPage: () =>
     import("../pages/purchasing/PurchasingPage").then((m) => ({ Component: m.PurchasingPage })),
+  ManufacturingOverviewPage: () =>
+    import("../pages/manufacturing/ManufacturingOverviewPage").then((m) => ({ Component: m.ManufacturingOverviewPage })),
+  ManufacturingOrdersPage: () =>
+    import("../pages/manufacturing/ManufacturingOrdersPage").then((m) => ({ Component: m.ManufacturingOrdersPage })),
+  ManufacturingOrderPage: () =>
+    import("../pages/manufacturing/ManufacturingOrderPage").then((m) => ({ Component: m.ManufacturingOrderPage })),
+  ManufacturingPlanningPage: () =>
+    import("../pages/manufacturing/PlanningPage").then((m) => ({ Component: m.PlanningPage })),
+  ManufacturingEngineeringPage: () =>
+    import("../pages/manufacturing/EngineeringPage").then((m) => ({ Component: m.EngineeringPage })),
+  ManufacturingSetupPage: () =>
+    import("../pages/manufacturing/SetupPage").then((m) => ({ Component: m.SetupPage })),
+  ShopFloorPage: () =>
+    import("../pages/manufacturing/ShopFloorPage").then((m) => ({ Component: m.ShopFloorPage })),
+  ScanPage: () => import("../pages/manufacturing/ScanPage").then((m) => ({ Component: m.ScanPage })),
+  CuttingPage: () => import("../pages/manufacturing/CuttingPage").then((m) => ({ Component: m.CuttingPage })),
+  BundleTicketsPage: () =>
+    import("../pages/manufacturing/BundleTicketsPage").then((m) => ({ Component: m.BundleTicketsPage })),
+  MaterialsStorePage: () =>
+    import("../pages/manufacturing/MaterialsStorePage").then((m) => ({ Component: m.MaterialsStorePage })),
   RecipesPage: () =>
     import("../pages/automations/RecipesPage").then((m) => ({ Component: m.RecipesPage })),
   SupportPage: () =>
@@ -283,6 +303,17 @@ export const router = createBrowserRouter([
       { path: "support", lazy: lazyImports.SupportPage },
       { path: "automations", lazy: lazyImports.RecipesPage },
       { path: "purchasing", lazy: lazyImports.PurchasingPage },
+      { path: "manufacturing", lazy: lazyImports.ManufacturingOverviewPage },
+      { path: "manufacturing/orders", lazy: lazyImports.ManufacturingOrdersPage },
+      { path: "manufacturing/orders/:moId", lazy: lazyImports.ManufacturingOrderPage },
+      { path: "manufacturing/planning", lazy: lazyImports.ManufacturingPlanningPage },
+      { path: "manufacturing/engineering", lazy: lazyImports.ManufacturingEngineeringPage },
+      { path: "manufacturing/setup", lazy: lazyImports.ManufacturingSetupPage },
+      { path: "manufacturing/floor", lazy: lazyImports.ShopFloorPage },
+      { path: "manufacturing/materials", lazy: lazyImports.MaterialsStorePage },
+      { path: "manufacturing/cutting", lazy: lazyImports.CuttingPage },
+      { path: "manufacturing/scan", lazy: lazyImports.ScanPage },
+      { path: "manufacturing/lays/:layId/tickets", lazy: lazyImports.BundleTicketsPage },
       { path: "customers/new", lazy: lazyImports.NewCustomerPage },
       { path: "customers/:customerId", lazy: lazyImports.CustomerDetailPage },
       { path: "analytics", lazy: lazyImports.AnalyticsPage },
