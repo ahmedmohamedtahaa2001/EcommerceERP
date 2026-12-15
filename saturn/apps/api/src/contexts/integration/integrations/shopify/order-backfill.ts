@@ -70,6 +70,11 @@ interface GqlOrder {
   currentShippingPriceSet?: GqlMoney;
   currentTotalTaxSet?: GqlMoney;
   currentTotalPriceSet?: GqlMoney;
+  subtotalPriceSet?: GqlMoney;
+  totalDiscountsSet?: GqlMoney;
+  totalShippingPriceSet?: GqlMoney;
+  totalTaxSet?: GqlMoney;
+  totalPriceSet?: GqlMoney;
   id: string;
   name: string;
   email: string | null;
@@ -82,7 +87,13 @@ interface GqlOrder {
   cancelledAt?: string | null;
   displayFulfillmentStatus?: string | null;
   totalRefundedSet?: { shopMoney: { amount: string } } | null;
-  fulfillments?: Array<{ displayStatus: string | null; trackingInfo: Array<{ number: string | null; company: string | null }> }>;
+  fulfillments?: Array<{
+    displayStatus: string | null;
+    createdAt?: string | null;
+    deliveredAt?: string | null;
+    updatedAt?: string | null;
+    trackingInfo: Array<{ number: string | null; company: string | null }>;
+  }>;
   lineItems: {
     nodes: Array<{
       sku: string | null;
@@ -103,9 +114,14 @@ const ORDER_FIELDS = `
         currentShippingPriceSet { shopMoney { amount } }
         currentTotalTaxSet { shopMoney { amount } }
         currentTotalPriceSet { shopMoney { amount } }
+        subtotalPriceSet { shopMoney { amount } }
+        totalDiscountsSet { shopMoney { amount } }
+        totalShippingPriceSet { shopMoney { amount } }
+        totalTaxSet { shopMoney { amount } }
+        totalPriceSet { shopMoney { amount } }
         cancelledAt displayFulfillmentStatus
         totalRefundedSet { shopMoney { amount } }
-        fulfillments(first: 5) { displayStatus trackingInfo(first: 3) { number company } }
+        fulfillments(first: 5) { displayStatus createdAt deliveredAt updatedAt trackingInfo(first: 3) { number company } }
         customer { firstName lastName phone }
         shippingAddress { firstName lastName address1 address2 city province phone zip country }
         billingAddress { firstName lastName address1 address2 city province phone zip country }
@@ -209,6 +225,12 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
     current_total_tax: order.currentTotalTaxSet?.shopMoney.amount ?? null,
     current_total_price: order.currentTotalPriceSet?.shopMoney.amount ?? null,
     total_shipping_price_set: { shop_money: { amount: order.currentShippingPriceSet?.shopMoney.amount ?? null } },
+    subtotal_price: order.subtotalPriceSet?.shopMoney.amount ?? null,
+    total_discounts: order.totalDiscountsSet?.shopMoney.amount ?? null,
+    total_tax: order.totalTaxSet?.shopMoney.amount ?? null,
+    total_price: order.totalPriceSet?.shopMoney.amount ?? null,
+    original_shipping_price: order.totalShippingPriceSet?.shopMoney.amount ?? null,
+    cancelled_at: order.cancelledAt ?? null,
     name: order.name,
     email: order.email ?? null,
     phone: order.phone ?? null,
@@ -504,6 +526,19 @@ export class ShopifyOrderBackfill {
             refresh.map((x) => x.amounts?.taxMinor ?? null),
             refresh.map((x) => x.amounts?.totalMinor ?? null),
           ],
+        ),
+      );
+      // The "placed" step of the timeline follows the order's real date.
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `update order_events e
+              set created_at = o.created_at
+             from orders o
+            where e.organization_id = $1 and o.organization_id = $1
+              and o.id = any($2::uuid[]) and e.order_id = o.id
+              and e.from_status is null and e.to_status = 'pending'
+              and e.created_at is distinct from o.created_at`,
+          [tenantId, refresh.map((x) => x.id)],
         ),
       );
     }

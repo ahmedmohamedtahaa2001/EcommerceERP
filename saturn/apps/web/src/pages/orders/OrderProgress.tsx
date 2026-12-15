@@ -15,10 +15,32 @@ export function progressIndex(status: string): number {
 }
 
 /**
+ * Steps the order really passed through, from its timeline. A step the order
+ * jumped over (an order fulfilled in Shopify goes straight from placed to
+ * shipped) is not in the set. Pure.
+ */
+export function reachedSteps(statuses: ReadonlyArray<string | null>): Set<string> {
+  const reached = new Set<string>();
+  for (const status of statuses) {
+    if (status === null) continue;
+    const index = progressIndex(status);
+    if (index !== -1) reached.add(PROGRESS_STEPS[index]!.id);
+  }
+  return reached;
+}
+
+/**
  * Where the order stands on its way to the customer. Cancelled and returned
  * orders show a single line instead, since they left the path.
  */
-export function OrderProgress({ status }: { status: string }) {
+export function OrderProgress({
+  status,
+  visited,
+}: {
+  status: string;
+  /** From `reachedSteps`; absent (timeline still loading): every past step counts as done. */
+  visited?: Set<string>;
+}) {
   const t = useT();
   const current = progressIndex(status);
   if (current === -1) {
@@ -38,8 +60,11 @@ export function OrderProgress({ status }: { status: string }) {
       className="flex items-start rounded-lg bg-surface px-4 py-4 shadow-sm"
     >
       {PROGRESS_STEPS.map((step, index) => {
-        const done = index < current || (index === current && step.id === "delivered");
-        const active = index === current && !done;
+        const passed = index < current || (index === current && step.id === "delivered");
+        // A past step the order never went through in SATURN: not ticked.
+        const skipped = passed && index < current && visited !== undefined && !visited.has(step.id);
+        const done = passed && !skipped;
+        const active = index === current && !passed;
         return (
           <li
             key={step.id}
@@ -66,7 +91,9 @@ export function OrderProgress({ status }: { status: string }) {
                     : "bg-ink-100 text-ink-500"
               }`}
             >
-              {done ? (
+              {skipped ? (
+                "–"
+              ) : done ? (
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
                   <path d="m5 12 5 5L20 7" />
                 </svg>
@@ -77,6 +104,9 @@ export function OrderProgress({ status }: { status: string }) {
             <span className={`text-caption font-semibold ${active || done ? "text-ink-900" : "text-ink-500"}`}>
               {t(`orders.progress.${step.id}`)}
             </span>
+            {skipped ? (
+              <span className="text-[11px] text-ink-500">{t("orders.progress.skipped")}</span>
+            ) : null}
             {active ? (
               <span className={`text-[11px] ${held ? "font-semibold text-warning-dark" : "text-ink-500"}`}>
                 {t(`orderStatus.${status}`)}

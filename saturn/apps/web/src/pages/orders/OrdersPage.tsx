@@ -9,6 +9,14 @@ import { getOrdersSummary, listOrdersPage } from "../../lib/api/orders";
 import type { OrderListItem } from "../../lib/api/orders";
 import { Button, PageHeader, Segmented } from "../../components/ui";
 import { OrdersFilters } from "./OrdersFilters";
+import {
+  MORE_FILTER_KEYS,
+  OrdersMoreFilters,
+  dayEnd,
+  dayStart,
+  toMinor,
+  type MoreFilterValues,
+} from "./OrdersMoreFilters";
 import { OrdersTable } from "./OrdersTable";
 import { ORDER_STAGES, isStageId, stageOf } from "../../lib/orders/stages";
 import {
@@ -62,21 +70,35 @@ export function OrdersPage() {
     setSearchParams(next, { replace: true });
   };
 
-  // A search looks through every order; otherwise the chosen window.
-  const since = search ? undefined : rangeSince(range);
+  const more = Object.fromEntries(
+    MORE_FILTER_KEYS.map((key) => [key, searchParams.get(key) ?? ""]),
+  ) as MoreFilterValues;
+  const product = useDebounced(more.product.trim(), 300);
+  const extra = {
+    until: dayEnd(more.to),
+    governorate: more.gov || undefined,
+    payment: more.pay || undefined,
+    minTotalMinor: toMinor(more.min),
+    maxTotalMinor: toMinor(more.max),
+    product: product || undefined,
+  };
+  const extraKey = JSON.stringify(extra);
+
+  // A search looks through every order; chosen dates replace the window.
+  const since = search ? undefined : more.from || more.to ? dayStart(more.from) : rangeSince(range);
   const stageStatuses: readonly string[] =
     stage === "" ? [] : (ORDER_STAGES.find((s) => s.id === stage)?.statuses ?? []);
   const statuses = status !== "" ? [status] : stageStatuses;
 
   const summaryQuery = useQuery({
-    queryKey: ["orders", "summary", since ?? "all", channel, search],
-    queryFn: () => getOrdersSummary({ since, channel, q: search }),
+    queryKey: ["orders", "summary", since ?? "all", channel, search, extraKey],
+    queryFn: () => getOrdersSummary({ since, channel, q: search, ...extra }),
     placeholderData: keepPreviousData,
   });
   const ordersQuery = useInfiniteQuery({
-    queryKey: ["orders", "window", since ?? "all", statuses.join(","), channel, search],
+    queryKey: ["orders", "window", since ?? "all", statuses.join(","), channel, search, extraKey],
     queryFn: ({ pageParam }) =>
-      listOrdersPage({ since, statuses, channel, q: search }, { cursor: pageParam, limit: PAGE_SIZE }),
+      listOrdersPage({ since, statuses, channel, q: search, ...extra }, { cursor: pageParam, limit: PAGE_SIZE }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -183,6 +205,16 @@ export function OrdersPage() {
         onStatusChange={(value) => setParam("status", value)}
         onQueryChange={(value) => setParam("q", value)}
         onChannelChange={(value) => setParam("channel", value)}
+      />
+
+      <OrdersMoreFilters
+        values={more}
+        onChange={(key, value) => setParam(key, value)}
+        onClear={() => {
+          const next = new URLSearchParams(searchParams);
+          for (const key of MORE_FILTER_KEYS) next.delete(key);
+          setSearchParams(next, { replace: true });
+        }}
       />
 
       <p className="text-caption text-ink-600" role="status">

@@ -62,10 +62,29 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const canEditAddress = ADDRESS_EDITABLE.includes(order.status);
   const canEditItems = ITEMS_EDITABLE.includes(order.status);
 
-  const totalMinor = detail.lines.reduce(
+  const linesMinor = detail.lines.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity,
     0,
   );
+  // The stored total is the real one (for Shopify orders, Shopify's own,
+  // after discounts and shipping); the line sum is only a fallback.
+  const amounts = order.amounts;
+  const totalMinor = amounts?.totalMinor ?? linesMinor;
+  // Shopify's subtotal is already AFTER discounts, so the items line is
+  // subtotal + discount: items − discount + shipping + tax = total, as in
+  // the Shopify admin.
+  const itemsMinor = amounts ? amounts.subtotalMinor + amounts.discountMinor : linesMinor;
+  // Items changed in Shopify after the order reached SATURN (an item removed
+  // or refunded): the lines above no longer add up to Shopify's figures.
+  const linesDiffer = amounts !== undefined && itemsMinor !== linesMinor;
+  const breakdown = amounts
+    ? [
+        { key: "subtotal", minor: itemsMinor, sign: "" },
+        { key: "discount", minor: amounts.discountMinor, sign: "− " },
+        { key: "shipping", minor: amounts.shippingMinor, sign: "" },
+        { key: "tax", minor: amounts.taxMinor, sign: "" },
+      ].filter((row) => row.key === "subtotal" || row.minor !== 0)
+    : [];
 
   return (
     <Card className="p-6">
@@ -157,9 +176,32 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Table>
       </div>
 
+      {breakdown.length > 1 ? (
+        <dl className="mt-4 flex flex-col gap-1 px-4">
+          {breakdown.map((row) => (
+            <div key={row.key} className="flex items-center justify-between text-body2">
+              <dt className="text-ink-600">{t(`orders.detail.${row.key}`)}</dt>
+              <dd className="text-ink-900">
+                {row.sign}
+                {formatMoney(row.minor, order.currency)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      {linesDiffer ? (
+        <p className="mt-2 px-4 text-caption text-ink-600">{t("orders.detail.linesDiffer")}</p>
+      ) : null}
+
       <div className="mt-4 flex items-center justify-between rounded bg-ink-100 px-4 py-3">
         <span className="text-body1 font-bold text-ink-800">
           {t("orders.detail.total")}
+          {order.status === "cancelled" ? (
+            <span className="ms-2 text-caption font-semibold text-alert-dark">
+              {t("orders.detail.cancelledTotal")}
+            </span>
+          ) : null}
         </span>
         <span className="text-body1 font-bold text-ink-900">
           {formatMoney(totalMinor, order.currency)}

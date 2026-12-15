@@ -27,8 +27,43 @@ const DONE = ["delivered", "closed", "returned_to_sender", "cancelled"];
 export interface ShopifyOrderState {
   cancelledAt: string | null;
   displayFulfillmentStatus: string | null;
-  fulfillments: Array<{ displayStatus: string | null; trackingInfo: Array<{ number: string | null; company: string | null }> }>;
+  fulfillments: Array<{
+    displayStatus: string | null;
+    trackingInfo: Array<{ number: string | null; company: string | null }>;
+    /** When the parcel was fulfilled in Shopify (ISO 8601). */
+    createdAt?: string | null;
+    /** When Shopify (or the carrier app) marked it delivered. */
+    deliveredAt?: string | null;
+    /** Last change, e.g. a failed delivery reported by the carrier app. */
+    updatedAt?: string | null;
+  }>;
   totalRefundedSet?: { shopMoney: { amount: string } } | null;
+}
+
+function earliest(values: Array<string | null | undefined>): string | null {
+  const times = values.filter((v): v is string => Boolean(v) && !Number.isNaN(Date.parse(v!)));
+  if (times.length === 0) return null;
+  return times.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b));
+}
+
+/**
+ * When the state SATURN takes from Shopify actually happened there, so the
+ * order timeline shows the real day (cancelled, fulfilled, delivered,
+ * failed), not the moment the sync noticed it. Null when Shopify gave no time.
+ */
+export function shopifyStatusTime(o: ShopifyOrderState, side: ShopifySideStatus): Date | null {
+  let at: string | null = null;
+  if (side === "cancelled") at = o.cancelledAt;
+  else if (side === "delivered") {
+    const done = o.fulfillments.filter((f) => f.displayStatus === "DELIVERED");
+    at = earliest(done.map((f) => f.deliveredAt ?? f.updatedAt ?? f.createdAt));
+  } else if (side === "returned") {
+    const failed = o.fulfillments.filter((f) => f.displayStatus !== null && FAILED_DELIVERY.includes(f.displayStatus));
+    at = earliest(failed.map((f) => f.updatedAt ?? f.createdAt));
+  } else if (side === "fulfilled") {
+    at = earliest(o.fulfillments.map((f) => f.createdAt));
+  }
+  return at && !Number.isNaN(Date.parse(at)) ? new Date(at) : null;
 }
 
 /** Shopify's order state, reduced to the four states SATURN tracks. */
@@ -77,6 +112,17 @@ export function pushTarget(saturnStatus: string): Exclude<ShopifySideStatus, "op
   if (["shipped", "out_for_delivery", "returned_to_sender"].includes(saturnStatus)) return "fulfilled";
   return null;
 }
+
+/** Note on timeline events SATURN took from Shopify. */
+const SYNC_NOTE = "Synced from Shopify";
+/** The SATURN status each Shopify state is taken as. */
+const TAKEN_AS: Record<ShopifySideStatus, string | null> = {
+  open: null,
+  fulfilled: "shipped",
+  delivered: "delivered",
+  returned: "returned_to_sender",
+  cancelled: "cancelled",
+};
 
 const RANK: Record<ShopifySideStatus, number> = { open: 0, fulfilled: 1, delivered: 2, returned: 2, cancelled: 3 };
 
@@ -139,14 +185,29 @@ export class ShopifyOrderSync {
     if (!row?.order_id || !row.status) return null;
 
     const decision = pullDecision(row.status, shopify);
+    const at = shopifyStatusTime(state, shopify);
     if (decision.to) {
-      await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `Synced from Shopify (${shopify})`);
+      await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `${SYNC_NOTE} (${shopify})`, at);
       // Shopify cancelled or shipped it: any stock SATURN held for it is free
       // again (Shopify's own stock change arrives with the stock sync).
       if (["cancelled", "shipped", "delivered", "returned_to_sender"].includes(decision.to)) {
         await this.stock.releaseForOrder(tenantId, row.order_id, null);
       }
       return decision.to;
+    }
+    if (at && row.status === TAKEN_AS[shopify]) {
+      // Taken from Shopify earlier, stamped with the sync time: put the real one.
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `update order_events e
+              set created_at = least(now(), greatest($4::timestamptz, o.created_at))
+             from orders o
+            where e.organization_id = $1 and e.order_id = $2 and o.organization_id = $1 and o.id = $2
+              and e.to_status = $3 and e.note like $5
+              and e.created_at is distinct from least(now(), greatest($4::timestamptz, o.created_at))`,
+          [tenantId, row.order_id, row.status, at.toISOString(), `${SYNC_NOTE}%`],
+        ),
+      );
     }
     if (decision.flag) {
       await withOrg(this.pool, tenantId, (client) =>

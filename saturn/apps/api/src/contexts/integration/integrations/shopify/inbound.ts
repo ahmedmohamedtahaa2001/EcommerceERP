@@ -24,6 +24,19 @@ export interface ShopifyOrderPayload {
   current_total_tax?: string | null;
   current_total_price?: string | null;
   total_shipping_price_set?: { shop_money?: { amount?: string | null } | null } | null;
+  /** Shopify's ORIGINAL money, as placed (before edits, refunds, cancellation). */
+  subtotal_price?: string | null;
+  total_discounts?: string | null;
+  total_tax?: string | null;
+  total_price?: string | null;
+  /**
+   * Original shipping. Not a Shopify REST field: the GraphQL import sets it
+   * (there `total_shipping_price_set` carries the CURRENT shipping); absent,
+   * `total_shipping_price_set` is used, which in a webhook is the original.
+   */
+  original_shipping_price?: string | null;
+  /** Set when the order was cancelled in Shopify. */
+  cancelled_at?: string | null;
   id: number | string;
   name?: string | null;
   email?: string | null;
@@ -107,6 +120,12 @@ function fullName(
  * Shopify's own order money, so totals match the Shopify admin: after
  * discounts, shipping, tax, edits and refunds. Undefined when the payload
  * has no total (SATURN then sums the lines).
+ *
+ * A cancelled order keeps its ORIGINAL money: cancelling with restock drops
+ * Shopify's current total to 0, but the order was worth what was placed
+ * (shown marked as cancelled; revenue and profit leave cancelled orders out).
+ *
+ * Shopify's subtotal is after discounts: total = subtotal + shipping + tax.
  */
 export function orderAmounts(payload: ShopifyOrderPayload):
   | { subtotalMinor: number; discountMinor: number; shippingMinor: number; taxMinor: number; totalMinor: number }
@@ -119,15 +138,27 @@ export function orderAmounts(payload: ShopifyOrderPayload):
       return null;
     }
   };
-  const total = minor(payload.current_total_price);
+  const original = minor(payload.total_price);
+  const current = minor(payload.current_total_price);
+  const useOriginal = Boolean(payload.cancelled_at) && original !== null && original > 0 && !current;
+  const total = useOriginal ? original : current;
   if (total === null) return undefined;
-  const amounts = {
-    subtotalMinor: minor(payload.current_subtotal_price) ?? total,
-    discountMinor: minor(payload.current_total_discounts) ?? 0,
-    shippingMinor: minor(payload.total_shipping_price_set?.shop_money?.amount) ?? 0,
-    taxMinor: minor(payload.current_total_tax) ?? 0,
-    totalMinor: total,
-  };
+  const amounts = useOriginal
+    ? {
+        subtotalMinor: minor(payload.subtotal_price) ?? total,
+        discountMinor: minor(payload.total_discounts) ?? 0,
+        shippingMinor:
+          minor(payload.original_shipping_price ?? payload.total_shipping_price_set?.shop_money?.amount) ?? 0,
+        taxMinor: minor(payload.total_tax) ?? 0,
+        totalMinor: total,
+      }
+    : {
+        subtotalMinor: minor(payload.current_subtotal_price) ?? total,
+        discountMinor: minor(payload.current_total_discounts) ?? 0,
+        shippingMinor: minor(payload.total_shipping_price_set?.shop_money?.amount) ?? 0,
+        taxMinor: minor(payload.current_total_tax) ?? 0,
+        totalMinor: total,
+      };
   // SATURN keeps money as 32-bit minor units (up to about 21 million EGP an
   // order). A larger amount (a test or mistyped order) is left out rather
   // than failing the import of every order beside it.

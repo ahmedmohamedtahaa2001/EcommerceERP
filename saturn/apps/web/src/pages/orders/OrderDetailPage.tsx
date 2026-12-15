@@ -27,7 +27,7 @@ import {
 } from "../../components/ui";
 import { formatDate, formatDayAndTime, formatMoney, formatRelative } from "../../lib/format";
 import { Link } from "react-router-dom";
-import { OrderProgress } from "./OrderProgress";
+import { OrderProgress, reachedSteps } from "./OrderProgress";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
@@ -239,7 +239,14 @@ export function OrderDetailPage() {
         }
       />
 
-      {detail ? <OrderProgress status={detail.order.status} /> : null}
+      {detail ? (
+        <OrderProgress
+          status={detail.order.status}
+          {...(eventsQuery.data
+            ? { visited: reachedSteps(eventsQuery.data.events.map((e) => e.toStatus)) }
+            : {})}
+        />
+      ) : null}
 
       {orderQuery.isLoading ? (
         <div
@@ -272,15 +279,19 @@ export function OrderDetailPage() {
                 items={(eventsQuery.data?.events ?? []).map((event) => ({
                   id: event.id,
                   title:
-                    event.toStatus !== null
-                      ? t(`orderStatus.${event.toStatus}`)
-                      : event.eventType,
+                    event.fromStatus === null && event.toStatus === "pending"
+                      ? t("orders.progress.placed")
+                      : event.toStatus !== null
+                        ? t(`orderStatus.${event.toStatus}`)
+                        : event.eventType,
                   timestamp: formatDate(event.createdAt),
                   ...(event.note
                     ? {
                         meta: (
                           <span className="text-caption text-ink-600">
-                            {event.note}
+                            {event.note.startsWith("Synced from Shopify")
+                              ? t("orders.detail.timeline.fromShopify")
+                              : event.note}
                           </span>
                         ),
                       }

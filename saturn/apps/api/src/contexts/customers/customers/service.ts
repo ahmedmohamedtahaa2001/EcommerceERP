@@ -11,6 +11,7 @@ import {
 import type {
   CreateCustomerRequest,
   CustomerAddressRecord,
+  CustomerListFilter,
   CustomerRecord,
   CustomerServiceDeps,
   UpdateCustomerRequest,
@@ -163,7 +164,7 @@ export class CustomerService {
       q?: string;
       limit: number;
       cursor?: { createdAt: string; id: string } | null;
-    },
+    } & CustomerListFilter,
   ): Promise<CustomerRecord[]> {
     const q = filter.q?.trim();
     if (q !== undefined && q.length > MAX_SEARCH_LENGTH) {
@@ -171,7 +172,32 @@ export class CustomerService {
         `q must be at most ${MAX_SEARCH_LENGTH} characters.`,
       );
     }
+    const extra: CustomerListFilter = {};
+    if (filter.kind !== undefined) {
+      if (!["none", "new", "repeat"].includes(filter.kind)) {
+        throw new CustomerValidationError("kind must be none, new or repeat.");
+      }
+      extra.kind = filter.kind;
+    }
+    for (const key of ["minOrders", "minSpentMinor"] as const) {
+      const value = filter[key];
+      if (value === undefined) continue;
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw new CustomerValidationError(`${key} must be a whole number, 0 or more.`);
+      }
+      extra[key] = value;
+    }
+    if (filter.governorate) extra.governorate = filter.governorate.slice(0, 20);
+    for (const key of ["lastOrderSince", "lastOrderUntil"] as const) {
+      const value = filter[key];
+      if (value === undefined) continue;
+      if (Number.isNaN(Date.parse(value))) {
+        throw new CustomerValidationError(`${key} must be an ISO 8601 date-time.`);
+      }
+      extra[key] = new Date(value).toISOString();
+    }
     return this.deps.store.list(tenantId, {
+      ...extra,
       ...(q ? { q } : {}),
       limit: filter.limit,
       cursor: filter.cursor ?? null,

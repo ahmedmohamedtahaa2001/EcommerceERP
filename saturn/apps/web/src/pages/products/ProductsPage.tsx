@@ -40,6 +40,13 @@ import {
   useToast,
 } from "../../components/ui";
 import { sortProducts, type ProductSort } from "./product-attributes";
+import {
+  EMPTY_PRODUCT_FILTERS,
+  ProductFiltersPanel,
+  hasProductFilters,
+  toProductFilters,
+  type ProductFilterValues,
+} from "./ProductFiltersPanel";
 
 const KIND_TONES: Record<ProductKind, "neutral" | "secondary"> = {
   simple: "neutral",
@@ -414,17 +421,22 @@ export function ProductsPage() {
   const [sort, setSort] = useState<ProductSort>("newest");
   const [createOpen, setCreateOpen] = useState(false);
   const term = useDebounced(search.trim());
+  const [filterValues, setFilterValues] = useState<ProductFilterValues>(EMPTY_PRODUCT_FILTERS);
+  const filterKey = useDebounced(JSON.stringify(toProductFilters(filterValues)));
+  const filters = useMemo(() => JSON.parse(filterKey) as ReturnType<typeof toProductFilters>, [filterKey]);
+  const anyFilter = term !== "" || status !== "all" || hasProductFilters(filters);
 
   // The whole catalog for counts; a server search when filtering (it also matches SKUs).
   const all = useQuery({ queryKey: ["products"], queryFn: listProducts });
   const filtered = useQuery({
-    queryKey: ["products", "search", term, status],
+    queryKey: ["products", "search", term, status, filterKey],
     queryFn: () =>
       searchProducts({
+        ...filters,
         ...(term ? { search: term } : {}),
         ...(status !== "all" ? { status } : {}),
       }),
-    enabled: term !== "" || status !== "all",
+    enabled: anyFilter,
     placeholderData: (previous) => previous,
   });
   const salesQuery = useQuery({
@@ -439,7 +451,7 @@ export function ProductsPage() {
     [salesQuery.data],
   );
   const catalog = all.data?.products ?? [];
-  const source = term !== "" || status !== "all" ? (filtered.data?.products ?? []) : catalog;
+  const source = anyFilter ? (filtered.data?.products ?? []) : catalog;
   const rows = useMemo(() => sortProducts(source, sales, sort), [source, sales, sort]);
 
   const counts = useMemo(() => {
@@ -545,6 +557,8 @@ export function ProductsPage() {
         </label>
       </div>
 
+      <ProductFiltersPanel values={filterValues} onChange={setFilterValues} catalog={catalog} />
+
       {loading ? (
         <ProductsSkeleton />
       ) : error ? (
@@ -555,8 +569,8 @@ export function ProductsPage() {
         />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={term === "" && status === "all" ? t("products.emptyTitle") : t("state.empty")}
-          description={term === "" && status === "all" ? t("products.emptyHint") : t("state.emptyHint")}
+          title={!anyFilter ? t("products.emptyTitle") : t("state.empty")}
+          description={!anyFilter ? t("products.emptyHint") : t("state.emptyHint")}
         />
       ) : (
         <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />

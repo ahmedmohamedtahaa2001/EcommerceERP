@@ -30,6 +30,20 @@ export class RedisSessionStore implements SessionStore {
       .exec();
   }
 
+  async renew(session: SessionRecord, ttlSeconds: number): Promise<void> {
+    const stored: StoredSession = {
+      userId: session.userId,
+      tenantId: session.tenantId,
+      expiresAt: session.expiresAt.toISOString(),
+    };
+    // XX: only a session that still exists (not one ended meanwhile).
+    await this.redis
+      .multi()
+      .set(this.prefix + session.token, JSON.stringify(stored), "EX", ttlSeconds, "XX")
+      .expire(this.userIndex(session.userId), ttlSeconds)
+      .exec();
+  }
+
   async deleteAllForUser(userId: string): Promise<void> {
     const index = this.userIndex(userId);
     const tokens = await this.redis.smembers(index);

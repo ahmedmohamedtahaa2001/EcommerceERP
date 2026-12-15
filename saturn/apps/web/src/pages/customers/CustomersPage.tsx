@@ -26,6 +26,12 @@ import {
 import { useT } from "../../lib/i18n";
 import { useSession } from "../../lib/auth/store";
 import { useCustomersQuery } from "./hooks";
+import {
+  CustomerFiltersPanel,
+  EMPTY_CUSTOMER_FILTERS,
+  toCustomerFilters,
+  type CustomerFilterValues,
+} from "./CustomerFiltersPanel";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const DAY_ONLY: Intl.DateTimeFormatOptions = {
@@ -54,7 +60,15 @@ export function CustomersPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const query = useCustomersQuery(submitted);
+  const [filterValues, setFilterValues] = useState<CustomerFilterValues>(EMPTY_CUSTOMER_FILTERS);
+  const [filters, setFilters] = useState(toCustomerFilters(EMPTY_CUSTOMER_FILTERS));
+  useEffect(() => {
+    // Typed amounts wait a moment, like the search.
+    const timer = setTimeout(() => setFilters(toCustomerFilters(filterValues)), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filterValues]);
+
+  const query = useCustomersQuery(submitted, filters);
   const summary = useQuery({
     queryKey: ["customers-summary"],
     queryFn: getCustomerSummary,
@@ -136,6 +150,9 @@ export function CustomersPage() {
               })}
             </span>
           ) : null}
+        </div>
+        <div className="pt-3">
+          <CustomerFiltersPanel values={filterValues} onChange={setFilterValues} />
         </div>
 
         {query.isLoading ? (

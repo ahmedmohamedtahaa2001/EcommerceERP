@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 
 import type {
   CustomerAddressRecord,
+  CustomerListFilter,
   CustomerRecord,
   CustomerStore,
   CustomerSummary,
@@ -171,7 +172,7 @@ export class PgCustomerStore implements CustomerStore {
       q?: string;
       limit: number;
       cursor?: { createdAt: string; id: string } | null;
-    },
+    } & CustomerListFilter,
   ): Promise<CustomerRecord[]> {
     return withOrg(this.pool, tenantId, async (client) => {
       const conditions = ["organization_id = $1"];
@@ -189,23 +190,60 @@ export class PgCustomerStore implements CustomerStore {
           `(created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
         );
       }
+      if (filter.governorate) {
+        params.push(filter.governorate);
+        conditions.push(
+          `exists (select 1 from addresses ga where ga.organization_id = customers.organization_id
+                     and ga.customer_id = customers.id and ga.governorate_code = $${params.length})`,
+        );
+      }
+      // Filters on the order totals apply after each customer's totals are known.
+      const stats: string[] = [];
+      if (filter.kind === "none") stats.push("s.orders_count = 0");
+      if (filter.kind === "new") stats.push("s.orders_count = 1");
+      if (filter.kind === "repeat") stats.push("s.orders_count >= 2");
+      if (filter.minOrders !== undefined) {
+        params.push(filter.minOrders);
+        stats.push(`s.orders_count >= $${params.length}`);
+      }
+      if (filter.minSpentMinor !== undefined) {
+        params.push(filter.minSpentMinor);
+        stats.push(`s.total_spent_minor >= $${params.length}`);
+      }
+      if (filter.lastOrderSince) {
+        params.push(filter.lastOrderSince);
+        stats.push(`s.last_order_at >= $${params.length}::timestamptz`);
+      }
+      if (filter.lastOrderUntil) {
+        params.push(filter.lastOrderUntil);
+        stats.push(`s.last_order_at < $${params.length}::timestamptz`);
+      }
       params.push(filter.limit);
-      // One query: the page of customers, then each one's order totals
-      // (an index lookup per customer on orders(customer_id)).
-      const result = await client.query<CustomerRow>(
-        `select c.*, s.orders_count, s.total_spent_minor, s.currency, s.last_order_at
-           from (select * from customers where ${conditions.join(" and ")}
-                  order by created_at desc, id desc
-                  limit $${params.length}) c
-           left join lateral (
+      const totals = `left join lateral (
              select count(*)::int as orders_count,
                     coalesce(sum(o.total_minor) filter (where o.status <> 'cancelled'), 0) as total_spent_minor,
                     max(o.currency) as currency,
                     max(o.created_at) as last_order_at
                from orders o
               where o.organization_id = c.organization_id and o.customer_id = c.id
-           ) s on true
-          order by c.created_at desc, c.id desc`,
+           ) s on true`;
+      // No total filter: the page of customers first, then each one's order
+      // totals (an index lookup per customer on orders(customer_id)).
+      // With one: customers newest first, kept while their totals match.
+      const result = await client.query<CustomerRow>(
+        stats.length === 0
+          ? `select c.*, s.orders_count, s.total_spent_minor, s.currency, s.last_order_at
+               from (select * from customers where ${conditions.join(" and ")}
+                      order by created_at desc, id desc
+                      limit $${params.length}) c
+               ${totals}
+              order by c.created_at desc, c.id desc`
+          : `select c.*, s.orders_count, s.total_spent_minor, s.currency, s.last_order_at
+               from (select * from customers where ${conditions.join(" and ")}) c
+               ${totals}
+              where ${stats.join(" and ")}
+              order by c.created_at desc, c.id desc
+              limit $${params.length}`,
         params,
       );
       return result.rows.map(toCustomer);

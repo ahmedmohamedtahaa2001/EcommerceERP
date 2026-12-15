@@ -4,6 +4,17 @@
  */
 export const dict = {
   ar: {
+    "products.filter.more": "فلاتر أكثر",
+    "products.filter.clear": "مسح الفلاتر",
+    "products.filter.stock": "المخزون",
+    "products.filter.stockIn": "متوفر (أكثر من 5)",
+    "products.filter.stockLow": "مخزون قليل (1–5)",
+    "products.filter.stockOut": "نفد المخزون",
+    "products.filter.minPrice": "أقل سعر (ج.م)",
+    "products.filter.maxPrice": "أعلى سعر (ج.م)",
+    "products.filter.brand": "العلامة التجارية",
+    "products.filter.category": "النوع / التصنيف",
+    "products.filter.tag": "الوسم",
     // ── ProductsPage ──────────────────────────────────────────────
     "products.title": "المنتجات",
     "products.description":
@@ -235,6 +246,17 @@ export const dict = {
     "sales.metric": "المقياس",
   },
   en: {
+    "products.filter.more": "More filters",
+    "products.filter.clear": "Clear filters",
+    "products.filter.stock": "Stock",
+    "products.filter.stockIn": "In stock (more than 5)",
+    "products.filter.stockLow": "Low stock (1–5)",
+    "products.filter.stockOut": "Out of stock",
+    "products.filter.minPrice": "Min price (EGP)",
+    "products.filter.maxPrice": "Max price (EGP)",
+    "products.filter.brand": "Brand (vendor)",
+    "products.filter.category": "Type / category",
+    "products.filter.tag": "Tag",
     // ── ProductsPage ──────────────────────────────────────────────
     "products.title": "Products",
     "products.description":

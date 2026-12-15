@@ -51,12 +51,34 @@ export interface UpdateCustomerRequest {
 }
 
 /** `GET /v1/customers`: searched by name, email or phone; keyset-paged. */
+/** Optional filters of `GET /v1/customers`. */
+export interface CustomerFilters {
+  /** none: no orders; new: one order; repeat: two or more. */
+  kind?: "none" | "new" | "repeat" | undefined;
+  minOrders?: number | undefined;
+  /** Total spent, minor units. */
+  minSpentMinor?: number | undefined;
+  governorate?: string | undefined;
+  /** Last order at or after / before these instants (ISO). */
+  lastOrderSince?: string | undefined;
+  lastOrderUntil?: string | undefined;
+}
+
 export function listCustomers(params: {
   q?: string | undefined;
   cursor?: string | undefined;
-}): Promise<{ customers: CustomerRecord[]; nextCursor: string | null }> {
+} & CustomerFilters): Promise<{ customers: CustomerRecord[]; nextCursor: string | null }> {
   return apiFetch("/v1/customers", {
-    searchParams: { q: params.q, cursor: params.cursor },
+    searchParams: {
+      q: params.q,
+      cursor: params.cursor,
+      kind: params.kind,
+      minOrders: params.minOrders !== undefined ? String(params.minOrders) : undefined,
+      minSpent: params.minSpentMinor !== undefined ? String(params.minSpentMinor) : undefined,
+      governorate: params.governorate,
+      lastOrderSince: params.lastOrderSince,
+      lastOrderUntil: params.lastOrderUntil,
+    },
   });
 }
 

@@ -132,15 +132,39 @@ export function listProducts(): Promise<{ products: Product[] }> {
   return searchProducts({});
 }
 
+/** Optional filters of `GET /v1/products`. */
+export interface ProductFilters {
+  /** Units on hand: out (0), low (1–5), in (more). */
+  stock?: "in" | "low" | "out" | undefined;
+  /** A variant priced in this range, minor units. */
+  minPriceMinor?: number | undefined;
+  maxPriceMinor?: number | undefined;
+  brand?: string | undefined;
+  category?: string | undefined;
+  tag?: string | undefined;
+}
+
 /** `GET /v1/products?search=&status=` → 200: every page. `search` matches names, SKUs and barcodes. */
 export async function searchProducts(filter: {
   search?: string | undefined;
   status?: ProductStatus | undefined;
-}): Promise<{ products: Product[] }> {
+} & ProductFilters): Promise<{ products: Product[] }> {
   const products = await fetchAllPages("products", (page) =>
     apiFetch<{ products: Product[]; nextCursor: string | null }>(
       "/v1/products",
-      { searchParams: { ...page, search: filter.search, status: filter.status } },
+      {
+        searchParams: {
+          ...page,
+          search: filter.search,
+          status: filter.status,
+          stock: filter.stock,
+          minPrice: filter.minPriceMinor !== undefined ? String(filter.minPriceMinor) : undefined,
+          maxPrice: filter.maxPriceMinor !== undefined ? String(filter.maxPriceMinor) : undefined,
+          brand: filter.brand,
+          category: filter.category,
+          tag: filter.tag,
+        },
+      },
     ),
   );
   return { products };

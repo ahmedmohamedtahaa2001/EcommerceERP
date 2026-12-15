@@ -1,14 +1,14 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
-import { getCustomer, listCustomers } from "../../lib/api/customers";
+import { getCustomer, listCustomers, type CustomerFilters } from "../../lib/api/customers";
 import { listOrders } from "../../lib/api/orders";
 
-export function useCustomersQuery(q: string) {
+export function useCustomersQuery(q: string, filters: CustomerFilters = {}) {
   return useInfiniteQuery({
-    queryKey: ["customers", q],
+    queryKey: ["customers", q, JSON.stringify(filters)],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      listCustomers({ q: q || undefined, cursor: pageParam }),
+      listCustomers({ ...filters, q: q || undefined, cursor: pageParam }),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
 }

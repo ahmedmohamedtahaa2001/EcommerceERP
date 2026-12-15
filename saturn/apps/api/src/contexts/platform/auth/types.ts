@@ -1,7 +1,13 @@
 import type { Role } from "@saturn/domain";
 import type { Clock } from "@saturn/shared";
 
-export const SESSION_TTL_SECONDS = 8 * 60 * 60;
+/**
+ * A session ends after this long WITHOUT use. Each use pushes the end back
+ * (sliding), so people who work in SATURN every day stay signed in.
+ */
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+/** A used session is extended at most this often (saves a Redis write per request). */
+export const SESSION_RENEW_AFTER_SECONDS = 60 * 60;
 export const LOGIN_ATTEMPT_LIMIT = 5;
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
 
@@ -43,6 +49,8 @@ export interface SessionStore {
   create(session: SessionRecord, ttlSeconds: number): Promise<void>;
   get(token: string): Promise<SessionRecord | null>;
   delete(token: string): Promise<void>;
+  /** Moves a live session's end to `session.expiresAt` (sliding expiry). */
+  renew(session: SessionRecord, ttlSeconds: number): Promise<void>;
   /** Ends every session of one user (password reset, removal). */
   deleteAllForUser(userId: string): Promise<void>;
 }
@@ -66,4 +74,6 @@ export interface AuthServiceDeps {
   limiter: RateLimiter;
   clock: Clock;
   sessionTtlSeconds: number;
+  /** Defaults to SESSION_RENEW_AFTER_SECONDS. */
+  sessionRenewAfterSeconds?: number;
 }

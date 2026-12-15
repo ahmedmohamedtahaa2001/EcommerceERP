@@ -196,7 +196,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/products",
-    summary: "List products (?search= name, SKU or barcode; ?status=draft|active|archived)",
+    summary: "List products (?search= name, SKU or barcode; ?status=draft|active|archived; ?stock=in|low|out; ?minPrice=&maxPrice= minor units; ?brand=&category=&tag=)",
     tag: "Catalog",
     scope: "products:read",
   },
@@ -342,7 +342,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/customers",
-    summary: "List customers, optionally searched by name, email or phone",
+    summary: "List customers (?q= name, email or phone; ?kind=none|new|repeat; ?minOrders=; ?minSpent= minor units; ?governorate=; ?lastOrderSince=&lastOrderUntil= ISO)",
     tag: "Customers",
     scope: "customers:read",
   },
@@ -765,7 +765,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/orders",
-    summary: "List orders",
+    summary: "List orders (?since=&until= ISO; ?statuses=; ?channel=; ?q=; ?governorate=; ?payment=cod|prepaid; ?minTotal=&maxTotal= minor units; ?product= SKU or name)",
     tag: "Orders",
     scope: "orders:read",
   },

@@ -13,6 +13,7 @@ import type {
   VariantRecord,
   VariantStore,
 } from "./types";
+import { LOW_STOCK_UNITS } from "./types";
 
 interface ProductRow {
   id: string;
@@ -167,6 +168,47 @@ export class PgProductStore implements ProductStore {
                         where v.organization_id = p.organization_id and v.product_id = p.id
                           and (v.sku ilike $${n} or v.barcode ilike $${n})))`,
         );
+      }
+      if (filter.stock) {
+        params.push(LOW_STOCK_UNITS);
+        const units = `(select coalesce(sum(sb.quantity), 0) from stock_balances sb
+                          join variants sv on sv.id = sb.variant_id
+                         where sb.organization_id = p.organization_id and sv.product_id = p.id
+                           and sb.bucket = 'on_hand')`;
+        conditions.push(
+          filter.stock === "out"
+            ? `${units} <= 0`
+            : filter.stock === "low"
+              ? `${units} between 1 and $${params.length}`
+              : `${units} > $${params.length}`,
+        );
+      }
+      if (filter.minPriceMinor !== undefined || filter.maxPriceMinor !== undefined) {
+        const range: string[] = [];
+        if (filter.minPriceMinor !== undefined) {
+          params.push(filter.minPriceMinor);
+          range.push(`pv.price_minor >= $${params.length}`);
+        }
+        if (filter.maxPriceMinor !== undefined) {
+          params.push(filter.maxPriceMinor);
+          range.push(`pv.price_minor <= $${params.length}`);
+        }
+        conditions.push(
+          `exists (select 1 from variants pv where pv.organization_id = p.organization_id
+                     and pv.product_id = p.id and ${range.join(" and ")})`,
+        );
+      }
+      if (filter.brand) {
+        params.push(filter.brand);
+        conditions.push(`p.brand = $${params.length}`);
+      }
+      if (filter.category) {
+        params.push(filter.category);
+        conditions.push(`p.category = $${params.length}`);
+      }
+      if (filter.tag) {
+        params.push(filter.tag);
+        conditions.push(`p.tags ? $${params.length}`);
       }
       let limit = "";
       if (filter.limit !== undefined) {

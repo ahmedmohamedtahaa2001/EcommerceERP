@@ -31,6 +31,14 @@ export interface Order {
   idempotencyBodyHash: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Stored money (Shopify's figures for imported orders), minor units. */
+  amounts?: {
+    subtotalMinor: number;
+    discountMinor: number;
+    shippingMinor: number;
+    taxMinor: number;
+    totalMinor: number;
+  };
 }
 
 export interface OrderLine {
@@ -197,6 +205,17 @@ export interface OrderWindow {
   channel?: string | undefined;
   /** Order number, Shopify order name, phone or customer name. */
   q?: string | undefined;
+  /** Orders placed before this instant (ISO). */
+  until?: string | undefined;
+  /** Governorate code of the delivery address. */
+  governorate?: string | undefined;
+  /** Payment method: "cod" or "prepaid". */
+  payment?: string | undefined;
+  /** Order total range, minor units. */
+  minTotalMinor?: number | undefined;
+  maxTotalMinor?: number | undefined;
+  /** SKU or product name. */
+  product?: string | undefined;
 }
 
 function windowParams(w: OrderWindow): Record<string, string | undefined> {
@@ -205,6 +224,12 @@ function windowParams(w: OrderWindow): Record<string, string | undefined> {
     statuses: w.statuses && w.statuses.length > 0 ? w.statuses.join(",") : undefined,
     channel: w.channel || undefined,
     q: w.q?.trim() || undefined,
+    until: w.until,
+    governorate: w.governorate || undefined,
+    payment: w.payment || undefined,
+    minTotal: w.minTotalMinor !== undefined ? String(w.minTotalMinor) : undefined,
+    maxTotal: w.maxTotalMinor !== undefined ? String(w.maxTotalMinor) : undefined,
+    product: w.product?.trim() || undefined,
   };
 }
 

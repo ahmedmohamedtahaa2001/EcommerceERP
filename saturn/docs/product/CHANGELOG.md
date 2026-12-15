@@ -5,6 +5,38 @@ and what was not.
 
 ---
 
+## Unreleased
+
+### Order page total matches Shopify
+- **The bug.** The order page added up the items at their original price and showed that as the total, leaving out Shopify discounts and shipping. Example: order #7810 showed E£1,650 while Shopify showed E£1,320. The orders list already showed the right total.
+- **The fix.** The order page now shows the total SATURN stored from Shopify, with a breakdown under the items: items, discount, shipping and tax (lines that are zero are hidden). Shopify's "subtotal" is already after the discount, so the items line is subtotal + discount and the lines add up to the total.
+- When an order's items were changed in Shopify after it arrived, the page says so (the total follows Shopify).
+- **Cancelled orders keep their value.** 2,360 cancelled orders showed E£0, because Shopify's current total drops to 0 when an order is cancelled with restock. SATURN now keeps the original order value for them (marked "cancelled"); revenue and profit still leave cancelled orders out. Existing ones are re-read by the next sync (migration `20261219000100`).
+- Checked: lint, typecheck, unit tests; live data read-only (no non-cancelled order's total differs from Shopify's subtotal + shipping + tax).
+- Not checked: the live page in a browser (not deployed yet).
+
+### Stay signed in
+- **The bug.** Every session ended 8 hours after signing in, even in the middle of work.
+- **The fix.** A session now ends only after 30 days without use; each use extends it (at most one Redis write per hour per session). Removed or deactivated members are still refused on their next request.
+- Checked: unit test (used daily for 40 days stays signed in; 30 idle days signs out).
+
+### Order timeline shows the real dates
+- **The bug.** Orders imported from Shopify showed "placed", then "shipped" or "delivered" a fraction of a second later (the moment of the sync), and the progress bar ticked confirmed and packed too.
+- **The fix.** "Placed" carries the order's own date; steps taken from Shopify carry Shopify's time (cancelled, fulfilled, delivered, failed delivery) and say "Done in Shopify". Steps the order never went through in SATURN show as "Not recorded" instead of ticked. Migration `20261219000100` fixes the placed date of 6,794 orders and has the next sync re-read 2,672 orders to correct their Shopify times.
+- Checked: unit tests; Shopify query validated against API `2026-01`; SQL run read-only on live data.
+
+### Filters for orders, customers and products
+- **Orders** (More filters): from/to date, governorate, payment (COD or prepaid), min/max total, product or SKU. The counts and money cards follow the filters.
+- **Customers** (Filters): customer type (repeat, new, no orders), min orders, min total spent, governorate, last order date range, and a "No order in 90 days" shortcut.
+- **Products** (More filters): stock level (out, low 1–5, in), price range, brand, type/category, tag.
+- Checked: lint, typecheck, unit tests; each filter query run read-only on live data.
+- Not checked: DB integration tests (Docker not running here), and the screens in a browser.
+
+### Order lists no longer stop at 100
+- **The bug.** When a screen asked for 100 orders per page, the API never said there was a next page, so the list stopped at 100. This hit a customer's order history and the dashboard's "on hold" count. The main orders page asks for 50 at a time and was not affected.
+- **The fix.** `apps/api/src/contexts/sales/orders/service.ts` now allows the one extra look-ahead row it needs (101).
+- Checked: lint, typecheck, API unit tests; confirmed the bug on the live API (100 rows, no next page).
+
 ## Unreleased: Manufacturing, phase 3b: people, lines and downtime (branch `feature/manufacturing`)
 
 ### Who made what, and why a line is behind

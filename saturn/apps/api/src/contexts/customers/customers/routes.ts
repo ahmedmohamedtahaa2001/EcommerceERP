@@ -35,9 +35,34 @@ export function registerCustomerRoutes(
     { preHandler: requirePermission(requestAuth, "customers:read") },
     async (request) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const { q } = request.query as { q?: string };
+      const query = request.query as {
+        q?: string;
+        kind?: string;
+        minOrders?: string;
+        minSpent?: string;
+        governorate?: string;
+        lastOrderSince?: string;
+        lastOrderUntil?: string;
+      };
+      const { q } = query;
+      const whole = (value: string | undefined, name: string): number | undefined => {
+        if (value === undefined || value === "") return undefined;
+        const n = Number(value);
+        if (!Number.isSafeInteger(n) || n < 0) {
+          throw new CustomerValidationError(`${name} must be a whole number, 0 or more.`);
+        }
+        return n;
+      };
+      const minOrders = whole(query.minOrders, "minOrders");
+      const minSpentMinor = whole(query.minSpent, "minSpent");
       const { limit, cursor } = paginationOf(request);
       const rows = await service.list(tenantId, {
+        ...(query.kind ? { kind: query.kind as "none" | "new" | "repeat" } : {}),
+        ...(minOrders !== undefined ? { minOrders } : {}),
+        ...(minSpentMinor !== undefined ? { minSpentMinor } : {}),
+        ...(query.governorate ? { governorate: query.governorate } : {}),
+        ...(query.lastOrderSince ? { lastOrderSince: query.lastOrderSince } : {}),
+        ...(query.lastOrderUntil ? { lastOrderUntil: query.lastOrderUntil } : {}),
         ...(q !== undefined ? { q } : {}),
         limit: limit + 1,
         cursor,

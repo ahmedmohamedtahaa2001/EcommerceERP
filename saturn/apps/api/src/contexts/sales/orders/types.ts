@@ -60,6 +60,19 @@ export interface OrderRecord {
   idempotencyBodyHash: string | null;
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * The order's money as stored (for Shopify orders: Shopify's own figures,
+   * after discounts, shipping, tax, edits and refunds). Integer minor units.
+   */
+  amounts?: OrderAmounts;
+}
+
+export interface OrderAmounts {
+  subtotalMinor: number;
+  discountMinor: number;
+  shippingMinor: number;
+  taxMinor: number;
+  totalMinor: number;
 }
 
 /** A row in the orders list: the order plus the display fields the list shows. */
@@ -88,6 +101,17 @@ export interface OrderWindowFilter {
   channel?: string;
   /** Matches order number, Shopify order name, phone or customer name. */
   search?: string;
+  /** Orders placed before this instant (ISO 8601). */
+  until?: string;
+  /** Governorate code (packages/domain geo) of the delivery address. */
+  governorate?: string;
+  /** Payment method, e.g. "cod". */
+  paymentMethod?: string;
+  /** Order total range, inclusive, minor units. */
+  minTotalMinor?: number;
+  maxTotalMinor?: number;
+  /** Orders with an item whose SKU or product name contains this. */
+  product?: string;
 }
 
 export interface OrderSummary {
@@ -143,6 +167,11 @@ export interface OrderStore {
     status: string,
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
+    /**
+     * When the change really happened, if not now (a change seen in Shopify
+     * keeps Shopify's own time). Clamped to [order placed, now].
+     */
+    at?: Date | null,
   ): Promise<void>;
   /** Other non-cancelled orders for this customer, created within the
    * window, excluding `excludeOrderId`, with their SKU sets — candidates

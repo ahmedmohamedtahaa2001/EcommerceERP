@@ -172,7 +172,18 @@ export interface ProductListFilter {
   /** Matches either name, a SKU or a barcode. */
   search?: string;
   status?: ProductStatus;
+  /** Units on hand over all variants and locations: out ≤ 0, low 1–LOW_STOCK_UNITS, in more. */
+  stock?: "in" | "low" | "out";
+  /** A variant priced within this range, inclusive, minor units. */
+  minPriceMinor?: number;
+  maxPriceMinor?: number;
+  brand?: string;
+  category?: string;
+  tag?: string;
 }
+
+/** At or under this many units on hand, a product counts as low on stock. */
+export const LOW_STOCK_UNITS = 5;
 
 export interface CatalogServiceDeps {
   products: ProductStore;

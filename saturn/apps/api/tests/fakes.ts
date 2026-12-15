@@ -14,7 +14,7 @@ import type {
   UserRecord,
 } from "../src/contexts/platform/auth/types";
 
-export const SESSION_TTL_SECONDS = 8 * 60 * 60;
+export { SESSION_TTL_SECONDS } from "../src/contexts/platform/auth/types";
 export const LOGIN_ATTEMPT_LIMIT = 5;
 export const LOGIN_WINDOW_SECONDS = 15 * 60;
 
@@ -79,6 +79,10 @@ export class FakeSessions implements SessionStore {
 
   async delete(token: string): Promise<void> {
     this.sessions.delete(token);
+  }
+
+  async renew(session: SessionRecord): Promise<void> {
+    if (this.sessions.has(session.token)) this.sessions.set(session.token, session);
   }
 
   async deleteAllForUser(userId: string): Promise<void> {

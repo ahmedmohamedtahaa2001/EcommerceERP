@@ -5,7 +5,13 @@ import {
   RateLimitedError,
   UnauthorizedError,
 } from "./errors";
-import type { AuthServiceDeps, AuthUser, UserRecord } from "./types";
+import {
+  SESSION_RENEW_AFTER_SECONDS,
+  type AuthServiceDeps,
+  type AuthUser,
+  type SessionRecord,
+  type UserRecord,
+} from "./types";
 
 export interface LoginResult {
   token: string;
@@ -100,6 +106,21 @@ export class AuthService implements AuthProvider {
     await this.deps.sessions.delete(token);
   }
 
+  /**
+   * Sliding expiry: a session in use is pushed back to a full TTL from now,
+   * at most once per SESSION_RENEW_AFTER_SECONDS. A failed renewal never
+   * fails the request (the session is still valid as it is).
+   */
+  private async renewIfDue(session: SessionRecord): Promise<void> {
+    const now = this.deps.clock.now().getTime();
+    const ttlMs = this.deps.sessionTtlSeconds * 1000;
+    const renewAfterMs = (this.deps.sessionRenewAfterSeconds ?? SESSION_RENEW_AFTER_SECONDS) * 1000;
+    if (session.expiresAt.getTime() - now > ttlMs - renewAfterMs) return;
+    await this.deps.sessions
+      .renew({ ...session, expiresAt: new Date(now + ttlMs) }, this.deps.sessionTtlSeconds)
+      .catch(() => undefined);
+  }
+
   async authenticate(token: string): Promise<AuthUser> {
     const session = await this.deps.sessions.get(token);
     if (!session) {
@@ -111,6 +132,7 @@ export class AuthService implements AuthProvider {
       throw new UnauthorizedError();
     }
 
+    await this.renewIfDue(session);
     return toPublicUser(user);
   }
 }

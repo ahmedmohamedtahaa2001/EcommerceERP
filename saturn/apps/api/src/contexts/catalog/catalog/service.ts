@@ -273,6 +273,21 @@ export class CatalogService {
     if (filter.search !== undefined && filter.search.length > 200) {
       throw new CatalogValidationError("search must be at most 200 characters.");
     }
+    if (filter.stock !== undefined && !["in", "low", "out"].includes(filter.stock)) {
+      throw new CatalogValidationError("stock must be one of: in, low, out.");
+    }
+    for (const key of ["minPriceMinor", "maxPriceMinor"] as const) {
+      const value = filter[key];
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+        throw new CatalogValidationError(`${key} must be a whole number of minor units, 0 or more.`);
+      }
+    }
+    for (const key of ["brand", "category", "tag"] as const) {
+      const value = filter[key];
+      if (value !== undefined && value.length > 200) {
+        throw new CatalogValidationError(`${key} must be at most 200 characters.`);
+      }
+    }
     return this.deps.products.list(tenantId, filter);
   }
 

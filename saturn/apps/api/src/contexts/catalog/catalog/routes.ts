@@ -124,6 +124,12 @@ export function registerCatalogRoutes(
         cursor,
         ...(query.search ? { search: query.search } : {}),
         ...(query.status ? { status: query.status as ProductStatus } : {}),
+        ...(query.stock ? { stock: query.stock as "in" | "low" | "out" } : {}),
+        ...minorParam(query.minPrice, "minPriceMinor"),
+        ...minorParam(query.maxPrice, "maxPriceMinor"),
+        ...(query.brand ? { brand: query.brand } : {}),
+        ...(query.category ? { category: query.category } : {}),
+        ...(query.tag ? { tag: query.tag } : {}),
       });
       const page = toPage(rows, limit);
       return { products: page.items, nextCursor: page.nextCursor };
@@ -405,4 +411,10 @@ export function registerCatalogRoutes(
       },
     );
   }
+}
+
+/** A minor-units query value (`?minPrice=`), checked by the service. */
+function minorParam<K extends string>(value: string | undefined, key: K): Partial<Record<K, number>> {
+  if (value === undefined || value === "") return {};
+  return { [key]: Number(value) } as Partial<Record<K, number>>;
 }

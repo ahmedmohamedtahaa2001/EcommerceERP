@@ -134,6 +134,20 @@ describe("GET /v1/auth/me", () => {
 
     expect(response.statusCode).toBe(401);
   });
+
+  it("keeps a session in use signed in past the TTL (sliding expiry)", async () => {
+    const token = await loginAsOwner();
+    const me = () =>
+      app.inject({ method: "GET", url: "/v1/auth/me", headers: { authorization: `Bearer ${token}` } });
+    // Used every day for longer than one TTL: never signed out.
+    for (let day = 0; day < 40; day += 1) {
+      clock.advance(24 * 60 * 60);
+      expect((await me()).statusCode).toBe(200);
+    }
+    // Then left unused for a whole TTL: signed out.
+    clock.advance(SESSION_TTL_SECONDS + 1);
+    expect((await me()).statusCode).toBe(401);
+  });
 });
 
 describe("POST /v1/auth/logout", () => {

@@ -143,7 +143,10 @@ export class OrderService {
       cursor?: { createdAt: string; id: string } | null;
     } & OrderWindowFilter,
   ): Promise<OrderListItem[]> {
-    const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
+    // 101: the largest page (100) plus the one look-ahead row the route asks
+    // for to know whether another page exists. Capping at 100 hid the next
+    // page whenever a caller asked for 100 at a time.
+    const limit = Math.min(Math.max(filter.limit ?? 25, 1), 101);
     const orders = await this.deps.store.list(tenantId, {
       ...windowOf(filter),
       limit,
@@ -218,5 +221,22 @@ function windowOf(filter: OrderWindowFilter): OrderWindowFilter {
   if (filter.statuses && filter.statuses.length > 0) out.statuses = filter.statuses.slice(0, 20);
   if (filter.channel) out.channel = filter.channel;
   if (filter.search && filter.search.trim()) out.search = filter.search.trim().slice(0, 100);
+  if (filter.until !== undefined) {
+    if (Number.isNaN(Date.parse(filter.until))) {
+      throw new OrderValidationError("until must be an ISO 8601 date-time.");
+    }
+    out.until = new Date(filter.until).toISOString();
+  }
+  if (filter.governorate) out.governorate = filter.governorate.slice(0, 20);
+  if (filter.paymentMethod) out.paymentMethod = filter.paymentMethod.slice(0, 30);
+  for (const key of ["minTotalMinor", "maxTotalMinor"] as const) {
+    const value = filter[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new OrderValidationError(`${key} must be a whole number of minor units, 0 or more.`);
+    }
+    out[key] = value;
+  }
+  if (filter.product && filter.product.trim()) out.product = filter.product.trim().slice(0, 100);
   return out;
 }

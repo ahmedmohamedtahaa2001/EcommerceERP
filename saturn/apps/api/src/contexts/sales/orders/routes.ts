@@ -335,14 +335,39 @@ interface WindowQuery {
   statuses?: string;
   channel?: string;
   q?: string;
+  until?: string;
+  governorate?: string;
+  payment?: string;
+  /** Order total range in minor units. */
+  minTotal?: string;
+  maxTotal?: string;
+  /** SKU or product name. */
+  product?: string;
+}
+
+function minorFromQuery(value: string | undefined, name: string): number | undefined {
+  if (value === undefined || value === "") return undefined;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0) {
+    throw new OrderValidationError(`${name} must be a whole number of minor units, 0 or more.`);
+  }
+  return n;
 }
 
 function windowFromQuery(query: WindowQuery): OrderWindowFilter {
   const statuses = query.statuses?.split(",").map((s) => s.trim()).filter(Boolean);
+  const minTotalMinor = minorFromQuery(query.minTotal, "minTotal");
+  const maxTotalMinor = minorFromQuery(query.maxTotal, "maxTotal");
   return {
     ...(query.since ? { since: query.since } : {}),
     ...(statuses && statuses.length > 0 ? { statuses } : {}),
     ...(query.channel ? { channel: query.channel } : {}),
     ...(query.q ? { search: query.q } : {}),
+    ...(query.until ? { until: query.until } : {}),
+    ...(query.governorate ? { governorate: query.governorate } : {}),
+    ...(query.payment ? { paymentMethod: query.payment } : {}),
+    ...(minTotalMinor !== undefined ? { minTotalMinor } : {}),
+    ...(maxTotalMinor !== undefined ? { maxTotalMinor } : {}),
+    ...(query.product ? { product: query.product } : {}),
   };
 }

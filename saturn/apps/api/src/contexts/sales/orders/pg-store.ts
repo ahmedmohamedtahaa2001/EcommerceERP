@@ -34,6 +34,11 @@ interface OrderRow {
   idempotency_body_hash: string | null;
   created_at: Date;
   updated_at: Date;
+  subtotal_minor?: number;
+  discount_minor?: number;
+  shipping_fee_minor?: number;
+  tax_minor?: number;
+  total_minor?: number;
 }
 
 interface OrderListRow extends OrderRow {
@@ -117,6 +122,17 @@ function toOrder(row: OrderRow): OrderRecord {
     idempotencyBodyHash: row.idempotency_body_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(row.total_minor === undefined
+      ? {}
+      : {
+          amounts: {
+            subtotalMinor: Number(row.subtotal_minor ?? 0),
+            discountMinor: Number(row.discount_minor ?? 0),
+            shippingMinor: Number(row.shipping_fee_minor ?? 0),
+            taxMinor: Number(row.tax_minor ?? 0),
+            totalMinor: Number(row.total_minor),
+          },
+        }),
   };
 }
 
@@ -241,6 +257,42 @@ function windowConditions(filter: OrderWindowFilter, conditions: string[], param
   if (filter.channel) {
     params.push(filter.channel);
     conditions.push(`o.channel = $${params.length}`);
+  }
+  if (filter.until) {
+    params.push(filter.until);
+    conditions.push(`o.created_at < $${params.length}::timestamptz`);
+  }
+  if (filter.governorate) {
+    params.push(filter.governorate);
+    conditions.push(
+      `exists (select 1 from addresses ga where ga.id = o.address_id and ga.governorate_code = $${params.length})`,
+    );
+  }
+  if (filter.paymentMethod) {
+    params.push(filter.paymentMethod);
+    conditions.push(
+      `exists (select 1 from payments pm where pm.order_id = o.id and pm.method = $${params.length})`,
+    );
+  }
+  if (filter.minTotalMinor !== undefined) {
+    params.push(filter.minTotalMinor);
+    conditions.push(`o.total_minor >= $${params.length}`);
+  }
+  if (filter.maxTotalMinor !== undefined) {
+    params.push(filter.maxTotalMinor);
+    conditions.push(`o.total_minor <= $${params.length}`);
+  }
+  const product = filter.product?.trim();
+  if (product) {
+    params.push(`%${product.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const like = `$${params.length}`;
+    conditions.push(
+      `exists (select 1 from order_lines ol
+                left join variants pv on pv.id = ol.variant_id
+                left join products pp on pp.id = pv.product_id
+               where ol.organization_id = o.organization_id and ol.order_id = o.id
+                 and (ol.sku ilike ${like} or pp.name_en ilike ${like} or pp.name_ar ilike ${like}))`,
+    );
   }
   const search = filter.search?.trim();
   if (search) {
@@ -547,8 +599,11 @@ export class PgOrderStore implements OrderStore {
       );
 
       await client.query(
-        `insert into order_events (organization_id, order_id, event_type, from_status, to_status)
-         values ($1, $2, 'status_changed', null, 'pending')`,
+        // "Placed" carries the order's own date (Shopify's placing time for
+        // an imported order), not the moment SATURN saved it.
+        `insert into order_events (organization_id, order_id, event_type, from_status, to_status, created_at)
+         select $1, $2, 'status_changed', null, 'pending', o.created_at
+           from orders o where o.organization_id = $1 and o.id = $2`,
         [tenantId, orderId],
       );
 
@@ -566,6 +621,7 @@ export class PgOrderStore implements OrderStore {
     status: string,
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
+    at?: Date | null,
   ): Promise<void> {
     await withOrg(this.pool, tenantId, async (client) => {
       const current = await client.query<{ status: string }>(
@@ -593,8 +649,13 @@ export class PgOrderStore implements OrderStore {
       }
       await client.query(
         `insert into order_events
-           (organization_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id)
-         values ($1, $2, 'status_changed', $3, $4, $5, $6, $7)`,
+           (organization_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id, created_at)
+         values ($1, $2, 'status_changed', $3, $4, $5, $6, $7,
+                 -- A past time (from Shopify) stays between the order's placing and now.
+                 case when $8::timestamptz is null then now()
+                      else least(now(), greatest($8::timestamptz,
+                             coalesce((select created_at from orders where organization_id = $1 and id = $2), $8::timestamptz)))
+                 end)`,
         [
           tenantId,
           orderId,
@@ -603,6 +664,7 @@ export class PgOrderStore implements OrderStore {
           note ?? null,
           actor?.type ?? null,
           actor?.id ?? null,
+          at ?? null,
         ],
       );
     });

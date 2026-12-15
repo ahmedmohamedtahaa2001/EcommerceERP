@@ -65,7 +65,7 @@ export interface CustomerStore {
       q?: string;
       limit: number;
       cursor?: { createdAt: string; id: string } | null;
-    },
+    } & CustomerListFilter,
   ): Promise<CustomerRecord[]>;
   listAddresses(
     tenantId: string,
@@ -76,4 +76,18 @@ export interface CustomerStore {
 export interface CustomerServiceDeps {
   store: CustomerStore;
   clock: { now(): Date };
+}
+
+/** Optional filters of the customers list. */
+export interface CustomerListFilter {
+  /** none: no orders; new: exactly one; repeat: two or more. */
+  kind?: "none" | "new" | "repeat";
+  minOrders?: number;
+  /** Total spent (cancelled orders left out), minor units. */
+  minSpentMinor?: number;
+  /** Governorate code of any of the customer's addresses. */
+  governorate?: string;
+  /** Last order placed at or after / before these instants (ISO). */
+  lastOrderSince?: string;
+  lastOrderUntil?: string;
 }
