@@ -48,7 +48,7 @@ export function BundleTicketsPage() {
         ))}
       </div>
       <p className="text-body-sm print:hidden">
-        <Link className="text-info hover:underline" to={`/manufacturing/orders/${lay.moId}`}>{t("mfg.ticket.back", { number: lay.moNumber })}</Link>
+        <Link className="text-primary hover:underline" to={`/manufacturing/orders/${lay.moId}`}>{t("mfg.ticket.back", { number: lay.moNumber })}</Link>
       </p>
     </div>
   );

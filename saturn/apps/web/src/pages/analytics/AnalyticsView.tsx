@@ -3,6 +3,7 @@ import { ChartsSection } from "./ChartsSection";
 import { KpiSection } from "./KpiSection";
 import { ProductPerformanceSection } from "./ProductPerformanceSection";
 import { Link } from "react-router-dom";
+import { PageHeader } from "../../components/ui";
 import type { KpiSources } from "./hooks";
 
 /**
@@ -16,13 +17,14 @@ export function AnalyticsView({ sources }: { sources: KpiSources }) {
 
   return (
     <div className="flex flex-col gap-8">
+      <PageHeader title={t("analytics.title")} description={t("analytics.description")} />
       <section
         aria-labelledby="analytics-real-kpis"
         className="flex flex-col gap-3"
       >
         <h2
           id="analytics-real-kpis"
-          className="text-subtitle1 font-bold text-ink-900"
+          className="text-subtitle1 font-semibold text-ink-900"
         >
           {t("analytics.section.realKpis")}
         </h2>
@@ -37,7 +39,7 @@ export function AnalyticsView({ sources }: { sources: KpiSources }) {
       >
         <h2
           id="analytics-charts"
-          className="text-subtitle1 font-bold text-ink-900"
+          className="text-subtitle1 font-semibold text-ink-900"
         >
           {t("analytics.section.charts")}
         </h2>
@@ -53,7 +55,7 @@ export function AnalyticsView({ sources }: { sources: KpiSources }) {
       >
         <h2
           id="analytics-more"
-          className="text-subtitle1 font-bold text-ink-900"
+          className="text-subtitle1 font-semibold text-ink-900"
         >
           {t("analytics.more.title")}
         </h2>

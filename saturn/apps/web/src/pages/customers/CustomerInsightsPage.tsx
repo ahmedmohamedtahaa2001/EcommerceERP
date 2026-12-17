@@ -117,7 +117,7 @@ function CustomerTable({ listKey }: { listKey: string }) {
             {rows.map((c) => (
               <TR key={c.customerId}>
                 <TD>
-                  <Link className="text-info hover:underline" to={`/customers/${c.customerId}`}>{c.name ?? "—"}</Link>
+                  <Link className="text-primary hover:underline" to={`/customers/${c.customerId}`}>{c.name ?? "—"}</Link>
                   <div dir="ltr" className="text-start text-caption text-ink-500">{c.phone}</div>
                 </TD>
                 <TD>{formatNumber(c.deliveredOrders)}</TD>

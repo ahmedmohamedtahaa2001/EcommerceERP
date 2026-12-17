@@ -69,7 +69,7 @@ export function CuttingPage() {
                   {(lays.data?.lays ?? []).map((l) => (
                     <TR key={l.id}>
                       <TD className="whitespace-nowrap">
-                        <Link className="font-mono text-info hover:underline" to={`/manufacturing/orders/${l.moId}`}>{l.number}</Link>
+                        <Link className="font-mono text-primary hover:underline" to={`/manufacturing/orders/${l.moId}`}>{l.number}</Link>
                       </TD>
                       <TD className="font-mono">{l.markerCode ?? "—"}</TD>
                       <TD className="text-caption"><RatioText ratios={l.ratios} /></TD>
@@ -81,7 +81,7 @@ export function CuttingPage() {
                       <TD>{formatDate(l.cutAt ?? l.createdAt)}</TD>
                       <TD>
                         {l.status === "cut" ? (
-                          <Link className="whitespace-nowrap text-info hover:underline" to={`/manufacturing/lays/${l.id}/tickets`}>
+                          <Link className="whitespace-nowrap text-primary hover:underline" to={`/manufacturing/lays/${l.id}/tickets`}>
                             {t("mfg.lay.ticketsShort", { count: formatNumber(l.bundleCount) })}
                           </Link>
                         ) : (

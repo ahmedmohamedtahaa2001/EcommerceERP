@@ -52,7 +52,7 @@ export function ActiveFilters({ filters, onRemove, onClearAll, className = "" }:
       <button
         type="button"
         onClick={onClearAll}
-        className="ms-1 text-caption font-semibold text-info hover:underline"
+        className="ms-1 text-caption font-semibold text-primary hover:underline"
       >
         {t("filters.clearAll")}
       </button>

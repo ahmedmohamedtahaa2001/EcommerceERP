@@ -5,6 +5,26 @@ and what was not.
 
 ---
 
+## Unreleased: calmer, clearer console (branch `feature/ui-redesign`)
+
+Front end only. No migration, no API or permission change. Design notes in `docs/design/`.
+
+- **New look everywhere:** Inter and IBM Plex Sans Arabic fonts, calmer colours, hairline borders instead of shadows, green links, no striped rows. Animations stop when the device asks for reduced motion.
+- **Sidebar** is darker and regrouped from 12 to 10 sections (reports in one place; recipes and agents under Administration).
+- **Top bar:** one search box (⌘K; typing an order number or phone searches orders first), sync status as a small chip with its panel (the floating sync button that covered content is gone), and density moved into the account menu.
+- **Dashboard:** starts with "Needs your attention": late orders, orders to confirm, on hold, failed deliveries, tickets, COD, low stock and sync problems, each linking to the filtered list. Then sales with one 7/30/90-day switch (weekly bars for 90 days), orders by stage, and a compact store-setup line.
+- **Orders:** stage tabs with counts, one filter row; on phones each order is a card (number, status, customer, total, place, time).
+- **Products:** drafts with no stock are grey, not red; long names are cut with the full name on hover and on the product page.
+- **Order page:** a cancelled order no longer shows "Some data couldn't be loaded" (it simply has no profit); "Open a ticket" is a proper button.
+- **Money & profit:** real profit is the first figure, with a note when product costs are missing. A zero no longer shows as "-$0.00".
+- **Integrations:** store, last test and the two actions come first; client ID, secrets and scopes are behind "Connection details". Nobody but the super admin can change the link (unchanged).
+- **Stock availability** fits tablets (search row wraps, item names no longer squeezed).
+- **Analytics** has a page title. Arabic digits are used for percentages and day counts.
+
+Checked: `pnpm lint`, `pnpm typecheck`, `pnpm test` (941 passed, DB tests skipped) and the web tests (166 passed); screenshots of 20 screens at 1920, 1440, 1280, 768 and 390 px in English and Arabic against a local demo database, with no sideways scrolling at any width and no console errors except the browser's own log line for a cancelled order's expected "no profit" answer. Not checked: the live store's data volume, real devices (only a desktop browser at those widths), screen readers.
+
+---
+
 ## Unreleased: big lists load page by page, safer customer and Bosta sync (branch `feature/roadmap-r2`)
 
 No migration needed.

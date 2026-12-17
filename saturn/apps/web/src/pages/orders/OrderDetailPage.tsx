@@ -180,7 +180,7 @@ export function OrderDetailPage() {
                 )}
               </span>
               <span aria-hidden="true">·</span>
-              <Link to={`/customers/${detail.customer.id}`} className="font-semibold text-info hover:underline">
+              <Link to={`/customers/${detail.customer.id}`} className="font-semibold text-primary hover:underline">
                 {detail.customer.fullName ?? detail.customer.phone}
               </Link>
             </>
@@ -233,7 +233,7 @@ export function OrderDetailPage() {
                   {t("orders.moveTo.cancelled")}
                 </Button>
               ) : null}
-              <Button variant="ghost" onClick={() => setTicketOpen(true)}>
+              <Button variant="outlined" onClick={() => setTicketOpen(true)}>
                 {t("cs.openTicket")}
               </Button>
             </div>

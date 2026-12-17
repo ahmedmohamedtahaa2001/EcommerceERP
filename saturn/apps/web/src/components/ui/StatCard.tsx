@@ -27,22 +27,34 @@ export interface StatCardProps {
   to?: string | undefined;
 }
 
+/** Icon colour only: neutral unless the tile is a warning or a problem. */
 const TONES: Record<StatTone, string> = {
-  primary: "bg-primary-lightest text-primary",
-  info: "bg-info-light/60 text-info",
-  success: "bg-success-light/70 text-success",
-  warning: "bg-warning-light text-secondary-darkest",
-  alert: "bg-alert-light/70 text-alert",
-  neutral: "bg-ink-100 text-ink-700",
+  primary: "text-ink-400",
+  info: "text-ink-400",
+  success: "text-ink-400",
+  neutral: "text-ink-400",
+  warning: "text-warning-dark",
+  alert: "text-alert",
 };
 
-/** KPI tile for the dashboard and list headers. */
+/** True when a series has enough points and movement to be worth drawing. */
+export function isTrend(values: readonly number[] | undefined): values is readonly number[] {
+  if (!values || values.length < 7) return false;
+  return values.filter((v) => v !== 0).length >= 3;
+}
+
+/**
+ * KPI tile for the dashboard and list headers: label, the figure, its change
+ * against the previous period, and what the figure means. The icon (if any)
+ * is a quiet monochrome hint, never a coloured chip; colour is kept for
+ * meaning (the change, a warning), not decoration.
+ */
 export function StatCard({
   label,
   value,
   hint,
   icon,
-  tone = "primary",
+  tone = "neutral",
   loading = false,
   delta,
   invertDelta = false,
@@ -52,35 +64,32 @@ export function StatCard({
 }: StatCardProps) {
   const body = (
     <>
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-body2 font-semibold text-ink-600">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate text-small font-medium text-ink-600">{label}</p>
         {icon !== undefined ? (
-          <span
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}
-            aria-hidden="true"
-          >
+          <span className={`shrink-0 [&>svg]:h-4 [&>svg]:w-4 ${TONES[tone]}`} aria-hidden="true">
             {icon}
           </span>
         ) : null}
       </div>
       {loading ? (
-        <Skeleton className="mt-2 h-7 w-24" />
+        <Skeleton className="mt-2 h-8 w-28" />
       ) : (
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p className="text-heading5 font-bold tracking-tight text-ink-900 tabular-nums">{value}</p>
+        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <p className="min-w-0 break-words text-subtitle1 font-semibold text-ink-900 tabular-nums sm:text-heading5">{value}</p>
           {delta !== undefined && delta !== null ? (
             <DeltaBadge delta={delta} invert={invertDelta} label={deltaLabel} />
           ) : null}
         </div>
       )}
-      {sparkline && sparkline.length > 1 && !loading ? <Sparkline values={sparkline} /> : null}
       {hint !== undefined && !loading ? (
         <p className="mt-1 text-caption text-ink-600">{hint}</p>
       ) : null}
+      {isTrend(sparkline) && !loading ? <Sparkline values={sparkline} /> : null}
     </>
   );
 
-  const base = "block rounded-lg bg-surface p-4 shadow-sm transition-shadow";
+  const base = "block min-w-0 rounded-lg bg-surface px-4 py-3.5 shadow-sm transition-shadow duration-150";
   return to ? (
     <Link to={to} className={`${base} hover:shadow-md focus-visible:shadow-md`}>
       {body}
@@ -106,12 +115,12 @@ export function DeltaBadge({
   const cls = flat
     ? "bg-ink-100 text-ink-600"
     : good
-      ? "bg-success-light/60 text-success"
-      : "bg-alert-light/60 text-alert";
+      ? "bg-success-light text-success-dark"
+      : "bg-alert-light text-alert-dark";
   const arrow = flat ? "→" : pct > 0 ? "↑" : "↓";
   return (
     <span
-      className={`inline-flex items-center gap-0.5 rounded-pill px-2 py-0.5 text-caption font-bold tabular-nums ${cls}`}
+      className={`inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-caption font-semibold tabular-nums ${cls}`}
       title={label}
       dir="ltr"
     >
@@ -135,7 +144,7 @@ export function Sparkline({ values, className = "" }: { values: readonly number[
       viewBox={`0 0 ${w} ${h}`}
       preserveAspectRatio="none"
       aria-hidden="true"
-      className={`mt-2 h-7 w-full text-primary [direction:ltr] rtl:-scale-x-100 ${className}`}
+      className={`mt-2.5 h-8 w-full text-primary [direction:ltr] rtl:-scale-x-100 ${className}`}
     >
       <polyline
         points={`0,${h} ${points.join(" ")} ${w},${h}`}

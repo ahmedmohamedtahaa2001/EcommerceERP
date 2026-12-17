@@ -173,7 +173,7 @@ export function LeadsPage() {
                               {formatDate(lead.nextStepAt)}
                             </div>
                           ) : null}
-                          <button type="button" className="text-caption text-info underline" onClick={() => setEditing(lead)}>
+                          <button type="button" className="text-caption text-primary underline" onClick={() => setEditing(lead)}>
                             {t("leads.edit")}
                           </button>
                         </td>
@@ -203,7 +203,7 @@ export function LeadsPage() {
                                 {t("leads.moveAction")}
                               </Button>
                               {["qualified", "follow_up", "in_contact"].includes(lead.stage) && lead.customerId ? (
-                                <Link className="text-caption text-info underline" to={`/quotes?new=1&leadId=${lead.id}&customerId=${lead.customerId}`}>
+                                <Link className="text-caption text-primary underline" to={`/quotes?new=1&leadId=${lead.id}&customerId=${lead.customerId}`}>
                                   {t("leads.makeQuote")}
                                 </Link>
                               ) : null}

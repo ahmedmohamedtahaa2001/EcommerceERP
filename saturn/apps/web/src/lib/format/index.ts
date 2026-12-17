@@ -34,7 +34,8 @@ export function formatMoney(
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
     currencyDisplay: "narrowSymbol",
-  }).format(minor / 100);
+    // Never "-E£0.00": a zero is a zero whatever sign it was computed with.
+  }).format(minor === 0 ? 0 : minor / 100);
 }
 
 export function formatNumber(value: number, locale?: Locale): string {

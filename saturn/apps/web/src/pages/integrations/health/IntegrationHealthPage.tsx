@@ -127,7 +127,7 @@ export function IntegrationHealthPage() {
         description={t("health.description")}
         actions={
           <div className="flex gap-2">
-            <Link to="/integrations" className="text-body2 font-semibold text-primary-700 underline-offset-2 hover:underline">
+            <Link to="/integrations" className="text-body2 font-semibold text-primary underline-offset-2 hover:underline">
               {t("health.back")}
             </Link>
             <Button variant="secondary" onClick={() => void queryClient.invalidateQueries({ queryKey: ["integration-health"] })}>

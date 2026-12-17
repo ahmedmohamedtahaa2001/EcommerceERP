@@ -9,9 +9,7 @@ import { NAV_SECTIONS, PLATFORM_NAV_SECTIONS, requiredPermissionFor } from "./na
 import { useSession } from "../lib/auth/store";
 import { EmptyState } from "../components/ui";
 import { Topbar } from "./Topbar";
-import { SyncFab } from "./SyncFab";
 import { OfflineBanner } from "./OfflineBanner";
-import { ErrorBoundary } from "../components/ErrorScreen";
 import { useLiveUpdates } from "../lib/realtime/useLiveUpdates";
 import { useActivityToasts } from "../lib/realtime/useActivityToasts";
 import { useApplyWorkspaceLayout, useWorkspace } from "../lib/workspace/useWorkspace";
@@ -68,7 +66,7 @@ export function AppShell() {
         <button
           type="button"
           aria-label={t("action.toggleMenu")}
-          className="fixed inset-0 z-30 bg-ink-900/40 md:hidden"
+          className="fixed inset-0 z-30 animate-fade-in bg-ink-900/40 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
       ) : null}
@@ -77,7 +75,7 @@ export function AppShell() {
         <OfflineBanner />
         <Topbar onToggleSidebar={toggleSidebar} />
         <CommandPalette />
-        <main className="mx-auto w-full max-w-content flex-1 px-4 pb-28 pt-6 lg:px-8">
+        <main id="main" className="mx-auto w-full max-w-wide flex-1 px-4 pb-16 pt-5 sm:px-6 sm:pt-6 lg:px-8">
           {/* One crumb would only repeat the page title; detail pages draw their own. */}
           {crumbs.length > 1 ? (
             <Breadcrumbs items={crumbs} className="mb-4" />
@@ -87,9 +85,6 @@ export function AppShell() {
           </div>
         </main>
       </div>
-      <ErrorBoundary resetKey={location.pathname} silent>
-        <SyncFab />
-      </ErrorBoundary>
     </div>
   );
 }

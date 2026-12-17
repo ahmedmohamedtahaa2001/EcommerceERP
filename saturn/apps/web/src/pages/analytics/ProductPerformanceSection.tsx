@@ -36,7 +36,7 @@ export function ProductPerformanceSection() {
   return (
     <section aria-labelledby="analytics-products" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="analytics-products" className="text-subtitle1 font-bold text-ink-900">
+        <h2 id="analytics-products" className="text-subtitle1 font-semibold text-ink-900">
           {t("analytics.products.title")}
         </h2>
         <Segmented
@@ -80,7 +80,7 @@ function PerformanceBody({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t("analytics.products.unitsSold")} value={formatNumber(data.totals.units)} />
         <StatCard
           label={t("analytics.products.revenue")}
@@ -96,7 +96,11 @@ function PerformanceBody({
           label={t("analytics.products.bestSeller")}
           value={
             best ? (
-              <Link to={`/products/${best.productId}`} className="text-primary hover:underline">
+              <Link
+                to={`/products/${best.productId}`}
+                title={name(best)}
+                className="block truncate text-body1 font-semibold text-primary hover:underline"
+              >
                 {name(best)}
               </Link>
             ) : (
@@ -139,7 +143,7 @@ function PerformanceBody({
         />
       </Card>
 
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <Card className="p-4 lg:col-span-2">
           <Tabs
             items={[
@@ -178,7 +182,7 @@ function PerformanceBody({
             emptyText={t("analytics.products.noSales")}
           />
           <Card className="p-4">
-            <h3 className="text-subtitle2 font-bold text-ink-900">{t("analytics.products.notSelling")}</h3>
+            <h3 className="text-subtitle2 font-semibold text-ink-900">{t("analytics.products.notSelling")}</h3>
             <p className="mt-1 text-caption text-ink-600">
               {t("analytics.products.notSellingHint", { days })}
             </p>
@@ -189,7 +193,7 @@ function PerformanceBody({
                 {data.notSelling.map((p) => (
                   <li key={p.productId} className="flex items-center gap-2">
                     <ProductThumb src={p.image} alt={name(p)} />
-                    <Link to={`/products/${p.productId}`} className="truncate text-body2 text-info hover:underline">
+                    <Link to={`/products/${p.productId}`} className="truncate text-body2 text-primary hover:underline">
                       {name(p)}
                     </Link>
                   </li>
@@ -229,7 +233,7 @@ function RankingRow({
       <ProductThumb src={product.image} alt="" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <Link to={`/products/${product.productId}`} className="truncate text-body2 font-semibold text-info hover:underline">
+          <Link to={`/products/${product.productId}`} className="truncate text-body2 font-semibold text-primary hover:underline">
             {locale === "ar" ? product.nameAr : product.nameEn}
           </Link>
           <span className="shrink-0 text-body2 font-semibold tabular-nums text-ink-900" dir="ltr">

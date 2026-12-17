@@ -78,7 +78,7 @@ function ShipmentHistory({ shipment }: { shipment: Shipment }) {
           href={`https://bosta.co/tracking-shipments?shipment-number=${encodeURIComponent(shipment.trackingNumber)}`}
           target="_blank"
           rel="noreferrer"
-          className="text-caption text-info hover:underline"
+          className="text-caption text-primary hover:underline"
         >
           {t("bosta.openOnBosta")}
         </a>

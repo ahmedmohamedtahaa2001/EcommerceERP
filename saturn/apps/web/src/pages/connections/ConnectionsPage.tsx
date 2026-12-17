@@ -49,7 +49,7 @@ export function ConnectionsPage() {
 
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-body2">
         <span>{t("conn.builtin")}</span>
-        <Link className="text-info underline" to="/integrations">
+        <Link className="text-primary underline" to="/integrations">
           {t("conn.builtinLink")}
         </Link>
       </Card>
@@ -82,7 +82,7 @@ export function ConnectionsPage() {
                         {mine.length ? t("conn.addAnother") : t("conn.connect")}
                       </Button>
                       {p.docsUrl ? (
-                        <a className="text-caption text-info underline" href={p.docsUrl} target="_blank" rel="noreferrer">
+                        <a className="text-caption text-primary underline" href={p.docsUrl} target="_blank" rel="noreferrer">
                           {t("conn.docs")}
                         </a>
                       ) : null}

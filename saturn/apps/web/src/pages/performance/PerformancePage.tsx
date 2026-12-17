@@ -28,7 +28,7 @@ export function PerformancePage() {
         <Skeleton className="h-32" />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard label={t("perf.requests")} value={formatNumber(p.requests.requests)} />
             <StatCard label={t("perf.errorRate")} value={pct(p.requests.errorRate)} />
             <StatCard label={t("perf.uptime")} value={`${formatNumber(Math.round(p.process.uptimeSeconds / 60))} min`} />

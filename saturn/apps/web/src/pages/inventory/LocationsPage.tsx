@@ -284,7 +284,7 @@ export function LocationsPage() {
                           {bins.map((bin: Bin) => (
                             <tr
                               key={bin.id}
-                              className="border-b border-ink-200 odd:bg-ink-100/60"
+                              className="border-b border-ink-200"
                             >
                               <TD>{bin.zone ?? t("locations.noZone")}</TD>
                               <TD className="font-mono text-ink-900">

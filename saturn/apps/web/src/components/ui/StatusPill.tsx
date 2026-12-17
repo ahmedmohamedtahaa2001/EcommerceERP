@@ -217,7 +217,7 @@ export function StatusPill({ kind }: { kind: StatusPillKind }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-pill px-2.5 py-0.5 text-caption font-bold ring-1 ring-inset ${visual.tone}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-pill px-2 py-0.5 text-caption font-medium ring-1 ring-inset ${visual.tone}`}
       data-status={kind.status}
     >
       <Icon name={visual.icon} className="h-3.5 w-3.5" />

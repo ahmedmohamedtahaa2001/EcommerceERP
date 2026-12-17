@@ -356,7 +356,7 @@ function ReportStep({
         <Button variant="outlined" onClick={onStartOver}>
           {t("import.startOver")}
         </Button>
-        <Link to="/products" className="text-body2 text-info hover:underline">
+        <Link to="/products" className="text-body2 text-primary hover:underline">
           {t("import.backToProducts")}
         </Link>
       </div>

@@ -27,6 +27,7 @@ export default {
           darkest: "rgb(var(--flora-secondary-darkest-rgb) / <alpha-value>)",
         },
         bg: "rgb(var(--flora-bg-rgb) / <alpha-value>)",
+        shell: "rgb(var(--saturn-shell-rgb) / <alpha-value>)",
         surface: "rgb(var(--flora-surface-rgb) / <alpha-value>)",
         ink: {
           100: "rgb(var(--flora-ink-100-rgb) / <alpha-value>)",
@@ -61,43 +62,72 @@ export default {
         },
       },
       fontFamily: {
-        sans: ["Nunito Sans", "Cairo", "system-ui", "sans-serif"],
-        arabic: ["Cairo", "Nunito Sans", "system-ui", "sans-serif"],
+        sans: ["Inter", "IBM Plex Sans Arabic", "system-ui", "sans-serif"],
+        arabic: ["IBM Plex Sans Arabic", "Inter", "system-ui", "sans-serif"],
+        // Order numbers, phones and SKUs: same face as the text, figures
+        // tabular (see globals.css), so they align without looking like code.
+        mono: ["Inter", "IBM Plex Sans Arabic", "ui-monospace", "monospace"],
+        code: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+      },
+      // Inter is loaded as a variable font, so weights sit between the usual
+      // steps: headings read firm without the heaviness of a true 700.
+      fontWeight: {
+        medium: "500",
+        semibold: "580",
+        bold: "640",
+        extrabold: "700",
       },
       fontSize: {
-        caption: ["12px", { lineHeight: "1.5" }],
-        body2: ["14px", { lineHeight: "1.5" }],
-        body1: ["16px", { lineHeight: "1.5" }],
-        subtitle2: ["18px", { lineHeight: "1.2" }],
-        subtitle1: ["20px", { lineHeight: "1.2" }],
-        heading6: ["22px", { lineHeight: "1.2" }],
-        heading5: ["24px", { lineHeight: "1.2" }],
-        heading4: ["28px", { lineHeight: "1.2" }],
-        heading3: ["32px", { lineHeight: "1.2" }],
+        // 12 / 13 / 14 / 16 / 18 / 20 / 22 / 24 / 28 / 32 — one scale for the whole console.
+        caption: ["12px", { lineHeight: "16px" }],
+        small: ["13px", { lineHeight: "18px" }],
+        body2: ["14px", { lineHeight: "20px" }],
+        body1: ["16px", { lineHeight: "24px" }],
+        subtitle2: ["18px", { lineHeight: "26px", letterSpacing: "-0.01em" }],
+        subtitle1: ["20px", { lineHeight: "28px", letterSpacing: "-0.01em" }],
+        heading6: ["22px", { lineHeight: "28px", letterSpacing: "-0.015em" }],
+        heading5: ["24px", { lineHeight: "32px", letterSpacing: "-0.02em" }],
+        heading4: ["28px", { lineHeight: "34px", letterSpacing: "-0.02em" }],
+        heading3: ["32px", { lineHeight: "38px", letterSpacing: "-0.025em" }],
       },
       borderRadius: {
         DEFAULT: "8px",
         sm: "6px",
+        md: "8px",
         lg: "12px",
         xl: "16px",
         "2xl": "20px",
         pill: "999px",
       },
       boxShadow: {
-        // Hairline ring + soft lift: cards read as surfaces without heavy shadows.
-        xs: "0 1px 2px 0 rgba(16,24,20,0.05)",
-        sm: "0 0 0 1px rgba(16,24,20,0.06), 0 1px 3px 0 rgba(16,24,20,0.05)",
-        md: "0 0 0 1px rgba(16,24,20,0.06), 0 6px 16px -4px rgba(16,24,20,0.10)",
-        lg: "0 0 0 1px rgba(16,24,20,0.06), 0 16px 32px -8px rgba(16,24,20,0.16)",
+        // Surfaces at rest are separated by a hairline, not a lift; real
+        // elevation (md, lg) is kept for things that float: menus, dialogs.
+        xs: "0 1px 1px 0 rgba(20,32,26,0.04)",
+        sm: "0 0 0 1px rgba(20,32,26,0.08)",
+        md: "0 0 0 1px rgba(20,32,26,0.08), 0 4px 12px -2px rgba(20,32,26,0.10)",
+        lg: "0 0 0 1px rgba(20,32,26,0.08), 0 16px 40px -8px rgba(20,32,26,0.18)",
       },
       keyframes: {
         "fade-up": {
           from: { opacity: "0", transform: "translateY(4px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
+        pop: {
+          from: { opacity: "0", transform: "translateY(-4px) scale(0.98)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
+        "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+        // The drawer slides in from the inline end (right in LTR, left in RTL).
+        drawer: {
+          from: { transform: "translateX(var(--drawer-from, 100%))" },
+          to: { transform: "translateX(0)" },
+        },
       },
       animation: {
-        "fade-up": "fade-up 220ms ease-out both",
+        "fade-up": "fade-up 180ms cubic-bezier(0.2,0,0,1) both",
+        pop: "pop 140ms cubic-bezier(0.2,0,0,1) both",
+        "fade-in": "fade-in 140ms ease-out both",
+        drawer: "drawer 220ms cubic-bezier(0.2,0,0,1) both",
       },
       maxWidth: {
         content: "80rem",

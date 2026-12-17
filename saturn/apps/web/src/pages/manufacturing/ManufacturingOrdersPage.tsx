@@ -59,7 +59,7 @@ export function ManufacturingOrdersPage() {
               {rows.map((mo) => (
                 <TR key={mo.id}>
                   <TD>
-                    <Link className="font-mono text-info hover:underline" to={`/manufacturing/orders/${mo.id}`}>{mo.number}</Link>
+                    <Link className="font-mono text-primary hover:underline" to={`/manufacturing/orders/${mo.id}`}>{mo.number}</Link>
                   </TD>
                   <TD>
                     {mo.productName} <PriorityTag priority={mo.priority} />

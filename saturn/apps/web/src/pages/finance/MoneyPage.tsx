@@ -13,7 +13,7 @@ import {
 import { listGovernorates } from "../../lib/api/meta";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, isoDay } from "../../lib/format";
-import { Card, ErrorState, PageHeader, Skeleton, StatCard, Table, TD, TH, THead, TR } from "../../components/ui";
+import { Card, ErrorState, PageHeader, Segmented, Skeleton, StatCard, Table, TD, TH, THead, TR } from "../../components/ui";
 
 const DAY = 86_400_000;
 // Local calendar day: a UTC date is yesterday's after midnight in Cairo.
@@ -55,6 +55,7 @@ export function MoneyPage() {
     return g ? (locale === "ar" ? g.nameAr : g.nameEn) : code;
   };
   const currency = chain.data?.currency ?? "EGP";
+  const realProfit = chain.data?.lines.find((line) => line.key === "real_profit")?.amountMinor ?? null;
 
   return (
     <div className="space-y-6">
@@ -62,32 +63,51 @@ export function MoneyPage() {
         title={t("money.title")}
         description={t("money.description")}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
           {(chain.data?.currencies.length ?? 0) > 1 ? (
             <select
               aria-label={t("money.currency")}
               value={chain.data?.currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="h-10 rounded border border-ink-300 bg-surface px-3"
+              className="h-9 rounded-md border border-ink-300 bg-surface px-3 text-body2"
             >
               {chain.data!.currencies.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           ) : null}
-          <select
-            aria-label={t("money.period")}
+          <Segmented
+            ariaLabel={t("money.period")}
             value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="h-10 rounded border border-ink-300 bg-surface px-3"
-          >
-            <option value={7}>{t("money.last7")}</option>
-            <option value={30}>{t("money.last30")}</option>
-            <option value={90}>{t("money.last90")}</option>
-          </select>
+            onChange={setDays}
+            options={[
+              { value: 7, label: t("money.last7") },
+              { value: 30, label: t("money.last30") },
+              { value: 90, label: t("money.last90") },
+            ]}
+          />
           </div>
         }
       />
 
-      <section aria-label={t("money.cash.title")} className="grid gap-4 sm:grid-cols-3">
+      <section aria-label={t("money.cash.title")} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard
+          loading={chain.isLoading}
+          label={t("money.line.real_profit")}
+          tone={realProfit !== null && realProfit < 0 ? "alert" : (chain.data?.linesMissingCost ?? 0) > 0 ? "warning" : "neutral"}
+          value={
+            realProfit === null ? (
+              "—"
+            ) : (
+              <bdi className={realProfit < 0 ? "text-alert-dark" : ""}>{formatMoney(realProfit, currency)}</bdi>
+            )
+          }
+          hint={
+            (chain.data?.linesMissingCost ?? 0) > 0 ? (
+              <span className="text-warning-dark">{t("money.headline.costsMissing")}</span>
+            ) : (
+              t("money.headline.period", { days })
+            )
+          }
+        />
         <StatCard
           loading={cash.isLoading}
           label={t("money.cash.owes")}
@@ -108,8 +128,8 @@ export function MoneyPage() {
         />
       </section>
 
-      <Card className="p-4">
-        <h2 className="mb-1 text-heading6 font-semibold text-ink-900">{t("money.chain.title")}</h2>
+      <Card className="p-5">
+        <h2 className="mb-1 text-subtitle1 font-semibold text-ink-900">{t("money.chain.title")}</h2>
         <p className="mb-4 text-body2 text-ink-600">{t("money.chain.hint")}</p>
         {chain.isError ? (
           <ErrorState error={chain.error} onRetry={() => void chain.refetch()} />
@@ -122,7 +142,7 @@ export function MoneyPage() {
                 <li
                   key={line.key}
                   className={`flex flex-wrap items-center justify-between gap-2 py-3 ${
-                    TOTALS.has(line.key) ? "border-t-2 border-ink-400 font-bold" : ""
+                    TOTALS.has(line.key) ? "border-t border-ink-300 font-semibold text-ink-900" : "text-ink-800"
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -132,7 +152,7 @@ export function MoneyPage() {
                         {t("money.cash.orders", { n: formatNumber(line.count) })}
                       </span>
                     ) : null}
-                    <span className="rounded bg-ink-100 px-2 py-0.5 text-caption text-ink-600">
+                    <span className="rounded-sm bg-ink-100 px-1.5 py-0.5 text-caption text-ink-600">
                       {t(`money.source.${line.source}`)}
                     </span>
                   </div>
@@ -151,11 +171,11 @@ export function MoneyPage() {
               ))}
             </ol>
             {chain.data.linesMissingCost > 0 || chain.data.deliveredNotSettled > 0 ? (
-              <ul className="mt-4 space-y-1 rounded bg-warning/10 p-3 text-body2 text-ink-800">
+              <ul className="mt-4 space-y-1 rounded-md border border-warning/30 bg-warning-light/60 px-4 py-3 text-body2 text-ink-800">
                 {chain.data.linesMissingCost > 0 ? (
                   <li>
                     {t("money.warn.missingCost", { n: formatNumber(chain.data.linesMissingCost) })}{" "}
-                    <Link className="text-info underline" to="/finance/costs">
+                    <Link className="text-primary underline" to="/finance/costs">
                       {t("money.warn.addCosts")}
                     </Link>
                   </li>
@@ -169,7 +189,7 @@ export function MoneyPage() {
         )}
       </Card>
 
-      <Card className="p-4">
+      <Card className="p-5">
         <h2 className="mb-3 text-heading6 font-semibold text-ink-900">{t("money.byProduct.title")}</h2>
         {products.isLoading ? (
           <Skeleton className="h-32" />
@@ -210,7 +230,7 @@ export function MoneyPage() {
         )}
       </Card>
 
-      <Card className="p-4">
+      <Card className="p-5">
         <h2 className="mb-1 text-heading6 font-semibold text-ink-900">{t("money.byGov.title")}</h2>
         <p className="mb-3 text-body2 text-ink-600">{t("money.byGov.hint")}</p>
         {govs.isLoading ? (

@@ -55,7 +55,7 @@ export function DeliveryPage() {
         <Skeleton className="h-48" />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard label={t("delivery.shipments")} value={formatNumber(k.shipments)} />
             <StatCard label={t("delivery.successRate")} value={percent(k.deliverySuccessRate)} />
             <StatCard label={t("delivery.rtoRate")} value={percent(k.rtoRate)} />

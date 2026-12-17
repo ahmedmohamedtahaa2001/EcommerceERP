@@ -48,7 +48,7 @@ export function BarDistribution({
 
   return (
     <Card className="p-4" role="group">
-      <h2 className="text-subtitle2 font-bold text-ink-900">{title}</h2>
+      <h2 className="text-subtitle2 font-semibold text-ink-900">{title}</h2>
       {visible.length === 0 ? (
         <p role="status" className="py-8 text-center text-body2 text-ink-600">
           {emptyText}

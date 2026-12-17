@@ -135,7 +135,7 @@ export function QuotesPage() {
                       {!["accepted", "lost"].includes(q.status) ? (
                         <Button size="sm" variant="text" onClick={() => lose.mutate(q)}>{t("q.markLost")}</Button>
                       ) : null}
-                      {q.orderId ? <Link className="text-info underline" to={`/orders/${q.orderId}`}>{t("q.openOrder")}</Link> : null}
+                      {q.orderId ? <Link className="text-primary underline" to={`/orders/${q.orderId}`}>{t("q.openOrder")}</Link> : null}
                     </div>
                   </TD>
                 </TR>
@@ -213,7 +213,7 @@ function NewQuote({ leadId, customerId, onClose, onCreated }: { leadId: string |
         {customer ? (
           <div className="flex items-center justify-between rounded bg-ink-100 px-3 py-2 text-body2">
             <span>{customer.label}</span>
-            <button type="button" className="text-info underline" onClick={() => setCustomer(null)}>{t("q.change")}</button>
+            <button type="button" className="text-primary underline" onClick={() => setCustomer(null)}>{t("q.change")}</button>
           </div>
         ) : (
           <div>

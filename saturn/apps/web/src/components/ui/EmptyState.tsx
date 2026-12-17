@@ -19,10 +19,10 @@ export function EmptyState({
   return (
     <div
       role="status"
-      className={`flex flex-col items-center justify-center gap-2 px-6 py-16 text-center ${className}`}
+      className={`flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center ${className}`}
     >
       <div
-        className="mb-2 flex h-14 w-14 items-center justify-center rounded-xl bg-gradient-to-b from-primary-lightest to-surface text-primary shadow-sm"
+        className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-ink-100 text-ink-500 [&>svg]:h-5 [&>svg]:w-5"
         aria-hidden="true"
       >
         {icon ?? (
@@ -41,7 +41,7 @@ export function EmptyState({
           </svg>
         )}
       </div>
-      <h3 className="text-subtitle2 font-bold text-ink-900">{title}</h3>
+      <h3 className="text-body1 font-semibold text-ink-900">{title}</h3>
       {description !== undefined ? (
         <p className="max-w-sm text-body2 text-ink-600">{description}</p>
       ) : null}

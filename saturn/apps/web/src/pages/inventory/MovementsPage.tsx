@@ -239,7 +239,7 @@ export function MovementsPage() {
                 return (
                   <tr
                     key={movement.id}
-                    className="border-b border-ink-200 odd:bg-ink-100/60"
+                    className="border-b border-ink-200"
                   >
                     <TD className="whitespace-nowrap text-ink-700">
                       {formatDate(movement.createdAt)}

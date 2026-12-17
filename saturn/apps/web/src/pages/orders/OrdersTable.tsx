@@ -77,7 +77,7 @@ function Row({
       tabIndex={0}
       onClick={onActivate}
       onKeyDown={onKeyDown}
-      className="cursor-pointer border-b border-ink-200 transition-colors odd:bg-ink-100/60 hover:bg-ink-100/80 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      className="cursor-pointer border-b border-ink-200 transition-colors duration-100 last:border-b-0 hover:bg-ink-100/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
     >
       {children}
     </tr>
@@ -178,7 +178,41 @@ export function OrdersTable({
   return (
     <div className="flex flex-col gap-3">
       {isError ? <StaleDataNotice onRetry={onRetry} /> : null}
-      <div className="rounded-lg bg-surface shadow-sm">
+      {/* Phones: one card per order with what decides the next step. */}
+      <ul role="list" aria-label={t("orders.title")} className="flex flex-col divide-y divide-ink-200 overflow-hidden rounded-lg bg-surface shadow-sm md:hidden">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-start gap-3 px-4 py-3">
+            {selection ? (
+              <input
+                type="checkbox"
+                aria-label={t("orders.bulk.select", { order: row.orderNumber })}
+                className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                checked={selection.selected.has(row.id)}
+                onChange={() => selection.toggle(row.id)}
+              />
+            ) : null}
+            <Link to={`/orders/${encodeURIComponent(row.id)}`} className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-mono font-semibold text-primary">{row.orderNumber}</span>
+                <StatusPill kind={{ type: "order", status: row.status }} />
+              </span>
+              <span className="flex items-center justify-between gap-2 text-body2">
+                <span className="truncate text-ink-900">{row.customerName ?? "—"}</span>
+                <span className="shrink-0 font-medium text-ink-900 tabular-nums">
+                  {row.totalMinor === undefined ? "—" : formatMoney(row.totalMinor, row.currency)}
+                </span>
+              </span>
+              <span className="flex items-center justify-between gap-2 text-caption text-ink-600">
+                <span className="truncate">
+                  {[row.governorate, t("orders.placedAt", formatDayAndTime(row.createdAt))].filter(Boolean).join(" · ")}
+                </span>
+                <PaymentCell method={row.paymentMethod ?? undefined} />
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden rounded-lg bg-surface shadow-sm md:block">
         <Table ariaLabel={t("orders.title")}>
           <THead>
             <tr>
@@ -217,7 +251,7 @@ export function OrdersTable({
                 <TD>
                   <Link
                     to={`/orders/${encodeURIComponent(row.id)}`}
-                    className="font-mono font-semibold text-info hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    className="font-mono font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     {row.orderNumber}
                   </Link>

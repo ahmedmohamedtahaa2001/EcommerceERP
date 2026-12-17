@@ -312,3 +312,40 @@ export const InboxIcon = createIcon(
   </>,
 );
 export const ChevronRightIcon = createIcon(<path d="m9 18 6-6-6-6" />);
+
+export const PlusIcon = createIcon(
+  <>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </>,
+);
+
+export const SearchIcon = createIcon(
+  <>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </>,
+);
+
+export const MenuIcon = createIcon(
+  <>
+    <path d="M4 6h16" />
+    <path d="M4 12h16" />
+    <path d="M4 18h16" />
+  </>,
+);
+
+export const RowsIcon = createIcon(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 10h18" />
+    <path d="M3 15h18" />
+  </>,
+);
+
+export const ArrowUpRightIcon = createIcon(
+  <>
+    <path d="M7 17 17 7" />
+    <path d="M8 7h9v9" />
+  </>,
+);

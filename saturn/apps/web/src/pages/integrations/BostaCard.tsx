@@ -130,9 +130,9 @@ export function BostaCard() {
   const webhookUrl = `${window.location.origin}${query.data?.webhookPath ?? ""}`;
 
   return (
-    <Card className="flex flex-col gap-4 p-4">
+    <Card className="flex flex-col gap-5 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">Bosta</h2>
+        <h2 className="text-subtitle1 font-semibold text-ink-900">Bosta</h2>
         {connection === null ? (
           <Tag tone="neutral">{t("shopify.status.notConnected")}</Tag>
         ) : connection.active ? (

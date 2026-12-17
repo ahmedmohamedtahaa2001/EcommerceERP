@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { countOpenExceptions } from "../lib/api/orders";
 import type { ReactNode } from "react";
@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import { Avatar } from "../components/ui/Avatar";
 import { Badge } from "../components/ui/Badge";
 import { IconButton } from "../components/ui/IconButton";
-import { SearchBar } from "../components/ui/SearchBar";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { logout, useSession } from "../lib/auth/store";
@@ -16,7 +15,8 @@ import { setDensity, useDensity } from "../lib/ui-prefs/density";
 import { allowedQuickActions } from "../lib/workspace/role-workspace";
 import { useWorkspace } from "../lib/workspace/useWorkspace";
 import { Button } from "../components/ui/Button";
-import { BellIcon, ChevronDownIcon, LogOutIcon, SettingsIcon } from "./icons";
+import { BellIcon, ChevronDownIcon, LogOutIcon, MenuIcon, PanelLeftIcon, RowsIcon, SearchIcon, SettingsIcon } from "./icons";
+import { SyncStatus } from "./SyncStatus";
 
 export interface TopbarProps {
   onToggleSidebar: () => void;
@@ -27,7 +27,6 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
   const t = useT();
   const navigate = useNavigate();
   const { session } = useSession();
-  const [search, setSearch] = useState("");
   const canSeeOrders =
     session?.user.permissions?.includes("orders:read") ?? false;
   const openExceptions = useQuery({
@@ -70,66 +69,50 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
     void navigate("/login");
   };
 
+  const openPalette = () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }));
+  const isMac = typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac");
+
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-ink-200 bg-surface/85 px-4 backdrop-blur-md">
-      <IconButton aria-label={t("action.toggleMenu")} onClick={onToggleSidebar}>
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        >
-          <path d="M3 6h18M3 12h18M3 18h18" />
-        </svg>
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-ink-200 bg-surface/90 px-3 backdrop-blur-md sm:gap-3 sm:px-4 lg:px-6">
+      <IconButton aria-label={t("action.toggleMenu")} onClick={onToggleSidebar} className="-ms-1">
+        <span className="inline-flex md:hidden">
+          <MenuIcon size={20} />
+        </span>
+        <span className="hidden md:inline-flex">
+          <PanelLeftIcon size={18} />
+        </span>
       </IconButton>
 
-      <SearchBar
-        value={search}
-        onChange={setSearch}
-        onSubmit={(value) => {
-          const term = value.trim();
-          if (term === "") return;
-          void navigate(`/orders?q=${encodeURIComponent(term)}`);
-          setSearch("");
-        }}
-        placeholder={t("topbar.searchPlaceholder")}
-        className="hidden max-w-md flex-1 md:block"
-      />
+      {/* One way in: pages, actions and order search all live in the ⌘K palette. */}
       <button
         type="button"
-        onClick={() =>
-          window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }))
-        }
-        className="hidden items-center gap-1.5 rounded-md border border-ink-300 bg-surface px-2 py-1 text-caption font-semibold text-ink-600 shadow-xs hover:bg-ink-100 lg:inline-flex"
-        title={t("topbar.jumpTo")}
+        onClick={openPalette}
+        aria-keyshortcuts="Meta+K Control+K"
+        className="flex h-9 min-w-0 max-w-md flex-1 items-center gap-2 rounded-md border border-ink-200 bg-ink-100/60 px-3 text-start text-body2 text-ink-600 transition-colors hover:border-ink-300 hover:bg-surface"
       >
-        {t("topbar.jumpTo")}
-        <kbd className="rounded border border-ink-300 bg-ink-100 px-1 font-sans text-[11px] text-ink-700">
-          {navigator.platform.toLowerCase().includes("mac") ? "⌘K" : "Ctrl K"}
+        <SearchIcon size={16} className="shrink-0" />
+        <span className="truncate">{t("topbar.searchPlaceholder")}</span>
+        <kbd className="ms-auto hidden shrink-0 rounded border border-ink-200 bg-surface px-1.5 font-sans text-caption text-ink-600 sm:inline-block" dir="ltr">
+          {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       </button>
 
-      <div className="ms-auto flex items-center gap-1">
+      <div className="ms-auto flex items-center gap-0.5 sm:gap-1">
+        <SyncStatus />
         <PrimaryQuickAction />
-        <DensityToggleButton />
         <LocaleToggleButton />
 
         <div className="relative">
           <IconButton
-            aria-label={t("topbar.notifications")}
+            aria-label={openCount > 0 ? `${t("topbar.notifications")} (${openCount})` : t("topbar.notifications")}
             onClick={() => void navigate("/exceptions")}
           >
-            <BellIcon />
+            <BellIcon size={18} />
           </IconButton>
           {openCount > 0 ? (
-            <Badge
-              title={t("nav.exceptions")}
-              className="absolute -top-0.5 end-0.5"
-            >
-              {openCount}
+            <Badge title={t("nav.exceptions")} className="pointer-events-none absolute end-0.5 top-0.5">
+              {openCount > 99 ? "99+" : openCount}
             </Badge>
           ) : null}
         </div>
@@ -140,50 +123,44 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
             onClick={() => setMenuOpen((open) => !open)}
             aria-expanded={menuOpen}
             aria-haspopup="menu"
-            className="flex items-center gap-2 rounded-pill py-1 ps-1 pe-2 hover:bg-ink-100"
+            aria-label={displayName}
+            className="ms-1 flex items-center gap-1 rounded-pill p-0.5 pe-1.5 transition-colors hover:bg-ink-100"
           >
             <Avatar name={displayName} size="sm" />
-            <span className="hidden min-w-0 flex-col items-start leading-tight lg:flex">
-              <span className="text-body2 font-semibold text-ink-800">
-                {displayName}
-              </span>
-              {store !== null ? (
-                <span dir="ltr" className="max-w-[14rem] truncate text-caption text-ink-600">
-                  {store.shopDomain}
-                </span>
-              ) : workspace !== null ? (
-                <span className="max-w-[14rem] truncate text-caption text-ink-600">
-                  {workspace.businessName}
-                </span>
-              ) : null}
+            <span className="hidden text-ink-500 sm:inline-flex">
+              <ChevronDownIcon size={14} />
             </span>
-            <ChevronDownIcon size={16} />
           </button>
           {menuOpen ? (
             <div
               role="menu"
-              className="absolute end-0 top-full z-40 mt-2 w-72 rounded-lg bg-surface p-1.5 shadow-md"
+              className="absolute end-0 top-full z-40 mt-2 w-72 origin-top animate-pop rounded-lg border border-ink-200 bg-surface p-1.5 shadow-lg"
             >
-              <dl className="flex flex-col gap-2 border-b border-ink-200 px-3 pt-2 pb-3 text-body2">
-                <AccountRow label={t("topbar.account.signedInAs")} value={user?.email ?? ""} ltr />
-                {workspace !== null ? (
-                  <>
-                    <AccountRow label={t("topbar.account.business")} value={workspace.businessName} />
-                    <AccountRow
-                      label={t("topbar.account.store")}
-                      value={
-                        store === null
-                          ? t("topbar.account.noStore")
-                          : store.active
-                            ? store.shopDomain
-                            : `${store.shopDomain} (${t("topbar.account.storePaused")})`
-                      }
-                      ltr={store !== null}
-                      muted={store === null}
-                    />
-                  </>
-                ) : null}
-              </dl>
+              <div className="flex items-center gap-3 px-3 pb-3 pt-2">
+                <Avatar name={displayName} size="md" />
+                <div className="min-w-0">
+                  <p className="truncate text-body2 font-semibold text-ink-900">{displayName}</p>
+                  <p className="truncate text-caption text-ink-600" dir="ltr">{user?.email ?? ""}</p>
+                </div>
+              </div>
+              {workspace !== null ? (
+                <dl className="mx-1.5 mb-1.5 flex flex-col gap-2 rounded-md bg-ink-100/70 px-3 py-2.5 text-body2">
+                  <AccountRow label={t("topbar.account.business")} value={workspace.businessName} />
+                  <AccountRow
+                    label={t("topbar.account.store")}
+                    value={
+                      store === null
+                        ? t("topbar.account.noStore")
+                        : store.active
+                          ? store.shopDomain
+                          : `${store.shopDomain} (${t("topbar.account.storePaused")})`
+                    }
+                    ltr={store !== null}
+                    muted={store === null}
+                  />
+                </dl>
+              ) : null}
+              <DensityMenuItem />
               {canManageStore && workspace !== null ? (
                 <MenuButton
                   icon={<SettingsIcon size={16} />}
@@ -194,6 +171,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
                   }}
                 />
               ) : null}
+              <div className="my-1 border-t border-ink-200" />
               <MenuButton
                 icon={<LogOutIcon size={16} />}
                 label={t("action.logout")}
@@ -249,7 +227,7 @@ function MenuButton({
       type="button"
       role="menuitem"
       onClick={onSelect}
-      className="flex w-full items-center gap-2 rounded px-3 py-2 text-start text-body2 font-semibold text-ink-800 hover:bg-ink-100"
+      className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-start text-body2 font-medium text-ink-800 hover:bg-ink-100 [&>svg]:text-ink-500"
     >
       {icon}
       {label}
@@ -266,32 +244,37 @@ function LocaleToggleButton() {
       type="button"
       onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
       aria-label={t("topbar.localeLabel")}
-      className="hidden h-10 items-center rounded-pill border border-ink-300 px-3 text-body2 font-bold text-ink-700 hover:bg-ink-100 sm:inline-flex"
+      lang={locale === "ar" ? "en" : "ar"}
+      className="hidden h-9 items-center rounded-md px-2.5 text-body2 font-medium text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-900 sm:inline-flex"
     >
-      {locale === "ar" ? "EN" : "ع"}
+      {locale === "ar" ? "English" : "العربية"}
     </button>
   );
 }
 
 /** Compact / comfortable table rows; remembered on this device. */
-function DensityToggleButton() {
+function DensityMenuItem() {
   const density = useDensity();
   const t = useT();
   // The floor layout keeps roomy rows for touch; no compact switch there.
   if (useWorkspace().layout === "floor") return null;
   const compact = density === "compact";
   return (
-    <IconButton
-      aria-label={t("topbar.compactRows")}
-      aria-pressed={compact}
-      title={t("topbar.compactRows")}
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={compact}
       onClick={() => setDensity(compact ? "comfortable" : "compact")}
-      className={`hidden sm:inline-flex ${compact ? "bg-primary-lightest" : ""}`}
+      className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-start text-body2 font-medium text-ink-800 hover:bg-ink-100"
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        {compact ? <path d="M4 7h16M4 11h16M4 15h16M4 19h16" /> : <path d="M4 6h16M4 12h16M4 18h16" />}
-      </svg>
-    </IconButton>
+      <span className="text-ink-500">
+        <RowsIcon size={16} />
+      </span>
+      <span className="flex-1">{t("topbar.compactRows")}</span>
+      <span aria-hidden="true" className={`relative h-5 w-9 rounded-pill transition-colors ${compact ? "bg-primary" : "bg-ink-300"}`}>
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-all ${compact ? "start-[1.125rem]" : "start-0.5"}`} />
+      </span>
+    </button>
   );
 }
 
@@ -301,10 +284,14 @@ function PrimaryQuickAction() {
   const navigate = useNavigate();
   const workspace = useWorkspace();
   const { session } = useSession();
+  const { pathname } = useLocation();
   const action = allowedQuickActions(workspace, session?.user.permissions ?? [])[0];
   if (action === undefined) return null;
+  // The home screen and the action's own section already offer it.
+  const section = action.to.split("/").slice(0, 2).join("/");
+  if (pathname === "/" || (section !== "" && pathname.startsWith(section))) return null;
   return (
-    <Button size="sm" className="me-1 hidden sm:inline-flex" onClick={() => void navigate(action.to)}>
+    <Button size="sm" className="hidden lg:inline-flex" onClick={() => void navigate(action.to)}>
       {t(action.labelKey)}
     </Button>
   );

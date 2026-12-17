@@ -18,7 +18,7 @@ export function Breadcrumbs({ items, className = "" }: BreadcrumbsProps) {
   return (
     <nav
       aria-label={t("nav.breadcrumb")}
-      className={`text-body2 text-ink-600 ${className}`}
+      className={`text-small text-ink-600 ${className}`}
     >
       <ol className="flex flex-wrap items-center gap-1">
         {items.map((item, index) => {
@@ -29,13 +29,13 @@ export function Breadcrumbs({ items, className = "" }: BreadcrumbsProps) {
               className="flex items-center gap-1"
             >
               {item.to !== undefined && !isLast ? (
-                <Link to={item.to} className="text-info hover:underline">
+                <Link to={item.to} className="text-ink-600 transition-colors hover:text-ink-900 hover:underline">
                   {item.label}
                 </Link>
               ) : (
                 <span
                   aria-current={isLast ? "page" : undefined}
-                  className="font-semibold text-ink-700"
+                  className="font-medium text-ink-800"
                 >
                   {item.label}
                 </span>
@@ -68,25 +68,35 @@ export function Breadcrumbs({ items, className = "" }: BreadcrumbsProps) {
 export interface PageHeaderProps {
   title: ReactNode;
   description?: ReactNode | undefined;
+  /** Small line above the title (today's date, the section). */
+  eyebrow?: ReactNode | undefined;
   /** A line of badges or facts under the title (status, dates, owner). */
   meta?: ReactNode | undefined;
   actions?: ReactNode | undefined;
   className?: string;
 }
 
+/**
+ * Title on the inline start, the page's actions on the inline end; one
+ * primary action at most. Wraps under the title on narrow screens.
+ */
 export function PageHeader({
   title,
   description,
+  eyebrow,
   meta,
   actions,
   className = "",
 }: PageHeaderProps) {
   return (
     <header
-      className={`flex flex-wrap items-start justify-between gap-3 ${className}`}
+      className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${className}`}
     >
-      <div>
-        <h1 className="text-heading5 font-bold tracking-tight text-ink-900 md:text-heading4">{title}</h1>
+      <div className="min-w-0">
+        {eyebrow !== undefined ? (
+          <p className="mb-1 text-body2 text-ink-600">{eyebrow}</p>
+        ) : null}
+        <h1 className="text-heading6 font-semibold tracking-tight text-ink-900 md:text-heading5">{title}</h1>
         {description !== undefined ? (
           <p className="mt-1 max-w-2xl text-body2 text-ink-600">
             {description}

@@ -84,10 +84,10 @@ export function Tabs({
               aria-controls={selected && hasPanel ? panelId : undefined}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(item.id)}
-              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-body2 font-semibold transition-colors ${
+              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
                 selected
-                  ? "border-primary text-primary"
-                  : "border-transparent text-ink-600 hover:text-ink-900"
+                  ? "border-primary text-ink-900"
+                  : "border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900"
               }`}
             >
               {item.label}

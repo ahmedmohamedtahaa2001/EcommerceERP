@@ -115,7 +115,7 @@ function Orders() {
           <tbody>
             {rows.map((po) => (
               <TR key={po.id}>
-                <TD><button type="button" className="font-mono text-info hover:underline" onClick={() => setOpen(po.id)}>{po.number}</button></TD>
+                <TD><button type="button" className="font-mono text-primary hover:underline" onClick={() => setOpen(po.id)}>{po.number}</button></TD>
                 <TD>{name(po.supplierId)}</TD>
                 <TD>{formatMoney(po.totalMinor, po.currency)}</TD>
                 <TD><Tag tone={po.status === "received" || po.status === "closed" ? "success" : po.status === "exception" || po.status === "cancelled" ? "alert" : "info"}>{t(`po.status.${po.status}`)}</Tag></TD>

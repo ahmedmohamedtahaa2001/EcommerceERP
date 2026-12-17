@@ -47,7 +47,7 @@ export function ProductSalesPanel({ productId }: { productId: string }) {
         <span className="text-caption text-ink-600">{t("sales.basis")}</span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t("sales.orders")} value={formatNumber(sales.orders)} hint={t("sales.allTime")} />
         <StatCard label={t("sales.units")} value={formatNumber(sales.units)} hint={t("sales.allTime")} />
         <StatCard
@@ -148,7 +148,7 @@ export function ProductSalesPanel({ productId }: { productId: string }) {
               {sales.recentOrders.map((order) => (
                 <TR key={order.orderId}>
                   <TD>
-                    <Link to={`/orders/${order.orderId}`} className="font-semibold text-info hover:underline" dir="ltr">
+                    <Link to={`/orders/${order.orderId}`} className="font-semibold text-primary hover:underline" dir="ltr">
                       {order.orderNumber}
                     </Link>
                   </TD>

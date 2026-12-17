@@ -64,7 +64,7 @@ export function ShopFloorPage() {
             <Card key={job.id} className="space-y-3 p-5">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <Link className="font-mono text-caption text-info hover:underline" to={`/manufacturing/orders/${job.moId}`}>
+                  <Link className="font-mono text-caption text-primary hover:underline" to={`/manufacturing/orders/${job.moId}`}>
                     {job.moNumber}
                   </Link>
                   <h2 className="text-heading6 font-bold">{job.name}</h2>

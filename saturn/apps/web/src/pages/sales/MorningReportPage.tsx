@@ -92,7 +92,7 @@ export function MorningReportPage() {
           </label>
           <Input label={t("mr.phones")} dir="ltr" placeholder="+2010…, +2011…" value={phones} onChange={(e) => setPhones(e.target.value)} />
           <p className="text-caption text-ink-500">
-            {t("mr.channelsHint")} <Link className="text-info underline" to="/connections">{t("mr.connect")}</Link>
+            {t("mr.channelsHint")} <Link className="text-primary underline" to="/connections">{t("mr.connect")}</Link>
           </p>
           <div className="flex gap-2">
             <Button loading={save.isPending} onClick={() => save.mutate()}>{t("mr.save")}</Button>

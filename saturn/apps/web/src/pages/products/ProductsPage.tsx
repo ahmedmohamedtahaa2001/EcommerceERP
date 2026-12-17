@@ -304,7 +304,7 @@ export function ProductThumb({ src, alt }: { src: string | null | undefined; alt
 function ClickableRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <tr
-      className="cursor-pointer border-b border-ink-200 transition-colors odd:bg-ink-100/60 hover:bg-ink-100/80"
+      className="cursor-pointer border-b border-ink-200 transition-colors duration-100 last:border-b-0 hover:bg-ink-100/60"
       onClick={onClick}
     >
       {children}
@@ -389,7 +389,8 @@ function ProductsTable({
                     <div className="min-w-0">
                       <Link
                         to={`/products/${product.id}`}
-                        className="font-semibold text-info hover:underline"
+                        className="block max-w-[20rem] truncate font-medium text-ink-900 hover:text-primary hover:underline"
+                        title={primaryName(product)}
                         aria-label={t("products.rowHint")}
                         onClick={(event) => event.stopPropagation()}
                       >
@@ -413,28 +414,34 @@ function ProductsTable({
                 <TD className="tabular-nums" dir="ltr">
                   <ProductPrice summary={product.summary} />
                 </TD>
-                <TD className="tabular-nums">
-                  {product.summary ? (
-                    <span className={product.summary.onHandUnits <= 0 ? "font-semibold text-alert-dark" : ""}>
+                <TD className="whitespace-nowrap tabular-nums">
+                  {product.summary === undefined || product.summary === null ? (
+                    "—"
+                  ) : product.summary.onHandUnits <= 0 && product.status !== "active" ? (
+                    // A draft or archived product with no stock is normal, not an alarm.
+                    <span className="text-ink-400">{t("products.stock.units", { count: formatNumber(product.summary.onHandUnits) })}</span>
+                  ) : (
+                    <span className={`whitespace-nowrap ${product.summary.onHandUnits <= 0 ? "font-medium text-alert-dark" : ""}`}>
+                      {product.summary.onHandUnits <= 0 ? (
+                        <span aria-hidden="true" className="me-1.5 inline-block h-1.5 w-1.5 rounded-full bg-alert align-middle" />
+                      ) : null}
                       {t("products.stock.units", { count: formatNumber(product.summary.onHandUnits) })}
                     </span>
-                  ) : (
-                    "—"
                   )}
                 </TD>
                 {showSales ? (
                   <>
                     <TD className="tabular-nums">{formatNumber(s?.orders ?? 0)}</TD>
                     <TD className="tabular-nums">{formatNumber(s?.units ?? 0)}</TD>
-                    <TD className="tabular-nums" dir="ltr">
+                    <TD className="whitespace-nowrap tabular-nums" dir="ltr">
                       {s ? formatMoney(s.revenueMinor) : "—"}
                     </TD>
-                    <TD className="text-ink-600">
+                    <TD className="whitespace-nowrap text-ink-600">
                       {s?.lastOrderedAt ? formatRelative(s.lastOrderedAt) : "—"}
                     </TD>
                   </>
                 ) : null}
-                <TD className="text-ink-600">
+                <TD className="whitespace-nowrap text-ink-600">
                   {formatDate(product.createdAt, undefined, { year: "numeric", month: "short", day: "numeric" })}
                 </TD>
               </ClickableRow>
@@ -543,7 +550,7 @@ export function ProductsPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t("products.stats.total")} value={formatNumber(counts.total)} loading={summary.isLoading} />
         <StatCard
           label={t("products.stats.active")}
@@ -563,7 +570,11 @@ export function ProductsPage() {
               label={t("products.stats.bestSeller")}
               value={
                 bestProduct ? (
-                  <Link to={`/products/${bestProduct.id}`} className="text-primary hover:underline">
+                  <Link
+                    to={`/products/${bestProduct.id}`}
+                    className="block truncate text-body1 font-semibold text-ink-900 hover:text-primary hover:underline"
+                    title={locale === "ar" ? bestProduct.nameAr : bestProduct.nameEn}
+                  >
                     {locale === "ar" ? bestProduct.nameAr : bestProduct.nameEn}
                   </Link>
                 ) : (

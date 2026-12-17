@@ -88,7 +88,9 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
   const results = useMemo(() => {
     const matched = term === "" ? [...commands] : commands.filter((c) => fold(c.label).includes(term) || fold(c.hint).includes(term));
     if (query.trim() !== "" && permissions.includes("orders:read")) {
-      matched.push({
+      // An order number or a phone goes straight to the order search.
+      const looksLikeOrder = /^[#+\d\s-]+$/.test(query.trim());
+      matched[looksLikeOrder ? "unshift" : "push"]({
         id: "search-orders",
         label: t("cmd.searchOrders", { q: query.trim() }),
         hint: t("cmd.search"),
@@ -103,12 +105,12 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-ink-900/40 px-4 pt-[12vh]"
+      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-ink-900/30 px-4 pt-[12vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t("cmd.title")} className="w-full max-w-lg overflow-hidden rounded-lg bg-surface shadow-lg">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t("cmd.title")} className="w-full max-w-xl animate-pop overflow-hidden rounded-lg border border-ink-200 bg-surface shadow-lg">
         <input
           ref={inputRef}
           role="combobox"
@@ -133,9 +135,9 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
               results[active]?.run();
             }
           }}
-          className="h-14 w-full border-b border-ink-200 bg-surface px-4 text-body1 outline-none"
+          className="h-14 w-full border-b border-ink-200 bg-surface px-5 text-body1 text-ink-900 outline-none placeholder:text-ink-500"
         />
-        <ul id="cmd-results" role="listbox" className="max-h-80 overflow-y-auto py-1">
+        <ul id="cmd-results" role="listbox" className="max-h-96 overflow-y-auto p-1.5">
           {results.length === 0 ? (
             <li className="px-4 py-3 text-body2 text-ink-500">{t("cmd.none")}</li>
           ) : (
@@ -147,17 +149,17 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
                 onClick={c.run}
-                className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-body2 ${
-                  i === active ? "bg-primary text-white" : "text-ink-800"
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-3.5 py-2 text-body2 ${
+                  i === active ? "bg-primary-lightest text-primary-dark" : "text-ink-800"
                 }`}
               >
                 <span>{c.label}</span>
-                <span className={`text-caption ${i === active ? "text-white/80" : "text-ink-500"}`}>{c.hint}</span>
+                <span className={`text-caption ${i === active ? "text-primary" : "text-ink-500"}`}>{c.hint}</span>
               </li>
             ))
           )}
         </ul>
-        <div className="border-t border-ink-200 px-4 py-2 text-caption text-ink-500">{t("cmd.footer")}</div>
+        <div className="border-t border-ink-200 bg-ink-100/50 px-5 py-2 text-caption text-ink-600">{t("cmd.footer")}</div>
       </div>
     </div>,
     document.body,

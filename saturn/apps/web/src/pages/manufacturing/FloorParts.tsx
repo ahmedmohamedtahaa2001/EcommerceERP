@@ -30,7 +30,7 @@ function BundleChips({ bundles }: { bundles: FloorBundle[] }) {
     <ul className="space-y-1">
       {bundles.slice(0, 12).map((b) => (
         <li key={b.id} className="flex items-baseline justify-between gap-2 text-caption">
-          <Link className="font-mono text-info hover:underline" to={scanLink(b.code)} dir="ltr">
+          <Link className="font-mono text-primary hover:underline" to={scanLink(b.code)} dir="ltr">
             {b.code.split("-").slice(-2).join("-")}
           </Link>
           <span className="whitespace-nowrap">

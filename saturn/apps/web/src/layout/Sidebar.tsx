@@ -109,9 +109,6 @@ export interface SidebarProps {
   mobileOpen?: boolean;
 }
 
-const ACTIVE_CLASSES = "bg-primary-lightest/20 text-white font-bold shadow-sm";
-const GOLD_INDICATOR =
-  "before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary";
 
 /**
  * Dark `#003520` sidebar (UI_PLAN §6). Sits on the inline-start side — as
@@ -155,77 +152,74 @@ export function Sidebar({
 
   return (
     <aside
-      className={`${mobileOpen ? "fixed inset-y-0 start-0 z-40 flex w-64" : "hidden"} h-dvh shrink-0 flex-col overflow-y-auto bg-primary-darkest text-white transition-[width] duration-200 md:sticky md:top-0 md:flex ${
-        desktopCollapsed ? "md:w-16" : "md:w-64"
+      className={`${mobileOpen ? "fixed inset-y-0 start-0 z-40 flex w-72 animate-fade-in shadow-lg" : "hidden"} h-dvh shrink-0 flex-col bg-shell text-white transition-[width] duration-200 md:sticky md:top-0 md:flex md:shadow-none ${
+        desktopCollapsed ? "md:w-[4.25rem]" : "md:w-64"
       }`}
     >
-      <div className="flex h-16 items-center gap-2 px-4">
-        <SaturnLogo size={30} className="shrink-0" />
+      <div className={`flex h-16 shrink-0 items-center gap-2.5 ${collapsed ? "justify-center px-2" : "px-5"}`}>
+        <SaturnLogo size={28} className="shrink-0" />
         {collapsed ? null : (
-          <span className="flex flex-col gap-0.5">
-            <span className="text-subtitle2 font-extrabold leading-tight tracking-[0.14em]">
-              {t("app.name")}
-            </span>
-            <SaturnVersion className="text-secondary-light" />
+          <span className="flex items-baseline gap-2">
+            <span className="text-body1 font-semibold tracking-[0.16em]">{t("app.name")}</span>
+            <SaturnVersion className="text-secondary-light/80" />
           </span>
         )}
       </div>
 
       <nav
         aria-label={t("app.name")}
-        className="scroll-thin flex-1 overflow-y-auto px-2 pb-6"
+        className="scroll-thin flex-1 overflow-y-auto px-3 pb-6 pt-1"
       >
-        {sections.map((section) => {
+        {sections.map((section, sectionIndex) => {
           const holdsCurrent = section.items.some((item) => item.to === current);
           const isMyWork = section.labelKey === MY_WORK_SECTION_KEY;
-          // "My work" is always open; it is the point of the role menu.
-          const open = collapsed || holdsCurrent || isMyWork || expanded.has(section.labelKey);
+          // "My work" and a one-item section (Overview) are always open.
+          const single = section.items.length === 1;
+          const open = collapsed || holdsCurrent || isMyWork || single || expanded.has(section.labelKey);
           const listId = `nav-${section.labelKey.replace(/\W/g, "-")}`;
+          const fixed = holdsCurrent || isMyWork || single;
           return (
-          <div key={section.labelKey} className="mt-3 first:mt-1">
+          <div key={section.labelKey} className={sectionIndex === 0 ? "" : collapsed ? "mt-2" : "mt-4"}>
             {collapsed ? (
-              <div
-                className="mx-2 my-2 border-t border-white/10"
-                aria-hidden="true"
-              />
-            ) : (
+              sectionIndex === 0 ? null : <div className="mx-3 mb-2 border-t border-white/10" aria-hidden="true" />
+            ) : single && !isMyWork ? null : (
               <button
                 type="button"
                 aria-expanded={open}
                 aria-controls={listId}
-                disabled={holdsCurrent || isMyWork}
+                disabled={fixed}
                 onClick={() => toggleSection(section.labelKey)}
-                className="group flex w-full items-center justify-between rounded-md px-3 py-1 text-caption font-bold uppercase tracking-wide text-white/45 transition-colors hover:text-white/80 disabled:cursor-default disabled:hover:text-white/45"
+                className="group mb-1 flex w-full items-center justify-between rounded-md px-3 py-1 text-small font-medium text-white/55 transition-colors hover:text-white/90 disabled:cursor-default disabled:hover:text-white/55"
               >
                 {t(section.labelKey)}
-                <span className={`transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"} ${holdsCurrent || isMyWork ? "opacity-0" : "opacity-60 group-hover:opacity-100"}`}>
+                <span className={`transition-transform duration-200 ${open ? "" : "-rotate-90 rtl:rotate-90"} ${fixed ? "opacity-0" : "opacity-50 group-hover:opacity-100"}`}>
                   <ChevronDownIcon size={14} />
                 </span>
               </button>
             )}
             {/* Kept mounted (hidden when folded) so aria-controls always points at it. */}
-            <ul id={listId} role="list" hidden={!open} className="mt-0.5 flex-col gap-0.5 [&:not([hidden])]:flex">
-              {section.items.map((item) => (
+            <ul id={listId} role="list" hidden={!open} className="flex-col gap-px [&:not([hidden])]:flex">
+              {section.items.map((item) => {
+                const isActive = item.to === current;
+                return (
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
                     end={item.to === "/"}
                     title={collapsed ? t(item.labelKey) : undefined}
-                    aria-current={item.to === current ? "page" : undefined}
-                    className={() => {
-                      const isActive = item.to === current;
-                      return `relative flex items-center gap-3 rounded-lg px-3 py-2 text-body2 transition-colors before:absolute before:inset-y-1 before:start-0 before:w-1 before:rounded-e-pill before:bg-secondary before:transition-opacity ${
-                        isActive
-                          ? `${ACTIVE_CLASSES} ${GOLD_INDICATOR}`
-                          : "text-white/70 hover:bg-white/10 hover:text-white before:opacity-0"
-                      } ${collapsed ? "justify-center px-0" : ""}`;
-                    }}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`relative flex h-9 items-center gap-3 rounded-md px-3 text-body2 transition-colors duration-150 focus-visible:outline-secondary-light ${
+                      isActive
+                        ? "bg-white/[0.11] font-medium text-white before:absolute before:inset-y-2 before:start-0 before:w-0.5 before:rounded-pill before:bg-secondary"
+                        : "text-white/70 hover:bg-white/[0.06] hover:text-white"
+                    } ${collapsed ? "justify-center px-0" : ""}`}
                   >
-                    <span className="shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px]">{ICONS[item.icon]}</span>
-                    <span className={collapsed ? "sr-only" : undefined}>{t(item.labelKey)}</span>
+                    <span className={`shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px] ${isActive ? "text-secondary-light" : ""}`}>{ICONS[item.icon]}</span>
+                    <span className={collapsed ? "sr-only" : "truncate"}>{t(item.labelKey)}</span>
                   </NavLink>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </div>
           );

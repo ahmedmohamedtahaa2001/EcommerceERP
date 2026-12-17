@@ -43,12 +43,13 @@ function stepTone(status: SyncStep["status"]): string {
 }
 
 /**
- * Floating "sync everything" button, on every page. Shows whether a sync is
+ * "Synced 4 min ago" status in the top bar, on every page (it used to be a
+ * floating button that covered table actions). Shows whether a sync is
  * running and how the last one went; opens a panel with each step's result,
  * the next automatic sync, and "Sync now". Status stays live through the
  * event stream (see useLiveUpdates), with a slow poll as a safety net.
  */
-export function SyncFab() {
+export function SyncStatus() {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -99,32 +100,55 @@ export function SyncFab() {
       ? t("sync.lastSynced", { when: formatRelative(last.finishedAt) })
       : t("sync.never");
 
+  const short = running
+    ? t("sync.running")
+    : last?.finishedAt
+      ? t("sync.chip", { when: formatRelative(last.finishedAt) })
+      : t("sync.never");
+
   return (
-    <div ref={panelRef} className="fixed bottom-6 end-6 z-40 flex flex-col items-end gap-3 print:hidden">
+    <div ref={panelRef} className="relative print:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={`${t("sync.title")} — ${label}`}
+        title={label}
+        className="flex h-9 items-center gap-2 rounded-md px-2.5 text-body2 font-medium text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-900"
+      >
+        <span className="relative flex h-4 w-4 items-center justify-center text-ink-500 [&>svg]:h-4 [&>svg]:w-4">
+          <SyncIcon spinning={running} />
+        </span>
+        <span className="hidden whitespace-nowrap xl:inline">{short}</span>
+        {last && !running ? (
+          <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[last.status] ?? "bg-ink-400"}`} aria-hidden="true" />
+        ) : null}
+      </button>
       {open ? (
         <div
           role="dialog"
           aria-label={t("sync.title")}
-          className="w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-ink-200 bg-surface p-4 shadow-lg"
+          className="absolute end-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top animate-pop rounded-lg border border-ink-200 bg-surface p-4 shadow-lg"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-subtitle2 font-bold text-ink-900">{t("sync.title")}</h2>
+              <h2 className="text-body1 font-semibold text-ink-900">{t("sync.title")}</h2>
               <p className="text-caption text-ink-600">{label}</p>
             </div>
             {last && !running ? (
-              <span className={`mt-1 inline-block h-2.5 w-2.5 rounded-full ${DOT[last.status] ?? "bg-ink-400"}`} aria-hidden="true" />
+              <span className={`mt-1.5 inline-block h-2.5 w-2.5 rounded-full ${DOT[last.status] ?? "bg-ink-400"}`} aria-hidden="true" />
             ) : null}
           </div>
 
           {nothingConnected ? (
             <p className="mt-3 text-body2 text-ink-700">{t("sync.nothingConnected")}</p>
           ) : last ? (
-            <ul className="mt-3 space-y-1.5 text-body2">
+            <ul className="mt-3 divide-y divide-ink-200 border-y border-ink-200 text-body2">
               {last.steps.map((step) => (
-                <li key={step.name} className="flex flex-col">
+                <li key={step.name} className="flex flex-col py-1.5">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-ink-800">{t(`sync.step.${step.name}`)}</span>
+                    <span className="font-medium text-ink-800">{t(`sync.step.${step.name}`)}</span>
                     <span className={`text-caption font-semibold ${stepTone(step.status)}`}>
                       {t(`sync.stepStatus.${step.status}`)}
                     </span>
@@ -137,7 +161,7 @@ export function SyncFab() {
             </ul>
           ) : null}
 
-          <p className="mt-3 text-caption text-ink-500">
+          <p className="mt-3 text-caption text-ink-600">
             {t("sync.auto")}
             {data?.nextScheduledAt ? ` · ${t("sync.next", { when: formatRelative(data.nextScheduledAt) })}` : ""}
           </p>
@@ -149,23 +173,6 @@ export function SyncFab() {
           ) : null}
         </div>
       ) : null}
-
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={`${t("sync.title")} — ${label}`}
-        title={label}
-        className="relative flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-primary text-white shadow-lg transition-all duration-200 hover:bg-primary-dark hover:shadow-xl focus-visible:outline-offset-4"
-      >
-        <SyncIcon spinning={running} />
-        {last && !running ? (
-          <span
-            className={`absolute end-1 top-1 h-3 w-3 rounded-full border-2 border-white ${DOT[last.status] ?? "bg-ink-400"}`}
-            aria-hidden="true"
-          />
-        ) : null}
-      </button>
     </div>
   );
 }

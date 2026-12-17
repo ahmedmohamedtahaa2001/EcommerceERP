@@ -53,30 +53,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     labelKey: "nav.section.overview",
     items: [
       { labelKey: "nav.dashboard", to: "/", icon: "dashboard" },
-      {
-        labelKey: "nav.analytics",
-        to: "/analytics",
-        icon: "chart",
-        permission: "reports:read",
-      },
-      {
-        labelKey: "nav.reports",
-        to: "/reports",
-        icon: "trend",
-        permission: "reports:read",
-      },
-      {
-        labelKey: "nav.morningReport",
-        to: "/reports/morning",
-        icon: "scroll",
-        permission: "settings:write",
-      },
-      {
-        labelKey: "nav.reportLibrary",
-        to: "/reports/library",
-        icon: "file",
-        permission: "reports:read",
-      },
     ],
   },
   {
@@ -162,6 +138,29 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    labelKey: "nav.section.catalog",
+    items: [
+      {
+        labelKey: "nav.products",
+        to: "/products",
+        icon: "tag",
+        permission: "products:read",
+      },
+      {
+        labelKey: "nav.productImport",
+        to: "/products/import",
+        icon: "upload",
+        permission: "products:write",
+      },
+      {
+        labelKey: "nav.bulk",
+        to: "/bulk",
+        icon: "layers",
+        permission: "products:write",
+      },
+    ],
+  },
+  {
     labelKey: "nav.section.inventory",
     items: [
       {
@@ -205,45 +204,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: "/purchasing",
         icon: "cart",
         permission: "inventory:read",
-      },
-    ],
-  },
-  {
-    labelKey: "nav.section.manufacturing",
-    items: [
-      { labelKey: "nav.mfg.overview", to: "/manufacturing", icon: "dashboard", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.floor", to: "/manufacturing/floor", icon: "check", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.scan", to: "/manufacturing/scan", icon: "tag", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.lines", to: "/manufacturing/lines", icon: "trend", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.orders", to: "/manufacturing/orders", icon: "clipboard", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.planning", to: "/manufacturing/planning", icon: "chart", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.materials", to: "/manufacturing/materials", icon: "layers", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.cutting", to: "/manufacturing/cutting", icon: "boxes", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.engineering", to: "/manufacturing/engineering", icon: "file", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.people", to: "/manufacturing/people", icon: "users", permission: "manufacturing:read" },
-      { labelKey: "nav.mfg.setup", to: "/manufacturing/setup", icon: "settings", permission: "manufacturing:read" },
-    ],
-  },
-  {
-    labelKey: "nav.section.catalog",
-    items: [
-      {
-        labelKey: "nav.products",
-        to: "/products",
-        icon: "tag",
-        permission: "products:read",
-      },
-      {
-        labelKey: "nav.productImport",
-        to: "/products/import",
-        icon: "upload",
-        permission: "products:write",
-      },
-      {
-        labelKey: "nav.bulk",
-        to: "/bulk",
-        icon: "layers",
-        permission: "products:write",
       },
     ],
   },
@@ -294,31 +254,54 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
-    labelKey: "nav.section.automation",
+    labelKey: "nav.section.analytics",
     items: [
       {
-        labelKey: "nav.recipes",
-        to: "/automations",
-        icon: "bot",
+        labelKey: "nav.analytics",
+        to: "/analytics",
+        icon: "chart",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.reports",
+        to: "/reports",
+        icon: "trend",
+        permission: "reports:read",
+      },
+      {
+        labelKey: "nav.morningReport",
+        to: "/reports/morning",
+        icon: "scroll",
         permission: "settings:write",
       },
       {
-        labelKey: "nav.agents",
-        to: "/agents",
-        icon: "bot",
-        permission: "settings:write",
+        labelKey: "nav.reportLibrary",
+        to: "/reports/library",
+        icon: "file",
+        permission: "reports:read",
       },
-    ],
-  },
-  {
-    labelKey: "nav.section.data",
-    items: [
       {
         labelKey: "nav.exports",
         to: "/exports",
         icon: "download",
         permission: "orders:read",
       },
+    ],
+  },
+  {
+    labelKey: "nav.section.manufacturing",
+    items: [
+      { labelKey: "nav.mfg.overview", to: "/manufacturing", icon: "dashboard", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.floor", to: "/manufacturing/floor", icon: "check", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.scan", to: "/manufacturing/scan", icon: "tag", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.lines", to: "/manufacturing/lines", icon: "trend", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.orders", to: "/manufacturing/orders", icon: "clipboard", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.planning", to: "/manufacturing/planning", icon: "chart", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.materials", to: "/manufacturing/materials", icon: "layers", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.cutting", to: "/manufacturing/cutting", icon: "boxes", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.engineering", to: "/manufacturing/engineering", icon: "file", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.people", to: "/manufacturing/people", icon: "users", permission: "manufacturing:read" },
+      { labelKey: "nav.mfg.setup", to: "/manufacturing/setup", icon: "settings", permission: "manufacturing:read" },
     ],
   },
   {
@@ -365,6 +348,18 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: "/performance",
         icon: "trend",
         permission: "reports:read",
+      },
+      {
+        labelKey: "nav.recipes",
+        to: "/automations",
+        icon: "bot",
+        permission: "settings:write",
+      },
+      {
+        labelKey: "nav.agents",
+        to: "/agents",
+        icon: "bot",
+        permission: "settings:write",
       },
     ],
   },

@@ -66,7 +66,7 @@ function ExceptionRow({
         <div className="flex flex-col gap-1">
           <Link
             to={`/orders/${encodeURIComponent(exception.orderId)}`}
-            className="font-mono text-body2 font-semibold text-info hover:underline"
+            className="font-mono text-body2 font-semibold text-primary hover:underline"
           >
             {exception.orderId}
           </Link>

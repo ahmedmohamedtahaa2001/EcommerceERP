@@ -50,7 +50,7 @@ export function ChannelImports() {
               <TD>{formatRelative(r.createdAt)}</TD>
               <TD>
                 {r.orderId ? (
-                  <Link className="text-info underline" to={`/orders/${encodeURIComponent(r.orderId)}`}>{t("imp.open")}</Link>
+                  <Link className="text-primary underline" to={`/orders/${encodeURIComponent(r.orderId)}`}>{t("imp.open")}</Link>
                 ) : r.status === "failed" ? (
                   <Button size="sm" variant="outlined" disabled={retry.isPending} onClick={() => retry.mutate(r.id)}>
                     {t("imp.retry")}

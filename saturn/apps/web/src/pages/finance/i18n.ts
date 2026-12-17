@@ -79,6 +79,8 @@ export const dict = {
     "nav.money": "الفلوس والربح",
     "nav.costs": "التكاليف",
 
+    "money.headline.costsMissing": "بعض المنتجات من غير تكلفة، فالربح أعلى من الحقيقي",
+    "money.headline.period": "آخر {days} يوم، بعد كل التكاليف",
     "money.title": "الفلوس والربح",
     "money.description": "من الطلب لحد الفلوس اللي في إيدك والربح الحقيقي — وكل رقم مكتوب جاي منين.",
     "money.period": "الفترة",
@@ -317,6 +319,8 @@ export const dict = {
     "nav.money": "Money & profit",
     "nav.costs": "Costs",
 
+    "money.headline.costsMissing": "Some products have no cost, so this is higher than real",
+    "money.headline.period": "Last {days} days, after every cost",
     "money.title": "Money & profit",
     "money.description": "From orders to cash in hand to real profit, with where each number comes from.",
     "money.period": "Period",

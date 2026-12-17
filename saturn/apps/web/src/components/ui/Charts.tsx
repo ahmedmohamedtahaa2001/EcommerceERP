@@ -332,7 +332,7 @@ export function Segmented<T extends string | number>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex rounded-lg bg-ink-100 p-0.5 ${className}`}
+      className={`inline-flex max-w-full overflow-x-auto rounded-md border border-ink-200 bg-ink-100/70 p-0.5 ${className}`}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -342,8 +342,8 @@ export function Segmented<T extends string | number>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-md px-3 py-1 text-caption font-semibold transition-all ${
-              selected ? "bg-surface text-ink-900 shadow-sm" : "text-ink-600 hover:text-ink-900"
+            className={`whitespace-nowrap rounded-[6px] px-3 py-1 text-small font-medium transition-colors duration-150 ${
+              selected ? "bg-surface text-ink-900 shadow-md" : "text-ink-600 hover:text-ink-900"
             }`}
           >
             {option.label}

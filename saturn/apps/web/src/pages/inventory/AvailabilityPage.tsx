@@ -153,15 +153,15 @@ function StockOverview({
                 className="cursor-pointer border-b border-ink-200 hover:bg-primary-light/40"
                 onClick={() => onPick(row.sku)}
               >
-                <TD className="font-semibold text-ink-900">
+                <TD className="min-w-[12rem] font-medium text-ink-900">
                   {(locale === "ar" ? row.nameAr : row.nameEn) ||
                     row.nameAr ||
                     row.nameEn}
                 </TD>
-                <TD>
+                <TD className="whitespace-nowrap">
                   <button
                     type="button"
-                    className="font-mono text-info hover:underline"
+                    className="font-mono text-primary hover:underline"
                     onClick={(event) => {
                       event.stopPropagation();
                       onPick(row.sku);
@@ -251,7 +251,7 @@ export function AvailabilityPage() {
         description={t("availability.description")}
       />
       <Card className="p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end [&>*]:min-w-0">
           <Input
             label={t("availability.searchLabel")}
             value={skuInput}
@@ -332,7 +332,7 @@ export function AvailabilityPage() {
                 {data.locations.map((location) => (
                   <tr
                     key={location.locationId}
-                    className="border-b border-ink-200 odd:bg-ink-100/60"
+                    className="border-b border-ink-200"
                   >
                     <TD className="font-semibold text-ink-900">
                       {locationName(location.locationId)}

@@ -231,8 +231,8 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
             {blocked ? <p className="text-caption text-ink-600">{t("lock.blocked")}</p> : null}
           </div>
           <div className="text-body2 text-ink-700">
-            {tk.customerId ? <Link className="text-info underline" to={`/customers/${tk.customerId}`}>{tk.customerName ?? tk.customerPhone}</Link> : t("cs.unknown")}
-            {tk.orderId ? <> · <Link className="text-info underline" to={`/orders/${tk.orderId}`}>{tk.orderNumber}</Link></> : null}
+            {tk.customerId ? <Link className="text-primary underline" to={`/customers/${tk.customerId}`}>{tk.customerName ?? tk.customerPhone}</Link> : t("cs.unknown")}
+            {tk.orderId ? <> · <Link className="text-primary underline" to={`/orders/${tk.orderId}`}>{tk.orderNumber}</Link></> : null}
             {tk.reopenedCount > 0 ? ` · ${t("cs.reopenedN", { n: tk.reopenedCount })}` : ""}
           </div>
           <div className="flex flex-wrap items-center gap-2">

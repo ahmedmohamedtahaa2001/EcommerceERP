@@ -81,7 +81,7 @@ export function ConfirmationsPage() {
       />
 
       {canReport ? (
-        <section aria-label={t("confirm.report")} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section aria-label={t("confirm.report")} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard loading={report.isLoading} label={t("confirm.kpi.open")} value={r ? formatNumber(r.totals.open) : "—"} />
           <StatCard
             loading={report.isLoading}
@@ -258,7 +258,7 @@ function ConfirmationRowView({
         </TD>
       ) : null}
       <TD>
-        <Link className="font-mono text-info hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>
+        <Link className="font-mono text-primary hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>
           {row.orderNumber}
         </Link>
         {row.status === "needs_agent" ? (
@@ -267,7 +267,7 @@ function ConfirmationRowView({
       </TD>
       <TD>
         <div>{row.customerName ?? "—"}</div>
-        <a className="font-mono text-caption text-info" dir="ltr" href={`tel:${row.phone}`}>
+        <a className="font-mono text-caption text-primary" dir="ltr" href={`tel:${row.phone}`}>
           {formatPhone(row.phone)}
         </a>
       </TD>

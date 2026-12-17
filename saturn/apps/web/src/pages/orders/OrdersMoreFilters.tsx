@@ -106,16 +106,16 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
   const chips = activeMoreFilterChips(values, t, govName);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="contents">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outlined" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Button variant="outlined" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {t("orders.filter.more")}
           {active > 0 ? ` · ${active}` : ""}
         </Button>
         <ActiveFilters filters={chips} onRemove={(key) => onChange(key as MoreFilterKey, "")} onClearAll={onClear} />
       </div>
       {open ? (
-        <div className="grid gap-3 rounded-lg bg-surface p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid basis-full animate-fade-in gap-3 rounded-lg bg-surface p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
           <Input
             type="date"
             label={t("orders.filter.from")}

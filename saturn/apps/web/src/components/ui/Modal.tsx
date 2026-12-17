@@ -28,7 +28,7 @@ export function Modal({ open, onClose, title, children, footer }: ModalProps) {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-ink-900/70"
+        className="absolute inset-0 animate-fade-in bg-ink-900/40 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
@@ -37,10 +37,10 @@ export function Modal({ open, onClose, title, children, footer }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 w-full max-w-lg rounded-lg bg-surface p-6 shadow-lg"
+        className="relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-lg animate-pop overflow-y-auto rounded-lg bg-surface p-6 shadow-lg"
       >
         <div className="mb-4 flex items-start justify-between gap-4">
-          <h2 className="text-heading6 font-bold text-ink-900">{title}</h2>
+          <h2 className="text-subtitle1 font-semibold text-ink-900">{title}</h2>
           <IconButton
             aria-label={t("action.close")}
             onClick={onClose}

@@ -118,11 +118,11 @@ function BundleCard({ view, onDone }: { view: BundleView; onDone: (v: BundleView
               {bundle.productName} · {bundle.variantTitle} <bdi className="font-mono text-caption text-ink-500">{bundle.sku}</bdi>
             </p>
             <p className="text-caption text-ink-600">
-              <Link className="text-info hover:underline" to={`/manufacturing/orders/${order.id}`}><bdi>{order.number}</bdi></Link>
+              <Link className="text-primary hover:underline" to={`/manufacturing/orders/${order.id}`}><bdi>{order.number}</bdi></Link>
               {bundle.rollCode ? <> · {t("mfg.roll.roll")} <bdi>{bundle.rollCode}</bdi></> : null}
               {bundle.dyeLot ? <> · <bdi>{t("mfg.roll.dyeLotShort", { lot: bundle.dyeLot })}</bdi></> : null}
               {bundle.shade ? <> · <bdi>{bundle.shade}</bdi></> : null}
-              {bundle.parentCode ? <> · {t("mfg.bundle.from")} <Link className="font-mono text-info hover:underline" to={scanLink(bundle.parentCode)}><bdi>{bundle.parentCode}</bdi></Link></> : null}
+              {bundle.parentCode ? <> · {t("mfg.bundle.from")} <Link className="font-mono text-primary hover:underline" to={scanLink(bundle.parentCode)}><bdi>{bundle.parentCode}</bdi></Link></> : null}
             </p>
           </div>
           <div className="text-end">
@@ -160,7 +160,7 @@ function BundleCard({ view, onDone }: { view: BundleView; onDone: (v: BundleView
           <ul className="space-y-1 text-body-sm">
             {view.children.map((ch) => (
               <li key={ch.code} className="flex items-center gap-2">
-                <Link className="font-mono text-info hover:underline" to={scanLink(ch.code)} dir="ltr">{ch.code}</Link>
+                <Link className="font-mono text-primary hover:underline" to={scanLink(ch.code)} dir="ltr">{ch.code}</Link>
                 × {formatNumber(ch.pieces)} <BundleStatusTag status={ch.status} />
               </li>
             ))}
@@ -331,7 +331,7 @@ function History({ view }: { view: BundleView }) {
                 <TD>
                   {t(`mfg.bundle.event.${e.kind}`)}
                   {counts(e) ? <span className="text-caption text-ink-600"> · {counts(e)}</span> : null}
-                  {e.childCode ? <> → <Link className="font-mono text-info hover:underline" to={scanLink(e.childCode)}><bdi>{e.childCode}</bdi></Link></> : null}
+                  {e.childCode ? <> → <Link className="font-mono text-primary hover:underline" to={scanLink(e.childCode)}><bdi>{e.childCode}</bdi></Link></> : null}
                   {e.notes ? <div className="text-caption text-ink-500">{e.notes}</div> : null}
                 </TD>
                 <TD>{e.byName ?? "—"}</TD>

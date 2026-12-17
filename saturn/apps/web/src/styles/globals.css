@@ -13,7 +13,7 @@
   --flora-primary: rgb(var(--flora-primary-rgb));
   --flora-primary-light-rgb: 26 138 92; /* #1a8a5c */
   --flora-primary-light: rgb(var(--flora-primary-light-rgb));
-  --flora-primary-lightest-rgb: 230 245 239; /* #e6f5ef */
+  --flora-primary-lightest-rgb: 232 243 237; /* #e8f3ed */
   --flora-primary-lightest: rgb(var(--flora-primary-lightest-rgb));
   --flora-primary-dark-rgb: 0 77 45; /* #004d2d */
   --flora-primary-dark: rgb(var(--flora-primary-dark-rgb));
@@ -32,30 +32,30 @@
   --flora-secondary-darkest-rgb: 122 99 45; /* #7a632d */
   --flora-secondary-darkest: rgb(var(--flora-secondary-darkest-rgb));
 
-  --flora-bg-rgb: 244 245 242; /* #f4f5f2 */
+  --flora-bg-rgb: 246 246 243; /* #f6f6f3 */
 
   --flora-bg: rgb(var(--flora-bg-rgb));
   --flora-surface-rgb: 255 255 255; /* #ffffff */
   --flora-surface: rgb(var(--flora-surface-rgb));
 
-  --flora-ink-100-rgb: 241 243 239; /* #f1f3ef */
+  --flora-ink-100-rgb: 242 243 240; /* #f2f3f0 */
 
   --flora-ink-100: rgb(var(--flora-ink-100-rgb));
-  --flora-ink-200-rgb: 228 231 226; /* #e4e7e2 */
+  --flora-ink-200-rgb: 230 232 227; /* #e6e8e3 */
   --flora-ink-200: rgb(var(--flora-ink-200-rgb));
-  --flora-ink-300-rgb: 212 216 210; /* #d4d8d2 */
+  --flora-ink-300-rgb: 214 217 211; /* #d6d9d3 */
   --flora-ink-300: rgb(var(--flora-ink-300-rgb));
-  --flora-ink-400-rgb: 178 184 179; /* #b2b8b3 */
+  --flora-ink-400-rgb: 166 173 168; /* #a6ada8 */
   --flora-ink-400: rgb(var(--flora-ink-400-rgb));
-  --flora-ink-500-rgb: 105 112 107; /* #69706b */
+  --flora-ink-500-rgb: 104 112 107; /* #68706b */
   --flora-ink-500: rgb(var(--flora-ink-500-rgb));
-  --flora-ink-600-rgb: 83 90 85; /* #535a55 */
+  --flora-ink-600-rgb: 84 92 87; /* #545c57 */
   --flora-ink-600: rgb(var(--flora-ink-600-rgb));
-  --flora-ink-700-rgb: 63 70 65; /* #3f4641 */
+  --flora-ink-700-rgb: 59 67 62; /* #3b433e */
   --flora-ink-700: rgb(var(--flora-ink-700-rgb));
-  --flora-ink-800-rgb: 43 49 45; /* #2b312d */
+  --flora-ink-800-rgb: 38 46 41; /* #262e29 */
   --flora-ink-800: rgb(var(--flora-ink-800-rgb));
-  --flora-ink-900-rgb: 29 34 31; /* #1d221f */
+  --flora-ink-900-rgb: 20 32 26; /* #14201a */
   --flora-ink-900: rgb(var(--flora-ink-900-rgb));
 
   --flora-success-rgb: 46 125 50; /* #2e7d32 */
@@ -65,11 +65,11 @@
   --flora-success-light: rgb(var(--flora-success-light-rgb));
   --flora-warning-rgb: 249 168 37; /* #f9a825 */
   --flora-warning: rgb(var(--flora-warning-rgb));
-  --flora-warning-light-rgb: 252 241 207; /* #fcf1cf */
+  --flora-warning-light-rgb: 252 240 212; /* #fcf0d4 */
   --flora-warning-light: rgb(var(--flora-warning-light-rgb));
   --flora-alert-rgb: 198 40 40; /* #c62828 */
   --flora-alert: rgb(var(--flora-alert-rgb));
-  --flora-alert-light-rgb: 251 227 227; /* #fbe3e3 */
+  --flora-alert-light-rgb: 251 230 228; /* #fbe6e4 */
   --flora-alert-light: rgb(var(--flora-alert-light-rgb));
   --flora-info-rgb: 21 101 192; /* #1565c0 */
   --flora-info: rgb(var(--flora-info-rgb));
@@ -85,14 +85,34 @@
   --flora-alert-dark: rgb(var(--flora-alert-dark-rgb));
   --flora-info-dark-rgb: 13 71 161; /* #0d47a1 */
   --flora-info-dark: rgb(var(--flora-info-dark-rgb));
+
+  /* Shell: the deep green of the sidebar (darker and calmer than primary-darkest). */
+  --saturn-shell-rgb: 12 42 30; /* #0c2a1e */
+  --saturn-shell: rgb(var(--saturn-shell-rgb));
+
+  /* Motion: short and quiet; all of it switches off under reduced motion. */
+  --saturn-ease: cubic-bezier(0.2, 0, 0, 1);
+  --saturn-fast: 120ms;
+  --saturn-base: 180ms;
 }
 
 body {
   background-color: var(--flora-bg);
   color: var(--flora-ink-900);
-  font-family: "Nunito Sans", "Cairo", system-ui, sans-serif;
+  font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  font-size: 14px;
   line-height: 1.5;
+  /* Inter: open digits, straight-sided 1, slashed nothing; tabular where it matters. */
+  font-feature-settings: "cv11", "ss03";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Arabic reads best in its own face first; Latin fragments still fall to Inter. */
+html[lang="ar"] body {
+  font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
+  line-height: 1.6;
 }
 
 /* Visible focus everywhere — Flora primary ring, 2px, keyboard only. */
@@ -128,12 +148,18 @@ dd,
 .tabular-nums,
 td {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum", "cv11";
 }
 
 /* Thin, quiet scrollbars for the sidebar and scroll areas. */
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+/* Hairline dividers between items of a list inside a card. */
+.hairline > * + * {
+  border-top: 1px solid var(--flora-ink-200);
 }
 
 /* Compact density (topbar toggle, lib/ui-prefs/density.ts): tighter table
@@ -168,8 +194,13 @@ html[data-layout="floor"] select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -187,4 +218,16 @@ html[data-layout="floor"] select {
   body:has(.print-area) .print-area {
     margin: 0;
   }
+}
+
+/* Drawers enter from the inline end: flip the slide in RTL. */
+[dir="rtl"] {
+  --drawer-from: -100%;
+}
+
+/* Identifiers (order numbers, phones, SKUs) align like a ledger. */
+.font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero", "cv11";
+  letter-spacing: 0;
 }

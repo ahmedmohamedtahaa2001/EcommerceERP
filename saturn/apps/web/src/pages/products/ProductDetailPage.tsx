@@ -818,7 +818,7 @@ function VariantRows({
   const t = useT();
   return (
     <>
-      <tr className="border-b border-ink-200 odd:bg-ink-100/60">
+      <tr className="border-b border-ink-200">
         <TD className="font-mono text-ink-900" dir="ltr">
           {variant.sku}
         </TD>

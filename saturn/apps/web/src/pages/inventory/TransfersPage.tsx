@@ -231,7 +231,7 @@ export function TransfersPage() {
           {done && variantId !== null ? (
             <Link
               to={`/inventory/movements?variantId=${encodeURIComponent(variantId)}`}
-              className="text-caption text-info hover:underline"
+              className="text-caption text-primary hover:underline"
             >
               {t("adjustments.linkMovements")}
             </Link>

@@ -126,7 +126,7 @@ function ChartSkeleton({ title }: { title: string }) {
       role="status"
       aria-busy="true"
     >
-      <h2 className="text-subtitle2 font-bold text-ink-900">{title}</h2>
+      <h2 className="text-subtitle2 font-semibold text-ink-900">{title}</h2>
       <div className="mt-4 flex flex-col gap-3" aria-hidden="true">
         {[0, 1, 2].map((index) => (
           <div key={index} className="flex items-center gap-3">

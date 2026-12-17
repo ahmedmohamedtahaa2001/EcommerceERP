@@ -88,7 +88,7 @@ export function CustomerDetailPage() {
                 {customer.email ? (
                   <>
                     <span aria-hidden="true">·</span>
-                    <a href={`mailto:${customer.email}`} className="text-info hover:underline">{customer.email}</a>
+                    <a href={`mailto:${customer.email}`} className="text-primary hover:underline">{customer.email}</a>
                   </>
                 ) : null}
                 <span aria-hidden="true">·</span>
@@ -108,7 +108,7 @@ export function CustomerDetailPage() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t("customers.detail.kpi.orders")} value={formatNumber(orderList.length)} loading={orders.isLoading}
           hint={returned > 0 ? t("customers.detail.kpi.returned", { count: returned }) : undefined} />
         <StatCard label={t("customers.detail.kpi.spent")} value={<span dir="ltr">{formatMoney(spentMinor, currency)}</span>} loading={orders.isLoading} />

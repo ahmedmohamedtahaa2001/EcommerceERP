@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import {
   Card,
-  DonutChart,
   ErrorState,
   Segmented,
   Skeleton,
@@ -20,8 +19,33 @@ import { DailyBars, formatCompactMoney } from "../analytics/charts";
 import { ProductThumb } from "../products/ProductsPage";
 import { BarChartIcon, PackageIcon, ShoppingCartIcon, WalletIcon } from "../../layout/icons";
 
-const PERIODS = [7, 30, 90] as const;
-type Period = (typeof PERIODS)[number];
+export const PERIODS = [7, 30, 90] as const;
+
+interface Day {
+  date: string;
+  units: number;
+  revenueMinor?: number;
+}
+
+/**
+ * Sums days into 7-day buckets counted back from the last day, so the
+ * newest bucket is always a full week. Each bucket is keyed by its first day.
+ */
+export function weekly<T extends Day>(days: readonly T[]): Day[] {
+  const out: Day[] = [];
+  for (let end = days.length; end > 0; end -= 7) {
+    const chunk = days.slice(Math.max(0, end - 7), end);
+    const first = chunk[0];
+    if (!first) continue;
+    out.unshift({
+      date: first.date,
+      units: chunk.reduce((sum, d) => sum + d.units, 0),
+      revenueMinor: chunk.reduce((sum, d) => sum + (d.revenueMinor ?? 0), 0),
+    });
+  }
+  return out;
+}
+export type Period = (typeof PERIODS)[number];
 
 /**
  * Sales at a glance: revenue, orders, units and average order value against
@@ -29,9 +53,8 @@ type Period = (typeof PERIODS)[number];
  * and where today's orders stand. Numbers come from order lines; cancelled
  * and returned orders are not counted as sales.
  */
-export function SalesOverview({ canSeeOrders }: { canSeeOrders: boolean }) {
+export function SalesOverview({ days }: { days: Period }) {
   const t = useT();
-  const [days, setDays] = useState<Period>(30);
   const [metric, setMetric] = useState<"revenue" | "units">("revenue");
 
   const current = useQuery({
@@ -59,31 +82,19 @@ export function SalesOverview({ canSeeOrders }: { canSeeOrders: boolean }) {
   const aov = data && data.totals.orders > 0 ? data.totals.revenueMinor / data.totals.orders : 0;
   const prevAov = prevOrders > 0 ? revenue.previous / prevOrders : 0;
   const aovChange = prevAov > 0 ? (aov - prevAov) / prevAov : null;
-  const vs = t("dashboard.sales.vsPrevious", { days });
+  const vs = t("dashboard.sales.vsPrevious", { days: formatNumber(days) });
   const lastDays = (data?.daily ?? []).slice(-Math.min(days, 30));
 
   return (
-    <section aria-labelledby="dash-sales" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id="dash-sales" className="text-subtitle1 font-bold text-ink-900">
-            {t("dashboard.sales.title")}
-          </h2>
-          <p className="text-caption text-ink-600">{t("dashboard.sales.basis")}</p>
-        </div>
-        <Segmented
-          ariaLabel={t("dashboard.sales.period")}
-          options={PERIODS.map((value) => ({ value, label: t("dashboard.sales.days", { days: value }) }))}
-          value={days}
-          onChange={setDays}
-        />
-      </div>
-
+    <section aria-labelledby="dash-sales" className="flex flex-col gap-4">
+      <h2 id="dash-sales" className="sr-only">
+        {t("dashboard.sales.title")}
+      </h2>
       {current.isError ? (
         <ErrorState error={current.error} onRetry={() => void current.refetch()} className="rounded-lg bg-surface" />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <StatCard
               label={t("dashboard.sales.revenue")}
               value={<span dir="ltr">{formatMoney(data?.totals.revenueMinor ?? 0, currency)}</span>}
@@ -129,10 +140,12 @@ export function SalesOverview({ canSeeOrders }: { canSeeOrders: boolean }) {
             />
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-3">
-            <Card className="p-4 lg:col-span-2">
+          <div className="grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
+            <Card className="p-5 lg:col-span-2">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-body1 font-bold text-ink-900">{t("dashboard.sales.trend")}</h3>
+                <h3 className="text-body1 font-semibold text-ink-900">
+                  {t(days === 90 ? "dashboard.sales.trendWeekly" : "dashboard.sales.trend")}
+                </h3>
                 <Segmented
                   ariaLabel={t("dashboard.sales.metric")}
                   options={[
@@ -147,7 +160,7 @@ export function SalesOverview({ canSeeOrders }: { canSeeOrders: boolean }) {
                 <Skeleton className="h-40 w-full" />
               ) : (
                 <DailyBars
-                  days={data?.daily ?? []}
+                  days={days === 90 ? weekly(data?.daily ?? []) : (data?.daily ?? [])}
                   metric={metric}
                   currency={currency}
                   height={180}
@@ -169,7 +182,6 @@ export function SalesOverview({ canSeeOrders }: { canSeeOrders: boolean }) {
           </div>
         </>
       )}
-      {canSeeOrders ? <OrdersByStage /> : null}
     </section>
   );
 }
@@ -187,9 +199,9 @@ function TopProducts({
   const { locale } = useLocale();
   const max = Math.max(...items.map((i) => i.revenueMinor), 1);
   return (
-    <Card className="flex flex-col p-4">
+    <Card className="flex flex-col p-5">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-body1 font-bold text-ink-900">{t("dashboard.sales.topProducts")}</h3>
+        <h3 className="text-body1 font-semibold text-ink-900">{t("dashboard.sales.topProducts")}</h3>
         <Link to="/analytics" className="text-caption font-semibold text-primary hover:underline">
           {t("dashboard.sales.seeAll")}
         </Link>
@@ -238,40 +250,70 @@ function TopProducts({
   );
 }
 
-/** Every order by stage; a slice or legend entry opens the list on that stage. */
-function OrdersByStage() {
+/**
+ * Every order by stage as one proportional bar plus a labelled list (the
+ * list is the accessible version and the click target). Open stages come
+ * first; finished ones are greyed so "open" never mixes with "done".
+ */
+export function OrdersByStage() {
   const t = useT();
-  const navigate = useNavigate();
   // Counts only: the server adds them up, no order rows are downloaded.
   const orders = useQuery({
     queryKey: ["orders", "summary", "all", "", ""],
     queryFn: () => getOrdersSummary({}),
     staleTime: 30_000,
   });
-  if (orders.isLoading) return <Skeleton className="h-48 w-full rounded-lg" />;
+  if (orders.isLoading) return <Skeleton className="h-36 w-full rounded-lg" />;
   if (orders.isError || !orders.data) return null;
   const { byStage, total } = summaryCounts(orders.data.statuses);
   const open = byStage.action + byStage.preparing + byStage.shipping;
+  const OPEN_STAGES = new Set(["action", "preparing", "shipping"]);
   return (
-    <Card className="p-4">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-body1 font-bold text-ink-900">{t("dashboard.stages.title")}</h3>
-        <span className="text-caption text-ink-600">{t("dashboard.stages.hint")}</span>
+    <section aria-labelledby="dash-stages" className="rounded-lg bg-surface p-5 shadow-sm">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="dash-stages" className="text-body1 font-semibold text-ink-900">{t("dashboard.stages.title")}</h2>
+        <span className="text-small text-ink-600">
+          {t("dashboard.stages.summary", { open: formatNumber(open), total: formatNumber(total) })}
+        </span>
       </div>
-      <DonutChart
-        ariaLabel={t("dashboard.stages.aria", { total, open })}
-        centerValue={formatNumber(open)}
-        centerLabel={t("dashboard.stages.open")}
-        formatValue={(v) => formatNumber(v)}
-        slices={ORDER_STAGES.map((stage) => ({
-          id: stage.id,
-          label: t(`orders.stage.${stage.id}`),
-          value: byStage[stage.id],
-          color: stage.color,
-        }))}
-        onSelect={(id) => void navigate(`/orders?stage=${id}`)}
-        className="sm:[&>ul]:max-w-md"
-      />
-    </Card>
+      {total > 0 ? (
+        <div className="mb-4 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-pill" aria-hidden="true">
+          {ORDER_STAGES.filter((stage) => byStage[stage.id] > 0).map((stage) => (
+            <span
+              key={stage.id}
+              className={`h-full first:rounded-s-pill last:rounded-e-pill ${OPEN_STAGES.has(stage.id) ? "" : "opacity-40"}`}
+              style={{ width: `${(byStage[stage.id] / total) * 100}%`, background: stage.color }}
+            />
+          ))}
+        </div>
+      ) : null}
+      <ul role="list" className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-6">
+        {ORDER_STAGES.map((stage) => {
+          const count = byStage[stage.id];
+          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+          return (
+            <li key={stage.id}>
+              <Link
+                to={`/orders?stage=${stage.id}&range=all`}
+                className="group flex flex-col rounded-md px-2.5 py-2 transition-colors hover:bg-ink-100/70"
+              >
+                <span className="flex items-center gap-1.5 text-small text-ink-600 group-hover:text-ink-900">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${OPEN_STAGES.has(stage.id) ? "" : "opacity-50"}`}
+                    style={{ background: stage.color }}
+                  />
+                  {t(`orders.stage.${stage.id}`)}
+                </span>
+                <span className="mt-0.5 flex items-baseline gap-1.5">
+                  <span className="text-subtitle1 font-semibold text-ink-900 tabular-nums">{formatNumber(count)}</span>
+                  <span className="text-caption text-ink-500 tabular-nums">{formatNumber(pct)}%</span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

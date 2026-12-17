@@ -51,7 +51,7 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
             <tbody>
               {unmatched.data!.orders.map((o) => (
                 <TR key={o.orderId}>
-                  <TD><Link className="font-mono text-info" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
+                  <TD><Link className="font-mono text-primary" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
                   <TD>{formatRelative(o.since)}</TD>
                   <TD>
                     {canWrite ? (

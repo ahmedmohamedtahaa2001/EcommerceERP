@@ -146,7 +146,7 @@ function Live({ stage, onClear }: { stage: SlaStage | null; onClear: () => void 
       {stage ? (
         <div className="flex items-center gap-2 p-3 text-body2">
           <Tag tone="info">{t(`ff.stage.${stage}`)}</Tag>
-          <button type="button" className="text-info underline" onClick={onClear}>{t("ff.showAll")}</button>
+          <button type="button" className="text-primary underline" onClick={onClear}>{t("ff.showAll")}</button>
         </div>
       ) : null}
       {rows.length === 0 ? <EmptyState title={t("ff.liveEmpty")} /> : (
@@ -160,7 +160,7 @@ function Live({ stage, onClear }: { stage: SlaStage | null; onClear: () => void 
           <tbody>
             {rows.map((o) => (
               <TR key={o.orderId}>
-                <TD><Link className="font-mono text-info hover:underline" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
+                <TD><Link className="font-mono text-primary hover:underline" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
                 <TD>{t(`ff.stage.${o.stage}`)}</TD>
                 <TD className={o.breached ? "font-semibold text-alert" : ""}>
                   {hrs(o.stepAgeHours, t)}{o.breached ? ` (${t("ff.limit", { h: formatNumber(o.limitHours ?? 0) })})` : ""}

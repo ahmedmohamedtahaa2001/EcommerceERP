@@ -30,7 +30,7 @@ export const ar: Record<string, string> = {
   "nav.bulk": "عمليات جماعية",
   "nav.users": "الفريق",
   "nav.reports": "التقارير",
-  "nav.section.analytics": "التحليلات",
+  "nav.section.analytics": "التقارير والتحليلات",
   "nav.section.admin": "الإدارة",
 
   "nav.dashboard": "لوحة التحكم",
@@ -81,6 +81,7 @@ export const ar: Record<string, string> = {
   "sync.running": "جارٍ مزامنة كل شيء…",
   "sync.lastSynced": "آخر مزامنة {when}",
   "sync.never": "لم تتم المزامنة بعد",
+  "sync.chip": "مزامنة {when}",
   "sync.now": "زامن كل شيء الآن",
   "sync.started": "بدأت المزامنة — المنتجات والمخزون والطلبات والشحنات",
   "sync.alreadyRunning": "هناك مزامنة جارية بالفعل وستشمل تغييراتك",
@@ -200,7 +201,7 @@ export const ar: Record<string, string> = {
   "login.password": "كلمة المرور",
   "login.failed": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
 
-  "topbar.searchPlaceholder": "ابحث عن طلب أو منتج أو رقم هاتف…",
+  "topbar.searchPlaceholder": "ابحث عن طلب أو رقم هاتف، أو انتقل لصفحة…",
   "topbar.notifications": "الإشعارات",
   "topbar.account.signedInAs": "مسجل الدخول باسم",
   "topbar.account.business": "النشاط التجاري",

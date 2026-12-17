@@ -133,7 +133,7 @@ export function ToShipPage() {
                     </TD>
                   ) : null}
                   <TD>
-                    <Link className="font-mono text-info hover:underline" to={`/orders/${encodeURIComponent(r.orderId)}`}>
+                    <Link className="font-mono text-primary hover:underline" to={`/orders/${encodeURIComponent(r.orderId)}`}>
                       {r.orderNumber}
                     </Link>
                   </TD>

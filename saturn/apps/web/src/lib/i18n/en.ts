@@ -29,7 +29,7 @@ export const en: Record<string, string> = {
   "nav.bulk": "Bulk changes",
   "nav.users": "Team",
   "nav.reports": "Reports",
-  "nav.section.analytics": "Analytics",
+  "nav.section.analytics": "Reports & insights",
   "nav.section.admin": "Administration",
 
   "nav.dashboard": "Dashboard",
@@ -80,6 +80,7 @@ export const en: Record<string, string> = {
   "sync.running": "Syncing everything…",
   "sync.lastSynced": "Last synced {when}",
   "sync.never": "Not synced yet",
+  "sync.chip": "Synced {when}",
   "sync.now": "Sync everything now",
   "sync.started": "Sync started — products, stock, orders and deliveries",
   "sync.alreadyRunning": "A sync is already running; it will include your changes",
@@ -199,7 +200,7 @@ export const en: Record<string, string> = {
   "login.password": "Password",
   "login.failed": "Incorrect email or password",
 
-  "topbar.searchPlaceholder": "Search orders, products, or phone…",
+  "topbar.searchPlaceholder": "Search orders or phone, or jump to a page…",
   "topbar.notifications": "Notifications",
   "topbar.account.signedInAs": "Signed in as",
   "topbar.account.business": "Business",

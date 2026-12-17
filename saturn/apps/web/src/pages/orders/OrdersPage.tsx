@@ -156,7 +156,7 @@ export function OrdersPage() {
         ) : null}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label={t("orders.summary.count")}
           value={formatNumber(totals?.count ?? 0)}
@@ -208,19 +208,20 @@ export function OrdersPage() {
         onStatusChange={(value) => setParam("status", value)}
         onQueryChange={(value) => setParam("q", value)}
         onChannelChange={(value) => setParam("channel", value)}
+        extra={
+          <OrdersMoreFilters
+            values={more}
+            onChange={(key, value) => setParam(key, value)}
+            onClear={() => {
+              const next = new URLSearchParams(searchParams);
+              for (const key of MORE_FILTER_KEYS) next.delete(key);
+              setSearchParams(next, { replace: true });
+            }}
+          />
+        }
       />
 
-      <OrdersMoreFilters
-        values={more}
-        onChange={(key, value) => setParam(key, value)}
-        onClear={() => {
-          const next = new URLSearchParams(searchParams);
-          for (const key of MORE_FILTER_KEYS) next.delete(key);
-          setSearchParams(next, { replace: true });
-        }}
-      />
-
-      <p className="text-caption text-ink-600" role="status">
+      <p className="-mt-1 text-caption text-ink-600" role="status">
         {t("orders.range.loaded", {
           shown: formatNumber(rows.length),
           total: formatNumber(totals?.count ?? rows.length),

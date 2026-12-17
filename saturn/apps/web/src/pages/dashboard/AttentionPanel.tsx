@@ -61,7 +61,7 @@ function ExceptionRow({ exception }: { exception: OrderException }) {
         </Tag>
         <Link
           to={`/orders/${encodeURIComponent(exception.orderId)}`}
-          className="truncate font-mono text-body2 text-info hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="truncate font-mono text-body2 text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
           aria-label={t("dashboard.viewOrder")}
         >
           {exception.orderId}
@@ -110,7 +110,7 @@ export function AttentionPanel({
         </div>
         <Link
           to="/exceptions"
-          className="text-body2 font-semibold text-info hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="text-body2 font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           {t("dashboard.attention.viewAll")}
         </Link>

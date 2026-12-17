@@ -151,9 +151,9 @@ function ShopifyConnectionCard() {
   }
 
   return (
-    <Card className="flex flex-col gap-4 p-4">
+    <Card className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">Shopify</h2>
+        <h2 className="text-subtitle1 font-semibold text-ink-900">Shopify</h2>
         {connection === null ? (
           <Tag tone="neutral">{t("shopify.status.notConnected")}</Tag>
         ) : connection.active ? (
@@ -162,60 +162,98 @@ function ShopifyConnectionCard() {
           <Tag tone="warning">{t("shopify.status.paused")}</Tag>
         )}
       </div>
-      <p className="text-body2 text-ink-600">{t("shopify.intro")}</p>
+      {connection === null ? <p className="text-body2 text-ink-600">{t("shopify.intro")}</p> : null}
 
       {connection !== null ? (
-        <dl className="grid gap-x-6 gap-y-3 rounded border border-ink-200 p-4 text-body2 sm:grid-cols-2">
-          <SummaryRow label={t("shopify.shopDomain")} value={connection.shopDomain} />
-          {/* App links are signed with the app's client secret: no separate webhook secret. */}
-          {connection.authType !== "dev_dashboard" ? (
-            <SummaryRow
-              label={t("shopify.secret")}
-              value={connection.hasWebhookSecret ? t("shopify.summary.saved") : t("shopify.summary.missing")}
-              ok={connection.hasWebhookSecret}
-            />
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-md bg-ink-100/60 px-4 py-3">
+          <dl className="flex flex-wrap gap-x-8 gap-y-2 text-body2">
+            <div className="flex flex-col">
+              <dt className="text-caption text-ink-600">{t("shopify.shopDomain")}</dt>
+              <dd className="font-medium text-ink-900" dir="ltr">{connection.shopDomain}</dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-caption text-ink-600">{t("shopify.admin.lastTest")}</dt>
+              <dd className={connection.lastTestError !== null ? "font-medium text-alert-dark" : "font-medium text-ink-900"}>
+                {connection.lastTestError !== null
+                  ? t("shopify.admin.lastTestFailed")
+                  : connection.lastTestAt !== null
+                    ? formatRelative(connection.lastTestAt)
+                    : "—"}
+              </dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-caption text-ink-600">{t("sync.title")}</dt>
+              <dd className="text-ink-800">{t("sync.auto")}</dd>
+            </div>
+          </dl>
+          {canWrite && connection.authType ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outlined"
+                size="sm"
+                loading={testConnection.isPending}
+                onClick={() => testConnection.mutate()}
+              >
+                {t("shopify.admin.test")}
+              </Button>
+              <Button size="sm" loading={syncAll.isPending} onClick={() => syncAll.mutate()}>
+                {t("sync.now")}
+              </Button>
+            </div>
           ) : null}
-          <SummaryRow
-            label={t("shopify.admin.authType")}
-            value={
-              connection.authType === "dev_dashboard"
-                ? t("shopify.admin.authType.devDashboard")
-                : connection.authType === "legacy_token"
-                  ? t("shopify.admin.authType.legacyToken")
-                  : t("shopify.admin.authType.notConfigured")
-            }
-          />
-          {connection.authType === "dev_dashboard" ? (
-            <>
-              <SummaryRow label={t("shopify.admin.clientId")} value={connection.clientId ?? "—"} />
-              <SummaryRow
-                label={t("shopify.admin.clientSecret")}
-                value={connection.hasClientCredentials ? t("shopify.summary.saved") : t("shopify.summary.missing")}
-                ok={connection.hasClientCredentials}
-              />
-            </>
-          ) : null}
-          {connection.authType === "legacy_token" ? (
-            <SummaryRow
-              label={t("shopify.admin.legacyToken")}
-              value={connection.hasAdminToken ? t("shopify.summary.saved") : t("shopify.summary.missing")}
-              ok={connection.hasAdminToken}
-            />
-          ) : null}
-        </dl>
+        </div>
       ) : null}
 
-      {/* Linking and changing the store is for the SATURN administrator. */}
-      <p className="rounded border border-ink-200 bg-ink-100 px-3 py-2 text-body2 text-ink-700">
-        {connection === null ? t("shopify.managed.notLinked") : t("shopify.managed.linked")}
-      </p>
+      {connection !== null && connection.lastTestError !== null ? (
+        <p role="alert" className="rounded-md border border-alert/30 bg-alert-light px-3 py-2 text-body2 text-alert-dark">
+          {t("shopify.admin.lastTestFailed")}: {connection.lastTestError}
+        </p>
+      ) : null}
 
-      <div className="flex flex-col gap-3">
-        {connection !== null &&
-        (connection.scopes !== null ||
-          connection.lastTestAt !== null ||
-          connection.lastTestError !== null) ? (
-          <div className="flex flex-col gap-1 text-body2 text-ink-700">
+      {connection !== null ? (
+        <details className="group rounded-md border border-ink-200 text-body2 text-ink-700">
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between px-4 py-2.5 font-medium text-ink-800 hover:bg-ink-100/50 [&::-webkit-details-marker]:hidden">
+            {t("shopify.details")}
+            <span aria-hidden="true" className="text-ink-500 transition-transform group-open:rotate-180">⌄</span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-ink-200 p-4">
+            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {/* App links are signed with the app's client secret: no separate webhook secret. */}
+              {connection.authType !== "dev_dashboard" ? (
+                <SummaryRow
+                  label={t("shopify.secret")}
+                  value={connection.hasWebhookSecret ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+                  ok={connection.hasWebhookSecret}
+                />
+              ) : null}
+              <SummaryRow
+                label={t("shopify.admin.authType")}
+                value={
+                  connection.authType === "dev_dashboard"
+                    ? t("shopify.admin.authType.devDashboard")
+                    : connection.authType === "legacy_token"
+                      ? t("shopify.admin.authType.legacyToken")
+                      : t("shopify.admin.authType.notConfigured")
+                }
+              />
+              {connection.authType === "dev_dashboard" ? (
+                <>
+                  <SummaryRow label={t("shopify.admin.clientId")} value={connection.clientId ?? "—"} />
+                  <SummaryRow
+                    label={t("shopify.admin.clientSecret")}
+                    value={connection.hasClientCredentials ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+                    ok={connection.hasClientCredentials}
+                  />
+                </>
+              ) : null}
+              {connection.authType === "legacy_token" ? (
+                <SummaryRow
+                  label={t("shopify.admin.legacyToken")}
+                  value={connection.hasAdminToken ? t("shopify.summary.saved") : t("shopify.summary.missing")}
+                  ok={connection.hasAdminToken}
+                />
+              ) : null}
+            </dl>
             {connection.scopes !== null ? (
               <details className="min-w-0">
                 <summary className="cursor-pointer select-none">
@@ -223,52 +261,30 @@ function ShopifyConnectionCard() {
                 </summary>
                 <ul dir="ltr" className="mt-2 flex flex-wrap gap-1">
                   {connection.scopes.split(",").filter(Boolean).map((scope) => (
-                    <li key={scope} className="rounded-sm bg-ink-100 px-1.5 py-0.5 font-mono text-caption text-ink-700">
+                    <li key={scope} className="rounded-sm bg-ink-100 px-1.5 py-0.5 font-code text-caption text-ink-700">
                       {scope.trim()}
                     </li>
                   ))}
                 </ul>
               </details>
             ) : null}
-            {connection.lastTestError !== null ? (
-              <Tag tone="alert">
-                {t("shopify.admin.lastTestFailed")}: {connection.lastTestError}
-              </Tag>
-            ) : connection.lastTestAt !== null ? (
-              <span>
-                {t("shopify.admin.lastTest")}:{" "}
-                {formatRelative(connection.lastTestAt)}
-              </span>
-            ) : null}
+            {/* Linking and changing the store is for the SATURN administrator. */}
+            <p className="text-caption text-ink-600">{t("shopify.managed.linked")}</p>
           </div>
-        ) : null}
-        {canWrite && connection?.authType ? (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              variant="outlined"
-              size="sm"
-              loading={testConnection.isPending}
-              onClick={() => testConnection.mutate()}
-            >
-              {t("shopify.admin.test")}
-            </Button>
-            <Button
-              size="sm"
-              loading={syncAll.isPending}
-              onClick={() => syncAll.mutate()}
-            >
-              {t("sync.now")}
-            </Button>
-          </div>
-        ) : null}
-        <p className="text-caption text-ink-600">{t("sync.auto")}</p>
-      </div>
+        </details>
+      ) : (
+        <p className="rounded-md border border-ink-200 bg-ink-100 px-3 py-2 text-body2 text-ink-700">
+          {t("shopify.managed.notLinked")}
+        </p>
+      )}
 
       {connection !== null && query.data?.changesWebhookPath ? (
-        <details className="rounded border border-ink-200 p-3 text-body2 text-ink-700">
-          <summary className="cursor-pointer select-none font-semibold text-ink-800">
+        <details className="group rounded-md border border-ink-200 text-body2 text-ink-700">
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between px-4 py-2.5 font-medium text-ink-800 hover:bg-ink-100/50 [&::-webkit-details-marker]:hidden">
             {t("shopify.instant.title")}
+            <span aria-hidden="true" className="text-ink-500 transition-transform group-open:rotate-180">⌄</span>
           </summary>
+          <div className="border-t border-ink-200 px-4 pb-3">
           <p className="mt-2">{t("shopify.instant.body")}</p>
           <label className="mt-2 flex flex-col gap-1">
             <span className="text-caption font-semibold text-ink-600">{t("shopify.instant.url")}</span>
@@ -280,6 +296,7 @@ function ShopifyConnectionCard() {
               onFocus={(event) => event.currentTarget.select()}
             />
           </label>
+        </div>
         </details>
       ) : null}
 
@@ -318,7 +335,7 @@ function ShopifyImports() {
   return (
     <Card className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">
+        <h2 className="text-subtitle1 font-semibold text-ink-900">
           {t("shopify.imports.title")}
         </h2>
         <Checkbox
@@ -370,7 +387,7 @@ function ShopifyImports() {
                     {item.orderId !== null ? (
                       <Link
                         to={`/orders/${item.orderId}`}
-                        className="text-info hover:underline"
+                        className="text-primary hover:underline"
                       >
                         {t("shopify.imports.openOrder")}
                       </Link>
@@ -407,7 +424,7 @@ export function IntegrationsPage() {
         actions={
           <Link
             to="/integrations/health"
-            className="text-body2 font-semibold text-primary-700 underline-offset-2 hover:underline"
+            className="inline-flex h-10 items-center rounded-md border border-ink-300 bg-surface px-4 text-body2 font-semibold text-ink-800 shadow-xs transition-colors hover:border-ink-400 hover:bg-ink-100"
           >
             {t("health.link")}
           </Link>

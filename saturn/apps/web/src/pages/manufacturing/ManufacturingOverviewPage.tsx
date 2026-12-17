@@ -56,7 +56,7 @@ export function ManufacturingOverviewPage() {
               {o.departments.map((d) => (
                 <TR key={d.department}>
                   <TD>
-                    <Link className="text-info hover:underline" to={`/manufacturing/floor?department=${d.department}`}>
+                    <Link className="text-primary hover:underline" to={`/manufacturing/floor?department=${d.department}`}>
                       {t(`mfg.dept.${d.department}`)}
                     </Link>
                   </TD>
@@ -72,7 +72,7 @@ export function ManufacturingOverviewPage() {
       <Card className="p-0">
         <div className="flex items-center justify-between px-4 pt-4">
           <h2 className="font-semibold">{t("mfg.overview.running")}</h2>
-          <Link className="text-body-sm text-info hover:underline" to="/manufacturing/orders">{t("mfg.overview.allOrders")}</Link>
+          <Link className="text-body-sm text-primary hover:underline" to="/manufacturing/orders">{t("mfg.overview.allOrders")}</Link>
         </div>
         {active.isLoading ? (
           <Skeleton className="m-4 h-20" />
@@ -94,7 +94,7 @@ export function ManufacturingOverviewPage() {
               {active.data!.orders.map((mo) => (
                 <TR key={mo.id}>
                   <TD>
-                    <Link className="font-mono text-info hover:underline" to={`/manufacturing/orders/${mo.id}`}>{mo.number}</Link>
+                    <Link className="font-mono text-primary hover:underline" to={`/manufacturing/orders/${mo.id}`}>{mo.number}</Link>
                   </TD>
                   <TD>
                     {mo.productName} <PriorityTag priority={mo.priority} />

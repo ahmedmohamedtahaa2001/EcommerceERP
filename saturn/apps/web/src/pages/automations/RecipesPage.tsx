@@ -61,7 +61,7 @@ export function RecipesPage() {
           </select>
         </label>
         <span className="text-ink-500" dir="ltr">{t("rc.placeholders")}</span>
-        <Link to="/connections" className="text-info underline">{t("rc.channels")}</Link>
+        <Link to="/connections" className="text-primary underline">{t("rc.channels")}</Link>
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         {RECIPE_KEYS.map((key) => {
@@ -106,7 +106,7 @@ export function RecipesPage() {
                 <TR key={r.id}>
                   <TD>{formatRelative(r.createdAt)}</TD>
                   <TD>{t(`rc.${r.recipe}.title`)}</TD>
-                  <TD>{r.orderId ? <Link className="font-mono text-info" to={`/orders/${r.orderId}`}>{r.orderNumber}</Link> : "—"}</TD>
+                  <TD>{r.orderId ? <Link className="font-mono text-primary" to={`/orders/${r.orderId}`}>{r.orderNumber}</Link> : "—"}</TD>
                   <TD>
                     <Tag tone={STATUS_TONE[r.status]}>{t(`rc.status.${r.status}`)}</Tag>
                     {r.channel ? <span className="ms-1 text-caption text-ink-500">{r.channel}</span> : null}

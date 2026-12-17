@@ -334,7 +334,7 @@ export function ManufacturingOrderPage() {
       ) : null}
 
       <p className="text-body-sm">
-        <Link className="text-info hover:underline" to="/manufacturing/orders">{t("mfg.backToOrders")}</Link>
+        <Link className="text-primary hover:underline" to="/manufacturing/orders">{t("mfg.backToOrders")}</Link>
       </p>
 
       {recording ? <RecordRunModal job={recording} onClose={() => setRecording(null)} /> : null}
@@ -548,7 +548,7 @@ function CuttingCard({ mo }: { mo: MoDetail }) {
                       </Button>
                     ) : null}
                     {l.status === "cut" ? (
-                      <Link className="whitespace-nowrap text-body-sm text-info hover:underline" to={`/manufacturing/lays/${l.id}/tickets`}>
+                      <Link className="whitespace-nowrap text-body-sm text-primary hover:underline" to={`/manufacturing/lays/${l.id}/tickets`}>
                         {t("mfg.lay.ticketsShort", { count: formatNumber(l.bundleCount) })}
                       </Link>
                     ) : null}

@@ -10,6 +10,7 @@ import {
   saveFeeEstimates,
   type OrderProfit,
 } from "../../lib/api/finance";
+import { ApiError } from "../../lib/api/client";
 import { problemMessage } from "../../lib/api/problem-message";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
@@ -107,7 +108,20 @@ export function OrderProfitTable({ range }: { range: { from?: string; to?: strin
 /** Order page: where this order's money went. */
 export function OrderProfitCard({ orderId }: { orderId: string }) {
   const t = useT();
-  const q = useQuery({ queryKey: ["order-profit", orderId], queryFn: () => getOrderProfit(orderId), retry: false });
+  const q = useQuery({
+    queryKey: ["order-profit", orderId],
+    // A cancelled order has no profit: the API answers 404, which is an
+    // answer ("nothing to show"), not a failure worth an error message.
+    queryFn: async () => {
+      try {
+        return await getOrderProfit(orderId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    retry: false,
+  });
   const p = q.data;
   if (!p) return null;
   const line = (label: string, minor: number, sign = "−") =>

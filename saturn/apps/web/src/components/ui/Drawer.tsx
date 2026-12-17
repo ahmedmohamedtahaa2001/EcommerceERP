@@ -37,7 +37,7 @@ export function Drawer({
   return createPortal(
     <div className="fixed inset-0 z-50">
       <div
-        className="absolute inset-0 bg-ink-900/70"
+        className="absolute inset-0 animate-fade-in bg-ink-900/40 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
@@ -46,10 +46,10 @@ export function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="absolute inset-y-0 end-0 flex w-full max-w-md flex-col bg-surface shadow-lg"
+        className="absolute inset-y-0 end-0 flex w-full max-w-md animate-drawer flex-col bg-surface shadow-lg"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-ink-200 p-4">
-          <h2 className="text-heading6 font-bold text-ink-900">{title}</h2>
+        <div className="flex items-start justify-between gap-4 border-b border-ink-200 px-5 py-4">
+          <h2 className="text-subtitle1 font-semibold text-ink-900">{title}</h2>
           <IconButton
             aria-label={t("action.close")}
             onClick={onClose}
@@ -68,11 +68,11 @@ export function Drawer({
             </svg>
           </IconButton>
         </div>
-        <div className="flex-1 overflow-y-auto p-4 text-body2 text-ink-700">
+        <div className="flex-1 overflow-y-auto p-5 text-body2 text-ink-700">
           {children}
         </div>
         {footer !== undefined ? (
-          <div className="flex justify-end gap-2 border-t border-ink-200 p-4">
+          <div className="flex justify-end gap-2 border-t border-ink-200 bg-ink-100/40 px-5 py-3">
             {footer}
           </div>
         ) : null}
