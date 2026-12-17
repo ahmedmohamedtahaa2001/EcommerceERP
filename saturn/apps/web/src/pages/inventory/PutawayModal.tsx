@@ -9,7 +9,8 @@ import {
   type Bin,
   type Location,
 } from "../../lib/api/inventory";
-import { listProducts, listVariants } from "../../lib/api/products";
+import { listVariants } from "../../lib/api/products";
+import { ProductPicker, type PickedProduct } from "../../components/ProductPicker";
 import { useT } from "../../lib/i18n";
 import { validatePutaway } from "./putaway-form";
 
@@ -33,11 +34,7 @@ export function PutawayModal({
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const products = useQuery({
-    queryKey: ["products"],
-    queryFn: listProducts,
-    enabled: open,
-  });
+  const [product, setProduct] = useState<PickedProduct | null>(null);
   const variants = useQuery({
     queryKey: ["variants", values.productId],
     queryFn: () => listVariants(values.productId),
@@ -72,6 +69,7 @@ export function PutawayModal({
       await queryClient.invalidateQueries({ queryKey: ["bins", location.id] });
       await queryClient.invalidateQueries({ queryKey: ["bin-contents"] });
       setValues(EMPTY);
+      setProduct(null);
       setTouched(false);
       setServerError(null);
       onClose();
@@ -121,23 +119,14 @@ export function PutawayModal({
           {t("putaway.explain", { location: location.name })}
         </p>
 
-        <label className="flex flex-col gap-1 text-body2 text-ink-800">
-          {t("putaway.product")}
-          <select
-            value={values.productId}
-            onChange={(event) =>
-              setValues({ ...EMPTY, productId: event.target.value })
-            }
-            className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
-          >
-            <option value="">{t("newOrder.chooseProduct")}</option>
-            {(products.data?.products ?? []).map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.nameEn}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ProductPicker
+          value={product}
+          label={t("putaway.product")}
+          onChange={(picked) => {
+            setProduct(picked);
+            setValues({ ...EMPTY, productId: picked?.id ?? "" });
+          }}
+        />
 
         <label className="flex flex-col gap-1 text-body2 text-ink-800">
           {t("putaway.variant")}

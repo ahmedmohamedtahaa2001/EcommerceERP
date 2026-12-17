@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { listLocations } from "../../lib/api/inventory";
 import { listExceptions, type OrderException } from "../../lib/api/orders";
-import { listProducts, type Product } from "../../lib/api/products";
+import { getCatalogSummary, type CatalogSummary } from "../../lib/api/products";
 
 /**
  * Server-state hooks + pure aggregations for the analytics page. Everything
@@ -21,11 +21,11 @@ export function useOpenExceptionsQuery() {
   });
 }
 
+/** Status counts only (the catalog summary), not every product. */
 export function useProductsQuery() {
   return useQuery({
-    queryKey: ["products"],
-    queryFn: listProducts,
-    select: (data) => data.products,
+    queryKey: ["products", "summary"],
+    queryFn: ({ signal }) => getCatalogSummary(signal),
     staleTime: 60_000,
   });
 }
@@ -90,16 +90,12 @@ export interface ProductStats {
 const PRODUCT_STATUS_ORDER = ["active", "draft", "archived"] as const;
 
 /** Pure: product counts per known status (real data only). */
-export function summarizeProducts(products: readonly Product[]): ProductStats {
-  const counts = new Map<string, number>();
-  for (const product of products) {
-    counts.set(product.status, (counts.get(product.status) ?? 0) + 1);
-  }
+export function summarizeProducts(summary: Pick<CatalogSummary, "counts">): ProductStats {
   const statuses = PRODUCT_STATUS_ORDER.map((status) => ({
     status,
-    count: counts.get(status) ?? 0,
+    count: summary.counts[status],
   }));
-  return { total: products.length, statuses };
+  return { total: summary.counts.total, statuses };
 }
 
 /** Reason codes that ship with translations (global `reason.*` keys + duplicate). */

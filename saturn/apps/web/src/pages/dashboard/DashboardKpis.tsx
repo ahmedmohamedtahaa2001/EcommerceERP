@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { StatCard } from "../../components/ui";
 import { useSession } from "../..//lib/auth/store";
-import { listOrders } from "../../lib/api/orders";
+import { getOrdersSummary } from "../../lib/api/orders";
 import { listReorderSuggestions } from "../../lib/api/inventory";
 import { getDailyReport } from "../../lib/api/reports";
 import { isoDay } from "../reports/report-format";
@@ -122,9 +122,11 @@ export function DashboardKpis({
   const canReports = useCan("reports:read");
   const today = isoDay(new Date());
 
+  // Exact count from the all-time summary (no order rows downloaded).
   const onHold = useQuery({
-    queryKey: ["orders", "list", "on_hold"],
-    queryFn: () => listOrders({ status: "on_hold" }),
+    queryKey: ["orders", "summary", "all-time"],
+    queryFn: () => getOrdersSummary({}),
+    select: (summary) => summary.statuses.find((s) => s.status === "on_hold")?.count ?? 0,
     enabled: canOrders && !withoutQueues,
   });
   const lowStock = useQuery({
@@ -159,7 +161,7 @@ export function DashboardKpis({
         label={t("dashboard.kpi.onHoldOrders")}
         hint={t("dashboard.kpi.onHoldHint")}
         icon={<PauseIcon />}
-        value={onHold.data?.orders.length}
+        value={onHold.data}
         loading={onHold.isLoading && canOrders}
         accessibilityLabel={t("dashboard.kpi.onHoldOrdersAlt")}
       />

@@ -5,6 +5,7 @@ import {
   requirePermission,
   requirePrincipal,
   type RequestAuthenticator,
+  userCan,
 } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
@@ -18,6 +19,7 @@ import type {
   CreateProductRequest,
   CreateVariantRequest,
   ProductStatus,
+  ProductSortKey,
   UpdateProductRequest,
   UpdateVariantRequest,
 } from "./types";
@@ -116,12 +118,26 @@ export function registerCatalogRoutes(
     "/v1/products",
     { preHandler: requirePermission(requestAuth, "products:read") },
     async (request) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
       const { limit, cursor } = paginationOf(request);
       const query = (request.query ?? {}) as Record<string, string | undefined>;
+      // Sorting by sales shows how products sell: only for people who may read orders.
+      if (query.sort === "units" || query.sort === "orders" || query.sort === "revenue") {
+        const canReadOrders =
+          principal.kind === "user"
+            ? userCan(principal.user, "orders:read")
+            : principal.apiKey.scopes.includes("orders:read");
+        if (!canReadOrders) throw new CatalogValidationError("Sorting by sales needs permission to read orders.");
+      }
+      // `sort` (newest, name, units, orders, revenue) orders on the server and
+      // pages by `offset`; without it, newest first with the cursor as before.
+      const sort = query.sort as ProductSortKey | undefined;
+      const offset = Math.max(Number(query.offset) || 0, 0);
       const rows = await service.listProducts(tenantId, {
         limit: limit + 1,
         cursor,
+        ...(sort ? { sort, offset } : {}),
         ...(query.search ? { search: query.search } : {}),
         ...(query.status ? { status: query.status as ProductStatus } : {}),
         ...(query.stock ? { stock: query.stock as "in" | "low" | "out" } : {}),
@@ -136,7 +152,23 @@ export function registerCatalogRoutes(
         ...minorParam(query.maxUnits, "maxUnits"),
       });
       const page = toPage(rows, limit);
+      if (sort) {
+        return {
+          products: page.items,
+          nextCursor: null,
+          nextOffset: rows.length > limit ? offset + limit : null,
+        };
+      }
       return { products: page.items, nextCursor: page.nextCursor };
+    },
+  );
+
+  app.get(
+    "/v1/products/summary",
+    { preHandler: requirePermission(requestAuth, "products:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return service.catalogSummary(tenantId);
     },
   );
 

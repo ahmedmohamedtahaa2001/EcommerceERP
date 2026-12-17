@@ -273,6 +273,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/products/summary",
+    summary: "Catalog status counts and the brand, category and tag choices",
+    tag: "Catalog",
+    scope: "products:read",
+  },
+  {
+    method: "get",
     path: "/v1/products/sales-summary",
     summary: "Orders, units and revenue per product (all time, cancelled and returned orders excluded)",
     tag: "Catalog",
@@ -738,6 +745,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
       "Move an order to its next status (confirm, cancel, ship, deliver); cancelling releases reserved stock",
     tag: "Orders",
     scope: "orders:write",
+  },
+  {
+    method: "get",
+    path: "/v1/inventory/stock-overview",
+    summary: "Stock per item summed over places, lowest available first; search, location filter, offset paging",
+    tag: "Inventory",
+    scope: "inventory:read",
   },
   {
     method: "get",

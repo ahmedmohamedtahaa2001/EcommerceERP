@@ -51,6 +51,8 @@ describe("Shopify order webhook with the inbox", () => {
     registerShopifyRoutes(app, {
       service: {
         verifyWebhook: async () => verify,
+        receiveStoreChange: async () =>
+          verify === "ok" ? { kind: "sync", topic: "products/update" } : { kind: "bad-signature" },
         receiveWebhook: async () => {
           imported += 1;
           return { kind: "ignored", topic: "x" };
@@ -105,5 +107,21 @@ describe("Shopify order webhook with the inbox", () => {
     const res = await post(app, "wh-2", "orders/updated");
     expect(res.json()).toEqual({ ok: true, ignored: "orders/updated" });
     expect(stored).toHaveLength(0);
+  });
+
+  it("stores a store-change notice once (topic only, no body) instead of asking for a sync in the request", async () => {
+    const { app, stored, counts } = appWith("ok");
+    const send = () =>
+      app.inject({
+        method: "POST",
+        url: `/v1/webhooks/shopify/${TENANT}/changes`,
+        headers: { "content-type": "application/json", "x-shopify-topic": "products/update", "x-shopify-webhook-id": "ch-1" },
+        payload: JSON.stringify({ id: 77, title: "x", email: "someone@example.test" }),
+      });
+    expect((await send()).json()).toEqual({ ok: true, sync: "soon" });
+    expect((await send()).json()).toEqual({ ok: true, sync: "soon", duplicate: true });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]!.input).toMatchObject({ topic: "store-change", deliveryId: "ch-1", externalResourceId: "77", payload: { topic: "products/update" } });
+    expect(counts().kicks).toBe(1);
   });
 });

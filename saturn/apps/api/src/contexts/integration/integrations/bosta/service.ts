@@ -715,26 +715,81 @@ export class BostaService {
     const row = await this.connection(tenantId);
     if (!row || !row.active) throw new BostaNotConnectedError();
     const deliveries = await this.clientFor(row.api_key).searchDeliveries(page);
-    const rows = [];
-    for (const delivery of deliveries) {
-      const orderId = await this.orderForReference(
-        tenantId,
-        delivery.businessReference,
-      );
-      const shipment = await this.shipments.getByTrackingNumber(
-        tenantId,
-        delivery.trackingNumber,
-      );
-      rows.push({
-        trackingNumber: delivery.trackingNumber,
-        stateValue: delivery.stateValue,
-        businessReference: delivery.businessReference,
-        updatedAt: delivery.updatedAt ? delivery.updatedAt.toISOString() : null,
-        orderId,
-        linked: shipment !== null,
-      });
-    }
+    // Three queries for the whole page (was two or three per delivery).
+    const matches = await this.matchPage(
+      tenantId,
+      deliveries.map((d) => ({ trackingNumber: d.trackingNumber, reference: d.businessReference })),
+    );
+    const rows = deliveries.map((delivery) => ({
+      trackingNumber: delivery.trackingNumber,
+      stateValue: delivery.stateValue,
+      businessReference: delivery.businessReference,
+      updatedAt: delivery.updatedAt ? delivery.updatedAt.toISOString() : null,
+      orderId: matches.orderFor(delivery.businessReference),
+      linked: matches.linked.has(delivery.trackingNumber),
+    }));
     return { page, deliveries: rows };
+  }
+
+  /**
+   * For a page of deliveries: which tracking numbers already have a
+   * shipment, and which order each reference names (same rules as
+   * `orderForReference`: an imported Shopify order name first, then the
+   * order's own or previous number).
+   */
+  private async matchPage(
+    tenantId: string,
+    items: Array<{ trackingNumber: string; reference: string | null }>,
+  ): Promise<{ linked: Set<string>; orderFor: (reference: string | null) => string | null }> {
+    const tracking = items.map((i) => i.trackingNumber);
+    const refs = items.map((i) => i.reference?.trim() ?? "").filter((r) => r !== "");
+    const names = [...new Set(refs.flatMap((r) => referenceNames(r)))];
+    const own = [...new Set([...refs, ...names])];
+    return withOrg(this.pool, tenantId, async (client) => {
+      const linked = await client.query<{ tracking_number: string }>(
+        `select distinct tracking_number from shipments
+          where organization_id = $1 and tracking_number = any($2::text[])`,
+        [tenantId, tracking],
+      );
+      const imports = names.length
+        ? await client.query<{ shopify_order_name: string; order_id: string }>(
+            `select distinct on (shopify_order_name) shopify_order_name, order_id from shopify_order_imports
+              where organization_id = $1 and shopify_order_name = any($2::text[]) and order_id is not null
+              order by shopify_order_name, received_at desc`,
+            [tenantId, names],
+          )
+        : { rows: [] };
+      const orders = own.length
+        ? await client.query<{ id: string; order_number: string; previous_order_number: string | null }>(
+            `select id, order_number, previous_order_number from orders
+              where organization_id = $1
+                and (order_number = any($2::text[]) or previous_order_number = any($2::text[]))`,
+            [tenantId, own],
+          )
+        : { rows: [] };
+      const byImport = new Map(imports.rows.map((r) => [r.shopify_order_name, r.order_id]));
+      const byNumber = new Map<string, string>();
+      for (const o of orders.rows) {
+        if (!byNumber.has(o.order_number)) byNumber.set(o.order_number, o.id);
+        if (o.previous_order_number && !byNumber.has(o.previous_order_number)) byNumber.set(o.previous_order_number, o.id);
+      }
+      return {
+        linked: new Set(linked.rows.map((r) => r.tracking_number)),
+        orderFor: (reference) => {
+          if (!reference || !reference.trim()) return null;
+          const n = referenceNames(reference);
+          for (const name of n) {
+            const id = byImport.get(name);
+            if (id) return id;
+          }
+          for (const key of [reference.trim(), ...n]) {
+            const id = byNumber.get(key);
+            if (id) return id;
+          }
+          return null;
+        },
+      };
+    });
   }
 
   /** Orders the ERP thinks are with the courier but that have no tracking number. */

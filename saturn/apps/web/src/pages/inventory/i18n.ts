@@ -26,6 +26,9 @@ export const dict = {
     "availability.search": "بحث",
     "availability.showAll": "عرض كل المنتجات",
     "availability.overviewTitle": "المخزون الحالي",
+    "availability.overviewSearch": "بحث",
+    "availability.overviewSearchHint": "جزء من الـ SKU أو اسم المنتج",
+    "availability.loadMore": "اعرض أصناف أكثر",
     "availability.overviewHint":
       "كل المنتجات التي لها رصيد، الأقل توافرًا أولًا. اضغط على منتج لعرض رصيده في كل مخزن.",
     "availability.overviewEmpty": "لا يوجد مخزون مسجل بعد",
@@ -34,6 +37,7 @@ export const dict = {
 
     // ── MovementsPage ─────────────────────────────────────────────
     "movements.title": "حركات المخزون",
+    "movements.loadMore": "اعرض حركات أقدم",
     "movements.description":
       "كل تغيير في المخزون حركة مسجّلة — دفتر أستاذ بلا استثناءات، لا حذف ولا تعديل بعد التسجيل.",
     "movements.skuFilter": "الـ SKU",
@@ -293,6 +297,9 @@ export const dict = {
     "availability.search": "Search",
     "availability.showAll": "Show all items",
     "availability.overviewTitle": "Current stock",
+    "availability.overviewSearch": "Search",
+    "availability.overviewSearchHint": "Part of the SKU or product name",
+    "availability.loadMore": "Show more items",
     "availability.overviewHint":
       "Every item with a balance, least available first. Select one to see it per location.",
     "availability.overviewEmpty": "No stock recorded yet",
@@ -301,6 +308,7 @@ export const dict = {
     "availability.atpNegative": "Negative",
 
     // ── MovementsPage ─────────────────────────────────────────────
+    "movements.loadMore": "Load older movements",
     "movements.title": "Stock movements",
     "movements.description":
       "Every stock change is a recorded movement — an append-only ledger with no exceptions, never deleted or edited after the fact.",

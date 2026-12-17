@@ -1,15 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import {
   getAvailability,
-  listBalances,
+  getStockOverview,
   listLocations,
 } from "../../lib/api/inventory";
 import type { Availability, Location } from "../../lib/api/inventory";
 import { useLocale, useT } from "../../lib/i18n";
-import { summarizeBalances } from "./stock-overview";
 import { formatNumber } from "../../lib/format";
 import {
   Button,
@@ -69,6 +68,15 @@ function AvailabilitySkeleton() {
   );
 }
 
+function useDebouncedValue<T>(value: T, ms = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return debounced;
+}
+
 /** Every item with stock, so the page is useful before anyone types a SKU. */
 function StockOverview({
   locationId,
@@ -79,35 +87,51 @@ function StockOverview({
 }) {
   const t = useT();
   const { locale } = useLocale();
-  const balancesQuery = useQuery({
-    queryKey: ["balances", "overview"],
-    queryFn: () => listBalances({}),
+  const [search, setSearch] = useState("");
+  const term = useDebouncedValue(search.trim());
+  // Summed on the server, 100 items at a time, lowest available first.
+  const overview = useInfiniteQuery({
+    queryKey: ["balances", "overview", locationId, term],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      getStockOverview({ locationId, search: term, offset: pageParam, signal }),
+    getNextPageParam: (last) => last.nextOffset,
+    placeholderData: (previous) => previous,
   });
 
-  if (balancesQuery.isLoading) return <AvailabilitySkeleton />;
-  if (balancesQuery.isError) {
+  const searchBox = (
+    <Input
+      label={t("availability.overviewSearch")}
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      placeholder={t("availability.overviewSearchHint")}
+    />
+  );
+  if (overview.isLoading) return <AvailabilitySkeleton />;
+  if (overview.isError) {
     return (
       <ErrorState
-        error={balancesQuery.error}
-        onRetry={balancesQuery.refetch}
+        error={overview.error}
+        onRetry={() => void overview.refetch()}
         className="rounded-lg bg-surface shadow-sm"
       />
     );
   }
-  const rows = summarizeBalances(
-    balancesQuery.data?.balances ?? [],
-    locationId,
-  );
+  const rows = overview.data?.pages.flatMap((p) => p.items) ?? [];
   if (rows.length === 0) {
     return (
-      <EmptyState
-        title={t("availability.overviewEmpty")}
-        description={t("availability.explainerHint")}
-      />
+      <div className="flex flex-col gap-2">
+        {term !== "" ? searchBox : null}
+        <EmptyState
+          title={term !== "" ? t("state.empty") : t("availability.overviewEmpty")}
+          description={t("availability.explainerHint")}
+        />
+      </div>
     );
   }
   return (
     <div className="flex flex-col gap-2">
+      <div className="max-w-sm">{searchBox}</div>
       <p className="text-caption text-ink-600">
         {t("availability.overviewHint")}
       </p>
@@ -166,6 +190,18 @@ function StockOverview({
           </tbody>
         </Table>
       </div>
+      {overview.hasNextPage ? (
+        <div className="flex justify-center">
+          <Button
+            variant="outlined"
+            size="sm"
+            loading={overview.isFetchingNextPage}
+            onClick={() => void overview.fetchNextPage()}
+          >
+            {t("availability.loadMore")}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

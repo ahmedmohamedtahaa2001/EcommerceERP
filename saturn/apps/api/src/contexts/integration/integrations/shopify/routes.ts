@@ -196,7 +196,30 @@ export function registerShopifyRoutes(
       case "ignored":
         return { ok: true, ignored: outcome.topic };
       case "sync":
-        options.onStoreChange?.(tenantId);
+        if (options.inbox) {
+          // Stored once per delivery (only the topic and resource id: the
+          // body may hold customer data); the inbox worker asks for the sync.
+          const rawBody = request.rawBody ?? "";
+          let resourceId: string | null = null;
+          try {
+            const id = (JSON.parse(rawBody) as { id?: unknown; inventory_item_id?: unknown }).id;
+            resourceId = id === undefined || id === null ? null : String(id);
+          } catch {
+            resourceId = null;
+          }
+          const stored = await options.inbox.store.enqueue(tenantId, {
+            provider: "shopify",
+            topic: "store-change",
+            deliveryId: shopifyDeliveryId(header(request.headers["x-shopify-webhook-id"]) || undefined, outcome.topic, rawBody),
+            eventId: header(request.headers["x-shopify-event-id"]) || null,
+            externalResourceId: resourceId,
+            payload: { topic: outcome.topic },
+          });
+          if (stored.duplicate) return { ok: true, sync: "soon", duplicate: true };
+          options.inbox.kick();
+        } else {
+          options.onStoreChange?.(tenantId);
+        }
         await recordAudit(
           request,
           audit,

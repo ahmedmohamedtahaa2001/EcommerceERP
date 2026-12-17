@@ -5,6 +5,39 @@ and what was not.
 
 ---
 
+## Unreleased: big lists load page by page, safer customer and Bosta sync (branch `feature/roadmap-r2`)
+
+No migration needed.
+
+### Screens no longer download whole lists
+- **Stock movements** now show the newest first, 100 at a time, with "Load older movements". Before, the screen read the ledger oldest first and stopped at 5,000 rows, so once the store passed 5,000 movements **the newest ones were never shown** (fixed).
+- **Stock availability** is summed on the server: 100 items at a time, lowest stock first, with a search box (SKU or name). Before, every balance row was downloaded and added up in the browser.
+- **Products**: sorting (newest, name, units sold, orders, revenue), filters and paging are done on the server, 100 at a time with "Show more products". Status counts and the brand, category and tag choices come from a small summary. Sorting by sales needs permission to read orders (checked on the server too).
+- **Analytics** and the **dashboard** read counts (catalog summary, on-hold count from the orders summary) instead of every product or every on-hold order.
+- **New order** and **Putaway** choose a product by typing part of its name, SKU or barcode (8 matches from the server) instead of a drop-down with the whole catalogue.
+- **Audit log**: "Load older entries". The server could never say a next page existed (it fetched exactly one page); fixed.
+- **Bosta matching panel**: the server matched each delivery with 2–3 queries; now 3 queries for the whole page. Bosta's list is kept 5 minutes and refreshed with a button, instead of calling Bosta's API again on every order change.
+
+### Sync
+- **Customers on a read-only store**: a SATURN edit of a customer is kept on every pull. Before, the second pull treated Shopify's older details as the newer change and overwrote the edit.
+- Shopify "store changed" notices now go through the webhook inbox like new orders (stored once, topic only, no customer data kept).
+
+### Measured (local Docker Postgres 16, seed of 100,000 orders, 200,000 order lines, 2,700 variants, 50,000 movements; median of 7 runs through the real query code)
+| Screen query | Before | After |
+| --- | --- | --- |
+| Products list | whole catalogue: 14 requests, 117 ms of queries | one page: 10 ms (newest/name), 32 ms (by sales) |
+| Movements | up to 50 requests, 323 ms, and missing the newest | one page: 4 ms |
+| Stock availability | every balance row to the browser | one page: 5 ms |
+| Catalog counts and filter choices | from the whole catalogue | 2 ms |
+- A first version of the sales sorts took 400 ms; changed to one pass over the sales (32 ms) before release.
+
+### Checked / not checked
+- Checked: type check, lint, 990 API tests including DB tests on a throwaway local database (new: customer baseline 3, store-change inbox 1, Bosta page matching 1, audit cursor 1, movements order 2, stock overview 2, catalog sort and summary 3), 164 web tests. The same 3 DB tests that failed before still fail (duplicate detection, Shopify admin token, tickets automation).
+- Not checked: the screens in a browser; numbers on Supabase or with RLS as a signed-in person (measured as the server role).
+- Not done: passing the cancel signal to every query on every screen (done for the lists changed here).
+
+---
+
 ## Unreleased: sync reliability, webhook inbox, Integration Health (branch `feature/data-architecture`)
 
 Needs three migrations on the live database **before** this code is pushed:

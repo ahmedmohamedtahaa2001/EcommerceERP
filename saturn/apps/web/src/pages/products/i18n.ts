@@ -31,6 +31,7 @@ export const dict = {
     "products.stock.units": "{count} قطعة",
     // ── ProductsPage ──────────────────────────────────────────────
     "products.title": "المنتجات",
+    "products.loadMore": "اعرض منتجات أكثر",
     "products.description":
       "كتالوج المنتجات ومتغيراتها — بسيطة أو حزم، بحالات مسودة ونشط ومؤرشف.",
     "products.searchPlaceholder": "ابحث بالاسم العربي أو الإنجليزي…",
@@ -287,6 +288,7 @@ export const dict = {
     "products.stock.units": "{count} units",
     // ── ProductsPage ──────────────────────────────────────────────
     "products.title": "Products",
+    "products.loadMore": "Show more products",
     "products.description":
       "Product catalog and variants — simple or bundles, with draft / active / archived states.",
     "products.searchPlaceholder": "Search by Arabic or English name…",

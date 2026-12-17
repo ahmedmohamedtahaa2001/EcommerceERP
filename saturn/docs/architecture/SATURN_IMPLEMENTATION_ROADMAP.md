@@ -13,19 +13,21 @@
 Deploy order: apply the three migrations to the live DB → push → watch the
 Health screen for a day. Owner approval needed for each step.
 
-## Next (R2) — open items from the audit
+## R2 — done on `feature/roadmap-r2` (2026-12-17)
 
-1. Server-side paging for Products, Availability, Movements (movements keyset
-   newest first) and a search-as-you-type product picker; remove
-   `fetchAllPages` from those screens.
-2. Pass the TanStack `signal` into every `queryFn` (started in the Health page).
-3. Bosta matching panel: read stored shipments, live call only on Refresh; fix N+1.
-4. Customer pull: don't advance the baseline past a waiting SATURN edit on read-only stores.
-5. Route the Shopify `/changes` webhook through the inbox too (today it only
-   asks for a sync, which is already cheap and safe to repeat).
-6. Audit log cursor paging; `/to-ship` limit + cursor.
-7. Load test locally (`scripts/perf/load.mjs`) with 100k / 500k orders seed;
-   publish numbers in the audit doc.
+1. Products, Stock availability and Movements load page by page from the
+   server (movements newest first); product pickers search as you type;
+   Analytics and the dashboard read counts. Bulk edit still loads the whole
+   catalogue on purpose (it selects across all products).
+2. Cancel signals passed for every list changed in R2 and the Health page.
+   **Open:** the remaining screens' queries.
+3. Bosta matching panel: page matched in 3 queries; Bosta's list cached
+   5 min with a Refresh button. (A stored copy of unmatched Bosta deliveries
+   would remove the live call entirely: needs a table; not done.)
+4. Customer pull keeps a SATURN edit on read-only stores.
+5. Shopify `/changes` webhook goes through the inbox.
+6. Audit log cursor paging (server bug fixed); `/to-ship` already capped at 200.
+7. Local load measurements at 100k orders: see CHANGELOG.
 
 ## Later (R3+)
 

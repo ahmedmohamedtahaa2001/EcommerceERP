@@ -120,6 +120,8 @@ export interface UpdateVariantRequest {
 }
 
 export interface ProductStore {
+  /** Optional so in-memory fakes need not implement it. */
+  summary?(tenantId: string): Promise<CatalogSummary>;
   create(record: ProductRecord): Promise<void>;
   getById(tenantId: string, id: string): Promise<ProductRecord | null>;
   list(
@@ -186,9 +188,27 @@ export interface VariantStore {
   delete(tenantId: string, id: string): Promise<VariantRecord | null>;
 }
 
+/** Server-side orders for the catalog (the sales ones need order data). */
+export type ProductSortKey = "newest" | "name" | "units" | "orders" | "revenue";
+export const PRODUCT_SORT_KEYS: readonly ProductSortKey[] = ["newest", "name", "units", "orders", "revenue"];
+
+/** Status counts and the brand/category/tag choices of the whole catalog. */
+export interface CatalogSummary {
+  counts: { total: number; active: number; draft: number; archived: number };
+  brands: string[];
+  categories: string[];
+  tags: string[];
+}
+
 export interface ProductListFilter {
   limit?: number;
   cursor?: { createdAt: string; id: string } | null;
+  /**
+   * With `sort`, the list is ordered on the server and paged by `offset`
+   * (the cursor is ignored); without it, newest first with the cursor.
+   */
+  sort?: ProductSortKey;
+  offset?: number;
   /** Matches either name, a SKU or a barcode. */
   search?: string;
   status?: ProductStatus;

@@ -10,6 +10,8 @@ import type {
   StockBalanceRecord,
   StockBucket,
   StockMovementRecord,
+  StockOverviewQuery,
+  StockOverviewRow,
   StockStore,
   StockTransactionStore,
   StockTransferInput,
@@ -203,6 +205,41 @@ export class PgStockStore implements StockStore, StockTransactionStore {
     });
   }
 
+  async stockOverview(tenantId: string, query: StockOverviewQuery): Promise<StockOverviewRow[]> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const search = query.search?.trim() ? `%${query.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+      const r = await client.query<{
+        variant_id: string; sku: string | null; name_ar: string | null; name_en: string | null;
+        on_hand: number; reserved: number;
+      }>(
+        `select b.variant_id, v.sku, p.name_ar, p.name_en,
+                coalesce(sum(b.quantity) filter (where b.bucket = 'on_hand'), 0)::int as on_hand,
+                coalesce(sum(b.quantity) filter (where b.bucket = 'reserved'), 0)::int as reserved
+           from stock_balances b
+           join variants v on v.id = b.variant_id
+           left join products p on p.id = v.product_id
+          where b.organization_id = $1
+            and ($2::uuid is null or b.location_id = $2::uuid)
+            and ($3::text is null or v.sku ilike $3 or p.name_en ilike $3 or p.name_ar ilike $3)
+          group by b.variant_id, v.sku, p.name_ar, p.name_en
+          order by (coalesce(sum(b.quantity) filter (where b.bucket = 'on_hand'), 0)
+                  - coalesce(sum(b.quantity) filter (where b.bucket = 'reserved'), 0)) asc,
+                   v.sku asc, b.variant_id
+          limit $4 offset $5`,
+        [tenantId, query.locationId ?? null, search, query.limit, query.offset],
+      );
+      return r.rows.map((row) => ({
+        variantId: row.variant_id,
+        sku: row.sku ?? row.variant_id,
+        nameAr: row.name_ar ?? "",
+        nameEn: row.name_en ?? "",
+        onHand: row.on_hand,
+        reserved: row.reserved,
+        available: row.on_hand - row.reserved,
+      }));
+    });
+  }
+
   async listMovements(
     tenantId: string,
     filter: {
@@ -210,8 +247,11 @@ export class PgStockStore implements StockStore, StockTransactionStore {
       locationId?: string;
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
+      /** Oldest first (default, the ledger order) or newest first (screens). */
+      order?: "asc" | "desc";
     },
   ): Promise<StockMovementRecord[]> {
+    const direction = filter.order === "desc" ? "desc" : "asc";
     return withOrg(this.pool, tenantId, async (client) => {
       const conditions = ["organization_id = $1"];
       const params: unknown[] = [tenantId];
@@ -232,7 +272,7 @@ export class PgStockStore implements StockStore, StockTransactionStore {
         params,
         "created_at",
         "uuid",
-        "asc",
+        direction,
       );
       const result = await client.query<
         MovementRow & { sku: string | null; actor_name: string | null }
@@ -243,7 +283,7 @@ export class PgStockStore implements StockStore, StockTransactionStore {
                   where m.actor_type = 'user' and u.id = m.actor_id) as actor_name
            from stock_movements m
           where ${conditions.join(" and ")}
-          order by created_at asc, id asc${limitClause}`,
+          order by created_at ${direction}, id ${direction}${limitClause}`,
         params,
       );
       return result.rows.map((row) => ({

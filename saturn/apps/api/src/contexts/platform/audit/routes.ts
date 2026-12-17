@@ -56,12 +56,12 @@ export function registerAuditRoutes(
         parsed.objectId = query.objectId;
       }
 
+      // One row more than the page: when it comes back there is a next page.
       const rows = await reader.list(tenantId, {
         ...parsed,
+        limit: parsed.limit + 1,
         ...(cursor !== null ? { cursor } : {}),
       });
-      // A full page means there may be more; the next cursor then returns
-      // an empty page when this was the last one.
       const page = toPage(rows, parsed.limit, (row) =>
         String((row as { createdAt?: Date }).createdAt ?? new Date(0)),
       );

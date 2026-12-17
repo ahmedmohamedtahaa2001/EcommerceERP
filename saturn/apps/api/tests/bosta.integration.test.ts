@@ -397,6 +397,27 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     expect(await orderStatus(order.id)).toBe("out_for_delivery");
   });
 
+  it("lists a page of deliveries with the order each names and whether it is linked (batched lookups)", async () => {
+    const own = await newValidatedOrder("01077777777");
+    const viaShopify = await newValidatedOrder("01088888888");
+    await client.query(
+      `insert into shopify_order_imports (organization_id, shopify_order_id, shopify_order_name, status, order_id, payload)
+       values ($1, '888', '#1888', 'imported', $2, '{}')`,
+      [tenantId, viaShopify.id],
+    );
+    bosta.set("5100000001", delivery("5100000001", 10, own.number));
+    bosta.set("5100000002", delivery("5100000002", 10, "my-store:#1888"));
+    bosta.set("5100000003", delivery("5100000003", 10, "nobody:#404"));
+    await service.sync(tenantId); // links the first two
+    bosta.set("5100000004", delivery("5100000004", 10, own.number)); // a second parcel, not linked yet
+    const page = await service.listDeliveries(tenantId, 1);
+    const row = (tn: string) => page.deliveries.find((d) => d.trackingNumber === tn)!;
+    expect(row("5100000001")).toMatchObject({ orderId: own.id, linked: true });
+    expect(row("5100000002")).toMatchObject({ orderId: viaShopify.id, linked: true });
+    expect(row("5100000003")).toMatchObject({ orderId: null, linked: false });
+    expect(row("5100000004")).toMatchObject({ orderId: own.id, linked: false });
+  });
+
   it("counts deliveries that match no order without touching anything", async () => {
     bosta.set("5000000003", delivery("5000000003", 10, "someone-else:#9"));
     const summary = await service.sync(tenantId);

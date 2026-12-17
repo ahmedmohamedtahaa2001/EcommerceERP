@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   createProduct,
   createVariant,
+  getCatalogSummary,
+  getProduct,
   getSalesSummary,
-  listProducts,
-  searchProducts,
+  listProductsPage,
 } from "../../lib/api/products";
 import type {
   Product,
@@ -39,7 +40,7 @@ import {
   TD,
   useToast,
 } from "../../components/ui";
-import { sortProducts, type ProductSort } from "./product-attributes";
+import type { ProductSort } from "./product-attributes";
 import {
   EMPTY_PRODUCT_FILTERS,
   ProductFiltersPanel,
@@ -471,17 +472,29 @@ export function ProductsPage() {
   const filters = useMemo(() => JSON.parse(filterKey) as ReturnType<typeof toProductFilters>, [filterKey]);
   const anyFilter = term !== "" || status !== "all" || hasProductFilters(filters);
 
-  // The whole catalog for counts; a server search when filtering (it also matches SKUs).
-  const all = useQuery({ queryKey: ["products"], queryFn: listProducts });
-  const filtered = useQuery({
-    queryKey: ["products", "search", term, status, filterKey],
-    queryFn: () =>
-      searchProducts({
-        ...filters,
-        ...(term ? { search: term } : {}),
-        ...(status !== "all" ? { status } : {}),
-      }),
-    enabled: anyFilter,
+  // Counts and filter choices come from a small summary; the list itself is
+  // sorted, filtered and paged on the server, 100 products at a time.
+  const summary = useQuery({
+    queryKey: ["products", "summary"],
+    queryFn: ({ signal }) => getCatalogSummary(signal),
+    staleTime: 60_000,
+  });
+  const serverSort = !canSeeSales && (sort === "units" || sort === "orders" || sort === "revenue") ? "newest" : sort;
+  const list = useInfiniteQuery({
+    queryKey: ["products", "page", term, status, filterKey, serverSort],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      listProductsPage(
+        {
+          ...filters,
+          sort: serverSort,
+          offset: pageParam,
+          ...(term ? { search: term } : {}),
+          ...(status !== "all" ? { status } : {}),
+        },
+        signal,
+      ),
+    getNextPageParam: (last) => last.nextOffset,
     placeholderData: (previous) => previous,
   });
   const salesQuery = useQuery({
@@ -495,22 +508,21 @@ export function ProductsPage() {
     () => new Map((salesQuery.data?.products ?? []).map((s) => [s.productId, s])),
     [salesQuery.data],
   );
-  const catalog = all.data?.products ?? [];
-  const source = anyFilter ? (filtered.data?.products ?? []) : catalog;
-  const rows = useMemo(() => sortProducts(source, sales, sort), [source, sales, sort]);
-
-  const counts = useMemo(() => {
-    const byStatus = { active: 0, draft: 0, archived: 0 } as Record<ProductStatus, number>;
-    for (const p of catalog) byStatus[p.status] += 1;
-    return byStatus;
-  }, [catalog]);
+  const rows = useMemo(() => list.data?.pages.flatMap((p) => p.products) ?? [], [list.data]);
+  const counts = summary.data?.counts ?? { total: 0, active: 0, draft: 0, archived: 0 };
   const totalUnits = [...sales.values()].reduce((sum, s) => sum + s.units, 0);
   const best = [...sales.values()].sort((a, b) => b.units - a.units)[0];
-  const bestProduct = best ? catalog.find((p) => p.id === best.productId) : undefined;
+  const bestQuery = useQuery({
+    queryKey: ["product", best?.productId],
+    queryFn: () => getProduct(best!.productId),
+    enabled: best !== undefined,
+    staleTime: 60_000,
+  });
+  const bestProduct = bestQuery.data;
   const { locale } = useLocale();
 
-  const loading = all.isLoading || (filtered.isLoading && filtered.fetchStatus !== "idle");
-  const error = all.isError ? all.error : filtered.isError ? filtered.error : null;
+  const loading = list.isLoading;
+  const error = list.isError ? list.error : null;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -532,12 +544,12 @@ export function ProductsPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t("products.stats.total")} value={formatNumber(catalog.length)} loading={all.isLoading} />
+        <StatCard label={t("products.stats.total")} value={formatNumber(counts.total)} loading={summary.isLoading} />
         <StatCard
           label={t("products.stats.active")}
           value={formatNumber(counts.active)}
           hint={t("products.stats.draftArchived", { draft: counts.draft, archived: counts.archived })}
-          loading={all.isLoading}
+          loading={summary.isLoading}
         />
         {canSeeSales ? (
           <>
@@ -574,7 +586,7 @@ export function ProductsPage() {
         />
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("productStatus.aria")}>
           <FilterChip active={status === "all"} onClick={() => setStatus("all")}>
-            {t("products.filter.all")} · {catalog.length}
+            {t("products.filter.all")} · {counts.total}
           </FilterChip>
           {(["active", "draft", "archived"] as const).map((value) => (
             <FilterChip key={value} active={status === value} onClick={() => setStatus(value)}>
@@ -602,14 +614,18 @@ export function ProductsPage() {
         </label>
       </div>
 
-      <ProductFiltersPanel values={filterValues} onChange={setFilterValues} catalog={catalog} />
+      <ProductFiltersPanel
+        values={filterValues}
+        onChange={setFilterValues}
+        choices={summary.data ?? { brands: [], categories: [], tags: [] }}
+      />
 
       {loading ? (
         <ProductsSkeleton />
       ) : error ? (
         <ErrorState
           error={error}
-          onRetry={() => void (all.isError ? all.refetch() : filtered.refetch())}
+          onRetry={() => void list.refetch()}
           className="rounded-lg bg-surface shadow-sm"
         />
       ) : rows.length === 0 ? (
@@ -618,7 +634,16 @@ export function ProductsPage() {
           description={!anyFilter ? t("products.emptyHint") : t("state.emptyHint")}
         />
       ) : (
-        <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
+        <>
+          <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
+          {list.hasNextPage ? (
+            <div className="flex justify-center">
+              <Button variant="outlined" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                {t("products.loadMore")}
+              </Button>
+            </div>
+          ) : null}
+        </>
       )}
       {createOpen ? <ProductFormModal open onClose={() => setCreateOpen(false)} /> : null}
     </div>

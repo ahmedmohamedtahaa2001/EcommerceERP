@@ -7,7 +7,6 @@ import {
   Card,
   Input,
   PageHeader,
-  Skeleton,
   Table,
   TD,
   TH,
@@ -19,7 +18,8 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { listCustomers } from "../../lib/api/customers";
 import { createOrder } from "../../lib/api/orders";
 import type { CreateOrderRequest } from "../../lib/api/orders";
-import { listProducts, listVariants } from "../../lib/api/products";
+import { listVariants } from "../../lib/api/products";
+import { ProductPicker, type PickedProduct } from "../../components/ProductPicker";
 import { formatMoney } from "../../lib/format";
 import { useLocale, useT } from "../../lib/i18n";
 import {
@@ -311,9 +311,9 @@ function LinesSection({
   const { locale } = useLocale();
   const nameOf = (product: { nameAr: string; nameEn: string }) =>
     locale === "ar" ? product.nameAr : product.nameEn;
-  const [productId, setProductId] = useState("");
+  const [product, setProduct] = useState<PickedProduct | null>(null);
+  const productId = product?.id ?? "";
   const [variantId, setVariantId] = useState("");
-  const products = useQuery({ queryKey: ["products"], queryFn: listProducts });
   const variants = useQuery({
     queryKey: ["variants", productId],
     queryFn: () => listVariants(productId),
@@ -323,9 +323,6 @@ function LinesSection({
   const addSelected = () => {
     const variant = variants.data?.variants.find(
       (item) => item.id === variantId,
-    );
-    const product = products.data?.products.find(
-      (item) => item.id === productId,
     );
     if (!variant || !product) return;
     setDraft((current) =>
@@ -352,29 +349,17 @@ function LinesSection({
         {t("newOrder.lines")}
       </h2>
       <div className="mt-3 flex flex-col gap-3">
-        {products.isLoading ? (
-          <Skeleton className="h-10" />
-        ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
-            <select
-              aria-label={t("newOrder.product")}
-              value={productId}
-              onChange={(event) => {
-                setProductId(event.target.value);
+        <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            {/* Only products on sale can be ordered (drafts are held at validation). */}
+            <ProductPicker
+              value={product}
+              status="active"
+              label={t("newOrder.product")}
+              onChange={(picked) => {
+                setProduct(picked);
                 setVariantId("");
               }}
-              className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
-            >
-              <option value="">{t("newOrder.chooseProduct")}</option>
-              {(products.data?.products ?? [])
-                // Only products on sale can be ordered (drafts are held at validation).
-                .filter((product) => product.status === "active")
-                .map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {nameOf(product)}
-                  </option>
-                ))}
-            </select>
+            />
             <select
               aria-label={t("newOrder.variant")}
               value={variantId}
@@ -399,8 +384,7 @@ function LinesSection({
             >
               {t("newOrder.addLine")}
             </Button>
-          </div>
-        )}
+        </div>
 
         {touched && errors.lines === "empty" ? (
           <p className="text-body2 text-danger">

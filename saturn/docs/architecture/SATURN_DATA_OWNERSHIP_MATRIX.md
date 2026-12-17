@@ -17,7 +17,7 @@ queued to the owner (outbox); background work never changes the owner's copy.
 | Order status (cancel, fulfil, delivered) | SATURN (operations) | yes → sent | Shopify changes become notes/events |
 | Order address, items | Shopify, editable in SATURN | yes, only while `pending`/`on_hold` without reservation → sent | later Shopify item changes become a note |
 | Order confirmation, holds, exceptions, notes | SATURN | yes | — |
-| Customer name, email, phone, address | Shopify | yes → sent | pull skips a waiting edit (customer baseline fix open, roadmap R2) |
+| Customer name, email, phone, address | Shopify | yes → sent | a SATURN edit wins; on read-only stores it is kept and the baseline stays (R2) |
 | Customer segments, lifecycle, tags in SATURN | SATURN | yes | — |
 | Shipment status, tracking events, COD collected | Bosta | no | forward-only; final states never reopen |
 | Shipment create | SATURN (person) | yes → Bosta, once per order (create log) | — |

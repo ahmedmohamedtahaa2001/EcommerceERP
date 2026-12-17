@@ -23,7 +23,7 @@ import {
 class RecordingAuditReader implements AuditReader {
   readonly queries: AuditQuery[] = [];
 
-  constructor(private readonly entries: AuditEntryRecord[]) {}
+  constructor(public entries: AuditEntryRecord[]) {}
 
   async list(
     tenantId: string,
@@ -134,7 +134,8 @@ describe("GET /v1/audit", () => {
     expect(reader.queries[0]).toEqual({
       objectType: "api_key",
       objectId: "62004954-0d13-43ba-ae21-cb8bb42c7f21",
-      limit: 50,
+      // One row more than the page, to know whether a next page exists.
+      limit: 51,
     });
   });
 
@@ -150,8 +151,20 @@ describe("GET /v1/audit", () => {
     expect(response.statusCode).toBe(200);
     expect(reader.queries[0]).toMatchObject({
       objectType: "api_key",
-      limit: 5,
+      limit: 6,
     });
+  });
+
+  it("returns a next-page cursor only when more rows exist", async () => {
+    const token = await loginAs(ownerUser);
+    const many = Array.from({ length: 3 }, (_, i) => ({ ...entry, id: i + 1, createdAt: new Date(Date.UTC(2026, 0, 3 - i)) }));
+    reader.entries = many;
+    const full = await app.inject({ method: "GET", url: "/v1/audit", headers: { authorization: `Bearer ${token}` }, query: { limit: "2" } });
+    const body = full.json() as { entries: unknown[]; nextCursor: string | null };
+    expect(body.entries).toHaveLength(2);
+    expect(body.nextCursor).not.toBeNull();
+    const last = await app.inject({ method: "GET", url: "/v1/audit", headers: { authorization: `Bearer ${token}` }, query: { limit: "3" } });
+    expect((last.json() as { nextCursor: string | null }).nextCursor).toBeNull();
   });
 
   it("rejects invalid limits with 422", async () => {

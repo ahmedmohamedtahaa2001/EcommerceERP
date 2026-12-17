@@ -50,6 +50,7 @@ export const dict = {
     "audit.detail.empty": "لا توجد بيانات مطابقة",
     "audit.emptyTitle": "مفيش سجلات مطابقة",
     "audit.emptyHint": "جرّب توسيع الفلاتر أو مسحها عشان تشوف سجلات أكتر.",
+    "audit.loadMore": "اعرض سجلات أقدم",
     "audit.resultCount": "{count} سجل",
 
     // ── API keys ──
@@ -230,6 +231,7 @@ export const dict = {
     "audit.detail.afterNull": "Empty",
     "audit.detail.empty": "No matching data",
     "audit.emptyTitle": "No matching entries",
+    "audit.loadMore": "Load older entries",
     "audit.emptyHint":
       "Try widening the filters or clearing them to see more entries.",
     "audit.resultCount": "{count} entries",

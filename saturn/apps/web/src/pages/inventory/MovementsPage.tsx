@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import {
   getAvailability,
   listLocations,
-  listMovements,
+  listMovementsPage,
 } from "../../lib/api/inventory";
 import type { Location, StockMovement } from "../../lib/api/inventory";
 import { useT } from "../../lib/i18n";
@@ -108,22 +108,24 @@ export function MovementsPage() {
   });
   const locations = locationsQuery.data?.locations ?? [];
 
-  const movementsQuery = useQuery({
+  // Newest first, 100 at a time: the question is usually "what just happened?".
+  const movementsQuery = useInfiniteQuery({
     queryKey: ["movements", resolvedVariantId, locationFilter],
-    queryFn: () => {
-      const params: { variantId?: string; locationId?: string } = {};
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params: Parameters<typeof listMovementsPage>[0] = { cursor: pageParam, signal };
       if (resolvedVariantId !== null) {
         params.variantId = resolvedVariantId;
       }
       if (locationFilter !== "") {
         params.locationId = locationFilter;
       }
-      return listMovements(params);
+      return listMovementsPage(params);
     },
+    getNextPageParam: (last) => last.nextCursor,
   });
 
-  // Newest first: the question is usually "what just happened?".
-  const movements = [...(movementsQuery.data?.movements ?? [])].reverse();
+  const movements = movementsQuery.data?.pages.flatMap((p) => p.movements) ?? [];
 
   const locationName = (id: string | null): string => {
     if (id === null) {
@@ -208,7 +210,7 @@ export function MovementsPage() {
       ) : movementsQuery.isError ? (
         <ErrorState
           error={movementsQuery.error}
-          onRetry={movementsQuery.refetch}
+          onRetry={() => void movementsQuery.refetch()}
           className="rounded-lg bg-surface shadow-sm"
         />
       ) : movements.length === 0 ? (
@@ -284,6 +286,18 @@ export function MovementsPage() {
               })}
             </tbody>
           </Table>
+          {movementsQuery.hasNextPage ? (
+            <div className="flex justify-center p-3">
+              <Button
+                variant="outlined"
+                size="sm"
+                loading={movementsQuery.isFetchingNextPage}
+                onClick={() => void movementsQuery.fetchNextPage()}
+              >
+                {t("movements.loadMore")}
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

@@ -46,6 +46,22 @@ export function customerDecision(
   return "take";
 }
 
+/**
+ * The baseline ("both sides agreed on this") to store after a decision, or
+ * null to leave the stored one alone. On a read-only store a SATURN edit is
+ * kept but not sent: the baseline must stay where it was, or the next pull
+ * would see Shopify's older details as the newer change and overwrite the
+ * edit.
+ */
+export function baselineAfter(
+  decision: "none" | "take" | "send",
+  storeWritable: boolean,
+  agreed: CustomerFields,
+): string | null {
+  if (decision === "send" && !storeWritable) return null;
+  return fingerprint(agreed);
+}
+
 /** Shopify phone → SATURN's normalized Egyptian mobile, or null. */
 function cleanPhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -138,7 +154,8 @@ export class ShopifyCustomerSync {
             report.inStep += 1;
           }
           if (mine.shopify_customer_id !== sc.id) report.linked += 1;
-          await this.saveLink(tenantId, mine.id, sc.id, fingerprint(agreed));
+          const baseline = baselineAfter(decision, writes, agreed);
+          if (baseline !== null) await this.saveLink(tenantId, mine.id, sc.id, baseline);
         } catch {
           report.failed += 1;
         }

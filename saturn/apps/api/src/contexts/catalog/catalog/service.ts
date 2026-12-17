@@ -12,7 +12,9 @@ import {
 import {
   PRODUCT_KINDS,
   PRODUCT_SALE_FILTERS,
+  PRODUCT_SORT_KEYS,
   PRODUCT_STATUSES,
+  type CatalogSummary,
   PRODUCT_VARIANT_FILTERS,
   type CatalogServiceDeps,
   type CreateProductRequest,
@@ -260,6 +262,12 @@ export class CatalogService {
     return product;
   }
 
+  /** Status counts and filter choices for the whole catalog (no product rows). */
+  async catalogSummary(tenantId: string): Promise<CatalogSummary> {
+    if (!this.deps.products.summary) throw new Error("catalog summary is not available");
+    return this.deps.products.summary(tenantId);
+  }
+
   async listProducts(
     tenantId: string,
     filter: ProductListFilter = {},
@@ -301,6 +309,9 @@ export class CatalogService {
       if (value !== undefined && !Number.isSafeInteger(value)) {
         throw new CatalogValidationError(`${key} must be a whole number.`);
       }
+    }
+    if (filter.sort !== undefined && !PRODUCT_SORT_KEYS.includes(filter.sort)) {
+      throw new CatalogValidationError(`sort must be one of: ${PRODUCT_SORT_KEYS.join(", ")}.`);
     }
     return this.deps.products.list(tenantId, filter);
   }

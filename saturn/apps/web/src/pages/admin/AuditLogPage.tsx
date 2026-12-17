@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import type { ReactNode } from "react";
 
@@ -254,18 +254,20 @@ export function AuditLogPage() {
   const objectId = searchParams.get("objectId") ?? "";
   const limit = Number(searchParams.get("limit") ?? "50");
 
-  const query = useQuery({
+  // Page by page: "Load more" continues from the last entry (cursor).
+  const query = useInfiniteQuery({
     queryKey: ["audit", objectType, objectId, limit],
-    queryFn: () => {
-      const params: { objectType?: string; objectId?: string; limit?: number } =
-        { limit };
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params: Parameters<typeof listAudit>[0] = { limit, cursor: pageParam, signal };
       if (objectType !== "") params.objectType = objectType;
       if (objectId !== "") params.objectId = objectId;
       return listAudit(params);
     },
+    getNextPageParam: (last) => last.nextCursor ?? null,
   });
 
-  const entries = query.data?.entries ?? [];
+  const entries = query.data?.pages.flatMap((p) => p.entries) ?? [];
   const toggle = (id: number): void => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -386,9 +388,21 @@ export function AuditLogPage() {
                 <Rows entries={entries} expanded={expanded} onToggle={toggle} />
               </Table>
             </Card>
-            <p className="mt-3 text-caption text-ink-600">
-              {t("audit.resultCount", { count: entries.length })}
-            </p>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <p className="text-caption text-ink-600">
+                {t("audit.resultCount", { count: entries.length })}
+              </p>
+              {query.hasNextPage ? (
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  disabled={query.isFetchingNextPage}
+                  onClick={() => void query.fetchNextPage()}
+                >
+                  {t("audit.loadMore")}
+                </Button>
+              ) : null}
+            </div>
           </>
         )}
       </div>

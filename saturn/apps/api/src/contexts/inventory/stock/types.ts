@@ -82,7 +82,28 @@ export interface StockTransferResult {
   inbound: MovementWithBalance;
 }
 
+/** One item's stock, summed over the chosen places (Stock availability screen). */
+export interface StockOverviewRow {
+  variantId: string;
+  sku: string;
+  nameAr: string;
+  nameEn: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+}
+
+export interface StockOverviewQuery {
+  locationId?: string;
+  /** Part of the SKU or the product name. */
+  search?: string;
+  limit: number;
+  offset: number;
+}
+
 export interface StockStore {
+  /** Lowest available first, then SKU. Optional so in-memory fakes need not implement it. */
+  stockOverview?(tenantId: string, query: StockOverviewQuery): Promise<StockOverviewRow[]>;
   /**
    * Appends the movement and upserts the derived balance in one
    * transaction. Throws on an FK violation when the variant or location
@@ -102,6 +123,8 @@ export interface StockStore {
       locationId?: string;
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
+      /** Oldest first (default, the ledger order) or newest first (screens). */
+      order?: "asc" | "desc";
     },
   ): Promise<StockMovementRecord[]>;
   listBalances(

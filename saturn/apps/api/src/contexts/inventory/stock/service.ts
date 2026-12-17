@@ -9,6 +9,8 @@ import {
   type MovementActor,
   type StockBalanceRecord,
   type StockMovementRecord,
+  type StockOverviewQuery,
+  type StockOverviewRow,
   type StockServiceDeps,
   type StockTransferRequest,
   type StockTransferResult,
@@ -170,9 +172,16 @@ export class StockService {
       locationId?: string;
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
+      /** Oldest first (default, the ledger order) or newest first (screens). */
+      order?: "asc" | "desc";
     },
   ): Promise<StockMovementRecord[]> {
     return this.deps.store.listMovements(tenantId, filter);
+  }
+
+  async stockOverview(tenantId: string, query: StockOverviewQuery): Promise<StockOverviewRow[]> {
+    if (!this.deps.store.stockOverview) throw new Error("stock overview is not available");
+    return this.deps.store.stockOverview(tenantId, query);
   }
 
   async listBalances(

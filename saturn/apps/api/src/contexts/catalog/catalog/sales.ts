@@ -14,7 +14,8 @@ import { CatalogValidationError, ProductNotFoundError } from "./errors";
  */
 
 /** Orders that never became a sale. */
-const NOT_SOLD = `('cancelled', 'returned_to_sender')`;
+/** Order statuses that do not count as sold. */
+export const NOT_SOLD = `('cancelled', 'returned_to_sender')`;
 const MAX_RANGE_DAYS = 366 * 2;
 const DAY_MS = 86_400_000;
 

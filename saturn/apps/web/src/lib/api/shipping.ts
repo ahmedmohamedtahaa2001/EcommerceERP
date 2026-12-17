@@ -32,11 +32,15 @@ export interface BostaDeliveryRow {
   orderId: string | null;
   linked: boolean;
 }
-export const listUnmatchedOrders = () =>
+export const listUnmatchedOrders = (signal?: AbortSignal) =>
   apiFetch<{ orders: { orderId: string; orderNumber: string; status: string; since: string }[] }>(
     "/v1/shipping/unmatched-orders",
+    signal ? { signal } : {},
   );
-export const listBostaDeliveries = (page = 1) =>
-  apiFetch<{ page: number; deliveries: BostaDeliveryRow[] }>(`/v1/integrations/bosta/deliveries?page=${page}`);
+export const listBostaDeliveries = (page = 1, signal?: AbortSignal) =>
+  apiFetch<{ page: number; deliveries: BostaDeliveryRow[] }>(
+    `/v1/integrations/bosta/deliveries?page=${page}`,
+    signal ? { signal } : {},
+  );
 export const attachBostaTracking = (orderId: string, trackingNumber: string) =>
   apiFetch(`/v1/orders/${encodeURIComponent(orderId)}/bosta-tracking`, { method: "POST", body: { trackingNumber } });

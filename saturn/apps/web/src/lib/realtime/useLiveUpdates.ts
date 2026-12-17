@@ -18,7 +18,15 @@ const MAX_BACKOFF_MS = 30_000;
  * rarely-edited reference data. Refetching them on every event only costs
  * requests (and refetching the session could sign the user out on a blip).
  */
-const NOT_LIVE = new Set(["session", "company", "governorates", "api-keys", "connections"]);
+const NOT_LIVE = new Set([
+  "session",
+  "company",
+  "governorates",
+  "api-keys",
+  "connections",
+  // Read live from Bosta's API: refreshed by hand, never on every change.
+  "bosta-deliveries",
+]);
 
 export function isLiveQuery(queryKey: readonly unknown[]): boolean {
   return !NOT_LIVE.has(String(queryKey[0]));

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { ActiveFilters, Button, Input, Select, type ActiveFilter, type SelectOption } from "../../components/ui";
-import type { Product, ProductFilters } from "../../lib/api/products";
+import type { ProductFilters } from "../../lib/api/products";
 import { toMinor, toWhole } from "../../lib/filters";
 import { useT } from "../../lib/i18n";
 
@@ -52,12 +52,6 @@ export function hasProductFilters(f: ProductFilters): boolean {
   return Object.values(f).some((v) => v !== undefined);
 }
 
-/** The distinct values of one product field, sorted. Pure. */
-export function distinctValues(products: readonly Product[], pick: (p: Product) => readonly string[]): string[] {
-  const set = new Set<string>();
-  for (const p of products) for (const v of pick(p)) if (v.trim() !== "") set.add(v);
-  return [...set].sort((a, b) => a.localeCompare(b));
-}
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -91,24 +85,20 @@ export function activeProductFilters(v: ProductFilterValues, t: Translate): Acti
 export interface ProductFiltersPanelProps {
   values: ProductFilterValues;
   onChange: (values: ProductFilterValues) => void;
-  /** The whole catalog, for the brand, category and tag choices. */
-  catalog: readonly Product[];
+  /** The brand, category and tag choices (from the server's catalog summary). */
+  choices: { brands: readonly string[]; categories: readonly string[]; tags: readonly string[] };
 }
 
 /** Stock, price, sale, variants, brand, category and tag filters for the catalog. */
-export function ProductFiltersPanel({ values, onChange, catalog }: ProductFiltersPanelProps) {
+export function ProductFiltersPanel({ values, onChange, choices: given }: ProductFiltersPanelProps) {
   const t = useT();
   const chips = activeProductFilters(values, t);
   const [open, setOpen] = useState(false);
   const set = (key: keyof ProductFilterValues, value: string) => onChange({ ...values, [key]: value });
 
   const choices = useMemo(
-    () => ({
-      brand: distinctValues(catalog, (p) => (p.brand ? [p.brand] : [])),
-      category: distinctValues(catalog, (p) => (p.category ? [p.category] : [])),
-      tag: distinctValues(catalog, (p) => p.tags),
-    }),
-    [catalog],
+    () => ({ brand: [...given.brands], category: [...given.categories], tag: [...given.tags] }),
+    [given],
   );
   const options = (list: string[]): SelectOption[] => [
     { value: "", label: t("products.filter.all") },

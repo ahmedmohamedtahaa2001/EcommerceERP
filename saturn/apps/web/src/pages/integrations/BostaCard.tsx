@@ -91,8 +91,11 @@ export function BostaCard() {
   });
   const deliveries = useQuery({
     queryKey: ["bosta-deliveries"],
-    queryFn: () => listBostaDeliveries(1),
+    queryFn: ({ signal }) => listBostaDeliveries(1, signal),
     enabled: connection !== null && connection.active,
+    // Read live from Bosta's API: keep it a few minutes (the sync refreshes it).
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   });
   const sync = useMutation({
     mutationFn: syncBosta,

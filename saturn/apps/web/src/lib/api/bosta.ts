@@ -91,9 +91,9 @@ export interface BostaDeliveryRow {
 }
 
 /** One page of the business's Bosta deliveries, with the ERP order each matches. */
-export function listBostaDeliveries(page = 1): Promise<{
+export function listBostaDeliveries(page = 1, signal?: AbortSignal): Promise<{
   page: number;
   deliveries: BostaDeliveryRow[];
 }> {
-  return apiFetch(`/v1/integrations/bosta/deliveries?page=${page}`);
+  return apiFetch(`/v1/integrations/bosta/deliveries?page=${page}`, signal ? { signal } : {});
 }

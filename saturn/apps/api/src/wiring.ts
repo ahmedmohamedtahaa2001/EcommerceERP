@@ -510,6 +510,11 @@ export function buildFullApp(
         // The webhook was answered before this ran: tell consoles now.
         events.changed(event.organizationId, "orders", null);
       },
+      // A store change (product, stock, order, customer) only asks for a
+      // sync soon; the sync reads the data itself.
+      "shopify:store-change": async (event) => {
+        syncScheduler.requestSoon(event.organizationId, null);
+      },
       "bosta:delivery-state": async (event) => {
         const outcome = await bosta.applyWebhook(event.organizationId, event.payload);
         if (outcome === "busy") throw new InboxRetryLater("A Bosta pass for this business is running.");

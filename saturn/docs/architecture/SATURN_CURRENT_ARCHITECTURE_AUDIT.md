@@ -68,9 +68,9 @@ flowchart LR
 | F9 | Medium | Order history import ran before order-status, stock and deliveries, delaying them on a big backlog. | `sync-service.ts` step order | Fixed: `order-history` is the last step |
 | F10 | Medium | Console: every live event refetched every query on screen; top bar downloaded the whole open-exceptions list every minute to show a number. | `useLiveUpdates.ts`, `Topbar.tsx` | Fixed: area-scoped refresh; `GET /v1/exceptions/count` |
 | F11 | Medium | Search uses `ILIKE '%…%'` with no index that can serve it. | orders/customers/catalog `pg-store.ts` | Fixed: trigram GIN indexes (measured below) |
-| F12 | Low | `fetchAllPages` downloads up to 5,000 rows for Products, Availability, Movements and product pickers. | `lib/api/*` | **Open** (roadmap R2) |
+| F12 | Medium | `fetchAllPages` downloads up to 5,000 rows for Products, Availability, Movements and product pickers; Movements read oldest first, so past 5,000 movements the newest were never shown. | `lib/api/*`, `MovementsPage.tsx` | Fixed in R2 (server paging, newest first) |
 | F13 | Low | Scheduler `tick()` could overlap itself. | `scheduler.ts` | Fixed (reentrancy guard) |
-| F14 | Low | Customer pull advanced its baseline on read-only stores even when a waiting SATURN edit existed. | `customer-sync.ts` | **Open** (roadmap R2) |
+| F14 | Medium | Customer pull stored SATURN's version as the baseline on read-only stores, so the next pull overwrote a SATURN edit with Shopify's older details. | `customer-sync.ts` | Fixed in R2 (`baselineAfter`, tested) |
 | F15 | Info | Plain-text live credentials in an untracked doc (`docs/shopify-connection.md`). | file | Owner action: rotate and delete the file (NEEDS_FROM_YOU) |
 | — | Checked, false | "Missing `shopify_order_imports(org, order_id)` index". | exists in `20261129000200_shopify_two_way.sql` | no action |
 

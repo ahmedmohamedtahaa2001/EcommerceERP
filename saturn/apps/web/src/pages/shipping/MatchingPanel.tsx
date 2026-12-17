@@ -17,8 +17,15 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const unmatched = useQuery({ queryKey: ["unmatched-orders"], queryFn: listUnmatchedOrders });
-  const deliveries = useQuery({ queryKey: ["bosta-deliveries"], queryFn: () => listBostaDeliveries(1), retry: false });
+  const unmatched = useQuery({ queryKey: ["unmatched-orders"], queryFn: ({ signal }) => listUnmatchedOrders(signal) });
+  // Bosta's list comes from Bosta's API: keep it 5 minutes, refresh on demand.
+  const deliveries = useQuery({
+    queryKey: ["bosta-deliveries"],
+    queryFn: ({ signal }) => listBostaDeliveries(1, signal),
+    retry: false,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
   const [typed, setTyped] = useState<Record<string, string>>({});
   const attach = useMutation({
     mutationFn: ({ orderId, tn }: { orderId: string; tn: string }) => attachBostaTracking(orderId, tn),
@@ -67,7 +74,12 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
         )}
       </Card>
       <Card className="p-4">
-        <h2 className="mb-1 font-semibold">{t("match.deliveriesTitle")}</h2>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h2 className="font-semibold">{t("match.deliveriesTitle")}</h2>
+          <Button size="sm" variant="outlined" disabled={deliveries.isFetching} onClick={() => void deliveries.refetch()}>
+            {t("match.refresh")}
+          </Button>
+        </div>
         <p className="mb-3 text-caption text-ink-600">{t("match.deliveriesHint")}</p>
         {deliveries.isError ? (
           <p className="text-body2 text-ink-600">{problemMessage(deliveries.error, t("match.noBosta"))}</p>

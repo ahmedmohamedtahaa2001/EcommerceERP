@@ -141,6 +141,71 @@ export interface ImportProductsRequest {
   dryRun: boolean;
 }
 
+export interface CatalogSummary {
+  counts: { total: number; active: number; draft: number; archived: number };
+  brands: string[];
+  categories: string[];
+  tags: string[];
+}
+
+/** Status counts and filter choices for the whole catalog (no product rows). */
+export function getCatalogSummary(signal?: AbortSignal): Promise<CatalogSummary> {
+  return apiFetch("/v1/products/summary", signal ? { signal } : {});
+}
+
+/**
+ * One page of the catalog, sorted and filtered on the server
+ * (`sort` + `offset` paging). Pass `nextOffset` back for the next page.
+ */
+export function listProductsPage(
+  filter: {
+    search?: string | undefined;
+    status?: ProductStatus | undefined;
+    sort: "newest" | "name" | "units" | "orders" | "revenue";
+    offset?: number;
+    limit?: number;
+  } & ProductFilters,
+  signal?: AbortSignal,
+): Promise<{ products: Product[]; nextOffset: number | null }> {
+  return apiFetch("/v1/products", {
+    ...(signal ? { signal } : {}),
+    searchParams: {
+      sort: filter.sort,
+      offset: String(filter.offset ?? 0),
+      limit: String(filter.limit ?? 100),
+      search: filter.search,
+      status: filter.status,
+      stock: filter.stock,
+      minPrice: filter.minPriceMinor !== undefined ? String(filter.minPriceMinor) : undefined,
+      maxPrice: filter.maxPriceMinor !== undefined ? String(filter.maxPriceMinor) : undefined,
+      brand: filter.brand,
+      category: filter.category,
+      tag: filter.tag,
+      sale: filter.sale,
+      variants: filter.variants,
+      minUnits: filter.minUnits !== undefined ? String(filter.minUnits) : undefined,
+      maxUnits: filter.maxUnits !== undefined ? String(filter.maxUnits) : undefined,
+    },
+  });
+}
+
+/** One page of products matching `search` (name, SKU, barcode) — for pickers. */
+export function searchProductsPage(params: {
+  search?: string;
+  status?: ProductStatus;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<{ products: Product[]; nextCursor: string | null }> {
+  return apiFetch("/v1/products", {
+    ...(params.signal ? { signal: params.signal } : {}),
+    searchParams: {
+      search: params.search || undefined,
+      status: params.status,
+      limit: String(params.limit ?? 8),
+    },
+  });
+}
+
 /** `GET /v1/products` → 200: every page. */
 export function listProducts(): Promise<{ products: Product[] }> {
   return searchProducts({});

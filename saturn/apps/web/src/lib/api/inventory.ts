@@ -191,20 +191,57 @@ export function recordMovement(
   );
 }
 
-/** `GET /v1/inventory/movements?variantId&locationId` → 200. */
-export async function listMovements(params: {
+/**
+ * One page of movements, newest first, for screens: `GET
+ * /v1/inventory/movements?order=desc&limit&cursor`. Pass the returned
+ * `nextCursor` back for the next (older) page.
+ */
+export function listMovementsPage(params: {
   variantId?: string;
   locationId?: string;
-}): Promise<{ movements: StockMovement[] }> {
-  const movements = await fetchAllPages("movements", (page) =>
-    apiFetch<{ movements: StockMovement[]; nextCursor: string | null }>(
-      "/v1/inventory/movements",
-      {
-        searchParams: { ...params, ...page },
-      },
-    ),
-  );
-  return { movements };
+  cursor?: string | null;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<{ movements: StockMovement[]; nextCursor: string | null }> {
+  return apiFetch<{ movements: StockMovement[]; nextCursor: string | null }>("/v1/inventory/movements", {
+    ...(params.signal ? { signal: params.signal } : {}),
+    searchParams: {
+      order: "desc",
+      limit: String(params.limit ?? 100),
+      variantId: params.variantId,
+      locationId: params.locationId,
+      cursor: params.cursor ?? undefined,
+    },
+  });
+}
+
+export interface StockOverviewRow {
+  variantId: string;
+  sku: string;
+  nameAr: string;
+  nameEn: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+}
+
+/** One page of stock per item, lowest available first (summed on the server). */
+export function getStockOverview(params: {
+  locationId?: string;
+  search?: string;
+  offset?: number;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<{ items: StockOverviewRow[]; nextOffset: number | null }> {
+  return apiFetch("/v1/inventory/stock-overview", {
+    ...(params.signal ? { signal: params.signal } : {}),
+    searchParams: {
+      locationId: params.locationId || undefined,
+      search: params.search || undefined,
+      offset: String(params.offset ?? 0),
+      limit: String(params.limit ?? 100),
+    },
+  });
 }
 
 /** `GET /v1/inventory/balances?variantId&locationId` → 200. */

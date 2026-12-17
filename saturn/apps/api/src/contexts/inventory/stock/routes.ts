@@ -114,9 +114,12 @@ export function registerStockRoutes(
       const query = request.query as {
         variantId?: string;
         locationId?: string;
+        order?: string;
       };
       const { limit, cursor } = paginationOf(request);
       const rows = await service.listMovements(tenantId, {
+        // `order=desc`: newest first (the console); the default stays oldest first.
+        order: query.order === "desc" ? "desc" : "asc",
         ...(query.variantId !== undefined
           ? { variantId: query.variantId }
           : {}),
@@ -128,6 +131,29 @@ export function registerStockRoutes(
       });
       const page = toPage(rows, limit);
       return { movements: page.items, nextCursor: page.nextCursor };
+    },
+  );
+
+  /** Stock per item (summed over places), lowest available first, a page at a time. */
+  app.get(
+    "/v1/inventory/stock-overview",
+    { preHandler: requirePermission(requestAuth, "inventory:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const q = request.query as { locationId?: string; search?: string; limit?: string; offset?: string };
+      const limit = Math.min(Math.max(Number(q.limit) || 100, 1), 250);
+      const offset = Math.max(Number(q.offset) || 0, 0);
+      if (q.locationId !== undefined && !/^[0-9a-f-]{36}$/i.test(q.locationId)) {
+        throw new StockValidationError("locationId must be a uuid.");
+      }
+      const rows = await service.stockOverview(tenantId, {
+        ...(q.locationId ? { locationId: q.locationId } : {}),
+        ...(q.search ? { search: q.search.slice(0, 100) } : {}),
+        limit: limit + 1,
+        offset,
+      });
+      const more = rows.length > limit;
+      return { items: more ? rows.slice(0, limit) : rows, nextOffset: more ? offset + limit : null };
     },
   );
 

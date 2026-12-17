@@ -55,9 +55,13 @@ export function listAudit(params: {
   objectType?: string;
   objectId?: string;
   limit?: number;
-}): Promise<{ entries: AuditEntry[] }> {
-  return apiFetch<{ entries: AuditEntry[] }>("/v1/audit", {
+  cursor?: string | null;
+  signal?: AbortSignal;
+}): Promise<{ entries: AuditEntry[]; nextCursor?: string | null }> {
+  return apiFetch<{ entries: AuditEntry[]; nextCursor?: string | null }>("/v1/audit", {
+    ...(params.signal ? { signal: params.signal } : {}),
     searchParams: {
+      cursor: params.cursor ?? undefined,
       object:
         params.objectType && params.objectId
           ? `${params.objectType}:${params.objectId}`
