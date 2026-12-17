@@ -31,7 +31,9 @@ const isApi = (url: string) => url.startsWith("/v1/");
 const isWebhook = (url: string) => url.startsWith("/v1/webhooks/");
 // Unauthenticated and guessable: limited per IP, much lower.
 const isPublicSensitive = (url: string) =>
-  url.startsWith("/v1/auth/login") || url.startsWith("/v1/track");
+  url.startsWith("/v1/auth/login") ||
+  url.startsWith("/v1/auth/refresh") ||
+  url.startsWith("/v1/track");
 
 const app = buildFullApp(
   pool,

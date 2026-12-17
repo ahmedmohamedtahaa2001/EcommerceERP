@@ -6,7 +6,9 @@ import type { CreateOrderRequest } from "@saturn/contracts";
 import type { Pool, PoolClient } from "pg";
 
 import { allocateOrderNumber } from "./order-number";
+import { eventSourceOf } from "./types";
 import type {
+  OrderEventContext,
   AddressRecord,
   CustomerRecord,
   OrderLineRecord,
@@ -294,6 +296,35 @@ function windowConditions(filter: OrderWindowFilter, conditions: string[], param
                  and (ol.sku ilike ${like} or pp.name_en ilike ${like} or pp.name_ar ilike ${like}))`,
     );
   }
+  if (filter.financialStatuses && filter.financialStatuses.length > 0) {
+    params.push(filter.financialStatuses);
+    conditions.push(
+      `exists (select 1 from shopify_order_imports fi
+                where fi.organization_id = o.organization_id and fi.order_id = o.id
+                  and fi.financial_status = any($${params.length}::text[]))`,
+    );
+  }
+  if (filter.courier) {
+    const bosta = `(exists (select 1 from shipments cs where cs.organization_id = o.organization_id
+                               and cs.order_id = o.id and cs.carrier = 'bosta')
+                    or exists (select 1 from shopify_order_imports ci where ci.organization_id = o.organization_id
+                                 and ci.order_id = o.id and ci.tracking_company ilike 'bosta%'))`;
+    const other = `(exists (select 1 from shipments cs where cs.organization_id = o.organization_id
+                               and cs.order_id = o.id and cs.carrier <> 'bosta')
+                    or exists (select 1 from shopify_order_imports ci where ci.organization_id = o.organization_id
+                                 and ci.order_id = o.id and ci.tracking_company is not null
+                                 and ci.tracking_company not ilike 'bosta%'))`;
+    conditions.push(
+      filter.courier === "bosta" ? bosta : filter.courier === "other" ? other : `not ${bosta} and not ${other}`,
+    );
+  }
+  if (filter.hasNote !== undefined) {
+    conditions.push(
+      `${filter.hasNote ? "" : "not "}exists (select 1 from order_events ne
+                where ne.organization_id = o.organization_id and ne.order_id = o.id
+                  and ne.event_type = 'note' and ne.actor_type = 'user')`,
+    );
+  }
   const search = filter.search?.trim();
   if (search) {
     params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
@@ -307,6 +338,7 @@ function windowConditions(filter: OrderWindowFilter, conditions: string[], param
     }
     conditions.push(
       `(o.order_number ilike ${like} or o.previous_order_number ilike ${like} or c.full_name ilike ${like} or ${phone}
+        or c.email ilike ${like}
         or exists (select 1 from shopify_order_imports i
                     where i.organization_id = o.organization_id and i.order_id = o.id
                       and i.shopify_order_name ilike ${like}))`,
@@ -601,8 +633,10 @@ export class PgOrderStore implements OrderStore {
       await client.query(
         // "Placed" carries the order's own date (Shopify's placing time for
         // an imported order), not the moment SATURN saved it.
-        `insert into order_events (organization_id, order_id, event_type, from_status, to_status, created_at)
-         select $1, $2, 'status_changed', null, 'pending', o.created_at
+        `insert into order_events (organization_id, order_id, event_type, from_status, to_status, created_at, source)
+         select $1, $2, 'status_changed', null, 'pending', o.created_at,
+                -- An imported order was placed in Shopify; others in SATURN.
+                case when o.channel = 'shopify' then 'shopify' else 'system' end
            from orders o where o.organization_id = $1 and o.id = $2`,
         [tenantId, orderId],
       );
@@ -621,14 +655,19 @@ export class PgOrderStore implements OrderStore {
     status: string,
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
-    at?: Date | null,
+    event?: OrderEventContext,
   ): Promise<void> {
+    const at = event?.at ?? null;
     await withOrg(this.pool, tenantId, async (client) => {
+      // Locked: two syncs (or a webhook and a poll) seeing the same change
+      // at once write one event, not two.
       const current = await client.query<{ status: string }>(
-        `select status from orders where organization_id = $1 and id = $2`,
+        `select status from orders where organization_id = $1 and id = $2 for update`,
         [tenantId, orderId],
       );
       const fromStatus = current.rows[0]?.status ?? null;
+      // Already there (a retried webhook, a repeated sync): nothing happened.
+      if (fromStatus === status) return;
 
       await client.query(
         `update orders set status = $3, updated_at = now() where organization_id = $1 and id = $2`,
@@ -649,9 +688,10 @@ export class PgOrderStore implements OrderStore {
       }
       await client.query(
         `insert into order_events
-           (organization_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id, created_at)
-         values ($1, $2, 'status_changed', $3, $4, $5, $6, $7,
-                 -- A past time (from Shopify) stays between the order's placing and now.
+           (organization_id, order_id, event_type, from_status, to_status, note, actor_type, actor_id,
+            source, metadata, created_at)
+         values ($1, $2, 'status_changed', $3, $4, $5, $6, $7, $9, $10::jsonb,
+                 -- A past time (from Shopify or the courier) stays between the order's placing and now.
                  case when $8::timestamptz is null then now()
                       else least(now(), greatest($8::timestamptz,
                              coalesce((select created_at from orders where organization_id = $1 and id = $2), $8::timestamptz)))
@@ -664,7 +704,9 @@ export class PgOrderStore implements OrderStore {
           note ?? null,
           actor?.type ?? null,
           actor?.id ?? null,
-          at ?? null,
+          at,
+          eventSourceOf(actor, event),
+          JSON.stringify(event?.implied ? { implied: true } : {}),
         ],
       );
     });

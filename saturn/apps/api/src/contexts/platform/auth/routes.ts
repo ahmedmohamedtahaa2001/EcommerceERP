@@ -85,6 +85,31 @@ export function registerAuthRoutes(
     return {
       token: result.token,
       expiresAt: result.expiresAt.toISOString(),
+      ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+      user: {
+        ...withPermissions(result.user),
+        ...(await workspaceFor(result.user.tenantId)),
+      },
+    };
+  });
+
+  /**
+   * New access token for a session whose provider uses refresh tokens
+   * (Supabase Auth). Local sessions slide on use and have no refresh token:
+   * for them this always answers 401.
+   */
+  app.post("/v1/auth/refresh", async (request, reply) => {
+    const body = request.body as { refreshToken?: unknown } | null | undefined;
+    const refreshToken = typeof body?.refreshToken === "string" ? body.refreshToken : "";
+    if (refreshToken === "" || !service.refresh) {
+      throw new UnauthorizedError();
+    }
+    const result = await service.refresh(refreshToken);
+    reply.header("cache-control", "no-store");
+    return {
+      token: result.token,
+      expiresAt: result.expiresAt.toISOString(),
+      ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
       user: {
         ...withPermissions(result.user),
         ...(await workspaceFor(result.user.tenantId)),

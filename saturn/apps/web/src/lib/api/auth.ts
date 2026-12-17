@@ -41,8 +41,14 @@ export interface Workspace {
 /** `POST /v1/auth/login` → 200. */
 export interface LoginResponse {
   token: string;
-  /** ISO instant of the session expiry (8h TTL server-side). */
+  /**
+   * ISO instant the session ends if unused. Local sessions slide (each use
+   * extends them, 30 days idle); Supabase access tokens are renewed with
+   * `refreshToken` instead.
+   */
   expiresAt: string;
+  /** Supabase sign-in only: trades for a new token at `POST /v1/auth/refresh`. */
+  refreshToken?: string;
   user: AuthUser;
 }
 
@@ -60,6 +66,14 @@ export function login(body: LoginRequest): Promise<LoginResponse> {
   return apiFetch<LoginResponse>("/v1/auth/login", {
     method: "POST",
     body,
+  });
+}
+
+/** `POST /v1/auth/refresh` → a renewed session (401 when it cannot be renewed). */
+export function refreshSession(refreshToken: string): Promise<LoginResponse> {
+  return apiFetch<LoginResponse>("/v1/auth/refresh", {
+    method: "POST",
+    body: { refreshToken },
   });
 }
 

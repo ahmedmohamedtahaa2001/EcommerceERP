@@ -1,7 +1,7 @@
 import { canTransition, ORDER_STATES, type OrderState } from "@saturn/domain";
 
 import { OrderError, OrderNotFoundError, OrderValidationError } from "./errors";
-import type { OrderStore } from "./types";
+import type { OrderEventContext, OrderStore } from "./types";
 
 export class InvalidOrderTransitionError extends OrderError {
   constructor(from: string, to: string) {
@@ -66,6 +66,8 @@ export class OrderLifecycleService {
     to: unknown,
     actor: Actor,
     note?: string,
+    /** Who or what caused it when no person did, its real time, implied steps. */
+    event?: OrderEventContext,
   ): Promise<{
     from: string;
     to: OrderState;
@@ -101,7 +103,7 @@ export class OrderLifecycleService {
       throw new ShipmentRequiredError();
     }
 
-    await this.deps.store.updateStatus(tenantId, orderId, to, actor, note);
+    await this.deps.store.updateStatus(tenantId, orderId, to, actor, note, event);
     const releasedReservations =
       to === "cancelled"
         ? await this.deps.stock.releaseForOrder(tenantId, orderId, actor)

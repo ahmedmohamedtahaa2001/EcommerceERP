@@ -112,7 +112,24 @@ export interface OrderWindowFilter {
   maxTotalMinor?: number;
   /** Orders with an item whose SKU or product name contains this. */
   product?: string;
+  /** Shopify's payment status: pending, paid, partially_paid, partially_refunded, refunded, voided, authorized. */
+  financialStatuses?: string[];
+  /** Courier: "bosta", "other" (another courier's tracking), "none" (no courier yet). */
+  courier?: "bosta" | "other" | "none";
+  /** true: orders with a note written by the team; false: without one. */
+  hasNote?: boolean;
 }
+
+export const ORDER_FINANCIAL_STATUSES = [
+  "pending",
+  "authorized",
+  "paid",
+  "partially_paid",
+  "partially_refunded",
+  "refunded",
+  "voided",
+] as const;
+export const ORDER_COURIER_FILTERS = ["bosta", "other", "none"] as const;
 
 export interface OrderSummary {
   /** The most used currency in the window. */
@@ -167,11 +184,8 @@ export interface OrderStore {
     status: string,
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
-    /**
-     * When the change really happened, if not now (a change seen in Shopify
-     * keeps Shopify's own time). Clamped to [order placed, now].
-     */
-    at?: Date | null,
+    /** Who or what caused it, when, and whether it was only passed through. */
+    event?: OrderEventContext,
   ): Promise<void>;
   /** Other non-cancelled orders for this customer, created within the
    * window, excluding `excludeOrderId`, with their SKU sets — candidates
@@ -274,6 +288,51 @@ export interface OrderServiceDeps {
   events?: OrderEventStore;
 }
 
+/**
+ * Who or what caused a timeline event:
+ * - `user` / `api_key`: a signed-in person / an API key (the actor says who);
+ * - `shopify`: seen in Shopify (imported order, cancelled or fulfilled there);
+ * - `carrier`: reported by the courier (Bosta tracking);
+ * - `customer`: the customer's answer (confirmation reply);
+ * - `automation`: a SATURN rule or playbook;
+ * - `system`: SATURN itself (checks, duplicate merge, notes it writes).
+ */
+export const ORDER_EVENT_SOURCES = [
+  "user",
+  "api_key",
+  "shopify",
+  "carrier",
+  "customer",
+  "automation",
+  "system",
+] as const;
+export type OrderEventSource = (typeof ORDER_EVENT_SOURCES)[number];
+
+/** How a status change came about; every field is optional. */
+export interface OrderEventContext {
+  /** Defaults to the actor's type, or `system` without an actor. */
+  source?: OrderEventSource;
+  /**
+   * When the change really happened, if not now (Shopify's or the courier's
+   * own time). Clamped to [order placed, now].
+   */
+  at?: Date | null;
+  /**
+   * A step the order only passed through on the way to a later state (the
+   * state machine walks every step; e.g. a courier reporting "picked up" for
+   * an order that was only validated). Shown as such, never as an action.
+   */
+  implied?: boolean;
+}
+
+/** The source an event gets when the caller names none. Pure. */
+export function eventSourceOf(
+  actor: { type: "user" | "api_key"; id: string } | null | undefined,
+  event: OrderEventContext | undefined,
+): OrderEventSource {
+  return event?.source ?? actor?.type ?? "system";
+}
+
 export interface OrderEventRecord {
   id: string;
   tenantId: string;
@@ -285,7 +344,15 @@ export interface OrderEventRecord {
   customerVisible: boolean;
   actorType: string | null;
   actorId: string | null;
+  /** The person's display name when `actorType` is "user". */
+  actorName?: string | null;
+  source: OrderEventSource | null;
+  /** A step only passed through (see OrderEventContext.implied). */
+  implied: boolean;
+  /** When it happened. */
   createdAt: Date;
+  /** When SATURN wrote it (later than createdAt for Shopify / courier events). */
+  recordedAt?: Date;
 }
 
 export interface OrderEventStore {

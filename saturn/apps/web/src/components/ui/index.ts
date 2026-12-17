@@ -58,3 +58,4 @@ export {
   type DonutSlice,
   type TrendPoint,
 } from "./Charts";
+export { ActiveFilters, type ActiveFilter, type ActiveFiltersProps } from "./ActiveFilters";

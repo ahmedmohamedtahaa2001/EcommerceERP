@@ -464,13 +464,19 @@ export class BostaService {
         return r.rows[0]?.status ?? null;
       });
       if (current) {
-        for (const step of pathTo(current, target)) {
+        // The state machine walks every step up to Bosta's state; only the
+        // last one is what Bosta reported. The ones before it (e.g.
+        // "confirmed" for an order that was only validated) are marked as
+        // implied, so the timeline never shows them as someone's action.
+        const steps = pathTo(current, target);
+        for (const [index, step] of steps.entries()) {
           await this.lifecycle.transition(
             tenantId,
             shipment.orderId,
             step,
             null,
             `Bosta: ${delivery.stateValue}`,
+            { source: "carrier", at: occurredAt, implied: index < steps.length - 1 },
           );
         }
       }

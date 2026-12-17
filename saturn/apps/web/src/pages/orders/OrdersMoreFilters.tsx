@@ -1,12 +1,23 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { Button, Input, Select, type SelectOption } from "../../components/ui";
+import { ActiveFilters, Button, Input, Select, type ActiveFilter, type SelectOption } from "../../components/ui";
 import { listGovernorates } from "../../lib/api/meta";
 import { useLocale, useT } from "../../lib/i18n";
 
 /** URL keys of the extra order filters (all optional). */
-export const MORE_FILTER_KEYS = ["from", "to", "gov", "pay", "min", "max", "product"] as const;
+export const MORE_FILTER_KEYS = [
+  "from",
+  "to",
+  "gov",
+  "pay",
+  "fin",
+  "courier",
+  "notes",
+  "min",
+  "max",
+  "product",
+] as const;
 export type MoreFilterKey = (typeof MORE_FILTER_KEYS)[number];
 export type MoreFilterValues = Record<MoreFilterKey, string>;
 
@@ -17,19 +28,55 @@ export function activeMoreFilters(values: MoreFilterValues): number {
 
 export { dayEnd, dayStart, toMinor } from "../../lib/filters";
 
+/** Shopify payment statuses the filter offers (as Shopify names them). */
+export const FINANCIAL_OPTIONS = ["paid", "pending", "partially_refunded", "refunded", "voided"] as const;
+export const COURIER_OPTIONS = ["bosta", "other", "none"] as const;
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** One chip per extra filter in force, its value in words. Pure (given `t` and the governorate names). */
+export function activeMoreFilterChips(
+  values: MoreFilterValues,
+  t: Translate,
+  governorateName: (code: string) => string,
+): ActiveFilter[] {
+  const words: Record<MoreFilterKey, [string, (v: string) => string]> = {
+    from: ["orders.filter.from", (v) => v],
+    to: ["orders.filter.to", (v) => v],
+    gov: ["orders.filter.governorate", governorateName],
+    pay: ["orders.filter.payment", (v) => t(v === "cod" ? "orders.filter.payCod" : "orders.filter.payPrepaid")],
+    fin: ["orders.filter.financial", (v) => t(`orders.filter.fin.${v}`)],
+    courier: ["orders.filter.courier", (v) => t(`orders.filter.courier.${v}`)],
+    notes: ["orders.filter.notes", (v) => t(v === "yes" ? "orders.filter.notesYes" : "orders.filter.notesNo")],
+    min: ["orders.filter.minTotal", (v) => v],
+    max: ["orders.filter.maxTotal", (v) => v],
+    product: ["orders.filter.product", (v) => v],
+  };
+  return MORE_FILTER_KEYS.filter((key) => values[key].trim() !== "").map((key) => ({
+    key,
+    label: t(words[key][0]),
+    value: words[key][1](values[key]),
+  }));
+}
+
 export interface OrdersMoreFiltersProps {
   values: MoreFilterValues;
   onChange: (key: MoreFilterKey, value: string) => void;
   onClear: () => void;
 }
 
-/** Date range, governorate, payment, total range and product filters for the orders list. */
+/** Date range, governorate, payment, Shopify payment status, courier, notes, total and product filters. */
 export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFiltersProps) {
   const t = useT();
   const { locale } = useLocale();
   const active = activeMoreFilters(values);
   const [open, setOpen] = useState(active > 0);
-  const govs = useQuery({ queryKey: ["governorates"], queryFn: listGovernorates, staleTime: Infinity, enabled: open });
+  const govs = useQuery({
+    queryKey: ["governorates"],
+    queryFn: listGovernorates,
+    staleTime: Infinity,
+    enabled: open || values.gov !== "",
+  });
 
   const govOptions: readonly SelectOption[] = [
     { value: "", label: t("orders.filter.all") },
@@ -42,19 +89,30 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
     { value: "cod", label: t("orders.filter.payCod") },
     { value: "prepaid", label: t("orders.filter.payPrepaid") },
   ];
+  const finOptions: readonly SelectOption[] = [
+    { value: "", label: t("orders.filter.all") },
+    ...FINANCIAL_OPTIONS.map((value) => ({ value, label: t(`orders.filter.fin.${value}`) })),
+  ];
+  const courierOptions: readonly SelectOption[] = [
+    { value: "", label: t("orders.filter.all") },
+    ...COURIER_OPTIONS.map((value) => ({ value, label: t(`orders.filter.courier.${value}`) })),
+  ];
+  const notesOptions: readonly SelectOption[] = [
+    { value: "", label: t("orders.filter.all") },
+    { value: "yes", label: t("orders.filter.notesYes") },
+    { value: "no", label: t("orders.filter.notesNo") },
+  ];
+  const govName = (code: string) => govOptions.find((o) => o.value === code)?.label ?? code;
+  const chips = activeMoreFilterChips(values, t, govName);
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outlined" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {t("orders.filter.more")}
           {active > 0 ? ` · ${active}` : ""}
         </Button>
-        {active > 0 ? (
-          <Button variant="text" size="sm" onClick={onClear}>
-            {t("orders.filter.clear")}
-          </Button>
-        ) : null}
+        <ActiveFilters filters={chips} onRemove={(key) => onChange(key as MoreFilterKey, "")} onClearAll={onClear} />
       </div>
       {open ? (
         <div className="grid gap-3 rounded-lg bg-surface p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -83,6 +141,24 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
             options={payOptions}
             value={values.pay}
             onChange={(e) => onChange("pay", e.target.value)}
+          />
+          <Select
+            label={t("orders.filter.financial")}
+            options={finOptions}
+            value={values.fin}
+            onChange={(e) => onChange("fin", e.target.value)}
+          />
+          <Select
+            label={t("orders.filter.courier")}
+            options={courierOptions}
+            value={values.courier}
+            onChange={(e) => onChange("courier", e.target.value)}
+          />
+          <Select
+            label={t("orders.filter.notes")}
+            options={notesOptions}
+            value={values.notes}
+            onChange={(e) => onChange("notes", e.target.value)}
           />
           <Input
             inputMode="decimal"

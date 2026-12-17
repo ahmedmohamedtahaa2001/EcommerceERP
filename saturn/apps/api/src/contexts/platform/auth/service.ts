@@ -17,6 +17,12 @@ export interface LoginResult {
   token: string;
   expiresAt: Date;
   user: AuthUser;
+  /**
+   * Only for providers whose access token expires on a fixed clock (Supabase
+   * Auth): exchanged at `POST /v1/auth/refresh` for a new token. Local
+   * sessions slide on use instead and have none.
+   */
+  refreshToken?: string;
 }
 
 /**
@@ -27,6 +33,11 @@ export interface AuthProvider {
   login(email: string, password: string): Promise<LoginResult>;
   logout(token: string): Promise<void>;
   authenticate(token: string): Promise<AuthUser>;
+  /**
+   * Trades a refresh token for a new session. Providers without refresh
+   * tokens leave it out; a refused or revoked token throws UnauthorizedError.
+   */
+  refresh?(refreshToken: string): Promise<LoginResult>;
 }
 
 function toPublicUser(user: UserRecord): AuthUser {

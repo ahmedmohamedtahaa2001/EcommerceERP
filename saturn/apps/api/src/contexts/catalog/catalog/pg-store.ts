@@ -6,6 +6,7 @@ import { CatalogHasHistoryError, LastVariantError } from "./errors";
 import type {
   ProductKind,
   ProductListFilter,
+  ProductListSummary,
   ProductRecord,
   ProductStatus,
   ProductStore,
@@ -48,6 +49,26 @@ interface VariantRow {
   images: string[];
   created_at: Date;
   updated_at: Date;
+}
+
+interface SummaryColumns {
+  variant_count: number;
+  min_price_minor: number | null;
+  max_price_minor: number | null;
+  compare_at_minor: number | null;
+  currency: string | null;
+  on_hand_units: string | number;
+}
+
+function toSummary(row: SummaryColumns): ProductListSummary {
+  return {
+    variantCount: Number(row.variant_count),
+    minPriceMinor: row.min_price_minor === null ? null : Number(row.min_price_minor),
+    maxPriceMinor: row.max_price_minor === null ? null : Number(row.max_price_minor),
+    compareAtMinor: row.compare_at_minor === null ? null : Number(row.compare_at_minor),
+    currency: row.currency,
+    onHandUnits: Number(row.on_hand_units),
+  };
 }
 
 function toProduct(row: ProductRow): ProductRecord {
@@ -162,11 +183,18 @@ export class PgProductStore implements ProductStore {
       if (search) {
         params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
         const n = params.length;
+        // Shopify's product ID (the number in its admin URL) and SATURN's own
+        // id find a product too, exactly.
+        params.push(search);
+        const exact = params.length;
         conditions.push(
-          `(p.name_en ilike $${n} or p.name_ar ilike $${n}
+          `(p.name_en ilike $${n} or p.name_ar ilike $${n} or p.id::text = $${exact}
             or exists (select 1 from variants v
                         where v.organization_id = p.organization_id and v.product_id = p.id
-                          and (v.sku ilike $${n} or v.barcode ilike $${n})))`,
+                          and (v.sku ilike $${n} or v.barcode ilike $${n}))
+            or exists (select 1 from shopify_product_links sl
+                        where sl.organization_id = p.organization_id and sl.product_id = p.id
+                          and sl.shopify_product_id = 'gid://shopify/Product/' || $${exact}))`,
         );
       }
       if (filter.stock) {
@@ -210,18 +238,70 @@ export class PgProductStore implements ProductStore {
         params.push(filter.tag);
         conditions.push(`p.tags ? $${params.length}`);
       }
+      if (filter.sale === "on") {
+        conditions.push(
+          `exists (select 1 from variants sv where sv.organization_id = p.organization_id and sv.product_id = p.id
+                     and sv.compare_at_price_minor > sv.price_minor)`,
+        );
+      } else if (filter.sale === "none") {
+        conditions.push(
+          `not exists (select 1 from variants sv where sv.organization_id = p.organization_id and sv.product_id = p.id
+                         and sv.compare_at_price_minor is not null)`,
+        );
+      }
+      if (filter.variants) {
+        const count = `(select count(*) from variants cv where cv.organization_id = p.organization_id and cv.product_id = p.id)`;
+        conditions.push(filter.variants === "single" ? `${count} = 1` : `${count} > 1`);
+      }
+      if (filter.minUnits !== undefined || filter.maxUnits !== undefined) {
+        const units = `(select coalesce(sum(ub.quantity), 0) from stock_balances ub
+                          join variants uv on uv.id = ub.variant_id
+                         where ub.organization_id = p.organization_id and uv.product_id = p.id
+                           and ub.bucket = 'on_hand')`;
+        if (filter.minUnits !== undefined) {
+          params.push(filter.minUnits);
+          conditions.push(`${units} >= $${params.length}`);
+        }
+        if (filter.maxUnits !== undefined) {
+          params.push(filter.maxUnits);
+          conditions.push(`${units} <= $${params.length}`);
+        }
+      }
       let limit = "";
       if (filter.limit !== undefined) {
         params.push(filter.limit);
         limit = `limit $${params.length}`;
       }
-      const result = await client.query<ProductRow>(
-        `select p.* from products p where ${conditions.join(" and ")}
-          order by p.created_at desc, p.id desc
-          ${limit}`,
+      // One pass over the page's variants and stock (no query per product).
+      const result = await client.query<ProductRow & SummaryColumns>(
+        `with page as (
+           select p.* from products p where ${conditions.join(" and ")}
+            order by p.created_at desc, p.id desc
+            ${limit}
+         )
+         select page.*, vs.variant_count, vs.min_price_minor, vs.max_price_minor, vs.compare_at_minor,
+                vs.currency, coalesce(st.units, 0) as on_hand_units
+           from page
+           left join lateral (
+             select count(*)::int as variant_count,
+                    min(v.price_minor) as min_price_minor,
+                    max(v.price_minor) as max_price_minor,
+                    max(v.compare_at_price_minor) filter (where v.compare_at_price_minor > v.price_minor) as compare_at_minor,
+                    min(v.currency) as currency
+               from variants v
+              where v.organization_id = page.organization_id and v.product_id = page.id
+           ) vs on true
+           left join lateral (
+             select sum(b.quantity)::bigint as units
+               from stock_balances b
+               join variants bv on bv.id = b.variant_id
+              where b.organization_id = page.organization_id and bv.product_id = page.id
+                and b.bucket = 'on_hand'
+           ) st on true
+          order by page.created_at desc, page.id desc`,
         params,
       );
-      return result.rows.map(toProduct);
+      return result.rows.map((row) => ({ ...toProduct(row), summary: toSummary(row) }));
     });
   }
 

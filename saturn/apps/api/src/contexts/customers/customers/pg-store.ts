@@ -180,9 +180,14 @@ export class PgCustomerStore implements CustomerStore {
       if (filter.q) {
         params.push(likePattern(filter.q));
         const p = params.length;
-        conditions.push(
-          `(full_name ilike $${p} or email ilike $${p} or phone ilike $${p})`,
-        );
+        // Phones are stored as +20…: "0101…" and "101…" find them too.
+        const digits = filter.q.replace(/\D/g, "").replace(/^0+/, "");
+        let phone = `phone ilike $${p}`;
+        if (digits.length >= 3) {
+          params.push(`%${digits}%`);
+          phone = `(phone ilike $${p} or phone like $${params.length})`;
+        }
+        conditions.push(`(full_name ilike $${p} or email ilike $${p} or ${phone})`);
       }
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);
@@ -195,6 +200,20 @@ export class PgCustomerStore implements CustomerStore {
         conditions.push(
           `exists (select 1 from addresses ga where ga.organization_id = customers.organization_id
                      and ga.customer_id = customers.id and ga.governorate_code = $${params.length})`,
+        );
+      }
+      if (filter.hasCancelled) {
+        conditions.push(
+          `exists (select 1 from orders xo where xo.organization_id = customers.organization_id
+                     and xo.customer_id = customers.id and xo.status = 'cancelled')`,
+        );
+      }
+      if (filter.hasRefunded) {
+        conditions.push(
+          `exists (select 1 from orders ro
+                     join shopify_order_imports ri on ri.organization_id = ro.organization_id and ri.order_id = ro.id
+                    where ro.organization_id = customers.organization_id and ro.customer_id = customers.id
+                      and (ri.refunded_minor > 0 or ri.financial_status in ('refunded', 'partially_refunded')))`,
         );
       }
       // Filters on the order totals apply after each customer's totals are known.
@@ -218,12 +237,40 @@ export class PgCustomerStore implements CustomerStore {
         params.push(filter.lastOrderUntil);
         stats.push(`s.last_order_at < $${params.length}::timestamptz`);
       }
+      if (filter.firstOrderSince) {
+        params.push(filter.firstOrderSince);
+        stats.push(`s.first_order_at >= $${params.length}::timestamptz`);
+      }
+      if (filter.firstOrderUntil) {
+        params.push(filter.firstOrderUntil);
+        stats.push(`s.first_order_at < $${params.length}::timestamptz`);
+      }
+      if (filter.maxOrders !== undefined) {
+        params.push(filter.maxOrders);
+        stats.push(`s.orders_count <= $${params.length}`);
+      }
+      if (filter.maxSpentMinor !== undefined) {
+        params.push(filter.maxSpentMinor);
+        stats.push(`s.total_spent_minor <= $${params.length}`);
+      }
+      // Average order value over the orders that count (not cancelled);
+      // a customer without such an order has no average and is left out.
+      if (filter.minAvgMinor !== undefined) {
+        params.push(filter.minAvgMinor);
+        stats.push(`s.kept_count > 0 and s.total_spent_minor >= $${params.length}::bigint * s.kept_count`);
+      }
+      if (filter.maxAvgMinor !== undefined) {
+        params.push(filter.maxAvgMinor);
+        stats.push(`s.kept_count > 0 and s.total_spent_minor <= $${params.length}::bigint * s.kept_count`);
+      }
       params.push(filter.limit);
       const totals = `left join lateral (
              select count(*)::int as orders_count,
                     coalesce(sum(o.total_minor) filter (where o.status <> 'cancelled'), 0) as total_spent_minor,
                     max(o.currency) as currency,
-                    max(o.created_at) as last_order_at
+                    max(o.created_at) as last_order_at,
+                    min(o.created_at) as first_order_at,
+                    count(*) filter (where o.status <> 'cancelled')::int as kept_count
                from orders o
               where o.organization_id = c.organization_id and o.customer_id = c.id
            ) s on true`;

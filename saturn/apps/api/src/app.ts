@@ -602,10 +602,21 @@ ${Object.entries(buildOpenApiDocument().paths)
       if (!options.audit) {
         throw new Error("bulk routes mutate state and must be audited.");
       }
+      const productSync = options.productSync;
       registerBulkRoutes(app, {
         service: options.bulk,
         requestAuth,
         audit: options.audit,
+        ...(productSync
+          ? {
+              // A person's bulk price or status change goes to Shopify too:
+              // queued as their edits, sent by the next sync (started soon).
+              onProductsChanged: async (tenantId: string, productIds: string[]) => {
+                await productSync.queueEdits(tenantId, productIds, currentUserId());
+                options.sync?.scheduler.requestSoon(tenantId, currentUserId());
+              },
+            }
+          : {}),
       });
     }
     if (options.exports) {

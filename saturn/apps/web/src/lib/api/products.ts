@@ -26,6 +26,20 @@ export interface Product {
   status: ProductStatus;
   createdAt: string;
   updatedAt: string;
+  /** List rows only (`GET /v1/products`): prices and stock over its variants. */
+  summary?: ProductListSummary;
+}
+
+/** Matches `ProductListSummary` in apps/api/src/contexts/catalog/catalog/types.ts. */
+export interface ProductListSummary {
+  variantCount: number;
+  /** Variant prices (Shopify's, for linked products), minor units; null when none is priced. */
+  minPriceMinor: number | null;
+  maxPriceMinor: number | null;
+  /** Highest compare-at price above its variant's price: the product is on sale. */
+  compareAtMinor: number | null;
+  currency: string | null;
+  onHandUnits: number;
 }
 
 export interface VariantDimensions {
@@ -142,6 +156,12 @@ export interface ProductFilters {
   brand?: string | undefined;
   category?: string | undefined;
   tag?: string | undefined;
+  /** "on": has a compare-at price above its price; "none": no compare-at price at all. */
+  sale?: "on" | "none" | undefined;
+  variants?: "single" | "multiple" | undefined;
+  /** Units on hand range, inclusive. */
+  minUnits?: number | undefined;
+  maxUnits?: number | undefined;
 }
 
 /** `GET /v1/products?search=&status=` → 200: every page. `search` matches names, SKUs and barcodes. */
@@ -163,6 +183,10 @@ export async function searchProducts(filter: {
           brand: filter.brand,
           category: filter.category,
           tag: filter.tag,
+          sale: filter.sale,
+          variants: filter.variants,
+          minUnits: filter.minUnits !== undefined ? String(filter.minUnits) : undefined,
+          maxUnits: filter.maxUnits !== undefined ? String(filter.maxUnits) : undefined,
         },
       },
     ),

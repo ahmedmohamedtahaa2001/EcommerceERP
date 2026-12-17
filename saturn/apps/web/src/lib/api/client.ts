@@ -58,14 +58,45 @@ export function setTokenProvider(provider: () => string | null): void {
   tokenProvider = provider;
 }
 
-let onUnauthorized: ((error: ApiError) => void) | null = null;
+let onUnauthorized: ((error: ApiError, rejectedToken: string | null) => void) | null = null;
 
-/** Registers the 401 handler (wired by `lib/auth/store`). */
+/**
+ * Registers the 401 handler (wired by `lib/auth/store`). It gets the token the
+ * refused request carried, so a late answer to a request sent with an older
+ * token cannot end a newer session.
+ */
 export function setUnauthorizedHandler(
-  handler: (error: ApiError) => void,
+  handler: (error: ApiError, rejectedToken: string | null) => void,
 ): void {
   onUnauthorized = handler;
 }
+
+/**
+ * Renews the session after a 401 and returns the new token, or null when it
+ * cannot be renewed (no refresh token, or the server refused it). Wired by
+ * `lib/auth/store`; local sessions have no refresh token.
+ */
+let sessionRefresher: (() => Promise<string | null>) | null = null;
+let refreshing: Promise<string | null> | null = null;
+
+export function setSessionRefresher(refresher: (() => Promise<string | null>) | null): void {
+  sessionRefresher = refresher;
+}
+
+/**
+ * One renewal at a time: every request refused together waits for the same
+ * attempt instead of each spending (and invalidating) the refresh token.
+ */
+export function refreshSessionOnce(): Promise<string | null> {
+  if (sessionRefresher === null) return Promise.resolve(null);
+  refreshing ??= sessionRefresher().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+/** Paths whose 401 means something else than "session ended". */
+const AUTH_ENDPOINTS = ["/v1/auth/login", "/v1/auth/refresh", "/v1/auth/logout"];
 
 export interface ApiRequestInit {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -210,6 +241,7 @@ export async function apiFetch<T>(
 async function request<T>(
   path: string,
   init: ApiRequestInit = {},
+  retried = false,
 ): Promise<T> {
   const headers: Record<string, string> = { ...init.extraHeaders };
   if (init.body !== undefined) {
@@ -247,15 +279,29 @@ async function request<T>(
   if (!response.ok) {
     const problem = await parseProblem(response);
     const error = new ApiError(problem);
-    // A 401 from the login endpoint itself is a wrong password, not an
-    // expired session: running the global handler there would reload the
-    // page and wipe the form before the user can read the error.
-    if (
-      response.status === 401 &&
-      onUnauthorized !== null &&
-      !path.startsWith("/v1/auth/login")
-    ) {
-      onUnauthorized(error);
+    // A 401 from the auth endpoints themselves is a wrong password or a
+    // refused renewal, not an expired session: running the global handler
+    // there would reload the page and wipe the form before it can be read.
+    if (response.status === 401 && !AUTH_ENDPOINTS.some((p) => path.startsWith(p))) {
+      // Renew once (shared by every request refused at the same time) and
+      // send this request again with the new token; never loop.
+      if (!retried && token !== null && token !== "") {
+        // Signed in again meanwhile (another tab): just use the new token.
+        const current = tokenProvider();
+        if (current !== null && current !== "" && current !== token) {
+          return request<T>(path, init, true);
+        }
+        let renewed: string | null;
+        try {
+          renewed = await refreshSessionOnce();
+        } catch {
+          // The renewal itself could not reach the server (network, deploy):
+          // keep the session and let the next request try again.
+          throw error;
+        }
+        if (renewed !== null && renewed !== token) return request<T>(path, init, true);
+      }
+      if (onUnauthorized !== null) onUnauthorized(error, token);
     }
     throw error;
   }

@@ -13,6 +13,7 @@ import {
   UnknownSkuError,
 } from "./errors";
 import { hashRequestBody } from "./idempotency-hash";
+import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES } from "./types";
 import type {
   OrderEventRecord,
   OrderListItem,
@@ -238,5 +239,21 @@ function windowOf(filter: OrderWindowFilter): OrderWindowFilter {
     out[key] = value;
   }
   if (filter.product && filter.product.trim()) out.product = filter.product.trim().slice(0, 100);
+  if (filter.financialStatuses && filter.financialStatuses.length > 0) {
+    const known = new Set<string>(ORDER_FINANCIAL_STATUSES);
+    for (const status of filter.financialStatuses) {
+      if (!known.has(status)) {
+        throw new OrderValidationError(`financial must be one of: ${ORDER_FINANCIAL_STATUSES.join(", ")}.`);
+      }
+    }
+    out.financialStatuses = [...new Set(filter.financialStatuses)];
+  }
+  if (filter.courier !== undefined) {
+    if (!(ORDER_COURIER_FILTERS as readonly string[]).includes(filter.courier)) {
+      throw new OrderValidationError(`courier must be one of: ${ORDER_COURIER_FILTERS.join(", ")}.`);
+    }
+    out.courier = filter.courier;
+  }
+  if (filter.hasNote !== undefined) out.hasNote = filter.hasNote;
   return out;
 }

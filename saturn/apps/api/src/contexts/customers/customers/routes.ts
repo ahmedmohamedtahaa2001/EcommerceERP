@@ -43,6 +43,14 @@ export function registerCustomerRoutes(
         governorate?: string;
         lastOrderSince?: string;
         lastOrderUntil?: string;
+        firstOrderSince?: string;
+        firstOrderUntil?: string;
+        maxOrders?: string;
+        maxSpent?: string;
+        minAvg?: string;
+        maxAvg?: string;
+        /** "cancelled" and/or "refunded", comma-separated. */
+        has?: string;
       };
       const { q } = query;
       const whole = (value: string | undefined, name: string): number | undefined => {
@@ -55,6 +63,16 @@ export function registerCustomerRoutes(
       };
       const minOrders = whole(query.minOrders, "minOrders");
       const minSpentMinor = whole(query.minSpent, "minSpent");
+      const maxOrders = whole(query.maxOrders, "maxOrders");
+      const maxSpentMinor = whole(query.maxSpent, "maxSpent");
+      const minAvgMinor = whole(query.minAvg, "minAvg");
+      const maxAvgMinor = whole(query.maxAvg, "maxAvg");
+      const has = new Set((query.has ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+      for (const value of has) {
+        if (value !== "cancelled" && value !== "refunded") {
+          throw new CustomerValidationError("has must be cancelled and/or refunded.");
+        }
+      }
       const { limit, cursor } = paginationOf(request);
       const rows = await service.list(tenantId, {
         ...(query.kind ? { kind: query.kind as "none" | "new" | "repeat" } : {}),
@@ -63,6 +81,14 @@ export function registerCustomerRoutes(
         ...(query.governorate ? { governorate: query.governorate } : {}),
         ...(query.lastOrderSince ? { lastOrderSince: query.lastOrderSince } : {}),
         ...(query.lastOrderUntil ? { lastOrderUntil: query.lastOrderUntil } : {}),
+        ...(query.firstOrderSince ? { firstOrderSince: query.firstOrderSince } : {}),
+        ...(query.firstOrderUntil ? { firstOrderUntil: query.firstOrderUntil } : {}),
+        ...(maxOrders !== undefined ? { maxOrders } : {}),
+        ...(maxSpentMinor !== undefined ? { maxSpentMinor } : {}),
+        ...(minAvgMinor !== undefined ? { minAvgMinor } : {}),
+        ...(maxAvgMinor !== undefined ? { maxAvgMinor } : {}),
+        ...(has.has("cancelled") ? { hasCancelled: true } : {}),
+        ...(has.has("refunded") ? { hasRefunded: true } : {}),
         ...(q !== undefined ? { q } : {}),
         limit: limit + 1,
         cursor,

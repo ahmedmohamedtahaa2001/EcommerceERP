@@ -11,7 +11,9 @@ import {
 } from "./errors";
 import {
   PRODUCT_KINDS,
+  PRODUCT_SALE_FILTERS,
   PRODUCT_STATUSES,
+  PRODUCT_VARIANT_FILTERS,
   type CatalogServiceDeps,
   type CreateProductRequest,
   type CreateVariantRequest,
@@ -286,6 +288,18 @@ export class CatalogService {
       const value = filter[key];
       if (value !== undefined && value.length > 200) {
         throw new CatalogValidationError(`${key} must be at most 200 characters.`);
+      }
+    }
+    if (filter.sale !== undefined && !(PRODUCT_SALE_FILTERS as readonly string[]).includes(filter.sale)) {
+      throw new CatalogValidationError(`sale must be one of: ${PRODUCT_SALE_FILTERS.join(", ")}.`);
+    }
+    if (filter.variants !== undefined && !(PRODUCT_VARIANT_FILTERS as readonly string[]).includes(filter.variants)) {
+      throw new CatalogValidationError(`variants must be one of: ${PRODUCT_VARIANT_FILTERS.join(", ")}.`);
+    }
+    for (const key of ["minUnits", "maxUnits"] as const) {
+      const value = filter[key];
+      if (value !== undefined && !Number.isSafeInteger(value)) {
+        throw new CatalogValidationError(`${key} must be a whole number.`);
       }
     }
     return this.deps.products.list(tenantId, filter);

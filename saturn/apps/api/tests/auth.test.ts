@@ -150,6 +150,18 @@ describe("GET /v1/auth/me", () => {
   });
 });
 
+describe("POST /v1/auth/refresh", () => {
+  it("local sessions slide on use and have no refresh token: refresh is refused", async () => {
+    const loginRes = await login({ email: "Owner@Example.com", password: "correct-horse" });
+    expect(loginRes.statusCode).toBe(200);
+    expect(loginRes.json()).not.toHaveProperty("refreshToken");
+    const res = await app.inject({ method: "POST", url: "/v1/auth/refresh", payload: { refreshToken: "x" } });
+    expect(res.statusCode).toBe(401);
+    const empty = await app.inject({ method: "POST", url: "/v1/auth/refresh", payload: {} });
+    expect(empty.statusCode).toBe(401);
+  });
+});
+
 describe("POST /v1/auth/logout", () => {
   it("invalidates the session", async () => {
     const token = await loginAsOwner();

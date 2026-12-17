@@ -10,6 +10,7 @@ import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
 import { MATERIAL_SKU_PREFIX, mayPushProductKind, splitReservedSkus } from "./material-guard";
 import { ShopifySettingsError } from "./service";
+import { mergeVariantPrices, minorToPriceString, priceStringToMinor } from "./price-merge";
 
 const API_VERSION = "2026-01";
 /**
@@ -261,10 +262,9 @@ function mapStatus(status: string): MappedProduct["status"] {
   return "draft";
 }
 
+/** Shopify's price string → minor units, from the digits (no float rounding); blank → null. */
 function priceToMinor(price: string | null): number | null {
-  if (price === null || price.trim() === "") return null;
-  const value = Number(price);
-  return Number.isFinite(value) ? Math.round(value * 100) : null;
+  return priceStringToMinor(price);
 }
 
 /** The product's image URLs, in media order (videos and 3D models are skipped). */
@@ -576,6 +576,26 @@ export class ShopifyProductSync {
    * running, Shopify is down…), the edit is queued and the sync's "edits"
    * step sends it, so it is never lost and never overwritten by the pull.
    */
+  /**
+   * Queues products a person changed in bulk; the sync's "edits" step sends
+   * each one (and the pull meanwhile keeps SATURN's copy). Only linked or
+   * pushable products matter; the sender skips the rest.
+   */
+  async queueEdits(tenantId: string, productIds: readonly string[], by: string | null): Promise<void> {
+    if (productIds.length === 0 || !(await this.isConnected(tenantId))) return;
+    await withOrg(this.pool, tenantId, (client) =>
+      client.query(
+        `insert into shopify_pending_writes (organization_id, kind, entity_id, requested_by)
+         select $1, 'product', p.id, $3
+           from products p
+          where p.organization_id = $1 and p.id = any($2::uuid[]) and p.kind <> 'material'
+         on conflict (organization_id, kind, entity_id) where done_at is null and kind <> 'stock'
+         do nothing`,
+        [tenantId, productIds, by],
+      ),
+    );
+  }
+
   async pushOrQueue(tenantId: string, productId: string, by: string | null): Promise<ProductSyncReport | null> {
     let report: ProductSyncReport | null = null;
     let failure: string | null = null;
@@ -832,7 +852,10 @@ export class ShopifyProductSync {
         [tenantId, productId],
       );
       if ((waiting.rowCount ?? 0) > 0) {
-        // A person's edit is still on its way to Shopify: keep it.
+        // A person's edit is still on its way to Shopify: keep it, but take
+        // the prices Shopify changed that the person did not, so sending the
+        // edit never undoes a newer price set in Shopify.
+        await this.takeShopifyPrices(client, tenantId, productId, mapped);
         this.addProblem(problems, {
           code: "edit-waiting",
           shopifyProductId: mapped.shopifyProductId,
@@ -863,6 +886,9 @@ export class ShopifyProductSync {
           await this.applyFromShopify(client, tenantId, productId, mapped, currency, now, problems, result);
           result.updatedProduct = true;
         } else {
+          // Prices merge field by field: Shopify's new price survives a
+          // newer SATURN edit to something else (a tag, the title).
+          await this.takeShopifyPrices(client, tenantId, productId, mapped);
           this.addProblem(problems, {
             code: "conflict",
             shopifyProductId: mapped.shopifyProductId,
@@ -972,6 +998,73 @@ export class ShopifyProductSync {
       }
     }
     await this.removeVariantsGoneFromShopify(client, tenantId, productId, mapped, problems);
+    // SATURN now holds Shopify's prices: that is the agreed price baseline.
+    await client.query(
+      `update shopify_variant_links l
+          set synced_price_minor = v.price_minor,
+              synced_compare_at_minor = v.compare_at_price_minor,
+              prices_synced_at = $4
+         from variants v
+        where l.organization_id = $1 and v.organization_id = $1 and v.id = l.variant_id
+          and v.product_id = $2 and l.shopify_variant_id = any($3::text[])`,
+      [tenantId, productId, mapped.variants.map((v) => v.shopifyVariantId), now],
+    );
+  }
+
+  /**
+   * Takes into SATURN each price (and compare-at price) Shopify changed that
+   * nobody changed in SATURN since the last agreement (`mergeVariantPrices`).
+   * A price a person changed in SATURN is left alone, to be sent.
+   */
+  private async takeShopifyPrices(
+    client: PoolClient,
+    tenantId: string,
+    productId: string,
+    mapped: MappedProduct,
+  ): Promise<void> {
+    const rows = await client.query<{
+      variant_id: string;
+      shopify_variant_id: string;
+      price_minor: number | null;
+      compare_at_price_minor: number | null;
+      synced_price_minor: number | null;
+      synced_compare_at_minor: number | null;
+      prices_synced_at: Date | null;
+    }>(
+      `select v.id as variant_id, l.shopify_variant_id, v.price_minor, v.compare_at_price_minor,
+              l.synced_price_minor, l.synced_compare_at_minor, l.prices_synced_at
+         from shopify_variant_links l
+         join variants v on v.id = l.variant_id and v.organization_id = l.organization_id
+        where l.organization_id = $1 and v.product_id = $2`,
+      [tenantId, productId],
+    );
+    for (const row of rows.rows) {
+      const remote = mapped.variants.find((v) => v.shopifyVariantId === row.shopify_variant_id);
+      if (!remote) continue;
+      const shopify = { priceMinor: remote.priceMinor, compareAtPriceMinor: remote.compareAtPriceMinor };
+      const merged = mergeVariantPrices(
+        { priceMinor: row.price_minor, compareAtPriceMinor: row.compare_at_price_minor },
+        row.prices_synced_at === null
+          ? undefined
+          : { priceMinor: row.synced_price_minor, compareAtPriceMinor: row.synced_compare_at_minor },
+        shopify,
+      );
+      if (merged === null) continue;
+      // updated_at is left alone: this is Shopify's value, not a SATURN edit.
+      await client.query(
+        `update variants set price_minor = $3, compare_at_price_minor = $4
+          where organization_id = $1 and id = $2`,
+        [tenantId, row.variant_id, merged.priceMinor, merged.compareAtPriceMinor],
+      );
+      // Where SATURN now equals Shopify, both sides agree again.
+      await client.query(
+        `update shopify_variant_links
+            set synced_price_minor = case when $3::int is not distinct from $5::int then $5 else synced_price_minor end,
+                synced_compare_at_minor = case when $4::int is not distinct from $6::int then $6 else synced_compare_at_minor end
+          where organization_id = $1 and variant_id = $2`,
+        [tenantId, row.variant_id, merged.priceMinor, merged.compareAtPriceMinor, shopify.priceMinor, shopify.compareAtPriceMinor],
+      );
+    }
   }
 
   private async applyVariant(
@@ -1279,8 +1372,39 @@ export class ShopifyProductSync {
     }
   }
 
+  /**
+   * Before a linked product is sent, Shopify's current prices are read and
+   * merged in (`takeShopifyPrices`): productSet replaces every variant's
+   * price, so without this a queued SATURN edit (sent before the next pull)
+   * would undo a price changed in Shopify meanwhile.
+   */
+  private async mergeRemotePricesBeforePush(ctx: RunContext, productId: string): Promise<void> {
+    const shopifyProductId = await withOrg(this.pool, ctx.tenantId, async (client) => {
+      const r = await client.query<{ shopify_product_id: string }>(
+        `select shopify_product_id from shopify_product_links where organization_id = $1 and product_id = $2`,
+        [ctx.tenantId, productId],
+      );
+      return r.rows[0]?.shopify_product_id ?? null;
+    });
+    if (!shopifyProductId) return;
+    const current = await graphql<{ product: ShopifyProductNode | null }>(
+      ctx.shop,
+      ctx.token,
+      PRODUCT_NODE_QUERY,
+      { id: shopifyProductId },
+      this.fetchImpl,
+    );
+    if (!current.product) return;
+    const mapped = mapShopifyProduct(current.product, []);
+    if (!mapped) return;
+    await withOrg(this.pool, ctx.tenantId, (client) =>
+      this.takeShopifyPrices(client, ctx.tenantId, productId, mapped),
+    );
+  }
+
   /** ERP → Shopify: create or update one product (productSet), then store the returned IDs. */
   private async pushOne(ctx: RunContext, productId: string): Promise<void> {
+    await this.mergeRemotePricesBeforePush(ctx, productId);
     const snapshot = await withOrg(this.pool, ctx.tenantId, async (client) => {
       const product = await client.query<ErpProductRow>(
         `select id, name_en, name_ar, description_en, category, brand, tags, images, status, kind
@@ -1320,6 +1444,20 @@ export class ShopifyProductSync {
       return;
     }
 
+    const unpriced = snapshot.variants.filter((v) => v.price_minor === null);
+    if (unpriced.length > 0) {
+      // Never invent a price: Shopify would sell it at 0.00.
+      this.addProblem(ctx.report.problems, {
+        code: "push-no-price",
+        ...(snapshot.shopifyProductId ? { shopifyProductId: snapshot.shopifyProductId } : {}),
+        detail: `"${snapshot.product.name_en}" has variants without a price (${unpriced
+          .map((v) => v.sku)
+          .slice(0, 5)
+          .join(", ")}); set a price in SATURN and it will be sent.`,
+      });
+      return;
+    }
+
     const optionNames = [...new Set(snapshot.variants.flatMap((v) => Object.keys(v.attributes)))];
     if (optionNames.length === 0 && snapshot.variants.length > 1) {
       this.addProblem(ctx.report.problems, {
@@ -1349,9 +1487,9 @@ export class ShopifyProductSync {
         ...(variant.shopify_variant_id ? { id: variant.shopify_variant_id } : {}),
         sku: variant.sku,
         barcode: variant.barcode ?? null,
-        price: variant.price_minor === null ? "0.00" : (variant.price_minor / 100).toFixed(2),
+        price: minorToPriceString(variant.price_minor!),
         compareAtPrice:
-          variant.compare_at_price_minor === null ? null : (variant.compare_at_price_minor / 100).toFixed(2),
+          variant.compare_at_price_minor === null ? null : minorToPriceString(variant.compare_at_price_minor),
         optionValues: useDefault
           ? [{ optionName: optionName!, name: DEFAULT_OPTION_VALUE }]
           : optionNames.map((name) => ({ optionName: name, name: variant.attributes[name] ?? "" })),
@@ -1416,13 +1554,19 @@ export class ShopifyProductSync {
         const erpVariant = snapshot.variants.find((v) => v.sku === node.sku);
         if (!erpVariant) continue;
         await client.query(
-          `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
-           values ($1, $2, $3, $4, $5, $6)
+          `insert into shopify_variant_links (id, organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at,
+                                              synced_price_minor, synced_compare_at_minor, prices_synced_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $6)
            on conflict (organization_id, variant_id)
            do update set shopify_variant_id = excluded.shopify_variant_id,
                          inventory_item_id = excluded.inventory_item_id,
-                         synced_at = excluded.synced_at`,
-          [randomUUID(), ctx.tenantId, erpVariant.id, node.id, node.inventoryItem?.id ?? null, now],
+                         synced_at = excluded.synced_at,
+                         synced_price_minor = excluded.synced_price_minor,
+                         synced_compare_at_minor = excluded.synced_compare_at_minor,
+                         prices_synced_at = excluded.prices_synced_at`,
+          // Shopify accepted the prices sent: they are the new agreed baseline.
+          [randomUUID(), ctx.tenantId, erpVariant.id, node.id, node.inventoryItem?.id ?? null, now,
+           erpVariant.price_minor, erpVariant.compare_at_price_minor],
         );
       }
     });

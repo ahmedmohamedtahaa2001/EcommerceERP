@@ -290,11 +290,13 @@ export class ConfirmationService {
 
     let orderStatus = task.order_status;
     const note = by.source === "customer_reply" ? "Customer answered the confirmation" : "Confirmed by the team";
+    // A customer's own reply is theirs, not the team's.
+    const event = by.source === "customer_reply" ? { source: "customer" as const } : undefined;
     if (result === "confirmed") {
-      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "confirmed", by.actor, note)).to;
+      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "confirmed", by.actor, note, event)).to;
     } else if (result === "cancelled") {
       orderStatus = (
-        await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", by.actor, "Customer cancelled at confirmation")
+        await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", by.actor, "Customer cancelled at confirmation", event)
       ).to;
     } else if (result === "changed") {
       await this.deps.exceptions.create(

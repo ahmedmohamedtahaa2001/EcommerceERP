@@ -113,6 +113,7 @@ export class DuplicateDetectionService {
     tenantId: string,
     exceptionId: string,
     action: "accept" | "merge",
+    actor: { type: "user" | "api_key"; id: string } | null = null,
   ): Promise<DuplicateReviewResult> {
     const exception = await this.exceptions.getById(tenantId, exceptionId);
     if (!exception) {
@@ -130,7 +131,7 @@ export class DuplicateDetectionService {
       const order = await this.store.getById(tenantId, exception.orderId);
       if (order) {
         transition(order.order.status as OrderState, "cancelled");
-        await this.store.updateStatus(tenantId, exception.orderId, "cancelled");
+        await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order");
         cancelledOrderId = exception.orderId;
       }
     }

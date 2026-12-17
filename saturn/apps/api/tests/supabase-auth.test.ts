@@ -140,6 +140,68 @@ describe("SupabaseAuthService.login", () => {
   });
 });
 
+describe("SupabaseAuthService.refresh", () => {
+  it("login hands back the refresh token so the session can be renewed", async () => {
+    const { service } = setup({
+      fetch: async () =>
+        json(200, {
+          access_token: "jwt-1",
+          refresh_token: "rt-1",
+          expires_in: 3600,
+          user: { id: USER, email: "staff@example.com" },
+        }),
+    });
+    const result = await service.login("staff@example.com", "pw");
+    expect(result.refreshToken).toBe("rt-1");
+  });
+
+  it("trades a refresh token for a new access token and a rotated refresh token", async () => {
+    const { service, calls } = setup({
+      fetch: async () =>
+        json(200, {
+          access_token: "jwt-2",
+          refresh_token: "rt-2",
+          expires_in: 3600,
+          user: { id: USER, email: "staff@example.com" },
+        }),
+    });
+    const result = await service.refresh("rt-1");
+    expect(result).toMatchObject({ token: "jwt-2", refreshToken: "rt-2", user: { id: USER } });
+    expect(calls[0]!.url).toBe("https://ref.supabase.co/auth/v1/token?grant_type=refresh_token");
+    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ refresh_token: "rt-1" });
+    // The new access token is trusted right away (no extra round trip).
+    await expect(service.authenticate("jwt-2")).resolves.toMatchObject({ id: USER });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a revoked or reused refresh token ends the session", async () => {
+    const { service } = setup({ fetch: async () => json(400, { error: "invalid_grant" }) });
+    await expect(service.refresh("rt-old")).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("a member removed meanwhile cannot renew", async () => {
+    const { service } = setup({
+      profile: null,
+      fetch: async () =>
+        json(200, { access_token: "jwt", refresh_token: "rt", expires_in: 60, user: { id: USER, email: "a@example.com" } }),
+    });
+    await expect(service.refresh("rt")).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("a Supabase outage is not a refused session", async () => {
+    const { service } = setup({ fetch: async () => json(503, {}) });
+    const error = await service.refresh("rt").catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(UnauthorizedError);
+    expect(String(error)).toMatch(/503/);
+  });
+
+  it("an empty refresh token is refused without calling Supabase", async () => {
+    const { service, calls } = setup({ fetch: async () => json(200, {}) });
+    await expect(service.refresh(" ")).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("SupabaseAuthService.authenticate", () => {
   it("asks Supabase to verify the token, then caches it briefly", async () => {
     const { service, calls, advance } = setup({

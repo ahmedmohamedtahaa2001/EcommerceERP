@@ -1,7 +1,7 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
 
-import type { OrderEventRecord, OrderEventStore } from "./types";
+import type { OrderEventRecord, OrderEventSource, OrderEventStore } from "./types";
 
 interface OrderEventRow {
   id: string;
@@ -14,7 +14,11 @@ interface OrderEventRow {
   customer_visible: boolean;
   actor_type: string | null;
   actor_id: string | null;
+  actor_name?: string | null;
+  source: string | null;
+  metadata: Record<string, unknown> | null;
   created_at: Date;
+  recorded_at?: Date;
 }
 
 function toRecord(row: OrderEventRow): OrderEventRecord {
@@ -29,7 +33,11 @@ function toRecord(row: OrderEventRow): OrderEventRecord {
     customerVisible: row.customer_visible,
     actorType: row.actor_type,
     actorId: row.actor_id,
+    actorName: row.actor_name ?? null,
+    source: (row.source as OrderEventSource | null) ?? null,
+    implied: row.metadata?.implied === true,
     createdAt: row.created_at,
+    ...(row.recorded_at ? { recordedAt: row.recorded_at } : {}),
   };
 }
 
@@ -42,15 +50,21 @@ export class PgOrderEventStore implements OrderEventStore {
     filter: { customerVisible?: boolean },
   ): Promise<OrderEventRecord[]> {
     return withOrg(this.pool, tenantId, async (client) => {
-      const conditions = ["organization_id = $1", "order_id = $2"];
+      const conditions = ["e.organization_id = $1", "e.order_id = $2"];
       const params: unknown[] = [tenantId, orderId];
       if (filter.customerVisible !== undefined) {
         params.push(filter.customerVisible);
-        conditions.push(`customer_visible = $${params.length}`);
+        conditions.push(`e.customer_visible = $${params.length}`);
       }
       const result = await client.query<OrderEventRow>(
-        `select * from order_events where ${conditions.join(" and ")}
-          order by created_at asc, id asc`,
+        `select e.*,
+                case when e.actor_type = 'user' then app_member_name(e.organization_id, e.actor_id) end as actor_name
+           from order_events e
+          where ${conditions.join(" and ")}
+          -- Events at the same moment (a courier's steps at its one time, a
+          -- Shopify time clamped to the placing time) keep the order they
+          -- were written in.
+          order by e.created_at asc, e.recorded_at asc, e.id asc`,
         params,
       );
       return result.rows.map(toRecord);
@@ -67,8 +81,8 @@ export class PgOrderEventStore implements OrderEventStore {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<OrderEventRow>(
         `insert into order_events
-           (organization_id, order_id, event_type, note, customer_visible, actor_type, actor_id)
-         values ($1, $2, 'note', $3, $4, $5, $6)
+           (organization_id, order_id, event_type, note, customer_visible, actor_type, actor_id, source)
+         values ($1, $2, 'note', $3, $4, $5, $6, coalesce($5, 'system'))
          returning *`,
         [
           tenantId,

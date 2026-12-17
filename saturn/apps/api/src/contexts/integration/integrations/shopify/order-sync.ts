@@ -187,7 +187,10 @@ export class ShopifyOrderSync {
     const decision = pullDecision(row.status, shopify);
     const at = shopifyStatusTime(state, shopify);
     if (decision.to) {
-      await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `${SYNC_NOTE} (${shopify})`, at);
+      await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `${SYNC_NOTE} (${shopify})`, {
+        source: "shopify",
+        at,
+      });
       // Shopify cancelled or shipped it: any stock SATURN held for it is free
       // again (Shopify's own stock change arrives with the stock sync).
       if (["cancelled", "shipped", "delivered", "returned_to_sender"].includes(decision.to)) {

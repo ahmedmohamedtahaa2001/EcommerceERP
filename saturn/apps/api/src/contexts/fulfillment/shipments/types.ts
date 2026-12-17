@@ -116,6 +116,7 @@ export interface ShipmentServiceDeps {
       status: string,
       actor?: { type: "user" | "api_key"; id: string } | null,
       note?: string,
+      event?: import("../../sales/orders/types").OrderEventContext,
     ): Promise<void>;
   };
 }

@@ -76,6 +76,13 @@ export interface SupabaseAuthDeps {
   verifyCacheSeconds?: number;
 }
 
+interface TokenResponse {
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+  user: { id: string; email: string };
+}
+
 interface CachedToken {
   user: { id: string; email: string };
   until: number;
@@ -140,11 +147,7 @@ export class SupabaseAuthService implements AuthProvider {
     if (!res.ok) {
       throw new Error(`Supabase Auth login failed with status ${res.status}`);
     }
-    const body = (await res.json()) as {
-      access_token: string;
-      expires_in: number;
-      user: { id: string; email: string };
-    };
+    const body = (await res.json()) as TokenResponse;
 
     const profile = await this.deps.profiles.load(body.user.id, body.user.email);
     // No organization or deactivated: same answer as a wrong password.
@@ -152,13 +155,50 @@ export class SupabaseAuthService implements AuthProvider {
       throw new InvalidCredentialsError();
     }
     await this.deps.limiter.reset(email);
+    return this.session(body, profile);
+  }
 
+  /**
+   * A new access token from a refresh token (Supabase rotates it: the old one
+   * stops working shortly after). A refused token, or a member who was removed
+   * or deactivated meanwhile, ends the session.
+   */
+  async refresh(refreshToken: string): Promise<LoginResult> {
+    if (refreshToken.trim() === "") throw new UnauthorizedError();
+    const res = await this.fetch(
+      `${this.deps.settings.url}/auth/v1/token?grant_type=refresh_token`,
+      {
+        method: "POST",
+        headers: {
+          apikey: this.deps.settings.publishableKey,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      },
+    );
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      throw new UnauthorizedError();
+    }
+    if (!res.ok) {
+      // An outage is not a refused session: the client keeps it and retries.
+      throw new Error(`Supabase Auth refresh failed with status ${res.status}`);
+    }
+    const body = (await res.json()) as TokenResponse;
+    const profile = await this.deps.profiles.load(body.user.id, body.user.email);
+    if (!profile) throw new UnauthorizedError();
+    return this.session(body, profile);
+  }
+
+  private session(body: TokenResponse, profile: StaffProfile): LoginResult {
     const now = this.deps.clock.now().getTime();
     this.remember(body.access_token, body.user, now);
     return {
       token: body.access_token,
       expiresAt: new Date(now + body.expires_in * 1000),
       user: toAuthUser(profile),
+      ...(typeof body.refresh_token === "string" && body.refresh_token !== ""
+        ? { refreshToken: body.refresh_token }
+        : {}),
     };
   }
 

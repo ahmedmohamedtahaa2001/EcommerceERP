@@ -107,6 +107,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "post",
+    path: "/v1/auth/refresh",
+    summary: "Renew a session with its refresh token (Supabase sign-in only)",
+    tag: "Auth",
+    public: true,
+  },
+  {
+    method: "post",
     path: "/v1/auth/logout",
     summary: "Log out",
     tag: "Auth",

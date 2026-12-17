@@ -311,6 +311,37 @@ function ClickableRow({ onClick, children }: { onClick: () => void; children: Re
   );
 }
 
+/**
+ * The product's price in the list: its variants' price, or the range when
+ * they differ, with the compare-at price struck through when it is on sale.
+ * The same stored variant prices as the product page (Shopify's, for linked
+ * products), in the variants' own currency.
+ */
+export function ProductPrice({ summary }: { summary: Product["summary"] }) {
+  const t = useT();
+  if (!summary || summary.minPriceMinor === null || summary.maxPriceMinor === null) {
+    return <span className="text-ink-500">{summary ? t("products.price.none") : "—"}</span>;
+  }
+  const currency = summary.currency ?? undefined;
+  const price =
+    summary.minPriceMinor === summary.maxPriceMinor
+      ? formatMoney(summary.minPriceMinor, currency)
+      : `${formatMoney(summary.minPriceMinor, currency)} – ${formatMoney(summary.maxPriceMinor, currency)}`;
+  return (
+    <span className="whitespace-nowrap">
+      <span className="font-semibold text-ink-900">{price}</span>
+      {summary.compareAtMinor !== null ? (
+        <s
+          className="ms-1.5 text-caption text-ink-500"
+          aria-label={t("products.price.wasAria", { price: formatMoney(summary.compareAtMinor, currency) })}
+        >
+          {formatMoney(summary.compareAtMinor, currency)}
+        </s>
+      ) : null}
+    </span>
+  );
+}
+
 function ProductsTable({
   products,
   sales,
@@ -333,6 +364,8 @@ function ProductsTable({
           <tr>
             <TH>{t("products.col.name")}</TH>
             <TH>{t("products.col.status")}</TH>
+            <TH>{t("products.col.price")}</TH>
+            <TH>{t("products.col.stock")}</TH>
             {showSales ? (
               <>
                 <TH>{t("products.col.orders")}</TH>
@@ -375,6 +408,18 @@ function ProductsTable({
                 </TD>
                 <TD>
                   <Tag tone={STATUS_TONES[product.status]}>{t(`productStatus.${product.status}`)}</Tag>
+                </TD>
+                <TD className="tabular-nums" dir="ltr">
+                  <ProductPrice summary={product.summary} />
+                </TD>
+                <TD className="tabular-nums">
+                  {product.summary ? (
+                    <span className={product.summary.onHandUnits <= 0 ? "font-semibold text-alert-dark" : ""}>
+                      {t("products.stock.units", { count: formatNumber(product.summary.onHandUnits) })}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
                 </TD>
                 {showSales ? (
                   <>

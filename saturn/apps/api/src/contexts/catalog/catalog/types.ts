@@ -26,6 +26,26 @@ export interface ProductRecord {
   status: ProductStatus;
   createdAt: Date;
   updatedAt: Date;
+  /** List rows only: prices and stock over the product's variants. */
+  summary?: ProductListSummary;
+}
+
+/**
+ * What the catalog list shows per product, computed from its variants:
+ * the same `price_minor` / `compare_at_price_minor` the product page shows
+ * (Shopify's variant prices for linked products).
+ */
+export interface ProductListSummary {
+  variantCount: number;
+  /** Lowest and highest variant price; null when no variant has a price. */
+  minPriceMinor: number | null;
+  maxPriceMinor: number | null;
+  /** Highest compare-at price above its variant's price (the product is on sale), else null. */
+  compareAtMinor: number | null;
+  /** The variants' currency (Shopify's store currency); null with no variant. */
+  currency: string | null;
+  /** Units on hand over every variant and every location the person can see. */
+  onHandUnits: number;
 }
 
 export interface VariantRecord {
@@ -180,7 +200,17 @@ export interface ProductListFilter {
   brand?: string;
   category?: string;
   tag?: string;
+  /** "on": a variant has a compare-at price above its price; "none": no variant has a compare-at price. */
+  sale?: "on" | "none";
+  /** "single": one variant; "multiple": more than one. */
+  variants?: "single" | "multiple";
+  /** Units on hand over all variants and locations, inclusive. */
+  minUnits?: number;
+  maxUnits?: number;
 }
+
+export const PRODUCT_SALE_FILTERS = ["on", "none"] as const;
+export const PRODUCT_VARIANT_FILTERS = ["single", "multiple"] as const;
 
 /** At or under this many units on hand, a product counts as low on stock. */
 export const LOW_STOCK_UNITS = 5;

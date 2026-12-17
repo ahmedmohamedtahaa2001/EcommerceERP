@@ -23,11 +23,13 @@ import {
   PageHeader,
   Skeleton,
   StatusPill,
+  Tag,
   Timeline,
 } from "../../components/ui";
 import { formatDate, formatDayAndTime, formatMoney, formatRelative } from "../../lib/format";
 import { Link } from "react-router-dom";
 import { OrderProgress, reachedSteps } from "./OrderProgress";
+import { timelineEntries } from "./order-timeline";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
@@ -243,7 +245,7 @@ export function OrderDetailPage() {
         <OrderProgress
           status={detail.order.status}
           {...(eventsQuery.data
-            ? { visited: reachedSteps(eventsQuery.data.events.map((e) => e.toStatus)) }
+            ? { visited: reachedSteps(eventsQuery.data.events) }
             : {})}
         />
       ) : null}
@@ -276,26 +278,20 @@ export function OrderDetailPage() {
             </h2>
             <div className="mt-4">
               <Timeline
-                items={(eventsQuery.data?.events ?? []).map((event) => ({
-                  id: event.id,
-                  title:
-                    event.fromStatus === null && event.toStatus === "pending"
-                      ? t("orders.progress.placed")
-                      : event.toStatus !== null
-                        ? t(`orderStatus.${event.toStatus}`)
-                        : event.eventType,
-                  timestamp: formatDate(event.createdAt),
-                  ...(event.note
-                    ? {
-                        meta: (
-                          <span className="text-caption text-ink-600">
-                            {event.note.startsWith("Synced from Shopify")
-                              ? t("orders.detail.timeline.fromShopify")
-                              : event.note}
-                          </span>
-                        ),
-                      }
-                    : {}),
+                items={timelineEntries(eventsQuery.data?.events ?? [], t).map((entry) => ({
+                  id: entry.id,
+                  title: entry.title,
+                  timestamp: formatDate(entry.at),
+                  meta: <Tag tone="neutral">{entry.by}</Tag>,
+                  note:
+                    [
+                      entry.note,
+                      entry.passedThrough.length > 0
+                        ? t("orders.timeline.passedThrough", { steps: entry.passedThrough.join(", ") })
+                        : null,
+                    ]
+                      .filter((line): line is string => line !== null)
+                      .join(" · ") || null,
                 }))}
               />
             </div>

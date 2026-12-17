@@ -5,6 +5,42 @@ and what was not.
 
 ---
 
+## Unreleased: prices, sessions, timeline and filters (branch `release/orders-filters-timeline`)
+
+Needs two migrations on the live database **before** this code is pushed:
+`20261220000100_variant_price_baseline.sql`, `20261220000200_order_event_sources.sql`.
+
+### Prices stay the same as Shopify
+- **Checked first:** all 1,608 linked variants have the same price and compare-at price in SATURN and Shopify today (read-only comparison, EGP). The other 907 Shopify variants are in archived/draft products with blank or repeated SKUs; the sync skips them by design.
+- **The risk fixed.** When a SATURN edit of a product was waiting to be sent, Shopify's newer price was ignored, and sending the edit replaced every variant's price with SATURN's older one. Now each variant remembers the price both sides last agreed on: a price changed only in Shopify is taken before the edit is sent; a price a person changed in SATURN is sent. Prices are read as exact digits (no rounding through floats), and a variant with no price is never sent as 0.00 (it is reported instead).
+- Bulk price and status changes are now queued for Shopify too.
+- Checked: 12 unit tests (decimals, compare-at, several variants, blanks); 4 DB tests against a local database with a fake Shopify (one fails if the merge before sending is removed).
+- Not checked: against the real store (no writes to the store were made).
+
+### Sessions renew themselves
+- The 8-hour cap was already gone (30 days without use, see below). Added: when the sign-in provider gives a refresh token (Supabase mode), the console renews the session by itself; many requests at once share one renewal; a network error never signs you out; a renewal is tried once, never in a loop. Signing out now really ends the session on the server (it was sent without the token before).
+- Checked: 6 unit tests of the renewal, 7 browser-side tests, route test.
+- Not checked: against a real Supabase project (production uses SATURN's own sessions, which don't need it).
+
+### Timeline: who did what, and when it really happened
+- Each event now records where it came from (a person, an API key, Shopify, the courier, the customer, an automation, SATURN). The timeline says "Placed in Shopify" or "Order created" (not "Confirmed"), names the person, and shows steps the courier's report only passed through under the real step instead of as actions; the progress bar doesn't tick them.
+- A status that is already the order's status writes no new event (retried webhooks, two syncs at once).
+- The migration fills in the source of old events and puts the 15 Bosta "returned" events on Bosta's own dates (they showed the sync day, 10 Dec).
+- Checked: 7 DB tests on a local database (one fails if the repeat guard is removed); 5 unit tests of the timeline; migration applied on a fresh local database.
+
+### More filters, with chips to clear them
+- **Orders:** Shopify payment status (paid, pending, refunded, partly refunded, voided), courier (Bosta, other, none), has a team note; search also finds email.
+- **Customers:** max orders, max total spent, average order value range, first order date range, has a cancelled / refunded order; phone search finds 0101… and 101….
+- **Products:** on sale or not, one or several variants, stock units range; the list shows each product's price (range, with the old price struck through) and stock; search finds the Shopify product ID.
+- Every active filter shows as a chip with × to clear it, plus "Clear all"; filters combine and are applied on the server.
+- Checked: each query run read-only on live data and counted independently (on sale 14 = 14; Bosta orders 314 = 314; customers with a cancelled order 1,819 = 1,819; average value 1,329 = 1,329), 80–370 ms; DB tests; unit tests of the chips.
+- **Browser test (Playwright, local stack with seeded data):** every new filter on the three screens, combined with search and each other, one chip removed, "Clear all", a bad number. It caught a bug the DB tests missed: the order service dropped the three new order filters before the query (fixed in `sales/orders/service.ts`, and the DB test now goes through the service and fails without the fix).
+
+### Checked across all four
+- Lint, typecheck, 898 unit tests pass.
+- DB integration suite on local Postgres 16 + Redis: 339 of 340 pass. The one failure (`order-duplicate-detection`, "external_order_id + channel") is an old test whose fixture breaks the `orders_tenant_channel_external_key` unique key; not related.
+- Browser: the timeline (Shopify / Bosta / person, folded steps, progress bar, Arabic), price column, a revoked session (one 401, one redirect to sign-in, no loop), the API down (stays signed in) and back up (carries on).
+
 ## Unreleased
 
 ### Order page total matches Shopify

@@ -1,11 +1,17 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, setTokenProvider, setUnauthorizedHandler } from "../api/client";
+import {
+  ApiError,
+  setSessionRefresher,
+  setTokenProvider,
+  setUnauthorizedHandler,
+} from "../api/client";
 import {
   login as loginApi,
   logout as logoutApi,
   me,
+  refreshSession,
   type AuthUser,
 } from "../api/auth";
 
@@ -13,8 +19,10 @@ import {
  * Session persistence for the SATURN console.
  *
  * Storage key: `saturn.session` → `{"token":…,"user":{…}}` (UI_PLAN §1).
- * The bearer token is injected into the API client here, and a 401 from any
- * request clears the session and returns the user to `/login`.
+ * The bearer token is injected into the API client here. A 401 first tries
+ * to renew the session (Supabase sign-in has a refresh token; local sessions
+ * slide on the server and have none); if that is refused, the session is
+ * cleared and the user returns to `/login`. Network errors never sign out.
  */
 
 const SESSION_KEY = "saturn.session";
@@ -22,6 +30,8 @@ const SESSION_KEY = "saturn.session";
 export interface Session {
   token: string;
   user: AuthUser;
+  /** Supabase sign-in only. Kept in this browser's storage, never logged. */
+  refreshToken?: string;
 }
 
 function readSessionFromStorage(): Session | null {
@@ -58,7 +68,31 @@ export function getToken(): string | null {
 
 setTokenProvider(getToken);
 
-setUnauthorizedHandler(() => {
+setSessionRefresher(async () => {
+  const stored = readSessionFromStorage();
+  if (!stored?.refreshToken) return null;
+  try {
+    const renewed = await refreshSession(stored.refreshToken);
+    // Another tab may have signed out or in meanwhile: only replace the
+    // session this renewal started from.
+    if (readSessionFromStorage()?.token !== stored.token) return getToken();
+    writeSession({
+      token: renewed.token,
+      user: stored.user,
+      ...(renewed.refreshToken ? { refreshToken: renewed.refreshToken } : {}),
+    });
+    return renewed.token;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error; // unreachable server: keep the session, try again later
+  }
+});
+
+setUnauthorizedHandler((_error, rejectedToken) => {
+  // A late 401 for a token this browser no longer uses (signed in again
+  // since) must not end the current session.
+  const current = getToken();
+  if (current !== null && rejectedToken !== null && current !== rejectedToken) return;
   clearSession();
   // Already on the login page: a reload would wipe what the user typed.
   if (window.location.pathname !== "/login") {
@@ -73,18 +107,24 @@ export interface LoginInput {
 
 export async function login(input: LoginInput): Promise<Session> {
   const response = await loginApi(input);
-  const session: Session = { token: response.token, user: response.user };
+  const session: Session = {
+    token: response.token,
+    user: response.user,
+    ...(response.refreshToken ? { refreshToken: response.refreshToken } : {}),
+  };
   writeSession(session);
   return session;
 }
 
 export async function logout(): Promise<void> {
-  clearSession();
+  // Tell the server first, while the token is still attached: clearing it
+  // first sent the logout without a token, so the server session lived on.
   try {
     await logoutApi();
   } catch {
-    // The session is already gone locally; the server call is best-effort.
+    // Best effort: the session is cleared locally either way.
   }
+  clearSession();
 }
 
 /** Boot validation: refreshes the stored user via `GET /v1/auth/me`. */
@@ -95,7 +135,9 @@ export async function fetchSession(): Promise<Session | null> {
   }
   try {
     const response = await me();
-    return { token: stored.token, user: response.user };
+    // `me` may have renewed the session (Supabase): keep what is stored now.
+    const current = readSessionFromStorage() ?? stored;
+    return { ...current, user: response.user };
   } catch (error) {
     // Only a refused token ends the session. A network blip or a 5xx during
     // a deploy must not log the user out: rethrow so the last session stays.

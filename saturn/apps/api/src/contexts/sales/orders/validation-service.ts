@@ -79,7 +79,7 @@ export class OrderValidationService {
 
     if (!reasonCode) {
       transition(currentState, "validated");
-      await this.deps.store.updateStatus(tenantId, orderId, "validated");
+      await this.deps.store.updateStatus(tenantId, orderId, "validated", actor);
       // A held order that now passes: its earlier validation problems are
       // fixed, so they must not stay open in the queue and on the dashboard.
       await this.deps.exceptions.resolveOpenForOrder(
@@ -93,7 +93,7 @@ export class OrderValidationService {
     }
 
     transition(currentState, "on_hold");
-    await this.deps.store.updateStatus(tenantId, orderId, "on_hold");
+    await this.deps.store.updateStatus(tenantId, orderId, "on_hold", actor, `Held: ${reasonCode}`);
     const exception = await this.deps.exceptions.create(
       tenantId,
       orderId,

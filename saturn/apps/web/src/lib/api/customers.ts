@@ -62,6 +62,16 @@ export interface CustomerFilters {
   /** Last order at or after / before these instants (ISO). */
   lastOrderSince?: string | undefined;
   lastOrderUntil?: string | undefined;
+  firstOrderSince?: string | undefined;
+  firstOrderUntil?: string | undefined;
+  maxOrders?: number | undefined;
+  /** Lifetime value range (cancelled orders left out), minor units. */
+  maxSpentMinor?: number | undefined;
+  /** Average order value range, minor units. */
+  minAvgMinor?: number | undefined;
+  maxAvgMinor?: number | undefined;
+  /** Customers with a cancelled / a refunded order. */
+  has?: "cancelled" | "refunded" | undefined;
 }
 
 export function listCustomers(params: {
@@ -78,6 +88,13 @@ export function listCustomers(params: {
       governorate: params.governorate,
       lastOrderSince: params.lastOrderSince,
       lastOrderUntil: params.lastOrderUntil,
+      firstOrderSince: params.firstOrderSince,
+      firstOrderUntil: params.firstOrderUntil,
+      maxOrders: params.maxOrders !== undefined ? String(params.maxOrders) : undefined,
+      maxSpent: params.maxSpentMinor !== undefined ? String(params.maxSpentMinor) : undefined,
+      minAvg: params.minAvgMinor !== undefined ? String(params.minAvgMinor) : undefined,
+      maxAvg: params.maxAvgMinor !== undefined ? String(params.maxAvgMinor) : undefined,
+      has: params.has,
     },
   });
 }

@@ -19,10 +19,13 @@ export function progressIndex(status: string): number {
  * jumped over (an order fulfilled in Shopify goes straight from placed to
  * shipped) is not in the set. Pure.
  */
-export function reachedSteps(statuses: ReadonlyArray<string | null>): Set<string> {
+export function reachedSteps(
+  events: ReadonlyArray<{ toStatus: string | null; implied?: boolean | undefined }>,
+): Set<string> {
   const reached = new Set<string>();
-  for (const status of statuses) {
-    if (status === null) continue;
+  for (const { toStatus: status, implied } of events) {
+    // A step only walked through for the courier's report was never done.
+    if (status === null || implied) continue;
     const index = progressIndex(status);
     if (index !== -1) reached.add(PROGRESS_STEPS[index]!.id);
   }
@@ -38,7 +41,7 @@ export function OrderProgress({
   visited,
 }: {
   status: string;
-  /** From `reachedSteps`; absent (timeline still loading): every past step counts as done. */
+  /** From `reachedSteps`; absent (timeline loading or unavailable): past steps are neither ticked nor marked. */
   visited?: Set<string>;
 }) {
   const t = useT();
@@ -61,9 +64,10 @@ export function OrderProgress({
     >
       {PROGRESS_STEPS.map((step, index) => {
         const passed = index < current || (index === current && step.id === "delivered");
-        // A past step the order never went through in SATURN: not ticked.
+        // Ticked only when the timeline shows the order really went through
+        // it; a past step it never went through says so.
         const skipped = passed && index < current && visited !== undefined && !visited.has(step.id);
-        const done = passed && !skipped;
+        const done = passed && !skipped && (visited === undefined ? false : visited.has(step.id) || index === current);
         const active = index === current && !passed;
         return (
           <li

@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 
-import { Button, Input, Select, type SelectOption } from "../../components/ui";
+import { ActiveFilters, Button, Input, Select, type ActiveFilter, type SelectOption } from "../../components/ui";
 import type { Product, ProductFilters } from "../../lib/api/products";
-import { toMinor } from "../../lib/filters";
+import { toMinor, toWhole } from "../../lib/filters";
 import { useT } from "../../lib/i18n";
 
 export interface ProductFilterValues {
@@ -12,6 +12,10 @@ export interface ProductFilterValues {
   brand: string;
   category: string;
   tag: string;
+  sale: string;
+  variants: string;
+  minUnits: string;
+  maxUnits: string;
 }
 
 export const EMPTY_PRODUCT_FILTERS: ProductFilterValues = {
@@ -21,9 +25,13 @@ export const EMPTY_PRODUCT_FILTERS: ProductFilterValues = {
   brand: "",
   category: "",
   tag: "",
+  sale: "",
+  variants: "",
+  minUnits: "",
+  maxUnits: "",
 };
 
-/** Form values → API filters. Pure. */
+/** Form values → API filters (invalid numbers are left out, not sent). Pure. */
 export function toProductFilters(v: ProductFilterValues): ProductFilters {
   return {
     stock: v.stock === "in" || v.stock === "low" || v.stock === "out" ? v.stock : undefined,
@@ -32,6 +40,10 @@ export function toProductFilters(v: ProductFilterValues): ProductFilters {
     brand: v.brand || undefined,
     category: v.category || undefined,
     tag: v.tag || undefined,
+    sale: v.sale === "on" || v.sale === "none" ? v.sale : undefined,
+    variants: v.variants === "single" || v.variants === "multiple" ? v.variants : undefined,
+    minUnits: toWhole(v.minUnits),
+    maxUnits: toWhole(v.maxUnits),
   };
 }
 
@@ -47,6 +59,35 @@ export function distinctValues(products: readonly Product[], pick: (p: Product) 
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** One chip per filter in force, with its value in words. Pure (given `t`). */
+export function activeProductFilters(v: ProductFilterValues, t: Translate): ActiveFilter[] {
+  const chips: ActiveFilter[] = [];
+  // The value is worked out only for a filter that is set.
+  const add = (key: keyof ProductFilterValues, label: string, value: (raw: string) => string = (raw) => raw) => {
+    if (v[key].trim() !== "") chips.push({ key, label: t(label), value: value(v[key]) });
+  };
+  const stockWords: Record<string, string> = {
+    in: "products.filter.stockIn",
+    low: "products.filter.stockLow",
+    out: "products.filter.stockOut",
+  };
+  add("stock", "products.filter.stock", (raw) => (stockWords[raw] ? t(stockWords[raw]) : raw));
+  add("sale", "products.filter.sale", (raw) => t(raw === "on" ? "products.filter.saleOn" : "products.filter.saleNone"));
+  add("variants", "products.filter.variants", (raw) =>
+    t(raw === "single" ? "products.filter.variantsSingle" : "products.filter.variantsMultiple"),
+  );
+  add("minPrice", "products.filter.minPrice");
+  add("maxPrice", "products.filter.maxPrice");
+  add("minUnits", "products.filter.minUnits");
+  add("maxUnits", "products.filter.maxUnits");
+  add("brand", "products.filter.brand");
+  add("category", "products.filter.category");
+  add("tag", "products.filter.tag");
+  return chips;
+}
+
 export interface ProductFiltersPanelProps {
   values: ProductFilterValues;
   onChange: (values: ProductFilterValues) => void;
@@ -54,10 +95,10 @@ export interface ProductFiltersPanelProps {
   catalog: readonly Product[];
 }
 
-/** Stock level, price range, brand, category and tag filters for the catalog. */
+/** Stock, price, sale, variants, brand, category and tag filters for the catalog. */
 export function ProductFiltersPanel({ values, onChange, catalog }: ProductFiltersPanelProps) {
   const t = useT();
-  const active = Object.values(values).filter((v) => v.trim() !== "").length;
+  const chips = activeProductFilters(values, t);
   const [open, setOpen] = useState(false);
   const set = (key: keyof ProductFilterValues, value: string) => onChange({ ...values, [key]: value });
 
@@ -73,28 +114,41 @@ export function ProductFiltersPanel({ values, onChange, catalog }: ProductFilter
     { value: "", label: t("products.filter.all") },
     ...list.map((value) => ({ value, label: value })),
   ];
+  const all = { value: "", label: t("products.filter.all") };
   const stockOptions: readonly SelectOption[] = [
-    { value: "", label: t("products.filter.all") },
+    all,
     { value: "in", label: t("products.filter.stockIn") },
     { value: "low", label: t("products.filter.stockLow") },
     { value: "out", label: t("products.filter.stockOut") },
   ];
+  const saleOptions: readonly SelectOption[] = [
+    all,
+    { value: "on", label: t("products.filter.saleOn") },
+    { value: "none", label: t("products.filter.saleNone") },
+  ];
+  const variantOptions: readonly SelectOption[] = [
+    all,
+    { value: "single", label: t("products.filter.variantsSingle") },
+    { value: "multiple", label: t("products.filter.variantsMultiple") },
+  ];
+  const badNumber = (text: string, ok: (s: string) => unknown) =>
+    text.trim() !== "" && ok(text) === undefined ? t("products.filter.badNumber") : null;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outlined" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {t("products.filter.more")}
-          {active > 0 ? ` · ${active}` : ""}
+          {chips.length > 0 ? ` · ${chips.length}` : ""}
         </Button>
-        {active > 0 ? (
-          <Button variant="text" size="sm" onClick={() => onChange(EMPTY_PRODUCT_FILTERS)}>
-            {t("products.filter.clear")}
-          </Button>
-        ) : null}
+        <ActiveFilters
+          filters={chips}
+          onRemove={(key) => set(key as keyof ProductFilterValues, "")}
+          onClearAll={() => onChange(EMPTY_PRODUCT_FILTERS)}
+        />
       </div>
       {open ? (
-        <div className="grid gap-3 rounded-lg bg-surface p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 rounded-lg bg-surface p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
           <Select
             label={t("products.filter.stock")}
             options={stockOptions}
@@ -102,16 +156,44 @@ export function ProductFiltersPanel({ values, onChange, catalog }: ProductFilter
             onChange={(e) => set("stock", e.target.value)}
           />
           <Input
+            inputMode="numeric"
+            label={t("products.filter.minUnits")}
+            value={values.minUnits}
+            error={badNumber(values.minUnits, toWhole)}
+            onChange={(e) => set("minUnits", e.target.value)}
+          />
+          <Input
+            inputMode="numeric"
+            label={t("products.filter.maxUnits")}
+            value={values.maxUnits}
+            error={badNumber(values.maxUnits, toWhole)}
+            onChange={(e) => set("maxUnits", e.target.value)}
+          />
+          <Select
+            label={t("products.filter.variants")}
+            options={variantOptions}
+            value={values.variants}
+            onChange={(e) => set("variants", e.target.value)}
+          />
+          <Input
             inputMode="decimal"
             label={t("products.filter.minPrice")}
             value={values.minPrice}
+            error={badNumber(values.minPrice, toMinor)}
             onChange={(e) => set("minPrice", e.target.value)}
           />
           <Input
             inputMode="decimal"
             label={t("products.filter.maxPrice")}
             value={values.maxPrice}
+            error={badNumber(values.maxPrice, toMinor)}
             onChange={(e) => set("maxPrice", e.target.value)}
+          />
+          <Select
+            label={t("products.filter.sale")}
+            options={saleOptions}
+            value={values.sale}
+            onChange={(e) => set("sale", e.target.value)}
           />
           <Select
             label={t("products.filter.brand")}

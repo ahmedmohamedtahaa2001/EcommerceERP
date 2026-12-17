@@ -90,4 +90,34 @@ export interface CustomerListFilter {
   /** Last order placed at or after / before these instants (ISO). */
   lastOrderSince?: string;
   lastOrderUntil?: string;
+  /** First order placed at or after / before these instants (ISO). */
+  firstOrderSince?: string;
+  firstOrderUntil?: string;
+  maxOrders?: number;
+  /** Lifetime value range (cancelled orders left out), minor units. */
+  maxSpentMinor?: number;
+  /** Average order value range (total spent / orders not cancelled), minor units. */
+  minAvgMinor?: number;
+  maxAvgMinor?: number;
+  /** Has at least one cancelled order. */
+  hasCancelled?: boolean;
+  /** Has at least one order refunded (fully or partly) in Shopify. */
+  hasRefunded?: boolean;
 }
+
+/** Whole-number filters of the customers list. */
+export const CUSTOMER_COUNT_FILTERS = [
+  "minOrders",
+  "maxOrders",
+  "minSpentMinor",
+  "maxSpentMinor",
+  "minAvgMinor",
+  "maxAvgMinor",
+] as const;
+/** Date filters of the customers list. */
+export const CUSTOMER_DATE_FILTERS = [
+  "lastOrderSince",
+  "lastOrderUntil",
+  "firstOrderSince",
+  "firstOrderUntil",
+] as const;

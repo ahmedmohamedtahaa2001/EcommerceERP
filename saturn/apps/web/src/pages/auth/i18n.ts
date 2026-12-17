@@ -19,7 +19,7 @@ export const dict = {
     "login.cardSubtitle": "سجّل دخولك للوصول للوحة التحكم.",
     "login.emailPlaceholder": "name@store.com",
     "login.secureNote":
-      "بيانات الدخول بتتبعت مشفّرة — جلسة موثوقة لمدة ٨ ساعات.",
+      "بيانات الدخول بتتبعت مشفّرة — هتفضل مسجّل دخول طول ما بتستخدم ساتورن، والجلسة بتنتهي بعد ٣٠ يوم من غير استخدام.",
     // 404 (pages/system/NotFoundPage.tsx)
     "notFound.title": "الصفحة دي مش موجودة",
     "notFound.description":
@@ -39,7 +39,7 @@ export const dict = {
     "login.cardSubtitle": "Sign in to reach your operations console.",
     "login.emailPlaceholder": "name@store.com",
     "login.secureNote":
-      "Credentials are sent encrypted — trusted session for 8 hours.",
+      "Credentials are sent encrypted — you stay signed in while you use SATURN; a session ends after 30 days without use.",
     "notFound.title": "This page doesn't exist",
     "notFound.description":
       "The link you followed is wrong or has moved. Head back to the console from here.",

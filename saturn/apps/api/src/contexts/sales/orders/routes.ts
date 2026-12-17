@@ -1,4 +1,4 @@
-import type { OrderWindowFilter } from "./types";
+import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES, type OrderWindowFilter } from "./types";
 import { canStartReturn, nextStates, type OrderState } from "@saturn/domain";
 import type { OrderLifecycleService } from "./lifecycle-service";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -313,8 +313,11 @@ export function registerOrderRoutes(
         throw new OrderValidationError('action must be "accept" or "merge".');
       }
 
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const result = await duplicateDetection.review(tenantId, id, body.action);
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const result = await duplicateDetection.review(tenantId, id, body.action, {
+        type: actor.kind === "user" ? "user" : "api_key",
+        id: actor.id,
+      });
 
       await recordAudit(request, audit, {
         action: "order.duplicate_reviewed",
@@ -343,6 +346,11 @@ interface WindowQuery {
   maxTotal?: string;
   /** SKU or product name. */
   product?: string;
+  /** Comma-separated Shopify payment statuses. */
+  financial?: string;
+  courier?: string;
+  /** "yes" | "no" */
+  notes?: string;
 }
 
 function minorFromQuery(value: string | undefined, name: string): number | undefined {
@@ -352,6 +360,30 @@ function minorFromQuery(value: string | undefined, name: string): number | undef
     throw new OrderValidationError(`${name} must be a whole number of minor units, 0 or more.`);
   }
   return n;
+}
+
+function financialFromQuery(value: string | undefined): { financialStatuses?: string[] } {
+  const list = value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+  if (list.length === 0) return {};
+  const bad = list.filter((s) => !(ORDER_FINANCIAL_STATUSES as readonly string[]).includes(s));
+  if (bad.length > 0) {
+    throw new OrderValidationError(`financial must be among: ${ORDER_FINANCIAL_STATUSES.join(", ")}.`);
+  }
+  return { financialStatuses: list };
+}
+
+function paymentFromQuery(value: string): "cod" | "prepaid" {
+  if (value !== "cod" && value !== "prepaid") {
+    throw new OrderValidationError("payment must be one of: cod, prepaid.");
+  }
+  return value;
+}
+
+function courierFromQuery(value: string): "bosta" | "other" | "none" {
+  if (!(ORDER_COURIER_FILTERS as readonly string[]).includes(value)) {
+    throw new OrderValidationError(`courier must be one of: ${ORDER_COURIER_FILTERS.join(", ")}.`);
+  }
+  return value as "bosta" | "other" | "none";
 }
 
 function windowFromQuery(query: WindowQuery): OrderWindowFilter {
@@ -365,9 +397,12 @@ function windowFromQuery(query: WindowQuery): OrderWindowFilter {
     ...(query.q ? { search: query.q } : {}),
     ...(query.until ? { until: query.until } : {}),
     ...(query.governorate ? { governorate: query.governorate } : {}),
-    ...(query.payment ? { paymentMethod: query.payment } : {}),
+    ...(query.payment ? { paymentMethod: paymentFromQuery(query.payment) } : {}),
     ...(minTotalMinor !== undefined ? { minTotalMinor } : {}),
     ...(maxTotalMinor !== undefined ? { maxTotalMinor } : {}),
     ...(query.product ? { product: query.product } : {}),
+    ...financialFromQuery(query.financial),
+    ...(query.courier ? { courier: courierFromQuery(query.courier) } : {}),
+    ...(query.notes === "yes" ? { hasNote: true } : query.notes === "no" ? { hasNote: false } : {}),
   };
 }

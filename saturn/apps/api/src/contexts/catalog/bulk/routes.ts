@@ -26,9 +26,26 @@ export function registerBulkRoutes(
     service: BulkService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
+    /**
+     * Called with the products a bulk change touched, to send the person's
+     * edits to Shopify (queued and sent by the sync's "edits" step shortly
+     * after, so a large bulk change doesn't hold the request).
+     */
+    onProductsChanged?: (tenantId: string, productIds: string[]) => Promise<unknown>;
   },
 ): void {
-  const { service, requestAuth, audit } = options;
+  const { service, requestAuth, audit, onProductsChanged } = options;
+
+  /** A failed hand-off never fails the SATURN change; it is logged. */
+  const notifyChanged = async (tenantId: string, items: ReadonlyArray<{ id: string; outcome: string }>) => {
+    const changed = items.filter((item) => item.outcome === "ok").map((item) => item.id);
+    if (!onProductsChanged || changed.length === 0) return;
+    try {
+      await onProductsChanged(tenantId, changed);
+    } catch (error) {
+      console.warn("bulk change could not be queued for Shopify", changed.length, error);
+    }
+  };
 
   app.post(
     "/v1/bulk/products/status",
@@ -42,6 +59,7 @@ export function registerBulkRoutes(
         ids,
         String(body.status ?? ""),
       );
+      await notifyChanged(tenantId, result.items);
       await recordAudit(request, audit, {
         action: "bulk.product_status",
         objectType: "product",
@@ -69,6 +87,9 @@ export function registerBulkRoutes(
         mode: body.mode as "percent" | "set",
         value: body.value as number,
       });
+      // Until now a bulk price change stayed in SATURN until the product
+      // happened to be edited again; it now reaches Shopify like any edit.
+      await notifyChanged(tenantId, result.items);
       await recordAudit(request, audit, {
         action: "bulk.product_prices",
         objectType: "variant",

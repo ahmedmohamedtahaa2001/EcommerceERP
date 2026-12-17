@@ -13,6 +13,9 @@ const SRC_DIR = new URL("../src", import.meta.url).pathname;
  */
 const EXEMPT = new Set<string>([
   "auth/routes.ts:POST /v1/auth/logout",
+  // Renews a session (about hourly per signed-in person, Supabase backend
+  // only); signing in is audited, renewing the same session is not.
+  "auth/routes.ts:POST /v1/auth/refresh",
   // Supabase backend: the audit row is written by the `bootstrap_organization`
   // RPC in the same transaction; no organization exists before the call.
   "supabase/routes.ts:POST /v1/auth/bootstrap",

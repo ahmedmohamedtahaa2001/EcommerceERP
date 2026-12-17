@@ -458,7 +458,12 @@ export class ShopifyOrderBackfill {
       );
       return new Map(r.rows.map((row) => [row.shopify_order_id, row.order_id]));
     });
-    const refresh: Array<{ id: string; placed: string | null; amounts: ReturnType<typeof orderAmounts> }> = [];
+    const refresh: Array<{
+      id: string;
+      placed: string | null;
+      amounts: ReturnType<typeof orderAmounts>;
+      financial: string | null;
+    }> = [];
     for (const order of nodes) {
       report.fetched += 1;
       const payload = toWebhookPayload(order);
@@ -477,7 +482,12 @@ export class ShopifyOrderBackfill {
         report.imported += 1;
         await this.fillMissingEmail(tenantId, payload);
       } else {
-        refresh.push({ id: known, placed: order.createdAt ?? null, amounts: orderAmounts(payload) });
+        refresh.push({
+          id: known,
+          placed: order.createdAt ?? null,
+          amounts: orderAmounts(payload),
+          financial: payload.financial_status ?? null,
+        });
         // Staff edit orders in Shopify after they arrive: take its items and address.
         const changed = await this.shopify.refreshImported(tenantId, known, payload).catch((error: unknown) => {
           console.warn(`[shopify] order ${payload.name ?? payload.id} could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
@@ -526,6 +536,19 @@ export class ShopifyOrderBackfill {
             refresh.map((x) => x.amounts?.taxMinor ?? null),
             refresh.map((x) => x.amounts?.totalMinor ?? null),
           ],
+        ),
+      );
+      // Shopify's payment status (paid, refunded…) as it is now, for the
+      // orders filter; the stored payload keeps only the first import's.
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `update shopify_order_imports i
+              set financial_status = d.financial
+             from unnest($2::uuid[], $3::text[]) as d(id, financial)
+            where i.organization_id = $1 and i.order_id = d.id
+              and d.financial is not null
+              and i.financial_status is distinct from d.financial`,
+          [tenantId, refresh.map((x) => x.id), refresh.map((x) => x.financial)],
         ),
       );
       // The "placed" step of the timeline follows the order's real date.

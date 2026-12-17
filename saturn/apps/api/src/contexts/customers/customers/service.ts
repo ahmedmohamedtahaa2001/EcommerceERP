@@ -8,6 +8,7 @@ import {
   DuplicateCustomerEmailError,
   DuplicateCustomerPhoneError,
 } from "./errors";
+import { CUSTOMER_COUNT_FILTERS, CUSTOMER_DATE_FILTERS } from "./types";
 import type {
   CreateCustomerRequest,
   CustomerAddressRecord,
@@ -179,7 +180,7 @@ export class CustomerService {
       }
       extra.kind = filter.kind;
     }
-    for (const key of ["minOrders", "minSpentMinor"] as const) {
+    for (const key of CUSTOMER_COUNT_FILTERS) {
       const value = filter[key];
       if (value === undefined) continue;
       if (!Number.isSafeInteger(value) || value < 0) {
@@ -188,7 +189,9 @@ export class CustomerService {
       extra[key] = value;
     }
     if (filter.governorate) extra.governorate = filter.governorate.slice(0, 20);
-    for (const key of ["lastOrderSince", "lastOrderUntil"] as const) {
+    if (filter.hasCancelled) extra.hasCancelled = true;
+    if (filter.hasRefunded) extra.hasRefunded = true;
+    for (const key of CUSTOMER_DATE_FILTERS) {
       const value = filter[key];
       if (value === undefined) continue;
       if (Number.isNaN(Date.parse(value))) {

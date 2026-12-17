@@ -154,13 +154,15 @@ export class ShipmentService {
           // Roadmap I-14: the same path the Bosta service takes, so reserved
           // stock is handled as if a person moved the order themselves. An
           // order still pending (never validated) gets no automatic steps.
-          for (const step of pathTo(current as never, target)) {
+          const steps = pathTo(current as never, target);
+          for (const [index, step] of steps.entries()) {
             await this.deps.lifecycle.transition(
               tenantId,
               shipment.orderId,
               step,
               null,
               `Carrier: ${rawStatus}`,
+              { source: "carrier", at: occurredAt, implied: index < steps.length - 1 },
             );
           }
         } else {
@@ -169,6 +171,9 @@ export class ShipmentService {
             tenantId,
             shipment.orderId,
             target,
+            null,
+            `Carrier: ${rawStatus}`,
+            { source: "carrier", at: occurredAt },
           );
         }
       }

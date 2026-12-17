@@ -130,6 +130,10 @@ export function registerCatalogRoutes(
         ...(query.brand ? { brand: query.brand } : {}),
         ...(query.category ? { category: query.category } : {}),
         ...(query.tag ? { tag: query.tag } : {}),
+        ...(query.sale ? { sale: query.sale as "on" | "none" } : {}),
+        ...(query.variants ? { variants: query.variants as "single" | "multiple" } : {}),
+        ...minorParam(query.minUnits, "minUnits"),
+        ...minorParam(query.maxUnits, "maxUnits"),
       });
       const page = toPage(rows, limit);
       return { products: page.items, nextCursor: page.nextCursor };

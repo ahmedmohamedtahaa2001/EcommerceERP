@@ -24,6 +24,8 @@ const MUTATING = /\bapp\.(post|put|patch|delete)\(\s*\n?\s*"([^"]+)"/g;
 const AUDIT_EXEMPT = new Set<string>([
   // Callable with an unknown or expired token by design: no actor to attribute.
   "auth/routes.ts:POST /v1/auth/logout",
+  // Renews a session (Supabase sign-in, about hourly); sign-in itself is audited.
+  "auth/routes.ts:POST /v1/auth/refresh",
   // Supabase backend: audited inside the `bootstrap_organization` RPC, in the
   // same transaction; no organization exists before the call.
   "supabase/routes.ts:POST /v1/auth/bootstrap",

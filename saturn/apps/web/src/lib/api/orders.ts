@@ -100,6 +100,16 @@ export interface OrderDetail {
   canStartReturn?: boolean;
 }
 
+/** Who or what caused a timeline event (apps/api/src/contexts/sales/orders/types.ts). */
+export type OrderEventSource =
+  | "user"
+  | "api_key"
+  | "shopify"
+  | "carrier"
+  | "customer"
+  | "automation"
+  | "system";
+
 export interface OrderEvent {
   id: string;
   eventType: string;
@@ -107,7 +117,15 @@ export interface OrderEvent {
   toStatus: string | null;
   note: string | null;
   actorType: string | null;
+  /** The person's name when a signed-in person did it. */
+  actorName?: string | null;
+  source?: OrderEventSource | null;
+  /** A step only passed through on the way to a later one (not an action). */
+  implied?: boolean;
+  /** When it happened. */
   createdAt: string;
+  /** When SATURN recorded it (later for Shopify and courier events). */
+  recordedAt?: string;
 }
 
 /** Matches `DuplicateChecker` return shape in apps/api/src/orders/types.ts. */
@@ -216,6 +234,12 @@ export interface OrderWindow {
   maxTotalMinor?: number | undefined;
   /** SKU or product name. */
   product?: string | undefined;
+  /** Shopify payment status: paid, pending, partially_refunded, refunded, voided… */
+  financial?: string | undefined;
+  /** "bosta" | "other" | "none" */
+  courier?: string | undefined;
+  /** "yes": has a team note; "no": has none. */
+  notes?: string | undefined;
 }
 
 function windowParams(w: OrderWindow): Record<string, string | undefined> {
@@ -230,6 +254,9 @@ function windowParams(w: OrderWindow): Record<string, string | undefined> {
     minTotal: w.minTotalMinor !== undefined ? String(w.minTotalMinor) : undefined,
     maxTotal: w.maxTotalMinor !== undefined ? String(w.maxTotalMinor) : undefined,
     product: w.product?.trim() || undefined,
+    financial: w.financial || undefined,
+    courier: w.courier || undefined,
+    notes: w.notes || undefined,
   };
 }
 
