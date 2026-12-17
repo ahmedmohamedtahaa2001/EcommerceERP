@@ -3,6 +3,11 @@ import Redis from "ioredis";
 
 import type { FastifyInstance } from "fastify";
 
+import { InboxService as WebhookInboxService } from "./contexts/integration/webhook-inbox/service";
+import { InboxWorker } from "./contexts/integration/webhook-inbox/worker";
+import { IntegrationHealthService } from "./contexts/integration/health/service";
+import { InboxRetryLater } from "./contexts/integration/webhook-inbox/types";
+import type { ShopifyOrderPayload } from "./contexts/integration/integrations/shopify/inbound";
 import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
 import { ShopifyWebhookRegistrar } from "./contexts/integration/integrations/shopify/webhook-registration";
 import { buildApp, type BuildAppOptions } from "./app";
@@ -436,6 +441,11 @@ export function buildFullApp(
     pool,
     shipmentStore,
     orderLifecycle,
+    undefined,
+    // Shared by the Bosta timer, the sync's deliveries step and the button.
+    tenantSyncLock(controlPool, "saturn-bosta"),
+    // One "create delivery" per order at a time (key = order id).
+    tenantSyncLock(controlPool, "saturn-bosta-create"),
   );
 
   // Whole-system sync: one orchestrator, one schedule, one live event bus.
@@ -447,6 +457,13 @@ export function buildFullApp(
     process.env.NODE_ENV === "test" ? new EventBus(null) : new EventBus(controlPool, pool);
   const costSync = new ShopifyCostSync(pool, shopifyTokens, finance);
   const customerSync = new ShopifyCustomerSync(pool, shopifyTokens);
+  const pendingWrites = new ShopifyPendingWrites(pool, shopifyTokens, {
+    orders: shopifyOrderSync,
+    customers: customerSync,
+    costs: costSync,
+    products: productSync,
+    orderEdits: new ShopifyOrderEdits(pool, shopifyTokens),
+  });
   const syncService = new SyncService({
     pool,
     lockPool: controlPool,
@@ -459,13 +476,7 @@ export function buildFullApp(
     costSync,
     customerSync,
     bosta,
-    pendingWrites: new ShopifyPendingWrites(pool, shopifyTokens, {
-      orders: shopifyOrderSync,
-      customers: customerSync,
-      costs: costSync,
-      products: productSync,
-      orderEdits: new ShopifyOrderEdits(pool, shopifyTokens),
-    }),
+    pendingWrites,
   });
   const testing = process.env.NODE_ENV === "test";
   const syncScheduler = new SyncScheduler(syncService, pool, {
@@ -479,8 +490,38 @@ export function buildFullApp(
   const userAdmin = new UserAdminService(pool, argon2Hasher, systemClock);
   const recipes = new RecipeService({ pool, messenger, settings });
   const digest = new DigestService({ pool, messenger, settings });
+  // Durable webhook inbox: Shopify order and Bosta status webhooks are stored
+  // once and answered at once; this worker processes them with retries.
+  const webhookInbox = new WebhookInboxService(pool);
+  const inboxWorker = new InboxWorker(
+    webhookInbox,
+    {
+      "shopify:orders/create": async (event) => {
+        const imported = await shopifyService.importPayload(event.organizationId, event.payload as ShopifyOrderPayload);
+        await audit.record({
+          tenantId: event.organizationId,
+          actorType: "system",
+          actorId: null,
+          action: imported.status === "imported" ? "shopify.order_imported" : "shopify.order_import_failed",
+          objectType: "shopify_order_import",
+          objectId: imported.id,
+          after: imported,
+        });
+        // The webhook was answered before this ran: tell consoles now.
+        events.changed(event.organizationId, "orders", null);
+      },
+      "bosta:delivery-state": async (event) => {
+        const outcome = await bosta.applyWebhook(event.organizationId, event.payload);
+        if (outcome === "busy") throw new InboxRetryLater("A Bosta pass for this business is running.");
+        if (outcome === "applied") events.changed(event.organizationId, "shipments", null);
+      },
+    },
+  );
   const app = buildApp({
     ...options,
+    // Unit and DB tests keep the in-request path; the inbox has its own tests.
+    ...(testing ? {} : { webhookInbox: { service: webhookInbox, kick: () => inboxWorker.kick() } }),
+    integrationHealth: new IntegrationHealthService(pool),
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
     syncLock: tenantSyncLock(controlPool),
     customerTimeline: new CustomerTimelineService(pool),
@@ -510,6 +551,7 @@ export function buildFullApp(
     company: new CompanyService(pool),
     shopify: shopifyService,
     productSync,
+    pendingWrites,
     orderBackfill,
     stockSync,
     bosta,
@@ -596,6 +638,9 @@ export function buildFullApp(
   const jobLock = advisoryJobLock(controlPool);
   startBostaSync(app, bosta, jobLock);
   if (process.env.NODE_ENV !== "test") {
+    inboxWorker.setLogger(app.log);
+    app.addHook("onReady", async () => inboxWorker.start());
+    app.addHook("onClose", async () => inboxWorker.stop());
     syncScheduler.setLogger(app.log);
     app.addHook("onReady", async () => {
       await events.start();

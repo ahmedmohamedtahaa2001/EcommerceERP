@@ -4,7 +4,7 @@ export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
 export type SyncStatus = "running" | "success" | "partial" | "failed";
 
 export interface SyncStep {
-  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries";
+  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries" | "order-history";
   status: "success" | "failed" | "skipped";
   durationMs: number;
   summary: string;

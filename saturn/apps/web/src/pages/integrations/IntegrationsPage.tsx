@@ -404,6 +404,14 @@ export function IntegrationsPage() {
       <PageHeader
         title={t("integrations.title")}
         description={t("integrations.description")}
+        actions={
+          <Link
+            to="/integrations/health"
+            className="text-body2 font-semibold text-primary-700 underline-offset-2 hover:underline"
+          >
+            {t("health.link")}
+          </Link>
+        }
       />
       <ShopifyConnectionCard />
       <BostaCard />

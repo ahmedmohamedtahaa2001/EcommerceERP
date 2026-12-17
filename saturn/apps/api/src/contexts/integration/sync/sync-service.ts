@@ -19,7 +19,7 @@ export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
 export type SyncStatus = "running" | "success" | "partial" | "failed";
 
 export interface SyncStep {
-  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries";
+  name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries" | "order-history";
   status: "success" | "failed" | "skipped";
   durationMs: number;
   /** Short human summary, e.g. "51 read · 0 created · 2 updated". */
@@ -221,18 +221,14 @@ export class SyncService {
     await step("orders", connections.shopify && !!orderBackfill, async () => {
       // Each page of orders refreshes every console, so recent orders show
       // while older history is still coming in.
+      // New and changed orders only; history waits for the last step.
       const r = await orderBackfill!.run(tenantId, {
+        phase: "changes",
         onProgress: () => events.changed(tenantId, "orders", null),
       });
-      continues = r.status === "success" && !r.historyComplete;
-      const history = r.historyComplete
-        ? "all history in"
-        : r.historyFrom
-          ? `history back to ${r.historyFrom.slice(0, 10)}, more next sync`
-          : "history pending";
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.rechecked} dates checked · ${r.refreshed} items or address updated · ${r.failed} failed · ${history}`,
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.refreshed} items or address updated${r.retried ? ` · ${r.retried} earlier failures retried` : ""} · ${r.failed} failed`,
         error: r.error,
       };
     });
@@ -264,11 +260,34 @@ export class SyncService {
     });
     await step("deliveries", connections.bosta && !!bosta, async () => {
       const r = await bosta!.sync(tenantId);
+      if (r.busy) {
+        // The Bosta timer is already bringing deliveries up to date.
+        return { ok: true, summary: "already being updated by the Bosta schedule", error: null };
+      }
       if (!r.historyComplete) continues = true;
       return {
         ok: true,
         summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked · ${r.unmatched} not matched${r.historyComplete ? "" : " · older deliveries next sync"}`,
         error: null,
+      };
+    });
+
+    // Older orders last: the time-sensitive steps above never wait for them.
+    await step("order-history", connections.shopify && !!orderBackfill, async () => {
+      const r = await orderBackfill!.run(tenantId, {
+        phase: "history",
+        onProgress: () => events.changed(tenantId, "orders", null),
+      });
+      continues = continues || (r.status === "success" && !r.historyComplete);
+      const history = r.historyComplete
+        ? "all history in"
+        : r.historyFrom
+          ? `history back to ${r.historyFrom.slice(0, 10)}, more next sync`
+          : "history pending";
+      return {
+        ok: r.status === "success",
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.rechecked} dates checked · ${r.failed} failed · ${history}`,
+        error: r.error,
       };
     });
 

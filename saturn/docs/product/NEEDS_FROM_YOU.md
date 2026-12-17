@@ -21,6 +21,17 @@ _Updated 2026-11-16 with everything collected during the audit and the manager-r
 - [ ] **Generate a new Bosta API key** in Bosta's dashboard (Settings → API
   Integration), because the current one was shared in a chat. Paste it on
   **الربط مع الأنظمة → Bosta**.
+- [ ] **Rotate the Shopify client secret, access token and owner password written in
+  `saturn/docs/shopify-connection.md`** (git-ignored, but plain text on disk). Create a
+  new client secret in the Shopify Dev Dashboard, have the platform admin save
+  it in SATURN, change the password, then delete the old values from that file.
+- [ ] **Apply three migrations to the live database before pushing
+  `feature/data-architecture`:** `20261221000100_pending_writes_lifecycle.sql`,
+  `20261221000200_integration_inbox.sql`, `20261221000300_search_trigram_indexes.sql`
+  (say "migrate live" and I will run them and check the result).
+- [ ] **Later, for Odoo and Meta Ads (design only for now):** an Odoo plan
+  that includes the external API plus an API key for a dedicated user; a Meta
+  system-user token with `ads_read` for the ad account.
 - [ ] **A server with a public HTTPS address** for the ERP (a domain name you
   control plus a small VPS). Shopify and Bosta cannot send updates to a
   computer on your desk.

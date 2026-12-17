@@ -22,6 +22,11 @@ const REPAIR_BUDGET_MS = 120_000;
 
 const running = new Set<string>();
 
+/** A failed order import is retried automatically at most this many times. */
+const FAILED_IMPORT_MAX_ATTEMPTS = 10;
+/** Failed imports retried per run. */
+const FAILED_IMPORT_BATCH = 20;
+
 export interface OrderBackfillReport {
   status: "success" | "failed";
   fetched: number;
@@ -31,6 +36,8 @@ export interface OrderBackfillReport {
   statusUpdates: number;
   /** Orders whose date and money were re-checked against Shopify by id. */
   rechecked: number;
+  /** Earlier failed imports tried again this run (see `retryFailedImports`). */
+  retried?: number;
   /** Imported orders whose address or items were brought in line with Shopify. */
   refreshed: number;
   /** True once every older order has been read at least once. */
@@ -46,6 +53,13 @@ export interface OrderBackfillOptions {
   onProgress?: () => void;
   /** Overrides the history time budget (tests). */
   historyBudgetMs?: number;
+  /**
+   * Which part to run. The sync runs "changes" early (new and changed orders,
+   * failed imports) and "history" (older orders, date re-checks) as its last
+   * step, so a long history import never delays stock, order status or
+   * deliveries. Default "all" (manual import, tests).
+   */
+  phase?: "changes" | "history" | "all";
 }
 
 interface GqlAddress {
@@ -324,10 +338,20 @@ export class ShopifyOrderBackfill {
       // 0. Orders SATURN has not yet checked against Shopify (some were
       // imported before order dates were kept): ask Shopify for them by id,
       // a page at a time, and take Shopify's date, money and status.
-      await this.recheck(tenantId, shop, token, run, report, Date.now() + REPAIR_BUDGET_MS);
+      const phase = options.phase ?? "all";
+      if (phase !== "changes") {
+        await this.recheck(tenantId, shop, token, run, report, Date.now() + REPAIR_BUDGET_MS);
+      }
+
+      // 0b. Orders whose import failed earlier (the watermark has moved past
+      // them): try a few again, each at most once an hour and up to
+      // FAILED_IMPORT_MAX_ATTEMPTS times, before reading new changes.
+      if (phase !== "history") report.retried = await this.retryFailedImports(tenantId);
 
       // 1. Changes since the last sync.
-      if (conn.orders_pulled_at) {
+      if (phase === "history") {
+        // only the history part below
+      } else if (conn.orders_pulled_at) {
         const since = `updated_at:>='${new Date(conn.orders_pulled_at.getTime() - 10 * 60_000).toISOString()}'`;
         let cursor: string | null = null;
         let lastUpdatedAt: string | null = null;
@@ -360,7 +384,7 @@ export class ShopifyOrderBackfill {
       // 2. History, newest first, within the time budget.
       let before = conn.orders_history_before;
       report.historyComplete = conn.orders_history_done;
-      if (!conn.orders_history_done) {
+      if (!conn.orders_history_done && phase !== "changes") {
         const deadline = Date.now() + (options.historyBudgetMs ?? HISTORY_BUDGET_MS);
         let cursor: string | null = null;
         const q = before ? `created_at:<='${before.toISOString()}'` : null;
@@ -440,6 +464,28 @@ export class ShopifyOrderBackfill {
         ),
       );
     }
+  }
+
+  /** Retries earlier failed imports from their stored payload. Never throws. */
+  private async retryFailedImports(tenantId: string): Promise<number> {
+    if (!("retryImport" in this.shopify)) return 0;
+    const ids = await withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ id: string }>(
+        `select id from shopify_order_imports
+          where organization_id = $1 and status = 'failed' and attempts < $2
+            and updated_at < now() - interval '1 hour'
+          order by updated_at
+          limit $3`,
+        [tenantId, FAILED_IMPORT_MAX_ATTEMPTS, FAILED_IMPORT_BATCH],
+      );
+      return r.rows.map((row) => row.id);
+    }).catch(() => [] as string[]);
+    let retried = 0;
+    for (const id of ids) {
+      await (this.shopify as Pick<ShopifyService, "retryImport">).retryImport(tenantId, id).catch(() => null);
+      retried += 1;
+    }
+    return retried;
   }
 
   /**

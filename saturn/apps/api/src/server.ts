@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 
+import { installShopifyThrottle } from "./contexts/integration/integrations/shopify/admin-throttle";
 import { installShopifyWriteGuard } from "./contexts/integration/integrations/shopify/write-guard";
 import { RedisRateLimitStore } from "./contexts/platform/platform/service";
 import { createOperixPool } from "./infrastructure/supabase/pool";
@@ -10,6 +11,12 @@ import { buildFullApp } from "./wiring";
 // connected store may be a live production store. Installed before anything
 // that talks to Shopify is built.
 installShopifyWriteGuard((error) => console.warn(`[shopify] ${error.message}`));
+// Waits and resends when Shopify's GraphQL cost bucket is empty (THROTTLED/429),
+// instead of failing the whole sync step.
+installShopifyThrottle({
+  onThrottled: ({ shop, attempt, waitMs }) =>
+    console.warn(`[shopify] ${shop} throttled; retry ${attempt} in ${waitMs} ms`),
+});
 
 // Any PostgreSQL 15+ holding the Operix schema (Supabase or not):
 // DATABASE_URL, plus DATABASE_SSL / DATABASE_CA for TLS. Login provider:

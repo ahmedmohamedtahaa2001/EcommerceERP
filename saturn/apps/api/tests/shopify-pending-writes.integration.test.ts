@@ -166,4 +166,46 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     expect(await queued()).toEqual([]);
     expect((await writes.run(tenantId, SHOP)).sent).toBe(0);
   });
+
+  it("a failing edit waits longer each time, shows as failed after 5 tries, and comes back on retry or a new edit", async () => {
+    await asUser(() => client.query(`update customers set full_name = 'Edit That Fails' where id = $1`, [ids.customer]));
+    let tries = 0;
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {
+      customers: { pushOne: async () => { tries += 1; throw new Error("Shopify said no"); } },
+    });
+    const state = async () =>
+      (await client.query<{ id: string; status: string; attempts: number; due: boolean }>(
+        `select id, status, attempts, (next_attempt_at is null or next_attempt_at <= now()) as due
+           from shopify_pending_writes where organization_id = $1 and kind = 'customer' and done_at is null`,
+        [tenantId],
+      )).rows[0]!;
+
+    expect((await writes.run(tenantId, SHOP)).failed).toBe(1);
+    expect(await state()).toMatchObject({ status: "pending", attempts: 1, due: false });
+    // Not due yet: the next sync leaves it alone.
+    await writes.run(tenantId, SHOP);
+    expect(tries).toBe(1);
+
+    for (let i = 0; i < 4; i += 1) {
+      await client.query(`update shopify_pending_writes set next_attempt_at = now() - interval '1 second' where organization_id = $1`, [tenantId]);
+      await writes.run(tenantId, SHOP);
+    }
+    const failed = await state();
+    expect(failed).toMatchObject({ status: "failed", attempts: 5 });
+    expect((await writes.openCounts(tenantId)).failed).toBe(1);
+    expect((await writes.list(tenantId, { status: "failed" })).map((w) => w.id)).toEqual([failed.id]);
+
+    // A person presses retry: it goes again at the next sync.
+    expect(await writes.retry(tenantId, failed.id)).toBe(true);
+    expect(await state()).toMatchObject({ status: "pending", attempts: 0, due: true });
+
+    // Failing again to the end, then a new edit of the same customer revives it (no silent drop).
+    for (let i = 0; i < 5; i += 1) {
+      await client.query(`update shopify_pending_writes set next_attempt_at = null where organization_id = $1`, [tenantId]);
+      await writes.run(tenantId, SHOP);
+    }
+    expect((await state()).status).toBe("failed");
+    await asUser(() => client.query(`update customers set full_name = 'Edited Again' where id = $1`, [ids.customer]));
+    expect(await state()).toMatchObject({ status: "pending", attempts: 0 });
+  });
 });

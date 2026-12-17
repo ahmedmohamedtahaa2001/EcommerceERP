@@ -168,6 +168,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
   /** Bosta, as the test controls it. */
   const bosta = new Map<string, BostaDelivery>();
   const created: { businessReference: string; city: string; codAmount: number; receiverPhone: string }[] = [];
+  let timeoutAfterCreate = false;
   const fakeClient = {
     async getDelivery(tn: string) {
       const d = bosta.get(tn);
@@ -183,6 +184,13 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     },
     async createDelivery(input: { businessReference: string; city: string; codAmount: number; receiverPhone: string }) {
       created.push(input);
+      if (timeoutAfterCreate) {
+        // Bosta made the parcel, but the answer never reached SATURN.
+        timeoutAfterCreate = false;
+        const tn = `77${String(created.length).padStart(6, "0")}`;
+        bosta.set(tn, delivery(tn, 10, input.businessReference));
+        throw new BostaApiError("bosta-unavailable", "Bosta could not be reached.", true);
+      }
       if (input.city !== "Cairo") throw new BostaApiError("bosta-unavailable", "City Not Found");
       const tn = `77${String(created.length).padStart(6, "0")}`;
       bosta.set(tn, delivery(tn, 10, input.businessReference));
@@ -238,6 +246,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     for (const t of [tenantId, otherTenantId]) {
       for (const table of [
         "bosta_connections",
+        "shipment_requests",
         "shipment_events",
         "shipments",
         "shopify_order_imports",
@@ -522,6 +531,45 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
 
     const pdf = await service.labels(tenantId, [results[0]!.trackingNumber!], "ar");
     expect(pdf.toString()).toContain(results[0]!.trackingNumber!);
+  });
+
+  it("never makes a second parcel after a timeout: holds, then the sync links the parcel Bosta made", async () => {
+    await service.saveConnection(tenantId, { apiKey: "real-key" });
+    const order = await newValidatedOrder("01012300009");
+    await client.query("update orders set status = 'confirmed' where id = $1", [order.id]);
+    timeoutAfterCreate = true;
+    const first = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    expect(first[0]).toMatchObject({ ok: false });
+    // A second click right away does not call Bosta again.
+    const second = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    expect(second[0]!.ok).toBe(false);
+    expect(second[0]!.error).toContain(order.number);
+    expect(created.filter((c) => c.businessReference === order.number)).toHaveLength(1);
+    // The Bosta sync finds the parcel by its reference and links it.
+    await service.sync(tenantId);
+    const linked = await client.query(
+      "select tracking_number from shipments where organization_id = $1 and order_id = $2",
+      [tenantId, order.id],
+    );
+    expect(linked.rows).toHaveLength(1);
+    const third = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    expect(third[0]).toMatchObject({ ok: true, trackingNumber: linked.rows[0].tracking_number });
+    expect(created.filter((c) => c.businessReference === order.number)).toHaveLength(1);
+  });
+
+  it("keeps a late webhook in the history without moving the shipment back", async () => {
+    const order = await newValidatedOrder("01055555588");
+    const { webhookSecret } = (await service.getConnection(tenantId, true))!;
+    const base = { _id: "x8", trackingNumber: 5000000088, businessReference: order.number };
+    const now = Date.now();
+    expect(await service.receiveWebhook(tenantId, webhookSecret!, { ...base, state: 41, timeStamp: now })).toBe("applied");
+    // "Picked up" (21) from an hour earlier arrives after "out for delivery".
+    expect(await service.receiveWebhook(tenantId, webhookSecret!, { ...base, state: 21, timeStamp: now - 3_600_000 })).toBe("applied");
+    const shipment = await client.query(
+      "select s.status, count(e.*)::int as events from shipments s left join shipment_events e on e.shipment_id = s.id where s.tracking_number = '5000000088' group by s.status",
+    );
+    expect(shipment.rows[0]).toMatchObject({ status: "out_for_delivery", events: 2 });
+    expect(await orderStatus(order.id)).toBe("out_for_delivery");
   });
 
   it("stores the Bosta key encrypted when the server has a key, and still works", async () => {

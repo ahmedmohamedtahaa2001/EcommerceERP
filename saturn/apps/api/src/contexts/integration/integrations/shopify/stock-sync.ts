@@ -225,6 +225,31 @@ export class ShopifyStockSync {
           return new Map(r.rows.map((row) => [row.variant_id, { onHand: row.on_hand ?? 0, agreed: row.agreed }]));
         });
 
+        // A person's stock change still waiting to go to Shopify (as a delta)
+        // is not merged here too: merging now and sending the delta later
+        // would count it twice. The merge picks it up once the edit is sent.
+        const waiting = writes
+          ? await withOrg(this.pool, tenantId, async (client) => {
+              // One that already gave up is carried by this merge instead
+              // (SATURN's on-hand includes it; the baseline does not), so it
+              // is closed rather than sent again later as a second delta.
+              await client.query(
+                `update shopify_pending_writes
+                    set done_at = now(), status = 'skipped', last_error = 'Sent by the stock merge instead.'
+                  where organization_id = $1 and kind = 'stock' and done_at is null and status = 'failed'
+                    and detail ->> 'location_id' = $2::text`,
+                [tenantId, saturnLocationId],
+              );
+              const r = await client.query<{ entity_id: string }>(
+                `select distinct entity_id from shopify_pending_writes
+                  where organization_id = $1 and kind = 'stock' and done_at is null and status = 'pending'
+                    and detail ->> 'location_id' = $2::text`,
+                [tenantId, saturnLocationId],
+              );
+              return new Set(r.rows.map((row) => row.entity_id));
+            })
+          : new Set<string>();
+
         const agreedUpdates: Array<{ variantId: string; quantity: number }> = [];
         const pushes: PendingPush[] = [];
         let cursor: string | null = null;
@@ -236,6 +261,10 @@ export class ShopifyStockSync {
             const variantId = level.item ? links.get(level.item.id) : undefined;
             if (!variantId || !level.item) {
               report.unlinked += 1;
+              continue;
+            }
+            if (waiting.has(variantId)) {
+              report.conflicts += 1;
               continue;
             }
             const shopifyQty = onHandOf(level.quantities);

@@ -53,6 +53,9 @@ const OUTBOX_BASELINE = new Set<string>([
   // A sync run is audited and stored in sync_runs; each step emits the events
   // for what it changes (imported orders, products), so the run needs none.
   "sync/routes.ts",
+  // Retrying a stored webhook re-runs its handler, which emits whatever the
+  // handler changes (an imported order, a shipment state); the retry itself is audited.
+  "webhook-inbox/routes.ts",
   "api-keys/routes.ts",
   "auth/routes.ts",
   // Supabase backend bootstrap; emits once the Supabase outbox port lands.
@@ -139,6 +142,9 @@ const OUTBOX_BASELINE = new Set<string>([
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
 const IDEMPOTENCY_BASELINE = new Set<string>([
+  // Retry is idempotent by its condition: only a failed or dead delivery is
+  // reset, so a repeated request changes nothing and answers 404.
+  "webhook-inbox/routes.ts",
   "api-keys/routes.ts",
   "auth/routes.ts",
   // Bootstrap is naturally idempotent: a repeat fails with already_in_organization.

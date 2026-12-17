@@ -91,3 +91,32 @@ export function pathTo(from: OrderState, to: OrderState): OrderState[] {
   }
   return [];
 }
+
+/** Shipment statuses a parcel does not leave once reached. */
+const FINAL_STATUSES: ReadonlySet<CarrierStatus> = new Set<CarrierStatus>([
+  "delivered",
+  "returned_to_sender",
+  "cancelled",
+  "lost_claim_required",
+]);
+
+/**
+ * Whether a Bosta update may change the shipment's status (and move the
+ * order). Bosta's own flow goes back and forth on purpose (an exception, then
+ * out for delivery again), so there is no fixed rank. Two rules instead:
+ * - an update older than the newest one already recorded is history, not the
+ *   current state (webhooks and the sync can arrive out of order);
+ * - a final status (delivered, returned, cancelled, lost) is not reopened by
+ *   a non-final one.
+ * The update is still kept on the shipment's history either way. Pure.
+ */
+export function mayChangeStatus(input: {
+  current: CarrierStatus;
+  next: CarrierStatus;
+  occurredAt: Date;
+  newestRecordedAt: Date | null;
+}): boolean {
+  if (input.newestRecordedAt && input.occurredAt.getTime() < input.newestRecordedAt.getTime()) return false;
+  if (FINAL_STATUSES.has(input.current) && !FINAL_STATUSES.has(input.next)) return false;
+  return true;
+}

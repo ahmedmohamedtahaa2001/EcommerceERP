@@ -96,6 +96,7 @@ export const ar: Record<string, string> = {
   "sync.step.order-status": "حالة الطلبات ← Shopify",
   "sync.step.orders": "الطلبات والعملاء",
   "sync.step.deliveries": "الشحنات",
+  "sync.step.order-history": "الطلبات الأقدم (السجل)",
   "sync.stepStatus.success": "تم",
   "sync.stepStatus.failed": "فشل",
   "sync.stepStatus.skipped": "غير مربوط",

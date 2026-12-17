@@ -29,6 +29,39 @@ interface PendingRow {
   entity_id: string;
   detail: { delta?: number; location_id?: string; movement_id?: string };
   requested_by: string | null;
+  attempts: number;
+}
+
+export type PendingWriteStatus = "pending" | "succeeded" | "skipped" | "failed";
+
+/** One queued edit as the console shows it. */
+export interface PendingWriteView {
+  id: string;
+  kind: PendingRow["kind"];
+  entityId: string;
+  status: PendingWriteStatus;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  lastAttemptAt: string | null;
+  nextAttemptAt: string | null;
+  doneAt: string | null;
+}
+
+/**
+ * Wait before the next try of a failed edit: about 1, 5, 15, then 60 minutes,
+ * with ±20% jitter so many failed edits don't all retry at the same moment.
+ * Pure.
+ */
+export function nextAttemptDelayMs(attemptsSoFar: number, random: () => number = Math.random): number {
+  const steps = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
+  const base = steps[Math.min(Math.max(attemptsSoFar, 1), steps.length) - 1]!;
+  return Math.round(base * (0.8 + 0.4 * random()));
+}
+
+/** Status after a failed try. Pure. */
+export function statusAfterFailure(attemptsSoFar: number, maxAttempts = MAX_ATTEMPTS): PendingWriteStatus {
+  return attemptsSoFar >= maxAttempts ? "failed" : "pending";
 }
 
 export interface PendingWritesReport {
@@ -73,9 +106,10 @@ export class ShopifyPendingWrites {
     const report: PendingWritesReport = { sent: 0, skipped: 0, failed: 0, errors: [] };
     const rows = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<PendingRow>(
-        `select id, kind, entity_id, detail, requested_by
+        `select id, kind, entity_id, detail, requested_by, attempts
            from shopify_pending_writes
-          where organization_id = $1 and done_at is null and attempts < $2
+          where organization_id = $1 and done_at is null and status = 'pending'
+            and attempts < $2 and (next_attempt_at is null or next_attempt_at <= now())
           order by created_at
           limit $3`,
         [tenantId, MAX_ATTEMPTS, BATCH],
@@ -85,18 +119,21 @@ export class ShopifyPendingWrites {
     for (const row of rows) {
       try {
         const sent = await asPersonEdit(row.requested_by, () => this.send(tenantId, shop, row));
-        await this.finish(tenantId, row.id, sent ? null : "Nothing to send: not in Shopify or already the same there.");
+        await this.finish(tenantId, row.id, sent ? null : "Nothing to send: not in Shopify or already the same there.", sent ? "succeeded" : "skipped");
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         report.failed += 1;
         if (report.errors.length < 5) report.errors.push(message);
+        const attempts = row.attempts + 1;
         await withOrg(this.pool, tenantId, (client) =>
           client.query(
-            `update shopify_pending_writes set attempts = attempts + 1, last_error = $3
+            `update shopify_pending_writes
+                set attempts = $4, last_error = $3, last_attempt_at = now(), status = $5,
+                    next_attempt_at = now() + ($6::double precision * interval '1 millisecond')
               where organization_id = $1 and id = $2`,
-            [tenantId, row.id, message.slice(0, 500)],
+            [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts)],
           ),
         );
       }
@@ -177,13 +214,80 @@ export class ShopifyPendingWrites {
     return true;
   }
 
-  private finish(tenantId: string, id: string, note: string | null): Promise<unknown> {
+  private finish(tenantId: string, id: string, note: string | null, status: "succeeded" | "skipped"): Promise<unknown> {
     return withOrg(this.pool, tenantId, (client) =>
       client.query(
-        `update shopify_pending_writes set done_at = now(), last_error = $3
+        `update shopify_pending_writes set done_at = now(), last_error = $3, status = $4, last_attempt_at = now()
           where organization_id = $1 and id = $2`,
-        [tenantId, id, note],
+        [tenantId, id, note, status],
       ),
     );
+  }
+
+  /** Newest first; open edits (pending, failed) unless `status` says otherwise. */
+  async list(
+    tenantId: string,
+    filter: { status?: PendingWriteStatus | "open"; limit?: number; before?: string | null } = {},
+  ): Promise<PendingWriteView[]> {
+    const status = filter.status ?? "open";
+    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{
+        id: string; kind: PendingRow["kind"]; entity_id: string; status: PendingWriteStatus; attempts: number;
+        last_error: string | null; created_at: Date; last_attempt_at: Date | null; next_attempt_at: Date | null; done_at: Date | null;
+      }>(
+        `select id, kind, entity_id, status, attempts, last_error, created_at, last_attempt_at, next_attempt_at, done_at
+           from shopify_pending_writes
+          where organization_id = $1
+            and (case when $2 = 'open' then done_at is null else status = $2 end)
+            and ($3::timestamptz is null or created_at < $3::timestamptz)
+          order by created_at desc
+          limit $4`,
+        [tenantId, status, filter.before ?? null, limit],
+      );
+      return r.rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        entityId: row.entity_id,
+        status: row.status,
+        attempts: row.attempts,
+        lastError: row.last_error,
+        createdAt: row.created_at.toISOString(),
+        lastAttemptAt: row.last_attempt_at?.toISOString() ?? null,
+        nextAttemptAt: row.next_attempt_at?.toISOString() ?? null,
+        doneAt: row.done_at?.toISOString() ?? null,
+      }));
+    });
+  }
+
+  /** Counts per status of the edits still open, for the health screen. */
+  async openCounts(tenantId: string): Promise<{ pending: number; failed: number; oldestPendingAt: string | null }> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ pending: number; failed: number; oldest: Date | null }>(
+        `select count(*) filter (where status = 'pending')::int as pending,
+                count(*) filter (where status = 'failed')::int as failed,
+                min(created_at) filter (where status = 'pending') as oldest
+           from shopify_pending_writes
+          where organization_id = $1 and done_at is null`,
+        [tenantId],
+      );
+      const row = r.rows[0];
+      return { pending: row?.pending ?? 0, failed: row?.failed ?? 0, oldestPendingAt: row?.oldest?.toISOString() ?? null };
+    });
+  }
+
+  /**
+   * A person asks for a failed (or waiting) edit to be sent again at the next
+   * sync. Returns false when no such open edit exists.
+   */
+  async retry(tenantId: string, id: string): Promise<boolean> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query(
+        `update shopify_pending_writes set status = 'pending', attempts = 0, next_attempt_at = null
+          where organization_id = $1 and id = $2 and done_at is null`,
+        [tenantId, id],
+      );
+      return (r.rowCount ?? 0) > 0;
+    });
   }
 }

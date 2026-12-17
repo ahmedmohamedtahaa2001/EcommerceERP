@@ -72,6 +72,17 @@ export class PgExceptionStore implements ExceptionStore {
     });
   }
 
+  async countOpen(tenantId: string, now: Date): Promise<{ open: number; overdue: number }> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ open: number; overdue: number }>(
+        `select count(*)::int as open, count(*) filter (where due_at < $2)::int as overdue
+           from exceptions where organization_id = $1 and status = 'open'`,
+        [tenantId, now],
+      );
+      return r.rows[0] ?? { open: 0, overdue: 0 };
+    });
+  }
+
   async list(
     tenantId: string,
     filter: {

@@ -25,6 +25,14 @@ export class ExceptionService {
     return this.deps.store.list(tenantId, filter);
   }
 
+  /** Counts for badges (top bar, dashboard) without sending the list. */
+  async countOpen(tenantId: string): Promise<{ open: number; overdue: number }> {
+    const now = this.deps.clock.now();
+    if (this.deps.store.countOpen) return this.deps.store.countOpen(tenantId, now);
+    const open = await this.deps.store.list(tenantId, { status: "open", limit: 5000 });
+    return { open: open.length, overdue: open.filter((e) => new Date(e.dueAt).getTime() < now.getTime()).length };
+  }
+
   async getById(tenantId: string, id: string): Promise<ExceptionRecord> {
     const exception = await this.deps.store.getById(tenantId, id);
     if (!exception) {

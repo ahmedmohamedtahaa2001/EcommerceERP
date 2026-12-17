@@ -246,6 +246,8 @@ export interface ExceptionStore {
       cursor?: { createdAt: string; id: string } | null;
     },
   ): Promise<ExceptionRecord[]>;
+  /** How many exceptions are open, and how many of those are past due. */
+  countOpen?(tenantId: string, now: Date): Promise<{ open: number; overdue: number }>;
   assign(
     tenantId: string,
     id: string,

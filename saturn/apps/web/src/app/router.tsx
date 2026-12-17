@@ -219,6 +219,10 @@ const lazyImports = {
     import("../pages/connections/ConnectionsPage").then((m) => ({
       Component: m.ConnectionsPage,
     })),
+  IntegrationHealthPage: () =>
+    import("../pages/integrations/health/IntegrationHealthPage").then((m) => ({
+      Component: m.IntegrationHealthPage,
+    })),
   IntegrationsPage: () =>
     import("../pages/integrations/IntegrationsPage").then((m) => ({
       Component: m.IntegrationsPage,
@@ -326,6 +330,7 @@ export const router = createBrowserRouter([
       { path: "settings", lazy: lazyImports.SettingsPage },
       { path: "agents", lazy: lazyImports.AgentsPage },
       { path: "integrations", lazy: lazyImports.IntegrationsPage },
+      { path: "integrations/health", lazy: lazyImports.IntegrationHealthPage },
       { path: "connections", lazy: lazyImports.ConnectionsPage },
       { path: "*", lazy: lazyImports.NotFoundPage },
         ],

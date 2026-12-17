@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { listExceptions } from "../lib/api/orders";
+import { countOpenExceptions } from "../lib/api/orders";
 import type { ReactNode } from "react";
 
 import { Avatar } from "../components/ui/Avatar";
@@ -31,12 +31,12 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
   const canSeeOrders =
     session?.user.permissions?.includes("orders:read") ?? false;
   const openExceptions = useQuery({
-    queryKey: ["exceptions", "open"],
-    queryFn: () => listExceptions({ status: "open" }),
+    queryKey: ["exceptions", "count"],
+    queryFn: countOpenExceptions,
     enabled: canSeeOrders,
     refetchInterval: 60_000,
   });
-  const openCount = openExceptions.data?.exceptions.length ?? 0;
+  const openCount = openExceptions.data?.open ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 

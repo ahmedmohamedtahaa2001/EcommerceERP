@@ -24,6 +24,54 @@ export function isLiveQuery(queryKey: readonly unknown[]): boolean {
   return !NOT_LIVE.has(String(queryKey[0]));
 }
 
+/**
+ * Screen families that depend only on a few areas of the API (the first path
+ * segment after /v1/, which is what the server names in a "changed" event).
+ * Everything not listed here refetches on any change, as before, so a
+ * missing entry can only cost a request, never show stale data.
+ */
+const ISOLATED: ReadonlyArray<{ keys: (key: string) => boolean; areas: ReadonlySet<string> }> = [
+  {
+    // Factory screens: their own module plus the stock and catalog they use.
+    keys: (k) => k.startsWith("mfg-"),
+    areas: new Set(["manufacturing", "inventory", "locations", "products", "variants", "receipts", "warehouse", "bins"]),
+  },
+  {
+    keys: (k) => k === "users" || k === "team-members",
+    areas: new Set(["users", "auth", "platform", "settings"]),
+  },
+  {
+    keys: (k) => ["automations", "recipes", "recipe-runs", "macros", "approvals"].includes(k),
+    areas: new Set(["automations", "starter-automations", "recipes", "macros", "approvals", "playbooks"]),
+  },
+  {
+    keys: (k) => ["suppliers", "purchase-orders", "purchase-order", "pending-receipts", "reorder-suggestions", "reorder-suggestions-po"].includes(k),
+    areas: new Set(["suppliers", "purchase-orders", "receipts", "reorder", "inventory", "products", "variants", "locations"]),
+  },
+  {
+    keys: (k) => k === "tickets" || k === "ticket",
+    areas: new Set(["tickets", "support", "inbox", "customers", "orders", "macros"]),
+  },
+  {
+    keys: (k) => k === "leads" || k === "lead-scorecards",
+    areas: new Set(["leads", "customers", "orders"]),
+  },
+];
+
+/**
+ * Whether a change to `areas` can affect the query `queryKey`. Pure.
+ * "*" (a whole sync) and unknown areas affect every live query.
+ */
+export function isAffected(queryKey: readonly unknown[], areas: ReadonlySet<string>): boolean {
+  if (!isLiveQuery(queryKey)) return false;
+  if (areas.size === 0 || areas.has("*")) return true;
+  const key = String(queryKey[0]);
+  const family = ISOLATED.find((f) => f.keys(key));
+  if (!family) return true;
+  for (const area of areas) if (family.areas.has(area)) return true;
+  return false;
+}
+
 /** Splits a server-sent-events buffer into complete events plus the rest. */
 export function parseSse(buffer: string): { events: LiveEvent[]; rest: string } {
   const events: LiveEvent[] = [];
@@ -68,15 +116,21 @@ export function useLiveUpdates(
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let lastRefresh = 0;
 
-    const refreshVisible = () => {
+    // Areas changed since the last refresh (empty set = refresh everything).
+    let pendingAreas = new Set<string>();
+    const refreshVisible = (areas: readonly string[] | null) => {
+      if (areas === null || areas.length === 0) pendingAreas.add("*");
+      else areas.forEach((a) => pendingAreas.add(a));
       if (refreshTimer) return;
       const wait = Math.max(0, REFRESH_EVERY_MS - (Date.now() - lastRefresh));
       refreshTimer = setTimeout(() => {
         refreshTimer = null;
         lastRefresh = Date.now();
-        // Marks live data stale; only queries on screen refetch now.
+        const changed = pendingAreas;
+        pendingAreas = new Set<string>();
+        // Marks affected live data stale; only queries on screen refetch now.
         void queryClient.invalidateQueries({
-          predicate: (query) => isLiveQuery(query.queryKey),
+          predicate: (query) => isAffected(query.queryKey, changed),
         });
       }, wait);
     };
@@ -84,14 +138,14 @@ export function useLiveUpdates(
     const handle = (event: LiveEvent) => {
       onEvent?.(event);
       if (event.type === "hello") {
-        if (connectedBefore) refreshVisible();
+        if (connectedBefore) refreshVisible(null);
         connectedBefore = true;
         backoff = 1_000;
       } else if (event.type === "sync") {
         void queryClient.invalidateQueries({ queryKey: ["sync-status"] });
         void queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
       } else if (event.type === "changed") {
-        refreshVisible();
+        refreshVisible(Array.isArray(event.resources) ? event.resources : null);
       }
     };
 

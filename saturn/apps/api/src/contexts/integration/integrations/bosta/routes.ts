@@ -8,14 +8,17 @@ import {
   userCan,
   type RequestAuthenticator,
 } from "../../../platform/auth/context";
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { recordAudit } from "../../../platform/audit/record";
 import type { AuditWriter } from "../../../platform/audit/types";
 import {
   BostaNotConnectedError,
   BostaOrderNotFoundError,
+  BostaService,
   BostaSettingsError,
-  type BostaService,
 } from "./service";
+import type { InboxService } from "../../webhook-inbox/service";
+import { bostaDeliveryId } from "../../webhook-inbox/rules";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +29,8 @@ export function registerBostaRoutes(
     service: BostaService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
+    /** Durable webhook inbox; without it (unit tests) webhooks apply inside the request. */
+    inbox?: { store: Pick<InboxService, "enqueue">; kick: () => void };
   },
 ): void {
   const { service, requestAuth, audit } = options;
@@ -42,6 +47,47 @@ export function registerBostaRoutes(
       return { error: "unknown business" };
     }
     const authorization = request.headers.authorization;
+    if (options.inbox) {
+      const check = await service.verifyWebhook(tenantId, typeof authorization === "string" ? authorization : "");
+      if (check === "not-connected") {
+        reply.status(404);
+        return { error: "no Bosta account is connected" };
+      }
+      if (check === "unauthorized") {
+        reply.status(401);
+        return { error: "invalid authorization" };
+      }
+      if (!BostaService.webhookIsValid(request.body)) {
+        reply.status(422);
+        return { error: "trackingNumber and state are required" };
+      }
+      // Stored once (Bosta sends no id: tracking number + state + time is
+      // the key), answered at once, applied by the inbox worker under the
+      // same per-business lock as the Bosta sync.
+      const body = request.body as { trackingNumber: unknown };
+      const stored = await options.inbox.store.enqueue(tenantId, {
+        provider: "bosta",
+        topic: "delivery-state",
+        deliveryId: bostaDeliveryId(request.body),
+        externalResourceId: String(body.trackingNumber),
+        payload: request.body,
+      });
+      if (!stored.duplicate) {
+        options.inbox.kick();
+        await recordAudit(
+          request,
+          audit,
+          {
+            action: "bosta.status_received",
+            objectType: "integration_inbox",
+            objectId: stored.id,
+            after: request.body,
+          },
+          { tenantId, actorType: "system", actorId: null },
+        );
+      }
+      return { ok: true, queued: true, duplicate: stored.duplicate };
+    }
     const outcome = await service.receiveWebhook(
       tenantId,
       typeof authorization === "string" ? authorization : "",
@@ -154,7 +200,9 @@ export function registerBostaRoutes(
     { preHandler: requirePermission(requestAuth, "orders:write") },
     async (request) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const summary = await service.sync(tenantId);
+      // Bosta's states are the courier's facts, not this person's edits: run as
+      // the server like the Bosta timer, so nothing is queued to Shopify.
+      const summary = await runAsServer(() => service.sync(tenantId));
       await recordAudit(request, audit, {
         action: "bosta.synced",
         objectType: "bosta_connection",

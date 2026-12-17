@@ -337,6 +337,11 @@ export function validateOrder(
 }
 
 /** `GET /v1/exceptions?status&orderId` → 200. */
+/** Open and overdue exception counts, without downloading the list. */
+export function countOpenExceptions(): Promise<{ open: number; overdue: number }> {
+  return apiFetch<{ open: number; overdue: number }>("/v1/exceptions/count");
+}
+
 export async function listExceptions(params: {
   status?: string;
   orderId?: string;

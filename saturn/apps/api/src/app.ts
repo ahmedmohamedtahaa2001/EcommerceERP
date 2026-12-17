@@ -55,9 +55,14 @@ import { registerCompanyRoutes } from "./contexts/platform/company/routes";
 import type { CompanyService } from "./contexts/platform/company/service";
 import { registerShopifyRoutes } from "./contexts/integration/integrations/shopify/routes";
 import { registerBostaRoutes } from "./contexts/integration/integrations/bosta/routes";
+import { registerWebhookInboxRoutes } from "./contexts/integration/webhook-inbox/routes";
+import { registerIntegrationHealthRoutes } from "./contexts/integration/health/routes";
+import type { IntegrationHealthService } from "./contexts/integration/health/service";
+import type { InboxService as WebhookInboxService } from "./contexts/integration/webhook-inbox/service";
 import type { BostaService } from "./contexts/integration/integrations/bosta/service";
 import type { ShopifyService } from "./contexts/integration/integrations/shopify/service";
 import type { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
+import type { ShopifyPendingWrites } from "./contexts/integration/integrations/shopify/pending-writes";
 import type { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import type { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
 import { changeTracker, registerSyncRoutes, type SyncWiring } from "./contexts/integration/sync/routes";
@@ -164,12 +169,18 @@ export interface BuildAppOptions {
   company?: CompanyService;
   shopify?: ShopifyService;
   productSync?: ShopifyProductSync;
+  /** SATURN → Shopify edit queue: listed and retried from the console. */
+  pendingWrites?: ShopifyPendingWrites;
   productSales?: ProductSalesService;
   orderBackfill?: ShopifyOrderBackfill;
   stockSync?: ShopifyStockSync;
   /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
   syncLock?: import("./contexts/integration/sync/tenant-lock").TenantSyncLock;
   bosta?: BostaService;
+  /** Durable webhook inbox (stored deliveries, processed by its worker). */
+  webhookInbox?: { service: WebhookInboxService; kick: () => void };
+  /** Read-only health of the Shopify and Bosta links (Integration Health screen). */
+  integrationHealth?: IntegrationHealthService;
   orderLifecycle?: OrderLifecycleService;
   orderEdits?: OrderEditService;
   carrierEvents?: ProcessedEvents;
@@ -548,6 +559,10 @@ ${Object.entries(buildOpenApiDocument().paths)
         requestAuth,
         audit: options.audit,
         ...(options.productSync ? { productSync: options.productSync } : {}),
+        ...(options.pendingWrites ? { pendingWrites: options.pendingWrites } : {}),
+        ...(options.webhookInbox
+          ? { inbox: { store: options.webhookInbox.service, kick: options.webhookInbox.kick } }
+          : {}),
         ...(options.orderBackfill ? { orderBackfill: options.orderBackfill } : {}),
         ...(options.stockSync ? { stockSync: options.stockSync } : {}),
         ...(options.syncLock ? { syncLock: options.syncLock } : {}),
@@ -576,6 +591,23 @@ ${Object.entries(buildOpenApiDocument().paths)
         service: options.bosta,
         requestAuth,
         audit: options.audit,
+        ...(options.webhookInbox
+          ? { inbox: { store: options.webhookInbox.service, kick: options.webhookInbox.kick } }
+          : {}),
+      });
+    }
+    if (options.integrationHealth) {
+      registerIntegrationHealthRoutes(app, { health: options.integrationHealth, requestAuth });
+    }
+    if (options.webhookInbox) {
+      if (!options.audit) {
+        throw new Error("webhook inbox retries must be audited.");
+      }
+      registerWebhookInboxRoutes(app, {
+        inbox: options.webhookInbox.service,
+        requestAuth,
+        audit: options.audit,
+        kick: options.webhookInbox.kick,
       });
     }
     if (options.platformAdmin) {

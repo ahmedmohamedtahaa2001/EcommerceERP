@@ -13,9 +13,9 @@ export type TenantSyncLock = <T>(tenantId: string, work: () => Promise<T>) => Pr
  * The lock is a Postgres session advisory lock, so it also holds across
  * several API servers. `work` runs in the caller's own request context.
  */
-export function tenantSyncLock(pool: Pool): TenantSyncLock {
+export function tenantSyncLock(pool: Pool, prefix = "saturn-sync"): TenantSyncLock {
   return async (tenantId, work) => {
-    const key = `saturn-sync:${tenantId}`;
+    const key = `${prefix}:${tenantId}`;
     const client: PoolClient = await runAsServer(() => pool.connect());
     let locked = false;
     try {

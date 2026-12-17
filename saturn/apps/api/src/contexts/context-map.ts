@@ -87,7 +87,7 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
   },
   integration: {
     purpose: "Anti-corruption layer to the outside: Shopify two-way sync, Bosta and other carriers, connectors, outbound webhooks, the sync engine.",
-    modules: ["integrations", "connections", "webhooks", "sync"],
+    modules: ["integrations", "connections", "webhooks", "sync", "webhook-inbox", "health"],
     uses: ["finance", "fulfillment", "inventory", "sales"],
   },
   manufacturing: {

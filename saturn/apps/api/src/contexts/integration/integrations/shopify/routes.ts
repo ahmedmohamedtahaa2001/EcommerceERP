@@ -7,12 +7,16 @@ import {
   requirePrincipal,
   type RequestAuthenticator,
 } from "../../../platform/auth/context";
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { recordAudit } from "../../../platform/audit/record";
 import type { AuditWriter } from "../../../platform/audit/types";
 import type { ShopifyProductSync } from "./product-sync";
 import type { TenantSyncLock } from "../../sync/tenant-lock";
 import type { ShopifyOrderBackfill } from "./order-backfill";
 import type { ShopifyStockSync } from "./stock-sync";
+import type { PendingWriteStatus, ShopifyPendingWrites } from "./pending-writes";
+import type { InboxService } from "../../webhook-inbox/service";
+import { shopifyDeliveryId } from "../../webhook-inbox/rules";
 import {
   ShopifyImportNotFoundError,
   type ShopifyService,
@@ -34,6 +38,14 @@ export function registerShopifyRoutes(
     productSync?: ShopifyProductSync;
     orderBackfill?: ShopifyOrderBackfill;
     stockSync?: ShopifyStockSync;
+    /**
+     * Durable webhook inbox: order webhooks are stored and answered at once,
+     * then processed by the inbox worker (`kick` wakes it). Without it (unit
+     * tests), the order is imported inside the request as before.
+     */
+    inbox?: { store: Pick<InboxService, "enqueue">; kick: () => void };
+    /** The queue of people's edits waiting to go to Shopify. */
+    pendingWrites?: ShopifyPendingWrites;
     /** The per-business sync lock shared with scheduled and change-triggered syncs. */
     syncLock?: TenantSyncLock;
     /** Asks for a sync of this business soon (optional store-change webhooks). */
@@ -56,6 +68,60 @@ export function registerShopifyRoutes(
     if (!UUID_PATTERN.test(tenantId)) {
       reply.status(404);
       return { error: "unknown business" };
+    }
+    if (options.inbox) {
+      const rawBody = request.rawBody ?? "";
+      const topic = header(request.headers["x-shopify-topic"]);
+      const check = await service.verifyWebhook(
+        tenantId,
+        { hmac: header(request.headers["x-shopify-hmac-sha256"]), shopDomain: header(request.headers["x-shopify-shop-domain"]) },
+        rawBody,
+      );
+      if (check === "not-connected") {
+        reply.status(404);
+        return { error: "no Shopify store is connected" };
+      }
+      if (check === "bad-signature") {
+        reply.status(401);
+        return { error: "invalid signature" };
+      }
+      if (topic !== "orders/create") return { ok: true, ignored: topic };
+      let payload: { id?: unknown };
+      try {
+        payload = JSON.parse(rawBody) as { id?: unknown };
+      } catch {
+        reply.status(422);
+        return { error: "The webhook body is not valid JSON." };
+      }
+      if (payload.id === undefined || payload.id === null) {
+        reply.status(422);
+        return { error: "The order has no id." };
+      }
+      // Stored once per delivery (Shopify resends keep the same webhook id),
+      // answered within Shopify's 5 s, imported by the inbox worker.
+      const stored = await options.inbox.store.enqueue(tenantId, {
+        provider: "shopify",
+        topic,
+        deliveryId: shopifyDeliveryId(header(request.headers["x-shopify-webhook-id"]) || undefined, topic, rawBody),
+        eventId: header(request.headers["x-shopify-event-id"]) || null,
+        externalResourceId: String(payload.id),
+        payload,
+      });
+      if (!stored.duplicate) {
+        options.inbox.kick();
+        await recordAudit(
+          request,
+          audit,
+          {
+            action: "shopify.order_webhook_received",
+            objectType: "integration_inbox",
+            objectId: stored.id,
+            after: { topic, shopifyOrderId: String(payload.id) },
+          },
+          { tenantId, actorType: "system", actorId: null },
+        );
+      }
+      return { ok: true, queued: true, duplicate: stored.duplicate };
     }
     const outcome = await service.receiveWebhook(
       tenantId,
@@ -198,7 +264,9 @@ export function registerShopifyRoutes(
       const { id } = request.params as { id: string };
       if (!UUID_PATTERN.test(id)) throw new ShopifyImportNotFoundError();
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const result = await service.retryImport(tenantId, id);
+      // Shopify's data, not this person's edit: run as the server (like the
+      // scheduled sync) so the DB triggers don't queue it back to Shopify.
+      const result = await runAsServer(() => service.retryImport(tenantId, id));
       await recordAudit(request, audit, {
         action: "shopify.import_retried",
         objectType: "shopify_order_import",
@@ -220,7 +288,11 @@ export function registerShopifyRoutes(
       }
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       // A person asked for it: list the whole catalog, archiving deleted products.
-      const report = await exclusive(tenantId, () => productSync.runFullSync(tenantId, { full: true }));
+      // Pulled data is Shopify's, not this person's edit: run as the server,
+      // exactly like the scheduled sync (no echo back to Shopify).
+      const report = await runAsServer(() =>
+        exclusive(tenantId, () => productSync.runFullSync(tenantId, { full: true })),
+      );
       if (report === null) {
         reply.status(409);
         return busy;
@@ -268,6 +340,55 @@ export function registerShopifyRoutes(
     },
   );
 
+  /** People's edits waiting for Shopify, or ones that failed (newest first). */
+  app.get(
+    "/v1/integrations/shopify/pending-writes",
+    { preHandler: requirePermission(requestAuth, "settings:read") },
+    async (request, reply) => {
+      if (!options.pendingWrites) {
+        reply.status(503);
+        return { error: "the Shopify edit queue is not configured" };
+      }
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const q = request.query as { status?: string; limit?: string; before?: string };
+      const allowed = ["open", "pending", "succeeded", "skipped", "failed"];
+      const status = allowed.includes(q.status ?? "") ? (q.status as PendingWriteStatus | "open") : "open";
+      const before = q.before && !Number.isNaN(Date.parse(q.before)) ? q.before : null;
+      const items = await options.pendingWrites.list(tenantId, {
+        status,
+        limit: Number(q.limit) || 50,
+        before,
+      });
+      return { items, nextBefore: items.length > 0 ? items[items.length - 1]!.createdAt : null };
+    },
+  );
+
+  /** Sends a failed edit again at the next sync, and asks for that sync soon. */
+  app.post(
+    "/v1/integrations/shopify/pending-writes/:id/retry",
+    { preHandler: requirePermission(requestAuth, "settings:write") },
+    async (request, reply) => {
+      if (!options.pendingWrites) {
+        reply.status(503);
+        return { error: "the Shopify edit queue is not configured" };
+      }
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      if (!UUID_PATTERN.test(id) || !(await options.pendingWrites.retry(tenantId, id))) {
+        reply.status(404);
+        return { error: "no open edit with that id" };
+      }
+      options.onStoreChange?.(tenantId);
+      await recordAudit(request, audit, {
+        action: "shopify.pending_write_retried",
+        objectType: "shopify_pending_write",
+        objectId: id,
+        after: { status: "pending" },
+      });
+      return { ok: true, sync: "soon" };
+    },
+  );
+
   /** Imports the store's existing orders into the ERP (safe to rerun). */
   app.post(
     "/v1/integrations/shopify/orders/backfill",
@@ -278,7 +399,9 @@ export function registerShopifyRoutes(
         return { error: "order import is not configured" };
       }
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const report = await exclusive(tenantId, () => orderBackfill.run(tenantId));
+      // Refreshed addresses/items are Shopify's own data: without this the
+      // person's session made the DB triggers queue them back to Shopify.
+      const report = await runAsServer(() => exclusive(tenantId, () => orderBackfill.run(tenantId)));
       if (report === null) {
         reply.status(409);
         return busy;

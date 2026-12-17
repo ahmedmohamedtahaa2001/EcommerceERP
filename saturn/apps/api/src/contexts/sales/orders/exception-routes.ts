@@ -48,6 +48,15 @@ export function registerExceptionRoutes(
   );
 
   app.get(
+    "/v1/exceptions/count",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return service.countOpen(tenantId);
+    },
+  );
+
+  app.get(
     "/v1/exceptions/:id",
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {

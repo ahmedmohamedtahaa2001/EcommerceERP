@@ -5,6 +5,37 @@ and what was not.
 
 ---
 
+## Unreleased: sync reliability, webhook inbox, Integration Health (branch `feature/data-architecture`)
+
+Needs three migrations on the live database **before** this code is pushed:
+`20261221000100_pending_writes_lifecycle.sql`, `20261221000200_integration_inbox.sql`,
+`20261221000300_search_trigram_indexes.sql`. Design and audit in `docs/architecture/SATURN_*.md`.
+
+### Shopify and Bosta sync are safer
+- **Shopify's own data was sent back to Shopify (verified, fixed).** "Import orders", "Product sync", "Retry import" and "Sync Bosta" ran as the person who pressed them, so refreshed addresses, items and statuses were queued to Shopify as if the person had edited them. They now run as the server, like the scheduled sync. A test fails if this comes back.
+- **Busy store:** when Shopify answers "too many requests" (throttled), SATURN waits as Shopify says and tries again (up to 5 times, never more than 10 s per wait) instead of failing the step.
+- **Bosta:** the 10-minute timer and the main sync can no longer run Bosta for one business at the same time; an older or repeated update stays in the history but cannot move a shipment back; a delivered, returned or cancelled shipment is never reopened; a timeout while creating a parcel can no longer lead to a second parcel for the same order.
+- **Edits waiting for Shopify are never lost silently:** each has a status (waiting, sent, skipped, failed), waits longer after each failure (about 1, 5, 15, 60 min) and can be retried; a new edit to the same thing brings a failed one back.
+- One failing product no longer makes every sync re-read more of the catalogue; failed order imports are retried hourly (up to 10 times); stock changes still waiting to go out are not counted twice; older-order history now imports last, after statuses, stock and deliveries.
+
+### Webhooks are stored before they are handled
+- Shopify new-order and Bosta status webhooks are checked, stored once (a resend with the same id is ignored) and answered at once; a background worker handles them, retries failures (10 s up to 2 h apart) and gives up after 8 tries. Given-up ones show on the Health screen with a Retry button.
+
+### Integration Health screen
+- New page **Integrations → Integration health**: for Shopify and Bosta, whether the link works, last successful update, last notification, edits and notifications waiting or failed, failed imports, last sync and its failed steps; retry buttons for failed edits and given-up notifications (needs settings permission).
+
+### Faster console
+- A change now refreshes only the screens it can affect (an order change no longer reloads factory, people, automation or purchasing screens).
+- The top bar asks the server for the open-exceptions count instead of downloading the whole list every minute.
+- Search in orders, customers and products uses trigram indexes. Measured locally on 200,000 customers: 54 ms → 2.5 ms (found), 60 ms → 3.8 ms (not found).
+
+### Checked / not checked
+- Checked: type check (API + web), lint, 596 API unit tests, 166 web tests; DB tests on a throwaway local database (inbox 5, Bosta 17, pending writes 4, health 2); all migrations applied on a fresh local database.
+- Three DB tests that already failed before this change still fail (duplicate detection, Shopify admin token, tickets automation).
+- Not checked: the live store, live Bosta, Supabase itself; real Shopify throttling (tested against Shopify's documented responses only). The new screen was not opened in a browser in this session.
+
+---
+
 ## Unreleased: prices, sessions, timeline and filters (branch `release/orders-filters-timeline`)
 
 Needs two migrations on the live database **before** this code is pushed:

@@ -613,6 +613,15 @@ export class ShopifyService {
     return storeChangeTopic(topic) ? { kind: "sync", topic } : { kind: "ignored", topic };
   }
 
+  /** Whether a webhook comes, signed, from the connected store (used before it is stored in the inbox). */
+  async verifyWebhook(
+    tenantId: string,
+    headers: { hmac?: string; shopDomain?: string },
+    rawBody: string,
+  ): Promise<"ok" | "not-connected" | "bad-signature"> {
+    return this.checkSignature(tenantId, headers, rawBody);
+  }
+
   /** Whether the webhook comes, signed, from the connected store. */
   private async checkSignature(
     tenantId: string,

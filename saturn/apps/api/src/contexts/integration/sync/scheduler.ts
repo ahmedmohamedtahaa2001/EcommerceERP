@@ -151,8 +151,12 @@ export class SyncScheduler {
     return new Date(base + this.options.intervalMinutes * 60_000).toISOString();
   }
 
+  /** True while a tick walks the businesses: a slow walk never overlaps the next tick. */
+  private ticking = false;
+
   private async tick(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.ticking) return;
+    this.ticking = true;
     try {
       const tenants = await this.sync.syncableTenants();
       const unfinished = new Set(await this.sync.historyPendingTenants());
@@ -169,6 +173,8 @@ export class SyncScheduler {
       }
     } catch (error) {
       this.options.log?.warn({ err: error }, "scheduled sync could not list businesses");
+    } finally {
+      this.ticking = false;
     }
   }
 

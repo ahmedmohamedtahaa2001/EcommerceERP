@@ -451,6 +451,22 @@ interface ErpVariantRow {
  * than duplicate. Conflicts resolve by the newer change, and every conflict is
  * reported. Products Shopify no longer lists are archived, never deleted.
  */
+/** How far back a failed product keeps being re-read by incremental pulls. */
+export const FAILED_PRODUCT_RETRY_WINDOW_MS = 6 * 60 * 60_000;
+
+/**
+ * The next "changed since" mark for the product pull. Pure.
+ * - all applied: the time this pull started;
+ * - some failed: stay where we were (so they are listed again), but never
+ *   further back than the retry window, so the re-read stays bounded.
+ */
+export function nextPullMark(previous: Date | null, startedAt: Date, failed: number): Date {
+  if (failed === 0) return startedAt;
+  const floor = new Date(startedAt.getTime() - FAILED_PRODUCT_RETRY_WINDOW_MS);
+  if (previous === null) return floor;
+  return previous.getTime() > floor.getTime() ? previous : floor;
+}
+
 export class ShopifyProductSync {
   constructor(
     private readonly pool: Pool,
@@ -554,19 +570,20 @@ export class ShopifyProductSync {
         }
       }
 
-      // Advance the pull mark only when every listed product was applied, so
-      // a product that failed is retried by the next run.
-      if (failed === 0) {
-        await withOrg(this.pool, tenantId, async (client) => {
-          await client.query(
-            `update shopify_connections
-                set products_pulled_at = $2,
-                    products_full_at = case when $3 then $2 else products_full_at end
-              where organization_id = $1`,
-            [tenantId, pullStartedAt, plan.full],
-          );
-        });
-      }
+      // Advance the pull mark. A product that failed is listed again by the
+      // next runs, but only for a bounded window: one product that always
+      // fails must not make every run re-read more and more of the catalog.
+      // After that it is retried by the daily full pass.
+      const mark = nextPullMark(ctx.marks.products_pulled_at, pullStartedAt, failed);
+      await withOrg(this.pool, tenantId, async (client) => {
+        await client.query(
+          `update shopify_connections
+              set products_pulled_at = $2,
+                  products_full_at = case when $3 then $4 else products_full_at end
+            where organization_id = $1`,
+          [tenantId, mark, plan.full && failed === 0, pullStartedAt],
+        );
+      });
       return ctx;
     });
   }

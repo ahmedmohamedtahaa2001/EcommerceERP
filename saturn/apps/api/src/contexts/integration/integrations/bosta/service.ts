@@ -3,13 +3,22 @@ import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { OrderState } from "@saturn/domain";
+import type { CarrierStatus } from "@saturn/integrations";
 import { DomainError, normalizePhone } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import type { OrderLifecycleService } from "../../../sales/orders/lifecycle-service";
 import type { ShipmentStore } from "../../../fulfillment/shipments/types";
 import { BostaApiError, BostaClient, type BostaDelivery } from "./client";
-import { BOSTA_STATES, orderTargetFor, pathTo } from "./status";
+import { BOSTA_STATES, mayChangeStatus, orderTargetFor, pathTo } from "./status";
+import type { TenantSyncLock } from "../../sync/tenant-lock";
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
+import {
+  createDecision,
+  createRequestKey,
+  type CreateRequestRecord,
+  type CreateRequestStatus,
+} from "./create-guard";
 
 export class BostaSettingsError extends DomainError {
   readonly statusCode = 422;
@@ -65,6 +74,8 @@ export interface SyncSummary {
   unmatched: number;
   /** True once every older Bosta delivery has been read at least once. */
   historyComplete: boolean;
+  /** Set when another Bosta pass for this business was already running. */
+  busy?: boolean;
 }
 
 /** Newest deliveries read on every sync (new ones and recent changes). */
@@ -136,6 +147,15 @@ export class BostaService {
     private readonly shipments: ShipmentStore,
     private readonly lifecycle: Pick<OrderLifecycleService, "transition">,
     private readonly clientFor: ClientFactory = (key) => new BostaClient(key),
+    /**
+     * One Bosta pass per business at a time, whoever starts it (the Bosta
+     * timer, the whole-system sync's deliveries step, the manual button):
+     * two passes at once could both record the same state and move the order
+     * twice. Postgres advisory lock in production; none in unit tests.
+     */
+    private readonly tenantLock: TenantSyncLock = async (_tenantId, work) => work(),
+    /** One "create delivery" per order at a time (double clicks, two tabs). Keyed by order id. */
+    private readonly createLock: TenantSyncLock = async (_orderId, work) => work(),
   ) {}
 
   /**
@@ -203,7 +223,47 @@ export class BostaService {
         results.push({ orderId, ok: true, trackingNumber: order.trackingNumber });
         continue;
       }
-      try {
+      const outcome = await this.createLock(orderId, () =>
+        this.createOne(tenantId, order, client, actor, governorateName),
+      );
+      results.push(outcome ?? { orderId, ok: false, error: "This order is being sent to Bosta right now." });
+    }
+    return results;
+  }
+
+  /**
+   * Sends one order to Bosta, at most once. Runs under a per-order lock, and
+   * keeps a record of the request (`shipment_requests`) so a timeout or a
+   * crash after Bosta made the parcel never leads to a second parcel.
+   */
+  private async createOne(
+    tenantId: string,
+    order: ToShipRow,
+    client: ReturnType<ClientFactory>,
+    actor: { type: "user" | "api_key"; id: string } | null,
+    governorateName: (code: string | null) => string | null,
+  ): Promise<BulkCreateResult> {
+    const orderId = order.orderId;
+    // Checked again under the lock: another request may have just made it.
+    const existing = (await this.shipments.list(tenantId, { orderId })).find(
+      (s) => s.carrier === "bosta" && s.trackingNumber,
+    );
+    if (existing?.trackingNumber) return { orderId, ok: true, trackingNumber: existing.trackingNumber };
+
+    const key = createRequestKey(orderId);
+    const decision = createDecision(await this.lastCreateRequest(tenantId, key), new Date());
+    if (decision.kind === "hold") {
+      return {
+        orderId,
+        ok: false,
+        error: `An earlier request to Bosta for this order got no clear answer. Check Bosta for reference ${order.orderNumber} before ${decision.until.toISOString().slice(11, 16)} UTC; the Bosta sync links it automatically if it was made.`,
+      };
+    }
+    try {
+      let delivery: { id: string; trackingNumber: string };
+      if (decision.kind === "reuse") {
+        delivery = decision.delivery;
+      } else {
         const address = await withOrg(this.pool, tenantId, async (c) =>
           (await c.query<{ line1: string; line2: string | null }>(
             `select a.line1, a.line2 from orders o
@@ -214,41 +274,103 @@ export class BostaService {
         const city = governorateName(order.governorateCode) ?? order.city;
         if (!address || !city) throw new Error("The order has no complete address.");
         const [first, ...rest] = (order.customerName ?? "Customer").trim().split(/\s+/);
-        const delivery = await client.createDelivery({
-          businessReference: order.orderNumber,
-          receiverFirstName: first ?? "Customer",
-          receiverLastName: rest.join(" "),
-          receiverPhone: order.phone,
-          city,
-          firstLine: address.line1.length > 5 ? address.line1 : `${address.line1} - ${order.city ?? city}`,
-          ...(address.line2 ? { secondLine: address.line2 } : {}),
-          ...(order.city && order.city !== city ? { districtName: order.city } : {}),
-          codAmount: order.codMinor / 100,
-          itemsCount: Math.max(1, order.items),
-          description: `Order ${order.orderNumber}`,
-        });
-        await this.shipments.create(tenantId, {
-          orderId,
-          sequence: await this.nextSequence(tenantId, orderId),
-          carrier: "bosta",
-          carrierShipmentId: delivery.id,
-          trackingNumber: delivery.trackingNumber,
-          status: "label_created",
-          serviceLevel: null,
-          labelUrl: null,
-        });
-        if (order.status === "confirmed") {
-          await this.lifecycle.transition(tenantId, orderId, "allocated", actor, "Sent to Bosta");
+        const requestId = await this.startCreateRequest(tenantId, key);
+        try {
+          delivery = await client.createDelivery({
+            businessReference: order.orderNumber,
+            receiverFirstName: first ?? "Customer",
+            receiverLastName: rest.join(" "),
+            receiverPhone: order.phone,
+            city,
+            firstLine: address.line1.length > 5 ? address.line1 : `${address.line1} - ${order.city ?? city}`,
+            ...(address.line2 ? { secondLine: address.line2 } : {}),
+            ...(order.city && order.city !== city ? { districtName: order.city } : {}),
+            codAmount: order.codMinor / 100,
+            itemsCount: Math.max(1, order.items),
+            description: `Order ${order.orderNumber}`,
+          });
+        } catch (error) {
+          const unknown = error instanceof BostaApiError && error.outcomeUnknown;
+          await this.finishCreateRequest(tenantId, requestId, unknown ? "unknown" : "failed", null);
+          throw error;
         }
-        if (order.status !== "label_created") {
-          await this.lifecycle.transition(tenantId, orderId, "label_created", actor, `Bosta ${delivery.trackingNumber}`);
-        }
-        results.push({ orderId, ok: true, trackingNumber: delivery.trackingNumber });
-      } catch (error) {
-        results.push({ orderId, ok: false, error: (error as Error).message });
+        await this.finishCreateRequest(tenantId, requestId, "succeeded", delivery);
       }
+      await this.shipments.create(tenantId, {
+        orderId,
+        sequence: await this.nextSequence(tenantId, orderId),
+        carrier: "bosta",
+        carrierShipmentId: delivery.id,
+        trackingNumber: delivery.trackingNumber,
+        status: "label_created",
+        serviceLevel: null,
+        labelUrl: null,
+      });
+      if (order.status === "confirmed") {
+        await this.lifecycle.transition(tenantId, orderId, "allocated", actor, "Sent to Bosta");
+      }
+      if (order.status !== "label_created") {
+        await this.lifecycle.transition(tenantId, orderId, "label_created", actor, `Bosta ${delivery.trackingNumber}`);
+      }
+      return { orderId, ok: true, trackingNumber: delivery.trackingNumber };
+    } catch (error) {
+      return { orderId, ok: false, error: (error as Error).message };
     }
-    return results;
+  }
+
+  /* The request record is SATURN's own bookkeeping, written as the server
+     (the person was already authorized by the route). */
+  private async lastCreateRequest(tenantId: string, key: string): Promise<CreateRequestRecord | null> {
+    return runAsServer(() =>
+      withOrg(this.pool, tenantId, async (c) => {
+        const r = await c.query<{ status: CreateRequestStatus; created_at: Date; response_body: string | null }>(
+          `select status, created_at, response_body from shipment_requests
+            where organization_id = $1 and idempotency_key = $2
+            order by created_at desc limit 1`,
+          [tenantId, key],
+        );
+        const row = r.rows[0];
+        if (!row) return null;
+        let delivery: CreateRequestRecord["delivery"] = null;
+        try {
+          const parsed = row.response_body ? (JSON.parse(row.response_body) as { id?: unknown; trackingNumber?: unknown }) : null;
+          if (parsed && typeof parsed.id === "string" && typeof parsed.trackingNumber === "string") {
+            delivery = { id: parsed.id, trackingNumber: parsed.trackingNumber };
+          }
+        } catch {
+          delivery = null;
+        }
+        return { status: row.status, createdAt: row.created_at, delivery };
+      }),
+    );
+  }
+
+  private async startCreateRequest(tenantId: string, key: string): Promise<string> {
+    return runAsServer(() =>
+      withOrg(this.pool, tenantId, async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into shipment_requests (organization_id, idempotency_key, status) values ($1, $2, 'pending') returning id`,
+          [tenantId, key],
+        );
+        return r.rows[0]!.id;
+      }),
+    );
+  }
+
+  private async finishCreateRequest(
+    tenantId: string,
+    id: string,
+    status: CreateRequestStatus,
+    delivery: { id: string; trackingNumber: string } | null,
+  ): Promise<void> {
+    await runAsServer(() =>
+      withOrg(this.pool, tenantId, (c) =>
+        c.query(
+          `update shipment_requests set status = $3, response_body = $4 where organization_id = $1 and id = $2`,
+          [tenantId, id, status, delivery ? JSON.stringify(delivery) : null],
+        ),
+      ),
+    );
   }
 
   /** One PDF with the airway bills of the given tracking numbers (max 50). */
@@ -450,6 +572,12 @@ export class BostaService {
       }),
     });
     if (!status) return true;
+    // Late or replayed updates stay in the history but don't move anything.
+    const newestRecordedAt = lastEvents.reduce<Date | null>(
+      (newest, e) => (newest === null || e.occurredAt.getTime() > newest.getTime() ? e.occurredAt : newest),
+      null,
+    );
+    if (!mayChangeStatus({ current: shipment.status as CarrierStatus, next: status, occurredAt, newestRecordedAt })) return true;
     if (status !== shipment.status) {
       await this.shipments.updateStatus(tenantId, shipmentId, status);
     }
@@ -630,6 +758,13 @@ export class BostaService {
   }
 
   async sync(tenantId: string): Promise<SyncSummary> {
+    const result = await this.tenantLock(tenantId, () => this.syncUnlocked(tenantId));
+    if (result !== null) return result;
+    // Another pass for this business is running right now; it covers this one.
+    return { checked: 0, linked: 0, updated: 0, unmatched: 0, historyComplete: false, busy: true };
+  }
+
+  private async syncUnlocked(tenantId: string): Promise<SyncSummary> {
     const row = await this.connection(tenantId);
     if (!row || !row.active) throw new BostaNotConnectedError();
     const client = this.clientFor(row.api_key);
@@ -786,13 +921,44 @@ export class BostaService {
   ): Promise<
     "not-connected" | "unauthorized" | "invalid" | "unmatched" | "applied"
   > {
+    const check = await this.verifyWebhook(tenantId, authorization);
+    if (check !== "ok") return check;
+    return this.applyWebhookUnlocked(tenantId, body);
+  }
+
+  /** Whether a webhook carries this business's Bosta secret. */
+  async verifyWebhook(tenantId: string, authorization: string): Promise<"ok" | "not-connected" | "unauthorized"> {
     const row = await this.connection(tenantId);
     if (!row || !row.active) return "not-connected";
     const given = Buffer.from(authorization);
     const expected = Buffer.from(row.webhook_secret);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected))
-      return "unauthorized";
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return "unauthorized";
+    return "ok";
+  }
 
+  /** The fields a Bosta webhook must carry to be stored. Pure check. */
+  static webhookIsValid(body: unknown): boolean {
+    const b = (body ?? {}) as { trackingNumber?: unknown; state?: unknown };
+    return b.trackingNumber !== undefined && b.trackingNumber !== null && Number.isFinite(Number(b.state));
+  }
+
+  /**
+   * Applies an already verified webhook (from the inbox) under the same
+   * per-business lock as the Bosta sync, so the two never record the same
+   * state twice. "busy" means a Bosta pass is running: try again shortly.
+   */
+  async applyWebhook(
+    tenantId: string,
+    body: unknown,
+  ): Promise<"invalid" | "unmatched" | "applied" | "busy"> {
+    const result = await this.tenantLock(tenantId, () => this.applyWebhookUnlocked(tenantId, body));
+    return result ?? "busy";
+  }
+
+  private async applyWebhookUnlocked(
+    tenantId: string,
+    body: unknown,
+  ): Promise<"invalid" | "unmatched" | "applied"> {
     const b = (body ?? {}) as {
       _id?: string;
       trackingNumber?: string | number;

@@ -7,6 +7,12 @@ export class BostaApiError extends DomainError {
   constructor(
     code: "bosta-unauthorized" | "bosta-not-found" | "bosta-unavailable",
     message: string,
+    /**
+     * True when Bosta may have acted on the request even though SATURN saw an
+     * error (timeout, connection cut, 5xx, or a reply missing its data). A
+     * create that ends like this must not be sent again blindly.
+     */
+    readonly outcomeUnknown = false,
   ) {
     super(code, message);
     this.statusCode =
@@ -151,9 +157,11 @@ export class BostaClient {
         signal: AbortSignal.timeout(15_000),
       });
     } catch {
+      // A timeout or a cut connection: the request may have arrived.
       throw new BostaApiError(
         "bosta-unavailable",
         "Bosta could not be reached.",
+        true,
       );
     }
     if (response.status === 429) {
@@ -181,6 +189,8 @@ export class BostaClient {
       throw new BostaApiError(
         "bosta-unavailable",
         `Bosta answered ${response.status}${payload?.message ? `: ${payload.message}` : ""}.`,
+        // A 5xx or an unreadable 2xx may still have been applied; a 4xx was refused.
+        response.status >= 500 || (response.ok && !payload),
       );
     }
     return payload.data as T;
@@ -228,7 +238,7 @@ export class BostaClient {
     const trackingNumber = data.trackingNumber ?? (data.delivery as Record<string, unknown> | undefined)?.trackingNumber;
     const id = data._id ?? (data.delivery as Record<string, unknown> | undefined)?._id;
     if (trackingNumber === undefined || id === undefined) {
-      throw new BostaApiError("bosta-unavailable", "Bosta created the delivery but returned no tracking number.");
+      throw new BostaApiError("bosta-unavailable", "Bosta created the delivery but returned no tracking number.", true);
     }
     return { id: String(id), trackingNumber: String(trackingNumber) };
   }
