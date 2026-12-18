@@ -24,16 +24,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-primary text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(7,63,49,0.30),0_0_0_1px_rgba(7,63,49,0.55)] hover:bg-primary-dark focus-visible:outline-primary",
+    "bg-primary text-on-accent shadow-[inset_0_1px_0_rgb(var(--color-action-on-primary)/0.14),0_1px_2px_rgb(var(--shadow-color)/0.3),0_0_0_1px_rgb(var(--color-action-primary-active)/0.45)] hover:bg-primary-dark focus-visible:outline-primary",
   secondary:
-    "bg-secondary-darkest text-white hover:bg-secondary-dark focus-visible:outline-secondary-darkest shadow-xs",
+    "bg-secondary-darkest text-on-accent hover:bg-secondary-dark focus-visible:outline-primary shadow-xs",
   outlined:
     "border border-ink-300 bg-surface text-ink-800 shadow-xs hover:border-ink-400 hover:bg-ink-100/70 focus-visible:outline-primary",
   ghost:
     "bg-transparent text-ink-700 hover:bg-ink-100 focus-visible:outline-primary",
   text: "bg-transparent text-primary hover:text-primary-dark focus-visible:outline-primary",
   danger:
-    "bg-alert text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1px_2px_rgba(98,16,16,0.25)] hover:bg-alert-dark active:translate-y-px focus-visible:outline-alert",
+    "bg-alert text-on-accent shadow-[inset_0_1px_0_rgb(var(--color-action-on-primary)/0.12),0_1px_2px_rgb(var(--shadow-color)/0.25)] hover:bg-[rgb(var(--color-action-destructive-hover))] active:translate-y-px focus-visible:outline-alert",
   "danger-outlined":
     "border border-alert/60 bg-surface text-alert-dark shadow-xs hover:border-alert hover:bg-alert-light/40 active:translate-y-px focus-visible:outline-alert",
   "danger-text":

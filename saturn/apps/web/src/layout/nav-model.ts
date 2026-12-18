@@ -361,6 +361,14 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         icon: "bot",
         permission: "settings:write",
       },
+      // Read-only design reference. Listed for people who can see Settings
+      // (a person with no permissions keeps a dashboard-only menu).
+      {
+        labelKey: "nav.colors",
+        to: "/design/colors",
+        icon: "layers",
+        permission: "settings:read",
+      },
     ],
   },
 ];

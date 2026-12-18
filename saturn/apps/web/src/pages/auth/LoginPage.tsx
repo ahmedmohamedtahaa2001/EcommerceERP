@@ -28,24 +28,24 @@ import { Input } from "../../components/ui/Input";
 
 const SCENE_CSS = `
 .lgx-scene{position:absolute;inset:0;overflow:hidden;background:
-  radial-gradient(110% 80% at 78% 8%, rgba(19,137,106,0.30), transparent 60%),
-  radial-gradient(90% 70% at 10% 100%, rgba(200,145,58,0.14), transparent 60%),
-  linear-gradient(160deg, #1b1f22 0%, var(--saturn-shell) 55%, #0f1214 100%);}
+  radial-gradient(110% 80% at 78% 8%, rgb(var(--color-action-primary-muted) / 0.30), transparent 60%),
+  radial-gradient(90% 70% at 10% 100%, rgb(var(--color-feature-premium-accent) / 0.14), transparent 60%),
+  linear-gradient(160deg, rgb(var(--color-shell-raised)) 0%, rgb(var(--color-shell-bg)) 55%, rgb(var(--color-shell-bg)) 100%);}
 .lgx-blob{position:absolute;border-radius:9999px;filter:blur(48px);pointer-events:none;}
 .lgx-blob-gold{width:30rem;height:30rem;top:-8rem;inset-inline-end:-10rem;background:
-  radial-gradient(closest-side, rgba(200,145,58,0.34), rgba(200,145,58,0) 72%);
+  radial-gradient(closest-side, rgb(var(--color-feature-premium-accent) / 0.34), rgb(var(--color-feature-premium-accent) / 0) 72%);
   animation:lgx-drift 24s ease-in-out infinite alternate;}
 .lgx-bloom{width:26rem;height:26rem;bottom:-10rem;inset-inline-start:-8rem;background:
-  radial-gradient(closest-side, rgba(19,137,106,0.42), rgba(19,137,106,0) 70%);
+  radial-gradient(closest-side, rgb(var(--color-action-primary-muted) / 0.42), rgb(var(--color-action-primary-muted) / 0) 70%);
   animation:lgx-drift 30s ease-in-out infinite alternate-reverse;}
 .lgx-shape{position:absolute;pointer-events:none;animation:lgx-float 10s ease-in-out infinite alternate;}
-.lgx-shape-ring{width:6rem;height:6rem;border:2px solid rgba(200,145,58,0.38);border-radius:9999px;
+.lgx-shape-ring{width:6rem;height:6rem;border:2px solid rgb(var(--color-feature-premium-accent) / 0.38);border-radius:9999px;
   top:18%;inset-inline-start:12%;animation-duration:9s;}
-.lgx-shape-square{width:4rem;height:4rem;border:2px solid rgba(19,137,106,0.55);border-radius:1rem;
+.lgx-shape-square{width:4rem;height:4rem;border:2px solid rgb(var(--color-action-primary-muted) / 0.55);border-radius:1rem;
   top:56%;inset-inline-end:14%;animation-duration:12s;animation-delay:-4s;}
-.lgx-shape-dot{width:1.25rem;height:1.25rem;background:rgba(19,137,106,0.4);border-radius:0.375rem;
+.lgx-shape-dot{width:1.25rem;height:1.25rem;background:rgb(var(--color-action-primary-muted) / 0.4);border-radius:0.375rem;
   top:36%;inset-inline-end:26%;animation-duration:7s;animation-delay:-2s;}
-.lgx-shape-chip{width:2.5rem;height:2.5rem;background:rgba(200,145,58,0.16);border-radius:0.75rem;
+.lgx-shape-chip{width:2.5rem;height:2.5rem;background:rgb(var(--color-feature-premium-accent) / 0.16);border-radius:0.75rem;
   bottom:14%;inset-inline-start:22%;animation-duration:14s;animation-delay:-6s;}
 .lgx-rise{animation:lgx-rise 640ms cubic-bezier(0.22,1,0.36,1) backwards;}
 .lgx-elastic{animation:lgx-elastic 720ms cubic-bezier(0.34,1.56,0.64,1) backwards;}
@@ -92,7 +92,7 @@ function Feature({ children }: { children: ReactNode }) {
         aria-hidden="true"
         className="h-2 w-2 shrink-0 rounded-pill bg-secondary-light"
       />
-      <span className="text-body2 font-semibold text-white/80">{children}</span>
+      <span className="text-body2 font-semibold text-shell-fg/80">{children}</span>
     </li>
   );
 }
@@ -104,10 +104,10 @@ function BrandMark() {
     <div className="flex flex-col items-center gap-3 lg:items-start">
       <SaturnLogo size={64} />
       <div className="flex flex-col items-center gap-1 lg:items-start">
-        <span className="text-heading5 font-extrabold tracking-[0.16em] text-white">
+        <span className="text-heading5 font-extrabold tracking-[0.16em] text-shell-fg">
           {t("app.name")}
         </span>
-        <SaturnVersion className="text-white" />
+        <SaturnVersion className="text-shell-fg" />
         <span className="text-caption font-semibold text-secondary-light">
           {t("login.brandTagline")}
         </span>
@@ -141,10 +141,10 @@ function ScenePanel({ coarse }: { coarse: boolean }) {
 
       {/* depth-4 headline + features */}
       <div className="relative z-10 mt-6 flex flex-col items-center gap-4 text-center lg:mt-10 lg:items-start lg:text-start">
-        <h1 className="lgx-rise lgx-d1 max-w-xl text-heading4 font-extrabold leading-tight text-white lg:text-heading3">
+        <h1 className="lgx-rise lgx-d1 max-w-xl text-heading4 font-extrabold leading-tight text-shell-fg lg:text-heading3">
           {t("login.headline")}
         </h1>
-        <p className="lgx-rise lgx-d2 max-w-md text-body1 text-white/75">
+        <p className="lgx-rise lgx-d2 max-w-md text-body1 text-shell-fg/75">
           {t("login.subheadline")}
         </p>
         <ul className="lgx-rise lgx-d3 hidden flex-col gap-2.5 lg:flex">

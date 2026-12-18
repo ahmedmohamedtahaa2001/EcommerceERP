@@ -179,7 +179,7 @@ function Versions({ kind, data }: { kind: "bom" | "routing"; data: ProductEngine
             key={v.id}
             type="button"
             onClick={() => setChosen(v.id)}
-            className={`rounded-md px-2 py-1 text-body-sm ring-1 ring-inset ${v.id === current?.id ? "ring-ink-900" : "ring-neutral-300"}`}
+            className={`rounded-md px-2 py-1 text-body-sm ring-1 ring-inset ${v.id === current?.id ? "ring-ink-900" : "ring-ink-300"}`}
           >
             v{v.version} <Tag tone={VERSION_TONES[v.status]}>{t(`mfg.version.${v.status}`)}</Tag>
           </button>

@@ -84,7 +84,7 @@ function ExceptionRow({
         {exception.ownerId ? (
           <span className="text-body2 text-ink-800">{exception.ownerId}</span>
         ) : (
-          <span className="text-ink-400">{t("exceptions.noOwner")}</span>
+          <span className="text-ink-500">{t("exceptions.noOwner")}</span>
         )}
       </TD>
       <TD>

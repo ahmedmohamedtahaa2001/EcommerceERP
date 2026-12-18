@@ -11,7 +11,7 @@ export function Skeleton({ className = "h-4 w-full" }: SkeletonProps) {
     <div
       aria-hidden="true"
       data-skeleton=""
-      className={`animate-shimmer rounded-md bg-[linear-gradient(90deg,rgb(var(--flora-ink-100-rgb))_0%,rgb(var(--flora-ink-200-rgb)/0.9)_40%,rgb(var(--flora-ink-100-rgb))_80%)] bg-[length:200%_100%] ${className}`}
+      className={`animate-shimmer rounded-md bg-[linear-gradient(90deg,rgb(var(--color-ink-100))_0%,rgb(var(--color-ink-200)/0.9)_40%,rgb(var(--color-ink-100))_80%)] bg-[length:200%_100%] ${className}`}
     />
   );
 }

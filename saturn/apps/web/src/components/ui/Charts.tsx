@@ -136,7 +136,7 @@ export function TrendChart({
               <Tooltip id={`${id}-tip`} index={active} count={points.length}>
                 <span className="block font-semibold">{formatKey(activePoint.key)}</span>
                 <span className="block tabular-nums">{formatValue(activePoint.value)}</span>
-                {detail ? <span className="block text-white/70">{detail(active)}</span> : null}
+                {detail ? <span className="block text-chart-tooltip-fg/70">{detail(active)}</span> : null}
               </Tooltip>
             ) : null}
           </div>
@@ -173,7 +173,7 @@ function Tooltip({
 }) {
   const centre = ((index + 0.5) / count) * 100;
   const box =
-    "pointer-events-none absolute z-10 whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-caption text-white shadow-lg";
+    "pointer-events-none absolute z-10 whitespace-nowrap rounded-md bg-chart-tooltip px-2.5 py-1.5 text-caption text-chart-tooltip-fg shadow-lg";
   if (centre < 15 || centre > 85) {
     return (
       <div
@@ -209,7 +209,7 @@ export interface DonutSlice {
   id: string;
   label: string;
   value: number;
-  /** Any CSS colour, e.g. "var(--flora-primary)". */
+  /** Any CSS colour, e.g. "rgb(var(--color-action-primary))". */
   color: string;
 }
 
@@ -246,7 +246,7 @@ export function DonutChart({
     <div className={`flex flex-col items-center gap-6 sm:flex-row sm:items-center ${className}`}>
       <div className="relative h-36 w-36 shrink-0">
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={ariaLabel}>
-          <circle cx="50" cy="50" r={r} fill="none" stroke="var(--flora-ink-200)" strokeWidth="12" />
+          <circle cx="50" cy="50" r={r} fill="none" stroke="rgb(var(--color-ink-200))" strokeWidth="12" />
           {visible.map((slice) => {
             const len = total === 0 ? 0 : (slice.value / total) * c;
             const dash = `${Math.max(len - 1.5, 0.01)} ${c}`;
@@ -343,7 +343,7 @@ export function Segmented<T extends string | number>({
       ref={groupRef}
       role="group"
       aria-label={ariaLabel}
-      className={`relative inline-flex max-w-full overflow-x-auto rounded-lg bg-ink-100 p-1 shadow-[inset_0_0_0_1px_rgb(var(--flora-ink-200-rgb))] ${className}`}
+      className={`relative inline-flex max-w-full overflow-x-auto rounded-lg bg-ink-100 p-1 shadow-[inset_0_0_0_1px_rgb(var(--color-ink-200))] ${className}`}
     >
       {thumb ? (
         <span

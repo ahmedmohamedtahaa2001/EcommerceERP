@@ -48,7 +48,7 @@ export function Pagination({
           onClick={() => onPageChange(number)}
           className={`h-9 min-w-9 rounded px-2 text-body2 font-semibold ${
             number === page
-              ? "bg-primary text-white"
+              ? "bg-primary text-on-accent"
               : "text-ink-700 hover:bg-ink-100"
           }`}
         >

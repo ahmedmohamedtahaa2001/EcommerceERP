@@ -13,6 +13,16 @@
     <meta name="description" content="SATURN — the Commerce Operating System. Your Business. In Perfect Orbit." />
     <meta name="application-name" content="SATURN" />
     <meta name="theme-color" content="#14171a" />
+    <script>
+      // Theme before first paint (same rule as src/lib/ui-prefs/theme.ts), so a
+      // dark-theme user never sees a white flash.
+      (function () {
+        var p = "light";
+        try { p = localStorage.getItem("saturn.theme") || "light"; } catch (e) {}
+        var dark = p === "dark" || (p === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/brand/saturn-logo.png" />
   </head>

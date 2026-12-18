@@ -51,13 +51,13 @@ const COLUMN_HEADERS = [
 /** Missing (real-data) cells render as a muted dash — never a fake value. */
 function Cell({ value }: { value: string | null | undefined }) {
   if (value === undefined || value === null || value === "") {
-    return <span className="text-ink-400">—</span>;
+    return <span className="text-ink-500">—</span>;
   }
   return <>{value}</>;
 }
 
 function Missing() {
-  return <span className="text-ink-400">—</span>;
+  return <span className="text-ink-500">—</span>;
 }
 
 /** Clickable, keyboard-activatable row (Enter/Space) with zebra + focus ring. */

@@ -37,7 +37,7 @@ export function Table({
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="sticky top-0 z-10 bg-[rgb(var(--flora-ink-100-rgb)/0.85)] text-start backdrop-blur-sm">
+    <thead className="sticky top-0 z-10 bg-[rgb(var(--color-ink-100)/0.85)] text-start backdrop-blur-sm">
       {children}
     </thead>
   );

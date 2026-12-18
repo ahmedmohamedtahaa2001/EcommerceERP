@@ -1,98 +1,13 @@
+@import "./tokens.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Design tokens (names kept from Flora.ds) — mirrored in tailwind.config.ts (UI_PLAN.md §2).
-   v1.7 calm palette: green-tinted neutrals, softer fills, and text greys that
-   pass WCAG AA (ink-500 ≥ 4.5:1 on surface, bg and ink-100).
-   Each colour is stored as space-separated RGB channels (`--flora-x-rgb`) so
-   Tailwind opacity modifiers such as `bg-ink-900/70` work. `--flora-x` stays
-   as a full colour for inline styles, SVG and plain CSS. */
+/* Colour tokens live in tokens.css, generated from src/design-system
+   (12 families x 10 shades, semantic tokens per theme, component tokens).
+   Never add a colour here: add or map a token there and run
+   `pnpm --filter @saturn/web tokens`. */
 :root {
-  /* SATURN v2 "Graphite & Jade" (docs/design/SATURN_DESIGN_SYSTEM.md).
-     Stored as RGB channels so Tailwind opacity modifiers work; text pairs
-     checked for WCAG AA (ink-500 ≥ 5:1 on bg, primary ≥ 5.6:1 on bg). */
-  --flora-primary-rgb: 14 110 85; /* #0e6e55 */
-  --flora-primary: rgb(var(--flora-primary-rgb));
-  --flora-primary-light-rgb: 19 137 106; /* #13896a */
-  --flora-primary-light: rgb(var(--flora-primary-light-rgb));
-  --flora-primary-lightest-rgb: 228 241 236; /* #e4f1ec */
-  --flora-primary-lightest: rgb(var(--flora-primary-lightest-rgb));
-  --flora-primary-dark-rgb: 10 86 67; /* #0a5643 */
-  --flora-primary-dark: rgb(var(--flora-primary-dark-rgb));
-  --flora-primary-darkest-rgb: 7 63 49; /* #073f31 */
-  --flora-primary-darkest: rgb(var(--flora-primary-darkest-rgb));
-  --flora-secondary-rgb: 200 145 58; /* #c8913a */
-  --flora-secondary: rgb(var(--flora-secondary-rgb));
-  --flora-secondary-light-rgb: 221 176 102; /* #ddb066 */
-  --flora-secondary-light: rgb(var(--flora-secondary-light-rgb));
-  --flora-secondary-lightest-rgb: 247 236 217; /* #f7ecd9 */
-  --flora-secondary-lightest: rgb(var(--flora-secondary-lightest-rgb));
-  --flora-secondary-dark-rgb: 154 106 34; /* #9a6a22 */
-  --flora-secondary-dark: rgb(var(--flora-secondary-dark-rgb));
-  --flora-secondary-darkest-rgb: 110 75 22; /* #6e4b16 */
-  --flora-secondary-darkest: rgb(var(--flora-secondary-darkest-rgb));
-  --flora-bg-rgb: 243 242 238; /* #f3f2ee */
-  --flora-bg: rgb(var(--flora-bg-rgb));
-  --flora-surface-rgb: 255 255 255; /* #ffffff */
-  --flora-surface: rgb(var(--flora-surface-rgb));
-  --flora-ink-100-rgb: 238 237 232; /* #eeede8 */
-  --flora-ink-100: rgb(var(--flora-ink-100-rgb));
-  --flora-ink-200-rgb: 227 225 219; /* #e3e1db */
-  --flora-ink-200: rgb(var(--flora-ink-200-rgb));
-  --flora-ink-300-rgb: 211 209 202; /* #d3d1ca */
-  --flora-ink-300: rgb(var(--flora-ink-300-rgb));
-  --flora-ink-400-rgb: 157 162 166; /* #9da2a6 */
-  --flora-ink-400: rgb(var(--flora-ink-400-rgb));
-  --flora-ink-500-rgb: 98 104 109; /* #62686d */
-  --flora-ink-500: rgb(var(--flora-ink-500-rgb));
-  --flora-ink-600-rgb: 80 86 91; /* #50565b */
-  --flora-ink-600: rgb(var(--flora-ink-600-rgb));
-  --flora-ink-700-rgb: 58 63 67; /* #3a3f43 */
-  --flora-ink-700: rgb(var(--flora-ink-700-rgb));
-  --flora-ink-800-rgb: 37 41 44; /* #25292c */
-  --flora-ink-800: rgb(var(--flora-ink-800-rgb));
-  --flora-ink-900-rgb: 22 25 27; /* #16191b */
-  --flora-ink-900: rgb(var(--flora-ink-900-rgb));
-  --flora-success-rgb: 46 125 58; /* #2e7d3a */
-  --flora-success: rgb(var(--flora-success-rgb));
-  --flora-success-light-rgb: 229 242 228; /* #e5f2e4 */
-  --flora-success-light: rgb(var(--flora-success-light-rgb));
-  --flora-warning-rgb: 183 121 31; /* #b7791f */
-  --flora-warning: rgb(var(--flora-warning-rgb));
-  --flora-warning-light-rgb: 251 240 220; /* #fbf0dc */
-  --flora-warning-light: rgb(var(--flora-warning-light-rgb));
-  --flora-alert-rgb: 179 38 30; /* #b3261e */
-  --flora-alert: rgb(var(--flora-alert-rgb));
-  --flora-alert-light-rgb: 251 232 230; /* #fbe8e6 */
-  --flora-alert-light: rgb(var(--flora-alert-light-rgb));
-  --flora-info-rgb: 59 110 165; /* #3b6ea5 */
-  --flora-info: rgb(var(--flora-info-rgb));
-  --flora-info-light-rgb: 228 237 247; /* #e4edf7 */
-  --flora-info-light: rgb(var(--flora-info-light-rgb));
-  --flora-success-dark-rgb: 30 90 40; /* #1e5a28 */
-  --flora-success-dark: rgb(var(--flora-success-dark-rgb));
-  --flora-warning-dark-rgb: 140 93 18; /* #8c5d12 */
-  --flora-warning-dark: rgb(var(--flora-warning-dark-rgb));
-  --flora-alert-dark-rgb: 142 31 24; /* #8e1f18 */
-  --flora-alert-dark: rgb(var(--flora-alert-dark-rgb));
-  --flora-info-dark-rgb: 42 82 127; /* #2a527f */
-  --flora-info-dark: rgb(var(--flora-info-dark-rgb));
-
-  /* Graphite shell (sidebar) and its text steps (AA on #14171a). */
-  --saturn-shell-rgb: 20 23 26; /* #14171a */
-  --saturn-shell: rgb(var(--saturn-shell-rgb));
-  --saturn-shell-raised-rgb: 30 34 38; /* #1e2226 hover / active */
-
-  /* Data colours. chart-1 is the current period, chart-prev the earlier one. */
-  --chart-1: #0e6e55;
-  --chart-prev: #a3acb2;
-  --chart-2: #4f7cac;
-  --chart-3: #c8913a;
-  --chart-4: #8e5a86;
-  --chart-5: #b9a27a;
-  --chart-6: #5e8c7a;
-
   /* Motion: one curve for entering, one for moving. */
   --saturn-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --saturn-ease-move: cubic-bezier(0.4, 0, 0.2, 1);
@@ -102,8 +17,8 @@
 }
 
 body {
-  background-color: var(--flora-bg);
-  color: var(--flora-ink-900);
+  background-color: rgb(var(--color-surface-canvas));
+  color: rgb(var(--color-ink-900));
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.55;
@@ -122,7 +37,7 @@ html[lang="ar"] body {
 
 /* Visible focus everywhere — Flora primary ring, 2px, keyboard only. */
 :focus-visible {
-  outline: 2px solid var(--flora-primary);
+  outline: 2px solid rgb(var(--color-action-focus-ring));
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -159,12 +74,12 @@ td {
 /* Thin, quiet scrollbars for the sidebar and scroll areas. */
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: rgb(var(--color-shell-muted) / 0.3) transparent;
 }
 
 /* Hairline dividers between items of a list inside a card. */
 .hairline > * + * {
-  border-top: 1px solid var(--flora-ink-200);
+  border-top: 1px solid rgb(var(--color-ink-200));
 }
 
 /* Compact density (topbar toggle, lib/ui-prefs/density.ts): tighter table
@@ -265,7 +180,7 @@ html[data-layout="floor"] select {
 }
 .lift:hover {
   transform: translateY(-1px);
-  box-shadow: 0 0 0 1px rgb(var(--flora-ink-900-rgb) / 0.08), 0 8px 24px -10px rgb(var(--flora-ink-900-rgb) / 0.22);
+  box-shadow: 0 0 0 1px rgb(var(--color-ink-900) / 0.08), 0 8px 24px -10px rgb(var(--color-ink-900) / 0.22);
 }
 
 /* Buttons and pressable rows give a short press. */
@@ -276,7 +191,7 @@ html[data-layout="floor"] select {
 /* The faint dotted texture behind the dashboard hero: depth without colour. */
 .hero-surface {
   background-image:
-    radial-gradient(circle at 1px 1px, rgb(var(--flora-ink-900-rgb) / 0.045) 1px, transparent 0);
+    radial-gradient(circle at 1px 1px, rgb(var(--color-ink-900) / 0.045) 1px, transparent 0);
   background-size: 18px 18px;
 }
 
@@ -287,7 +202,7 @@ html[data-layout="floor"] select {
   font-weight: 580;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgb(var(--flora-ink-500-rgb));
+  color: rgb(var(--color-ink-500));
 }
 html[lang="ar"] .eyebrow {
   letter-spacing: 0;
@@ -306,15 +221,19 @@ html[lang="ar"] .figure {
   letter-spacing: 0;
 }
 
-/* Native selects keep their behaviour; only the arrow is ours (inline-end side). */
+/* Native selects keep their behaviour; only the arrow is ours (inline-end
+   side). Drawn with two gradients so it takes the muted-text token in both
+   themes (an SVG data URI would freeze one colour). */
 .select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2362686d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --chev: rgb(var(--color-ink-500));
+  background-image: linear-gradient(45deg, transparent 50%, var(--chev) 50%, var(--chev) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+    linear-gradient(-45deg, transparent 50%, var(--chev) 50%, var(--chev) calc(50% + 1.5px), transparent calc(50% + 1.5px));
   background-repeat: no-repeat;
-  background-size: 16px 16px;
-  background-position: right 0.75rem center;
+  background-size: 6px 6px, 6px 6px;
+  background-position: right 1.05rem center, right 0.7rem center;
 }
 [dir="rtl"] .select-chevron {
-  background-position: left 0.75rem center;
+  background-position: left 0.7rem center, left 1.05rem center;
 }
 
 /* A list screen's toolbar and its table read as one panel: a table card
@@ -322,15 +241,16 @@ html[lang="ar"] .figure {
    sits under a hairline instead. */
 .panel-embed {
   border-radius: 14px;
-  background: rgb(var(--flora-surface-rgb));
-  box-shadow: 0 0 0 1px rgba(22, 25, 27, 0.07), 0 1px 2px 0 rgba(22, 25, 27, 0.04);
+  background: rgb(var(--color-surface-default));
+  box-shadow: 0 0 0 1px rgb(var(--shadow-color) / calc(0.07 * var(--shadow-strength))),
+    0 1px 2px 0 rgb(var(--shadow-color) / calc(0.04 * var(--shadow-strength)));
   overflow: hidden;
 }
 .panel-embed > .shadow-sm,
 .panel-embed > div > .shadow-sm {
   box-shadow: none;
   border-radius: 0;
-  border-top: 1px solid rgb(var(--flora-ink-200-rgb));
+  border-top: 1px solid rgb(var(--color-ink-200));
 }
 
 /* Arabic letters join: never tighten their tracking. */
@@ -345,11 +265,22 @@ html[lang="ar"] [class*="tracking-"] {
 .kpi-strip {
   gap: 1px !important;
   border-radius: 12px;
-  background: rgb(var(--flora-ink-200-rgb));
-  box-shadow: 0 0 0 1px rgba(22, 25, 27, 0.07), 0 1px 2px 0 rgba(22, 25, 27, 0.04);
+  background: rgb(var(--color-ink-200));
+  box-shadow: 0 0 0 1px rgb(var(--shadow-color) / calc(0.07 * var(--shadow-strength))),
+    0 1px 2px 0 rgb(var(--shadow-color) / calc(0.04 * var(--shadow-strength)));
   overflow: hidden;
 }
 .kpi-strip > * {
   box-shadow: none !important;
   border-radius: 0 !important;
+}
+
+/* Theme switch: a short colour cross-fade, only while switching (the class is
+   added for 320ms by lib/ui-prefs/theme.ts and never under reduced motion). */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: background-color 240ms var(--saturn-ease-move), border-color 240ms var(--saturn-ease-move),
+    color 240ms var(--saturn-ease-move), fill 240ms var(--saturn-ease-move), stroke 240ms var(--saturn-ease-move) !important;
 }

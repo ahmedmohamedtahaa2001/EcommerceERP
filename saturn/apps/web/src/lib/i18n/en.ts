@@ -7,6 +7,10 @@ export const en: Record<string, string> = {
   "app.name": "SATURN",
 
   "topbar.jumpTo": "Jump to",
+  "topbar.theme": "Theme",
+  "topbar.theme.light": "Light",
+  "topbar.theme.dark": "Dark",
+  "topbar.theme.system": "Device",
   "topbar.compactRows": "Compact rows",
   "nav.section.operations": "Operations",
   "nav.section.overview": "Overview",

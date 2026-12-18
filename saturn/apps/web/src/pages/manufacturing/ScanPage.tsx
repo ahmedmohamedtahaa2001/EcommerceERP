@@ -186,7 +186,7 @@ function StepTrail({ steps }: { steps: BundleStep[] }) {
               : s.next
                 ? "border-primary font-semibold text-primary"
                 : s.jobStatus === "skipped"
-                  ? "border-ink-200 text-ink-400 line-through"
+                  ? "border-ink-200 text-ink-500 line-through"
                   : "border-ink-200 text-ink-600"
           }`}
         >

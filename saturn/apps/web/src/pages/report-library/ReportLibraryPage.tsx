@@ -74,7 +74,7 @@ export function ReportLibraryPage() {
                         onClick={() => setSelected(r.id)}
                         aria-current={selected === r.id ? "true" : undefined}
                         className={`w-full rounded px-3 py-2 text-start text-body2 ${
-                          selected === r.id ? "bg-primary text-white" : "bg-surface hover:bg-ink-100"
+                          selected === r.id ? "bg-primary text-on-accent" : "bg-surface hover:bg-ink-100"
                         }`}
                       >
                         {locale === "ar" ? r.question.ar : r.question.en}

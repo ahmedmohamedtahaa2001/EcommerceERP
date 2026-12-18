@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SparklesIcon } from "../../layout/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -90,9 +91,12 @@ export function AgentsPage() {
           {automations.map((automation) => (
             <Card key={automation.key} className="flex flex-col gap-3 p-5">
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-subtitle1 font-semibold text-ink-900">
-                  {t(`agents.automation.${automation.key}`)}
-                </h3>
+                <div className="flex items-center gap-3">
+                  <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ai-light text-ai ring-1 ring-inset ring-ai-border"><SparklesIcon size={16} /></span>
+                  <h3 className="text-subtitle1 font-semibold text-ink-900">
+                    {t(`agents.automation.${automation.key}`)}
+                  </h3>
+                </div>
                 <Tag tone={automation.enabled ? "success" : "neutral"}>
                   {automation.enabled ? t("agents.on") : t("agents.off")}
                 </Tag>

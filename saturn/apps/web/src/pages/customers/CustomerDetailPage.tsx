@@ -77,7 +77,7 @@ export function CustomerDetailPage() {
       <BackLink />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-4">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-dark text-heading6 font-semibold text-white shadow-sm" aria-hidden="true">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-dark text-heading6 font-semibold text-on-accent shadow-sm" aria-hidden="true">
             {(customer.fullName ?? customer.phone).trim().slice(0, 1).toUpperCase()}
           </span>
           <PageHeader

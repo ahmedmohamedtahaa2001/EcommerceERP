@@ -76,7 +76,7 @@ function Chip({ label, n, active, onClick, strong }: { label: string; n: number;
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
       className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-start text-body2 ${
-        active ? "border-primary bg-primary text-white" : strong ? "border-info bg-info/5" : "border-ink-200 bg-surface hover:bg-ink-100"
+        active ? "border-primary bg-primary text-on-accent" : strong ? "border-info bg-info/5" : "border-ink-200 bg-surface hover:bg-ink-100"
       }`}>
       <span className={strong ? "font-semibold" : ""}>{label}</span>
       <span className="font-bold">{formatNumber(n)}</span>

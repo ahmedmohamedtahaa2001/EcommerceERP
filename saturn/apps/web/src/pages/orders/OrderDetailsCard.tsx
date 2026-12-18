@@ -29,7 +29,7 @@ function AddressLine({ detail }: { detail: OrderDetail }) {
   const t = useT();
   const { address } = detail;
   if (address === null) {
-    return <span className="text-ink-400">{t("orders.detail.noAddress")}</span>;
+    return <span className="text-ink-500">{t("orders.detail.noAddress")}</span>;
   }
   const parts = [address.line1, address.line2, address.city].filter(
     (part): part is string => part !== null && part !== "",
@@ -101,7 +101,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
 
       <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label={t("orders.detail.customer")}>
-          {customer.fullName ?? <span className="text-ink-400">—</span>}
+          {customer.fullName ?? <span className="text-ink-500">—</span>}
         </Field>
         <Field label={t("orders.detail.phone")}>
           <span className="font-mono" dir="ltr">
@@ -110,7 +110,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Field>
         <Field label={t("orders.detail.governorate")}>
           {address?.rawGovernorate ?? address?.governorateCode ?? (
-            <span className="text-ink-400">—</span>
+            <span className="text-ink-500">—</span>
           )}
         </Field>
         <Field label={t("orders.detail.address")}>
@@ -118,7 +118,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Field>
         <Field label={t("orders.detail.channel")}>
           {order.channel === "" ? (
-            <span className="text-ink-400">—</span>
+            <span className="text-ink-500">—</span>
           ) : (
             (() => {
               const key = `orders.channel.${order.channel}`;

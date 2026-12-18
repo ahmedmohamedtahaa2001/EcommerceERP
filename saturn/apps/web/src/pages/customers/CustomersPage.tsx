@@ -318,7 +318,7 @@ function CustomersTable({
                         </Link>
                         <span
                           dir="ltr"
-                          className={`block truncate text-caption ${c.email ? "text-ink-600" : "text-ink-400"}`}
+                          className={`block truncate text-caption ${c.email ? "text-ink-600" : "text-ink-500"}`}
                         >
                           {c.email ?? t("customers.noEmail")}
                         </span>
@@ -348,14 +348,14 @@ function CustomersTable({
                         c.stats.currency ?? "EGP",
                       )
                     ) : (
-                      <span className="font-normal text-ink-400">—</span>
+                      <span className="font-normal text-ink-500">—</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-ink-700">
                     {c.stats?.lastOrderAt ? (
                       formatRelative(c.stats.lastOrderAt)
                     ) : (
-                      <span className="text-ink-400">
+                      <span className="text-ink-500">
                         {t("customers.noOrders")}
                       </span>
                     )}

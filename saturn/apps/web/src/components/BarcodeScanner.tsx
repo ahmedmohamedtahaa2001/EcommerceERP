@@ -79,7 +79,7 @@ export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClo
         <p role="alert" className="text-body2 text-alert">{error}</p>
       ) : (
         <div className="flex flex-col gap-2">
-          <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-lg bg-ink-900 object-cover" />
+          <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-lg bg-shell object-cover" />
           <p className="text-body2 text-ink-700" aria-live="polite">
             {last ? <>{t("scan.read")}: <span dir="ltr" className="font-mono font-semibold">{last}</span></> : t("scan.aim")}
           </p>

@@ -57,7 +57,7 @@ export function OrdersFilters({
         aria-label={t("orders.filter.status")}
         className="scroll-thin flex gap-1 overflow-x-auto border-b border-ink-200"
       >
-        {[{ id: "" as const, color: "var(--flora-ink-500)" }, ...ORDER_STAGES].map((s) => {
+        {[{ id: "" as const, color: "rgb(var(--color-ink-500))" }, ...ORDER_STAGES].map((s) => {
           const selected = stage === s.id;
           const n = s.id === "" ? counts?.total : counts?.byStage[s.id];
           return (
@@ -123,12 +123,12 @@ export function OrdersFilters({
                 onClick={() => onStatusChange(value)}
                 className={`inline-flex h-8 items-center whitespace-nowrap rounded-pill border px-3 text-small font-medium transition-colors ${
                   selected
-                    ? "border-ink-900 bg-ink-900 text-white"
+                    ? "border-surface-inverse bg-surface-inverse text-on-inverse"
                     : "border-ink-200 bg-surface text-ink-700 hover:border-ink-300 hover:bg-ink-100"
                 }`}
               >
                 {value === "" ? t("orders.filter.all") : t(`orderStatus.${value}`)}
-                <span className={`ms-1.5 tabular-nums ${selected ? "text-white/75" : "text-ink-500"}`}>{count(n)}</span>
+                <span className={`ms-1.5 tabular-nums ${selected ? "text-on-inverse/75" : "text-ink-500"}`}>{count(n)}</span>
               </button>
             );
           })}

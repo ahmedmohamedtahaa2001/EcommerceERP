@@ -37,7 +37,7 @@ export function Drawer({
   return createPortal(
     <div className="fixed inset-0 z-50">
       <div
-        className="absolute inset-0 animate-fade-in bg-ink-900/40 backdrop-blur-[2px]"
+        className="absolute inset-0 animate-fade-in bg-overlay/50 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />

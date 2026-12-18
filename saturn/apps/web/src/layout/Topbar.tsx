@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { logout, useSession } from "../lib/auth/store";
 import { useLocale, useT } from "../lib/i18n";
 import { setDensity, useDensity } from "../lib/ui-prefs/density";
+import { setThemePref, useThemePref, type ThemePref } from "../lib/ui-prefs/theme";
 import { allowedQuickActions } from "../lib/workspace/role-workspace";
 import { useWorkspace } from "../lib/workspace/useWorkspace";
 import { Button } from "../components/ui/Button";
@@ -171,6 +172,7 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
                 </dl>
               ) : null}
               <DensityMenuItem />
+              <ThemeMenuItem />
               {canManageStore && workspace !== null ? (
                 <MenuButton
                   icon={<SettingsIcon size={16} />}
@@ -282,9 +284,38 @@ function DensityMenuItem() {
       </span>
       <span className="flex-1">{t("topbar.compactRows")}</span>
       <span aria-hidden="true" className={`relative h-5 w-9 rounded-pill transition-colors ${compact ? "bg-primary" : "bg-ink-300"}`}>
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-all ${compact ? "start-[1.125rem]" : "start-0.5"}`} />
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-on-accent shadow-xs transition-all ${compact ? "start-[1.125rem]" : "start-0.5"}`} />
       </span>
     </button>
+  );
+}
+
+const THEME_OPTIONS: readonly ThemePref[] = ["light", "dark", "system"];
+
+/** Light / dark / follow the device; remembered on this device. */
+function ThemeMenuItem() {
+  const pref = useThemePref();
+  const t = useT();
+  return (
+    <div className="px-3 py-2" role="group" aria-label={t("topbar.theme")}>
+      <p className="mb-1.5 text-caption font-medium text-ink-500">{t("topbar.theme")}</p>
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-ink-100 p-1">
+        {THEME_OPTIONS.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="menuitemradio"
+            aria-checked={pref === option}
+            onClick={() => setThemePref(option)}
+            className={`rounded-md px-2 py-1 text-caption font-medium transition-colors ${
+              pref === option ? "bg-surface text-ink-900 shadow-xs" : "text-ink-600 hover:text-ink-900"
+            }`}
+          >
+            {t(`topbar.theme.${option}`)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -231,6 +231,10 @@ const lazyImports = {
     import("../pages/admin/AgentsPage").then((m) => ({
       Component: m.AgentsPage,
     })),
+  ColorExplorerPage: () =>
+    import("../pages/design-system/ColorExplorerPage").then((m) => ({
+      Component: m.ColorExplorerPage,
+    })),
   TrackPage: () =>
     import("../pages/tracking/TrackPage").then((m) => ({
       Component: m.TrackPage,
@@ -329,6 +333,7 @@ export const router = createBrowserRouter([
       { path: "api-keys", lazy: lazyImports.ApiKeysPage },
       { path: "settings", lazy: lazyImports.SettingsPage },
       { path: "agents", lazy: lazyImports.AgentsPage },
+      { path: "design/colors", lazy: lazyImports.ColorExplorerPage },
       { path: "integrations", lazy: lazyImports.IntegrationsPage },
       { path: "integrations/health", lazy: lazyImports.IntegrationHealthPage },
       { path: "connections", lazy: lazyImports.ConnectionsPage },

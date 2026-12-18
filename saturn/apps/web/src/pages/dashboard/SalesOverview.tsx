@@ -218,7 +218,7 @@ function TopProducts({
                 to={`/products/${p.productId}`}
                 className="group flex items-center gap-3 rounded-md outline-none"
               >
-                <span className="w-4 text-caption font-bold text-ink-400">{index + 1}</span>
+                <span className="w-4 text-caption font-bold text-ink-500">{index + 1}</span>
                 <ProductThumb src={p.image} alt="" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">

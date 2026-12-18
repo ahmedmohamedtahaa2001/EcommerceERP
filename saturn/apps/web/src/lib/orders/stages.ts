@@ -3,20 +3,20 @@
  * the orders list (stage tabs) and the dashboard (orders by stage). Pure.
  */
 export const ORDER_STAGES = [
-  { id: "action", statuses: ["pending", "validated", "on_hold"], color: "var(--flora-warning)" },
+  { id: "action", statuses: ["pending", "validated", "on_hold"], color: "rgb(var(--color-status-warning-icon))" },
   {
     id: "preparing",
     statuses: ["confirmed", "allocated", "picking", "label_created"],
-    color: "var(--flora-info)",
+    color: "rgb(var(--color-status-info-icon))",
   },
   {
     id: "shipping",
     statuses: ["carrier_accepted", "shipped", "out_for_delivery"],
-    color: "var(--chart-4)",
+    color: "rgb(var(--color-chart-series4))",
   },
-  { id: "done", statuses: ["delivered", "closed"], color: "var(--flora-primary)" },
-  { id: "cancelled", statuses: ["cancelled"], color: "var(--flora-ink-500)" },
-  { id: "returned", statuses: ["returned", "returned_to_sender"], color: "var(--flora-alert)" },
+  { id: "done", statuses: ["delivered", "closed"], color: "rgb(var(--color-action-primary))" },
+  { id: "cancelled", statuses: ["cancelled"], color: "rgb(var(--color-ink-500))" },
+  { id: "returned", statuses: ["returned", "returned_to_sender"], color: "rgb(var(--color-status-danger-icon))" },
 ] as const;
 
 export type OrderStageId = (typeof ORDER_STAGES)[number]["id"];

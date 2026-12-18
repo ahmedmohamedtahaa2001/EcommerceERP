@@ -23,12 +23,12 @@ export function NotFoundPage() {
         fill="none"
         aria-hidden="true"
       >
-        <circle cx="48" cy="48" r="44" fill="var(--flora-primary-lightest)" />
+        <circle cx="48" cy="48" r="44" fill="rgb(var(--color-surface-selected))" />
         <circle
           cx="48"
           cy="48"
           r="44"
-          stroke="var(--flora-primary)"
+          stroke="rgb(var(--color-action-primary))"
           strokeOpacity="0.2"
           strokeWidth="2"
         />
@@ -36,7 +36,7 @@ export function NotFoundPage() {
           x="48"
           y="58"
           textAnchor="middle"
-          fill="var(--flora-primary-dark)"
+          fill="rgb(var(--color-action-primary-hover))"
           fontSize="30"
           fontWeight="800"
           fontFamily="Nunito Sans, Cairo, sans-serif"
@@ -45,7 +45,7 @@ export function NotFoundPage() {
         </text>
         <path
           d="M78 14c-8 1.5-12.5 6.5-13 13 6.5-.5 11.5-5 13-13Z"
-          fill="var(--flora-secondary-light)"
+          fill="rgb(var(--color-feature-premium-accent-light))"
         />
       </svg>
 

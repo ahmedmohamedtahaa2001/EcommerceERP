@@ -28,7 +28,9 @@ export function BundleTicketsPage() {
       />
       <div className="print-area grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 print:gap-2">
         {bundles.map((b) => (
-          <div key={b.id} className="break-inside-avoid rounded border border-ink-300 bg-white p-3 text-black">
+          <div
+            // Printed tickets: barcodes must be pure black on white in every theme.
+            key={b.id} className="break-inside-avoid rounded border border-ink-300 bg-[#FFFFFF] p-3 text-[#000000]">
             <div dir="ltr">
               <Barcode value={b.code} />
               <p className="mt-1 text-center font-mono text-body-sm font-semibold">{b.code}</p>

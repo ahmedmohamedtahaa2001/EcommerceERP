@@ -87,7 +87,7 @@ export function OrderProgress({
             <span
               className={`relative z-[1] flex h-7 w-7 items-center justify-center rounded-full text-caption font-bold ring-4 ring-surface ${
                 done
-                  ? "bg-primary text-white"
+                  ? "bg-primary text-on-accent"
                   : active
                     ? held
                       ? "bg-warning text-ink-900"

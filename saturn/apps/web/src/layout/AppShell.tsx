@@ -66,7 +66,7 @@ export function AppShell() {
         <button
           type="button"
           aria-label={t("action.toggleMenu")}
-          className="fixed inset-0 z-30 animate-fade-in bg-ink-900/40 md:hidden"
+          className="fixed inset-0 z-30 animate-fade-in bg-overlay/50 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
       ) : null}

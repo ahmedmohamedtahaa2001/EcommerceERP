@@ -105,7 +105,7 @@ function CommandPaletteBody({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-ink-900/30 px-4 pt-[12vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-overlay/40 px-4 pt-[12vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

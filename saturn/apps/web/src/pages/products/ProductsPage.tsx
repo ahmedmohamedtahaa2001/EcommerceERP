@@ -420,7 +420,7 @@ function ProductsTable({
                     "—"
                   ) : product.summary.onHandUnits <= 0 && product.status !== "active" ? (
                     // A draft or archived product with no stock is normal, not an alarm.
-                    <span className="text-ink-400">{t("products.stock.units", { count: formatNumber(product.summary.onHandUnits) })}</span>
+                    <span className="text-ink-500">{t("products.stock.units", { count: formatNumber(product.summary.onHandUnits) })}</span>
                   ) : (
                     <span className={`whitespace-nowrap ${product.summary.onHandUnits <= 0 ? "font-medium text-alert-dark" : ""}`}>
                       {product.summary.onHandUnits <= 0 ? (

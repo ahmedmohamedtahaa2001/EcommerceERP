@@ -378,7 +378,7 @@ function FilterChip({
       onClick={onClick}
       className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors ${
         active
-          ? "border-primary bg-primary text-white"
+          ? "border-primary bg-primary text-on-accent"
           : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
       }`}
     >

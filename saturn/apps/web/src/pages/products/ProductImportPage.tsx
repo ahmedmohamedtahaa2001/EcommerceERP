@@ -57,7 +57,7 @@ function StepIndicator({ step }: { step: Step }) {
                 aria-current={current ? "step" : undefined}
                 className={`flex h-7 w-7 items-center justify-center rounded-pill text-caption ${
                   current || done
-                    ? "bg-primary text-white"
+                    ? "bg-primary text-on-accent"
                     : "bg-ink-200 text-ink-600"
                 }`}
               >

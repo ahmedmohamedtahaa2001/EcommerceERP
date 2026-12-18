@@ -12,7 +12,7 @@ export function Badge({ children, className = "", title }: BadgeProps) {
   return (
     <span
       title={title}
-      className={`inline-flex min-w-5 items-center justify-center rounded-pill bg-alert px-1.5 py-0.5 text-caption font-bold leading-none text-white ${className}`}
+      className={`inline-flex min-w-5 items-center justify-center rounded-pill bg-alert px-1.5 py-0.5 text-caption font-bold leading-none text-on-accent ${className}`}
     >
       {children}
     </span>

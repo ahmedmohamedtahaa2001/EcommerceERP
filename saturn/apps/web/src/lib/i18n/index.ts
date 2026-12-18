@@ -38,6 +38,7 @@ import { dict as manufacturingDict } from "../../pages/manufacturing/i18n";
 import { dict as alertsDict } from "../../pages/alerts/i18n";
 import { dict as workLocksDict } from "../work-locks/i18n";
 import { dict as platformDict } from "../../pages/platform/i18n";
+import { dict as designSystemDict } from "../../pages/design-system/i18n";
 
 const DOMAIN_DICTS = [
   financeDict,
@@ -72,6 +73,7 @@ const DOMAIN_DICTS = [
   trackingDict,
   workLocksDict,
   platformDict,
+  designSystemDict,
 ] as const;
 
 /**

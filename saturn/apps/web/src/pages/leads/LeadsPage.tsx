@@ -167,7 +167,7 @@ export function LeadsPage() {
                         </td>
                         <td className="p-3">{t(`leads.stage.${lead.stage}`)}</td>
                         <td className="p-3">
-                          {lead.nextStep ? <div>{lead.nextStep}</div> : <span className="text-ink-400">—</span>}
+                          {lead.nextStep ? <div>{lead.nextStep}</div> : <span className="text-ink-500">—</span>}
                           {lead.nextStepAt ? (
                             <div className={`text-caption ${overdue(lead) ? "font-semibold text-alert" : "text-ink-500"}`}>
                               {formatDate(lead.nextStepAt)}

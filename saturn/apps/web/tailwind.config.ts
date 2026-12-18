@@ -1,67 +1,122 @@
 import type { Config } from "tailwindcss";
 
 /**
- * Flora.ds tokens (see UI_PLAN.md §2 and design.md at the repo root),
- * mirrored one-to-one with the CSS variables in src/styles/globals.css.
- * Colours read the `--flora-*-rgb` channel variables through
- * `rgb(var(...) / <alpha-value>)` so opacity modifiers (`bg-ink-900/70`)
- * generate CSS; a plain `var(--hex)` colour makes Tailwind 3 drop them.
+ * SATURN design tokens. Colours come from src/design-system (the single
+ * source; see docs/design/COLOR_USAGE_GUIDE.md) through the generated
+ * `--color-*` channel variables in src/styles/tokens.css.
  */
+/** A themed colour class reading a `--color-*` channel variable (keeps opacity modifiers working). */
+const c = (name: string) => `rgb(var(--color-${name}) / <alpha-value>)`;
+const status = (name: string) => ({
+  DEFAULT: c(`status-${name}-icon`),
+  light: c(`status-${name}-bg`),
+  dark: c(`status-${name}-fg`),
+  border: c(`status-${name}-border`),
+});
+/** Shadow colour follows the theme (deeper in dark). */
+const sh = (alpha: number) => `rgb(var(--shadow-color) / calc(${alpha} * var(--shadow-strength)))`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Every colour is a semantic token from src/design-system (generated into
+      // src/styles/tokens.css), so each class follows the light / dark theme.
+      // The long-standing names (primary, ink-*, alert, ...) keep working.
       colors: {
         primary: {
-          DEFAULT: "rgb(var(--flora-primary-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-primary-light-rgb) / <alpha-value>)",
-          lightest: "rgb(var(--flora-primary-lightest-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-primary-dark-rgb) / <alpha-value>)",
-          darkest: "rgb(var(--flora-primary-darkest-rgb) / <alpha-value>)",
+          DEFAULT: c("action-primary"),
+          light: c("action-primary-muted"),
+          lightest: c("surface-selected"),
+          dark: c("action-primary-hover"),
+          darkest: c("action-primary-active"),
         },
+        // Premium gold: the Saturn ring and premium accents, never warnings.
         secondary: {
-          DEFAULT: "rgb(var(--flora-secondary-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-secondary-light-rgb) / <alpha-value>)",
-          lightest: "rgb(var(--flora-secondary-lightest-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-secondary-dark-rgb) / <alpha-value>)",
-          darkest: "rgb(var(--flora-secondary-darkest-rgb) / <alpha-value>)",
+          DEFAULT: c("feature-premium-accent"),
+          light: c("feature-premium-accent-light"),
+          lightest: c("feature-premium-subtle"),
+          dark: c("feature-premium"),
+          darkest: c("feature-premium-strong"),
         },
-        bg: "rgb(var(--flora-bg-rgb) / <alpha-value>)",
+        premium: {
+          DEFAULT: c("feature-premium"),
+          light: c("feature-premium-subtle"),
+          accent: c("feature-premium-accent"),
+          strong: c("feature-premium-strong"),
+        },
+        ai: {
+          DEFAULT: c("feature-ai"),
+          light: c("feature-ai-subtle"),
+          border: c("feature-ai-border"),
+          automation: c("feature-automation"),
+        },
+        analytics: { DEFAULT: c("feature-analytics"), light: c("feature-analytics-subtle") },
+        bg: c("surface-canvas"),
+        surface: {
+          DEFAULT: c("surface-default"),
+          subtle: c("surface-subtle"),
+          elevated: c("surface-elevated"),
+          sunken: c("surface-sunken"),
+          hover: c("surface-hover"),
+          selected: c("surface-selected"),
+          inverse: c("surface-inverse"),
+        },
+        overlay: c("surface-overlay"),
+        "on-accent": c("action-on-primary"),
+        "on-inverse": c("text-inverse"),
+        link: { DEFAULT: c("text-link"), hover: c("text-link-hover") },
+        line: {
+          subtle: c("border-subtle"),
+          DEFAULT: c("border-default"),
+          strong: c("border-strong"),
+          error: c("border-error"),
+        },
         shell: {
-          DEFAULT: "rgb(var(--saturn-shell-rgb) / <alpha-value>)",
-          raised: "rgb(var(--saturn-shell-raised-rgb) / <alpha-value>)",
+          DEFAULT: c("shell-bg"),
+          raised: c("shell-raised"),
+          border: c("shell-border"),
+          fg: c("shell-fg"),
+          muted: c("shell-muted"),
+          label: c("shell-label"),
+          indicator: c("shell-indicator"),
         },
-        surface: "rgb(var(--flora-surface-rgb) / <alpha-value>)",
         ink: {
-          100: "rgb(var(--flora-ink-100-rgb) / <alpha-value>)",
-          200: "rgb(var(--flora-ink-200-rgb) / <alpha-value>)",
-          300: "rgb(var(--flora-ink-300-rgb) / <alpha-value>)",
-          400: "rgb(var(--flora-ink-400-rgb) / <alpha-value>)",
-          500: "rgb(var(--flora-ink-500-rgb) / <alpha-value>)",
-          600: "rgb(var(--flora-ink-600-rgb) / <alpha-value>)",
-          700: "rgb(var(--flora-ink-700-rgb) / <alpha-value>)",
-          800: "rgb(var(--flora-ink-800-rgb) / <alpha-value>)",
-          900: "rgb(var(--flora-ink-900-rgb) / <alpha-value>)",
+          100: c("ink-100"),
+          200: c("ink-200"),
+          300: c("ink-300"),
+          400: c("ink-400"),
+          500: c("ink-500"),
+          600: c("ink-600"),
+          700: c("ink-700"),
+          800: c("ink-800"),
+          900: c("ink-900"),
         },
-        success: {
-          DEFAULT: "rgb(var(--flora-success-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-success-light-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-success-dark-rgb) / <alpha-value>)",
+        success: status("success"),
+        warning: status("warning"),
+        alert: status("danger"),
+        info: status("info"),
+        pending: status("pending"),
+        trend: {
+          up: c("trend-positive"),
+          "up-bg": c("trend-positive-bg"),
+          down: c("trend-negative"),
+          "down-bg": c("trend-negative-bg"),
         },
-        warning: {
-          DEFAULT: "rgb(var(--flora-warning-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-warning-light-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-warning-dark-rgb) / <alpha-value>)",
-        },
-        alert: {
-          DEFAULT: "rgb(var(--flora-alert-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-alert-light-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-alert-dark-rgb) / <alpha-value>)",
-        },
-        info: {
-          DEFAULT: "rgb(var(--flora-info-rgb) / <alpha-value>)",
-          light: "rgb(var(--flora-info-light-rgb) / <alpha-value>)",
-          dark: "rgb(var(--flora-info-dark-rgb) / <alpha-value>)",
+        chart: {
+          1: c("chart-series1"),
+          2: c("chart-series2"),
+          3: c("chart-series3"),
+          4: c("chart-series4"),
+          5: c("chart-series5"),
+          6: c("chart-series6"),
+          prev: c("chart-previous"),
+          grid: c("chart-grid"),
+          axis: c("chart-axis"),
+          tooltip: c("chart-tooltip-bg"),
+          "tooltip-fg": c("chart-tooltip-fg"),
+          "tooltip-up": c("chart-tooltip-up"),
+          "tooltip-down": c("chart-tooltip-down"),
         },
       },
       fontFamily: {
@@ -106,12 +161,12 @@ export default {
       boxShadow: {
         // Tier 1 (resting panel): a hairline plus a 1px contact shadow.
         // Tier 2 (hero / hover): a soft long shadow. Floats (menus, dialogs): lg.
-        xs: "0 1px 2px 0 rgba(22,25,27,0.05)",
-        sm: "0 0 0 1px rgba(22,25,27,0.07), 0 1px 2px 0 rgba(22,25,27,0.04)",
-        md: "0 0 0 1px rgba(22,25,27,0.07), 0 6px 16px -6px rgba(22,25,27,0.14)",
-        lg: "0 0 0 1px rgba(22,25,27,0.06), 0 20px 48px -12px rgba(22,25,27,0.24)",
-        hero: "0 0 0 1px rgba(22,25,27,0.07), 0 1px 2px rgba(22,25,27,0.05), 0 8px 24px -18px rgba(22,25,27,0.16)",
-        ring: "0 0 0 3px rgba(14,110,85,0.22)",
+        xs: `0 1px 2px 0 ${sh(0.05)}`,
+        sm: `0 0 0 1px ${sh(0.07)}, 0 1px 2px 0 ${sh(0.04)}`,
+        md: `0 0 0 1px ${sh(0.07)}, 0 6px 16px -6px ${sh(0.14)}`,
+        lg: `0 0 0 1px ${sh(0.06)}, 0 20px 48px -12px ${sh(0.24)}`,
+        hero: `0 0 0 1px ${sh(0.07)}, 0 1px 2px ${sh(0.05)}, 0 8px 24px -18px ${sh(0.16)}`,
+        ring: "0 0 0 3px rgb(var(--color-action-focus-ring) / 0.28)",
       },
       keyframes: {
         "fade-up": {

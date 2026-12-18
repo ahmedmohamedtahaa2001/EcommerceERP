@@ -71,7 +71,7 @@ function SecretReveal({
           height="18"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="var(--flora-warning)"
+          stroke="rgb(var(--color-status-warning-icon))"
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SparklesIcon } from "../../layout/icons";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -69,9 +70,12 @@ export function RecipesPage() {
           return (
             <Card key={key} className={`space-y-2 p-4 ${r.enabled ? "border border-success" : ""}`}>
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-semibold">{t(`rc.${key}.title`)}</h2>
-                  <p className="text-caption text-ink-600">{t(`rc.${key}.when`)}</p>
+                <div className="flex items-start gap-3">
+                  <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ai-light text-ai ring-1 ring-inset ring-ai-border"><SparklesIcon size={16} /></span>
+                  <div>
+                    <h2 className="font-semibold">{t(`rc.${key}.title`)}</h2>
+                    <p className="text-caption text-ink-600">{t(`rc.${key}.when`)}</p>
+                  </div>
                 </div>
                 <label className="flex items-center gap-2 text-body2">
                   <input type="checkbox" checked={r.enabled}

@@ -5,6 +5,20 @@ and what was not.
 
 ---
 
+## Unreleased: colour system and dark theme (branch `feature/color-system`)
+
+Front end only; no API, data, permission or routing change.
+
+- **One colour language:** 12 colour families × 10 shades (Primary Green, Premium Gold, Botanical Teal, Sky Blue, Indigo, Violet, Rose, Red, Amber, Success Green, Warm Neutral, Deep Neutral), named by purpose. Screens use what a colour is *for* (action, surface, text, border, status, AI, analytics, premium, chart), so every screen follows the same rules.
+- **Dark theme:** profile menu → Theme → Light / Dark / Device. Designed separately, not inverted: soft charcoal panels, lifted brand green, calmer text. Remembered on the device; no white flash on load.
+- **Colour Explorer** (Administration → Colour system): every shade with its code (click to copy), contrast checks, how each token maps in both themes, real components side by side in light and dark, and the accessibility results.
+- **Accessibility:** every real text and control colour pair passes WCAG 2.2 AA in both themes (156 of 156); chart colours stay apart for colour-blind people (checked for three types). Two shades were adjusted to get there (documented). Falling metrics now use rose instead of the error red; AI and automation screens are marked in violet.
+- **Guarded by tests:** the CSS is generated from one TypeScript source (`pnpm --filter @saturn/web tokens`); tests fail if a colour pair drops below AA, a chart colour gets too close to another, or the generated files drift.
+
+Docs: `docs/design/COLOR_USAGE_GUIDE.md`, `COLOR_TOKEN_REFERENCE.md`, `COLOR_ACCESSIBILITY_AUDIT.md`.
+
+---
+
 ## Unreleased: new look, "Graphite & Jade" (branch `feature/ui-art-direction`)
 
 Front end only. No migration, no API or permission change. Design system in `docs/design/SATURN_DESIGN_SYSTEM.md`; the three directions considered in `SATURN_VISUAL_DIRECTIONS.md`.

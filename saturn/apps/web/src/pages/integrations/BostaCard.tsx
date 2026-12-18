@@ -275,7 +275,7 @@ export function BostaCard() {
                             {row.orderId.slice(0, 8)}
                           </a>
                         ) : (
-                          <span className="text-ink-400">{t("bosta.deliveries.notInErp")}</span>
+                          <span className="text-ink-500">{t("bosta.deliveries.notInErp")}</span>
                         )}
                       </td>
                       <td className="p-2 text-ink-600">{row.updatedAt ? formatRelative(row.updatedAt) : "—"}</td>

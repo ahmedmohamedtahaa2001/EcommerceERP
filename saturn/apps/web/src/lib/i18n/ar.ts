@@ -8,6 +8,10 @@ export const ar: Record<string, string> = {
   "app.name": "ساترن",
 
   "topbar.jumpTo": "انتقال سريع",
+  "topbar.theme": "المظهر",
+  "topbar.theme.light": "فاتح",
+  "topbar.theme.dark": "داكن",
+  "topbar.theme.system": "حسب الجهاز",
   "topbar.compactRows": "صفوف متقاربة",
   "nav.section.operations": "العمليات",
   "nav.section.overview": "نظرة عامة",

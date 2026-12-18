@@ -111,7 +111,7 @@ export interface SidebarProps {
 
 
 /**
- * Dark `#003520` sidebar (UI_PLAN §6). Sits on the inline-start side — as
+ * Graphite (`shell` token) sidebar (UI_PLAN §6). Sits on the inline-start side — as
  * the first flex child it is right-hand in RTL and left-hand in LTR without
  * any directional classes. Active items get a translucent primary-lightest
  * pill with a gold indicator bar at the inline-start edge.
@@ -176,18 +176,18 @@ export function Sidebar({
 
   return (
     <aside
-      className={`${mobileOpen ? "fixed inset-y-0 start-0 z-40 flex w-72 animate-fade-in shadow-lg" : "hidden"} h-dvh shrink-0 flex-col border-e border-black/20 bg-shell text-white transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] md:sticky md:top-0 md:flex md:shadow-none ${
+      className={`${mobileOpen ? "fixed inset-y-0 start-0 z-40 flex w-72 animate-fade-in shadow-lg" : "hidden"} h-dvh shrink-0 flex-col border-e border-shell-border bg-shell text-shell-fg transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] md:sticky md:top-0 md:flex md:shadow-none ${
         desktopCollapsed ? "md:w-[4.25rem]" : "md:w-64"
       }`}
     >
-      <div className={`flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.06] ${collapsed ? "justify-center px-2" : "px-5"}`}>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+      <div className={`flex h-16 shrink-0 items-center gap-3 border-b border-shell-border ${collapsed ? "justify-center px-2" : "px-5"}`}>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-shell-raised ring-1 ring-shell-border">
           <SaturnLogo size={26} />
         </span>
         {collapsed ? null : (
           <span className="flex min-w-0 flex-col leading-none">
-            <span className="text-[15px] font-semibold tracking-[0.22em] text-white">{t("app.name")}</span>
-            <SaturnVersion className="mt-1 text-[11px] tracking-wide text-white/50" />
+            <span className="text-[15px] font-semibold tracking-[0.22em] text-shell-fg">{t("app.name")}</span>
+            <SaturnVersion className="mt-1 text-[11px] tracking-wide text-shell-label" />
           </span>
         )}
       </div>
@@ -200,7 +200,7 @@ export function Sidebar({
         {rail ? (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute start-3 z-10 w-[3px] rounded-pill bg-[#3fb48e] transition-[transform,height] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+            className="pointer-events-none absolute start-3 z-10 w-[3px] rounded-pill bg-shell-indicator transition-[transform,height] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
             style={{ top: 0, height: rail.height - 16, transform: `translateY(${rail.top + 8}px)` }}
           />
         ) : null}
@@ -215,7 +215,7 @@ export function Sidebar({
           return (
           <div key={section.labelKey} className={sectionIndex === 0 ? "" : collapsed ? "mt-2" : "mt-4"}>
             {collapsed ? (
-              sectionIndex === 0 ? null : <div className="mx-3 mb-2 border-t border-white/10" aria-hidden="true" />
+              sectionIndex === 0 ? null : <div className="mx-3 mb-2 border-t border-shell-border" aria-hidden="true" />
             ) : single && !isMyWork ? null : (
               <button
                 type="button"
@@ -223,7 +223,7 @@ export function Sidebar({
                 aria-controls={listId}
                 disabled={fixed}
                 onClick={() => toggleSection(section.labelKey)}
-                className="group mb-1 flex w-full items-center justify-between rounded-md px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-white/55 transition-colors hover:text-white/90 disabled:cursor-default disabled:hover:text-white/55 rtl:text-[12px] rtl:normal-case rtl:tracking-normal"
+                className="group mb-1 flex w-full items-center justify-between rounded-md px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-shell-label transition-colors hover:text-shell-fg disabled:cursor-default disabled:hover:text-shell-label rtl:text-[12px] rtl:normal-case rtl:tracking-normal"
               >
                 {t(section.labelKey)}
                 <span className={`transition-transform duration-200 ${open ? "" : "-rotate-90 rtl:rotate-90"} ${fixed ? "opacity-0" : "opacity-50 group-hover:opacity-100"}`}>
@@ -245,13 +245,13 @@ export function Sidebar({
                     onFocus={collapsed ? (e) => showTip(e.currentTarget, t(item.labelKey)) : undefined}
                     onMouseLeave={collapsed ? () => setTip(null) : undefined}
                     onBlur={collapsed ? () => setTip(null) : undefined}
-                    className={`group/item relative flex h-9 items-center gap-3 rounded-lg px-3 text-body2 transition-[background-color,color] duration-200 focus-visible:outline-secondary-light ${
+                    className={`group/item relative flex h-9 items-center gap-3 rounded-lg px-3 text-body2 transition-[background-color,color] duration-200 focus-visible:outline-shell-indicator ${
                       isActive
-                        ? "bg-shell-raised font-medium text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]"
-                        : "text-white/70 hover:bg-white/[0.05] hover:text-white"
+                        ? "bg-shell-raised font-medium text-shell-fg shadow-[inset_0_0_0_1px_rgb(var(--color-shell-fg)/0.06)]"
+                        : "text-shell-muted hover:bg-shell-raised/60 hover:text-shell-fg"
                     } ${collapsed ? "justify-center px-0" : ""}`}
                   >
-                    <span className={`shrink-0 transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px] ${isActive ? "text-[#e8eaec]" : "text-white/55 group-hover/item:text-white/85"}`}>{ICONS[item.icon]}</span>
+                    <span className={`shrink-0 transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px] ${isActive ? "text-shell-fg" : "text-shell-muted group-hover/item:text-shell-fg"}`}>{ICONS[item.icon]}</span>
                     <span className={collapsed ? "sr-only" : "truncate"}>{t(item.labelKey)}</span>
 
                   </NavLink>
@@ -266,7 +266,7 @@ export function Sidebar({
       {tip && collapsed ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none fixed z-50 -translate-y-1/2 animate-fade-in whitespace-nowrap rounded-md bg-ink-900 px-2.5 py-1.5 text-caption font-medium text-white shadow-lg ring-1 ring-white/10"
+          className="pointer-events-none fixed z-50 -translate-y-1/2 animate-fade-in whitespace-nowrap rounded-md bg-surface-inverse px-2.5 py-1.5 text-caption font-medium text-on-inverse shadow-lg ring-1 ring-shell-border"
           style={{ top: tip.top, insetInlineStart: tip.start }}
         >
           {tip.label}

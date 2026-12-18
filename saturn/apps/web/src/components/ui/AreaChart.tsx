@@ -154,15 +154,15 @@ export function AreaChart({
             >
               <defs>
                 <linearGradient id={`${id}-fill`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0" />
+                  <stop offset="0%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0" />
                 </linearGradient>
               </defs>
               {prevLine ? (
                 <path
                   d={prevLine}
                   fill="none"
-                  stroke="var(--chart-prev)"
+                  stroke="rgb(var(--color-chart-previous))"
                   strokeWidth="1.5"
                   strokeDasharray="4 4"
                   vectorEffect="non-scaling-stroke"
@@ -174,7 +174,7 @@ export function AreaChart({
                 <path
                   d={line}
                   fill="none"
-                  stroke="var(--chart-1)"
+                  stroke="rgb(var(--color-chart-series1))"
                   strokeWidth="2"
                   strokeLinejoin="round"
                   strokeLinecap="round"
@@ -194,48 +194,48 @@ export function AreaChart({
                 {point.previous !== undefined ? (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute h-2 w-2 -translate-y-1/2 rounded-full border-2 border-surface bg-[var(--chart-prev)] ltr:-translate-x-1/2 rtl:translate-x-1/2"
+                    className="pointer-events-none absolute h-2 w-2 -translate-y-1/2 rounded-full border-2 border-surface bg-[rgb(var(--color-chart-previous))] ltr:-translate-x-1/2 rtl:translate-x-1/2"
                     style={{ insetInlineStart: `${pct}%`, top: y(point.previous) }}
                   />
                 ) : null}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute h-3 w-3 -translate-y-1/2 rounded-full border-2 border-surface bg-[var(--chart-1)] shadow-md ltr:-translate-x-1/2 rtl:translate-x-1/2"
+                  className="pointer-events-none absolute h-3 w-3 -translate-y-1/2 rounded-full border-2 border-surface bg-[rgb(var(--color-chart-series1))] shadow-md ltr:-translate-x-1/2 rtl:translate-x-1/2"
                   style={{ insetInlineStart: `${pct}%`, top: y(point.value) }}
                 />
                 <div
                   id={`${id}-tip`}
                   role="status"
-                  className="pointer-events-none absolute top-0 z-10 min-w-[10rem] animate-pop rounded-lg bg-ink-900 px-3 py-2 text-caption text-white shadow-lg"
+                  className="pointer-events-none absolute top-0 z-10 min-w-[10rem] animate-pop rounded-lg bg-chart-tooltip px-3 py-2 text-caption text-chart-tooltip-fg shadow-lg"
                   style={
                     pct > 60
                       ? { insetInlineEnd: `calc(${100 - pct}% + 12px)` }
                       : { insetInlineStart: `calc(${pct}% + 12px)` }
                   }
                 >
-                  <span className="block text-white/70">{formatKey(point.key)}</span>
+                  <span className="block text-chart-tooltip-fg/70">{formatKey(point.key)}</span>
                   <span className="mt-1 flex items-center justify-between gap-4">
                     <span className="flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-[var(--chart-1)]" />
+                      <span className="h-2 w-2 rounded-full bg-[rgb(var(--color-chart-series1))]" />
                       {currentLabel}
                     </span>
                     <span className="font-semibold tabular-nums">{formatValue(point.value)}</span>
                   </span>
                   {point.previous !== undefined && previousLabel ? (
-                    <span className="mt-0.5 flex items-center justify-between gap-4 text-white/75">
+                    <span className="mt-0.5 flex items-center justify-between gap-4 text-chart-tooltip-fg/75">
                       <span className="flex items-center gap-1.5">
-                        <span className="h-0.5 w-2.5 bg-[var(--chart-prev)]" />
+                        <span className="h-0.5 w-2.5 bg-[rgb(var(--color-chart-previous))]" />
                         {previousLabel}
                       </span>
                       <span className="tabular-nums">{formatValue(point.previous)}</span>
                     </span>
                   ) : null}
                   {change !== null ? (
-                    <span className={`mt-1 block font-medium ${change >= 0 ? "text-[#8fe0b9]" : "text-[#ffb4a8]"}`}>
+                    <span className={`mt-1 block font-medium ${change >= 0 ? "text-chart-tooltip-up" : "text-chart-tooltip-down"}`}>
                       {change >= 0 ? "▲" : "▼"} {Math.abs(Math.round(change * 100))}%
                     </span>
                   ) : null}
-                  {detail ? <span className="mt-1 block text-white/70">{detail(active)}</span> : null}
+                  {detail ? <span className="mt-1 block text-chart-tooltip-fg/70">{detail(active)}</span> : null}
                 </div>
               </>
             ) : null}
@@ -257,11 +257,11 @@ export function AreaChart({
       {hasPrevious && previousLabel ? (
         <div className="flex flex-wrap items-center gap-4 text-caption text-ink-600" aria-hidden="true">
           <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-[var(--chart-1)]" />
+            <span className="h-0.5 w-4 rounded-full bg-[rgb(var(--color-chart-series1))]" />
             {currentLabel}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-0 w-4 border-t-2 border-dashed border-[var(--chart-prev)]" />
+            <span className="h-0 w-4 border-t-2 border-dashed border-[rgb(var(--color-chart-previous))]" />
             {previousLabel}
           </span>
         </div>

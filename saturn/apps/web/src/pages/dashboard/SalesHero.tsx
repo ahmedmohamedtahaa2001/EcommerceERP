@@ -240,7 +240,7 @@ export function TopProductsPanel({ days, className = "" }: { days: Period; class
                     <span className="mt-1.5 flex items-center gap-2">
                       <span className="h-1 flex-1 overflow-hidden rounded-pill bg-ink-100" aria-hidden="true">
                         <span
-                          className="block h-full rounded-pill bg-[var(--chart-1)] transition-[width] duration-700 ease-out"
+                          className="block h-full rounded-pill bg-[rgb(var(--color-chart-series1))] transition-[width] duration-700 ease-out"
                           style={{ width: `${Math.max((p.revenueMinor / max) * 100, 3)}%` }}
                         />
                       </span>

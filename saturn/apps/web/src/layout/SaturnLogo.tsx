@@ -31,11 +31,13 @@ export function SaturnLogo({
       aria-hidden={title ? undefined : true}
       aria-label={title}
     >
+      {/* Brand artwork: fixed Primary Green and Premium Gold primitives, the
+          same in both themes (the logo never re-tints). Mask fills are not colours. */}
       <defs>
         <linearGradient id={body} x1="14" y1="10" x2="34" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#16936F" />
-          <stop offset="0.55" stopColor="#0E6E55" />
-          <stop offset="1" stopColor="#0A4F3E" />
+          <stop offset="0" stopColor="rgb(var(--c-primary-green-400))" />
+          <stop offset="0.55" stopColor="rgb(var(--c-primary-green-500))" />
+          <stop offset="1" stopColor="rgb(var(--c-primary-green-700))" />
         </linearGradient>
         {/* Carves the ring's path and the star out of the planet. */}
         <mask id={gap} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
@@ -55,7 +57,7 @@ export function SaturnLogo({
       <path
         d="M3 24A21 7 0 0 1 45 24"
         transform="rotate(-20 24 24)"
-        stroke="#C8913A"
+        stroke="rgb(var(--c-premium-gold-400))"
         strokeWidth="2.6"
         strokeLinecap="round"
       />
@@ -64,7 +66,7 @@ export function SaturnLogo({
         <circle cx="24" cy="24" r="13.5" fill={`url(#${body})`} />
         <path
           d="M17.5 15.5a10.5 10.5 0 0 1 13-1.2"
-          stroke="#E6F5EF"
+          stroke="rgb(var(--c-primary-green-50))"
           strokeOpacity="0.75"
           strokeWidth="1.6"
           strokeLinecap="round"
@@ -75,7 +77,7 @@ export function SaturnLogo({
       <path
         d="M45 24A21 7 0 0 1 3 24"
         transform="rotate(-20 24 24)"
-        stroke="#C8913A"
+        stroke="rgb(var(--c-premium-gold-400))"
         strokeWidth="2.6"
         strokeLinecap="round"
         strokeDasharray="36 6 100"
@@ -84,8 +86,8 @@ export function SaturnLogo({
       {/* the star */}
       <path
         d="M14.7 28Q14.7 33.5 20.2 33.5Q14.7 33.5 14.7 39Q14.7 33.5 9.2 33.5Q14.7 33.5 14.7 28Z"
-        fill="#E0B56B"
-        stroke="#C8913A"
+        fill="rgb(var(--c-premium-gold-300))"
+        stroke="rgb(var(--c-premium-gold-400))"
         strokeWidth="0.6"
         strokeLinejoin="round"
       />

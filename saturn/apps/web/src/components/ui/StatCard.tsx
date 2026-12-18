@@ -137,8 +137,9 @@ export function DeltaBadge({
   const cls = flat
     ? "bg-ink-100 text-ink-600"
     : good
-      ? "bg-success-light text-success-dark"
-      : "bg-alert-light text-alert-dark";
+      ? "bg-trend-up-bg text-trend-up"
+      : // A falling metric is a trend (Rose), not an error (Red).
+        "bg-trend-down-bg text-trend-down";
   const arrow = flat ? "→" : pct > 0 ? "▲" : "▼";
   return (
     <span
@@ -172,15 +173,15 @@ export function Sparkline({ values, className = "" }: { values: readonly number[
     >
       <defs>
         <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0" />
+          <stop offset="0%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={`${line} L ${w} ${h} L 0 ${h} Z`} fill={`url(#${id}-g)`} className="animate-fade-in" />
       <path
         d={line}
         fill="none"
-        stroke="var(--chart-1)"
+        stroke="rgb(var(--color-chart-series1))"
         strokeWidth="1.75"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -193,5 +194,5 @@ export function Sparkline({ values, className = "" }: { values: readonly number[
 }
 
 function Skeleton({ className }: { className: string }) {
-  return <div data-skeleton="" className={`animate-shimmer rounded-md bg-[linear-gradient(90deg,rgb(var(--flora-ink-100-rgb))_0%,rgb(var(--flora-ink-200-rgb)/0.9)_40%,rgb(var(--flora-ink-100-rgb))_80%)] bg-[length:200%_100%] ${className}`} />;
+  return <div data-skeleton="" className={`animate-shimmer rounded-md bg-[linear-gradient(90deg,rgb(var(--color-ink-100))_0%,rgb(var(--color-ink-200)/0.9)_40%,rgb(var(--color-ink-100))_80%)] bg-[length:200%_100%] ${className}`} />;
 }

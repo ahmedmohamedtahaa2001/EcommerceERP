@@ -44,9 +44,9 @@ const ToastContext = createContext<ToastApi>({
 });
 
 const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  success: "bg-success text-white",
-  error: "bg-alert text-white",
-  info: "bg-ink-800 text-white",
+  success: "bg-success text-on-accent",
+  error: "bg-alert text-on-accent",
+  info: "bg-surface-inverse text-on-inverse",
   warning: "bg-warning text-ink-900",
 };
 
@@ -133,7 +133,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     toast.action!.onClick();
                     dismiss(toast.id);
                   }}
-                  className="ms-1 cursor-pointer rounded-pill bg-white/20 px-2.5 py-0.5 text-caption font-bold underline-offset-2 transition-colors hover:bg-white/30"
+                  className="ms-1 cursor-pointer rounded-pill bg-surface/20 px-2.5 py-0.5 text-caption font-bold underline-offset-2 transition-colors hover:bg-surface/30"
                 >
                   {toast.action.label}
                 </button>
