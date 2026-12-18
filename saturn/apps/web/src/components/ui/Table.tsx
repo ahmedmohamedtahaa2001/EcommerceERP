@@ -43,15 +43,22 @@ export function THead({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Numbers, money and counts: end-aligned with tabular figures so digits line
+ * up down the column (thousands under thousands), in LTR and RTL alike.
+ */
+const NUMERIC = "text-end tabular-nums";
+
 export function TH({
   children,
   className = "",
+  numeric = false,
   ...rest
-}: ThHTMLAttributes<HTMLTableCellElement>) {
+}: ThHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }) {
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-start text-caption font-semibold text-ink-600 first:ps-5 last:pe-5 ${className}`}
+      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-caption font-semibold text-ink-600 first:ps-5 last:pe-5 ${numeric ? NUMERIC : "text-start"} ${className}`}
       {...rest}
     >
       {children}
@@ -69,7 +76,7 @@ export function TR({
   const { zebra } = useContext(TableContext);
   return (
     <tr
-      className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200/80 transition-colors duration-150 last:border-b-0 hover:bg-primary-lightest/40 ${className}`}
+      className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200/80 transition-colors duration-150 last:border-b-0 hover:bg-surface-hover ${className}`}
     >
       {children}
     </tr>
@@ -79,10 +86,14 @@ export function TR({
 export function TD({
   children,
   className = "",
+  numeric = false,
   ...rest
-}: TdHTMLAttributes<HTMLTableCellElement>) {
+}: TdHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }) {
   return (
-    <td className={`px-4 py-3 align-middle first:ps-5 last:pe-5 ${className}`} {...rest}>
+    <td
+      className={`px-4 py-3 align-middle first:ps-5 last:pe-5 ${numeric ? `${NUMERIC} whitespace-nowrap` : ""} ${className}`}
+      {...rest}
+    >
       {children}
     </td>
   );

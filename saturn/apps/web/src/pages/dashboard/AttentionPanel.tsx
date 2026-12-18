@@ -49,23 +49,22 @@ function ExceptionRow({ exception }: { exception: OrderException }) {
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-200 py-3 last:border-b-0">
-      <div className="flex min-w-0 flex-col gap-1">
-        <Tag
-          tone={
-            exception.reasonCode === "DUPLICATE_SUSPECTED"
-              ? "secondary"
-              : "warning"
-          }
-        >
-          {reasonLabel(exception.reasonCode, t)}
-        </Tag>
+      <div className="flex min-w-0 flex-col gap-0.5">
         <Link
           to={`/orders/${encodeURIComponent(exception.orderId)}`}
-          className="truncate font-mono text-body2 text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-          aria-label={t("dashboard.viewOrder")}
+          className="truncate font-mono text-body2 font-semibold text-ink-900 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
-          {exception.orderId}
+          {exception.orderNumber ?? exception.orderId}
         </Link>
+        <span className="flex items-center gap-1.5 text-caption text-ink-600">
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              exception.reasonCode === "DUPLICATE_SUSPECTED" ? "bg-secondary" : "bg-warning"
+            }`}
+          />
+          {reasonLabel(exception.reasonCode, t)}
+        </span>
       </div>
       <div
         className={`flex items-center gap-1.5 text-caption ${

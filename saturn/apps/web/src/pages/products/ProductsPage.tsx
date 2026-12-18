@@ -278,7 +278,22 @@ function ProductsSkeleton() {
   );
 }
 
-export function ProductThumb({ src, alt }: { src: string | null | undefined; alt: string }) {
+/** Up to two letters from the product name, for products without a photo. */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return words.slice(0, 2).map((w) => Array.from(w)[0] ?? "").join("");
+}
+
+export function ProductThumb({
+  src,
+  alt,
+  name,
+}: {
+  src: string | null | undefined;
+  alt: string;
+  /** Name for the initials shown when there is no photo (defaults to `alt`). */
+  name?: string;
+}) {
   const [failed, setFailed] = useState(false);
   return src && !failed ? (
     <img
@@ -291,9 +306,9 @@ export function ProductThumb({ src, alt }: { src: string | null | undefined; alt
   ) : (
     <span
       aria-hidden="true"
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-dashed border-ink-300 bg-ink-100 text-caption text-ink-500"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-ink-100 text-caption font-semibold uppercase text-ink-500"
     >
-      —
+      {initials(name ?? alt)}
     </span>
   );
 }
@@ -330,7 +345,7 @@ export function ProductPrice({ summary }: { summary: Product["summary"] }) {
       ? formatMoney(summary.minPriceMinor, currency)
       : `${formatMoney(summary.minPriceMinor, currency)} – ${formatMoney(summary.maxPriceMinor, currency)}`;
   return (
-    <span className="whitespace-nowrap">
+    <span className="whitespace-nowrap" dir="ltr">
       <span className="font-semibold text-ink-900">{price}</span>
       {summary.compareAtMinor !== null ? (
         <s
@@ -366,13 +381,13 @@ function ProductsTable({
           <tr>
             <TH>{t("products.col.name")}</TH>
             <TH>{t("products.col.status")}</TH>
-            <TH>{t("products.col.price")}</TH>
-            <TH>{t("products.col.stock")}</TH>
+            <TH numeric>{t("products.col.price")}</TH>
+            <TH numeric>{t("products.col.stock")}</TH>
             {showSales ? (
               <>
-                <TH>{t("products.col.orders")}</TH>
-                <TH>{t("products.col.units")}</TH>
-                <TH>{t("products.col.revenue")}</TH>
+                <TH numeric>{t("products.col.orders")}</TH>
+                <TH numeric>{t("products.col.units")}</TH>
+                <TH numeric>{t("products.col.revenue")}</TH>
                 <TH>{t("products.col.lastOrdered")}</TH>
               </>
             ) : null}
@@ -412,10 +427,10 @@ function ProductsTable({
                 <TD>
                   <Tag tone={STATUS_TONES[product.status]}>{t(`productStatus.${product.status}`)}</Tag>
                 </TD>
-                <TD className="tabular-nums" dir="ltr">
+                <TD numeric>
                   <ProductPrice summary={product.summary} />
                 </TD>
-                <TD className="whitespace-nowrap tabular-nums">
+                <TD numeric>
                   {product.summary === undefined || product.summary === null ? (
                     "—"
                   ) : product.summary.onHandUnits <= 0 && product.status !== "active" ? (
@@ -432,9 +447,9 @@ function ProductsTable({
                 </TD>
                 {showSales ? (
                   <>
-                    <TD className="tabular-nums">{formatNumber(s?.orders ?? 0)}</TD>
-                    <TD className="tabular-nums">{formatNumber(s?.units ?? 0)}</TD>
-                    <TD className="whitespace-nowrap tabular-nums" dir="ltr">
+                    <TD numeric>{formatNumber(s?.orders ?? 0)}</TD>
+                    <TD numeric>{formatNumber(s?.units ?? 0)}</TD>
+                    <TD numeric className="font-medium text-ink-900">
                       {s ? formatMoney(s.revenueMinor) : "—"}
                     </TD>
                     <TD className="whitespace-nowrap text-ink-600">

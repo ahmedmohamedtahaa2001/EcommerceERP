@@ -16,6 +16,8 @@ interface ExceptionRow {
   resolution: string | null;
   overdue_notified_at: Date | null;
   created_at: Date;
+  /** Present only on list queries, which look it up for display. */
+  order_number?: string | null;
 }
 
 function toRecord(row: ExceptionRow): ExceptionRecord {
@@ -31,6 +33,7 @@ function toRecord(row: ExceptionRow): ExceptionRecord {
     resolution: row.resolution,
     overdueNotifiedAt: row.overdue_notified_at,
     createdAt: row.created_at,
+    ...(row.order_number !== undefined ? { orderNumber: row.order_number } : {}),
   };
 }
 
@@ -118,7 +121,11 @@ export class PgExceptionStore implements ExceptionStore {
           ? ""
           : ` limit $${(params.push(filter.limit), params.length)}`;
       const result = await client.query<ExceptionRow>(
-        `select * from exceptions where ${conditions.join(" and ")}
+        `select exceptions.*,
+                (select o.order_number from orders o
+                  where o.id = exceptions.order_id
+                    and o.organization_id = exceptions.organization_id) as order_number
+           from exceptions where ${conditions.join(" and ")}
           order by created_at desc, id desc${limitClause}`,
         params,
       );

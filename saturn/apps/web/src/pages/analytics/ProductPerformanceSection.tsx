@@ -230,7 +230,7 @@ function RankingRow({
   return (
     <li className="flex items-center gap-3">
       <span className="w-6 shrink-0 text-center text-body2 font-bold text-ink-500 tabular-nums">{rank}</span>
-      <ProductThumb src={product.image} alt="" />
+      <ProductThumb src={product.image} alt="" name={locale === "ar" ? product.nameAr : product.nameEn} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
           <Link to={`/products/${product.productId}`} className="truncate text-body2 font-semibold text-primary hover:underline">

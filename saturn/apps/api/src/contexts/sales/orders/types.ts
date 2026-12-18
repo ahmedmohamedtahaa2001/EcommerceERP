@@ -216,6 +216,8 @@ export interface ExceptionRecord {
   resolution: string | null;
   overdueNotifiedAt: Date | null;
   createdAt: Date;
+  /** The order's human number (e.g. "#1148"), filled by list queries for display. */
+  orderNumber?: string | null;
 }
 
 export interface ExceptionStore {

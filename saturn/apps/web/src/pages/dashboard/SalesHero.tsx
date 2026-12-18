@@ -227,7 +227,7 @@ export function TopProductsPanel({ days, className = "" }: { days: Period; class
                   className="group -mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-ink-100/70"
                 >
                   <span className="w-4 text-center text-caption font-semibold text-ink-500 tabular-nums">{formatNumber(index + 1)}</span>
-                  <ProductThumb src={p.image} alt="" />
+                  <ProductThumb src={p.image} alt="" name={locale === "ar" ? p.nameAr : p.nameEn} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-3">
                       <span className="truncate text-body2 font-medium text-ink-900 group-hover:text-primary">

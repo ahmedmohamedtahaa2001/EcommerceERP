@@ -68,7 +68,7 @@ function ExceptionRow({
             to={`/orders/${encodeURIComponent(exception.orderId)}`}
             className="font-mono text-body2 font-semibold text-primary hover:underline"
           >
-            {exception.orderId}
+            {exception.orderNumber ?? exception.orderId}
           </Link>
           {duplicate ? (
             <Tag tone="secondary">{t("exceptions.duplicateTag")}</Tag>

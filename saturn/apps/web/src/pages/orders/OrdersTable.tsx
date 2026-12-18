@@ -13,7 +13,6 @@ import {
   TD,
   TH,
   THead,
-  Tag,
 } from "../../components/ui";
 import type { OrderListItem } from "../../lib/api/orders";
 
@@ -47,6 +46,7 @@ const COLUMN_HEADERS = [
   "orders.columns.status",
   "orders.columns.created",
 ] as const;
+const NUMERIC_COLUMNS = new Set<string>(["orders.columns.items", "orders.columns.total"]);
 
 /** Missing (real-data) cells render as a muted dash — never a fake value. */
 function Cell({ value }: { value: string | null | undefined }) {
@@ -93,12 +93,10 @@ function PaymentCell({ method }: { method: string | undefined }) {
   }
   if (method === "cod" || method === "prepaid") {
     return (
-      <Tag tone={method === "cod" ? "info" : "secondary"}>
-        {t(`orders.payment.${method}`)}
-      </Tag>
+      <span className="whitespace-nowrap text-ink-700">{t(`orders.payment.${method}`)}</span>
     );
   }
-  return <Tag tone="neutral">{method}</Tag>;
+  return <span className="whitespace-nowrap text-ink-700">{method}</span>;
 }
 
 /**
@@ -136,7 +134,7 @@ export function OrdersTable({
           <THead>
             <tr>
               {COLUMN_HEADERS.map((key) => (
-                <TH key={key}>{t(key)}</TH>
+                <TH key={key} numeric={NUMERIC_COLUMNS.has(key)}>{t(key)}</TH>
               ))}
             </tr>
           </THead>
@@ -231,7 +229,7 @@ export function OrdersTable({
                 </TH>
               ) : null}
               {COLUMN_HEADERS.map((key) => (
-                <TH key={key}>{t(key)}</TH>
+                <TH key={key} numeric={NUMERIC_COLUMNS.has(key)}>{t(key)}</TH>
               ))}
             </tr>
           </THead>
@@ -278,7 +276,7 @@ export function OrdersTable({
                 <TD>
                   <Cell value={row.governorate} />
                 </TD>
-                <TD>
+                <TD numeric>
                   {row.itemsCount === undefined ? (
                     <Missing />
                   ) : (
@@ -292,7 +290,7 @@ export function OrdersTable({
                     )
                   )}
                 </TD>
-                <TD>
+                <TD numeric className="font-medium text-ink-900">
                   {row.totalMinor === undefined ? (
                     <Missing />
                   ) : (

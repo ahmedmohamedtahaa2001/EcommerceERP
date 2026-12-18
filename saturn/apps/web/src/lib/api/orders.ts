@@ -163,6 +163,8 @@ export interface OrderException {
   resolution: string | null;
   overdueNotifiedAt: string | null;
   createdAt: string;
+  /** The order's number ("#1148"), sent by the list endpoint; absent on older servers. */
+  orderNumber?: string | null;
 }
 
 export interface OrderLineInput {

@@ -219,7 +219,7 @@ function TopProducts({
                 className="group flex items-center gap-3 rounded-md outline-none"
               >
                 <span className="w-4 text-caption font-bold text-ink-500">{index + 1}</span>
-                <ProductThumb src={p.image} alt="" />
+                <ProductThumb src={p.image} alt="" name={locale === "ar" ? p.nameAr : p.nameEn} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-body2 font-semibold text-ink-900 group-hover:text-primary">

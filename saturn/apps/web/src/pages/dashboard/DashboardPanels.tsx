@@ -22,9 +22,11 @@ import {
 const OPEN_STAGES = new Set(["action", "preparing", "shipping"]);
 
 /**
- * Every order by stage: one proportional bar, then each stage as a column
- * with its count and share (each a link to that stage's list). Open stages
- * are full colour; finished ones are quieter so "open" never mixes with "done".
+ * Every order by stage, as a ranked list: one row per stage with a bar
+ * scaled to the largest stage, the count and its share. Rows link to that
+ * stage's orders. Open stages use their stage colour; finished ones are
+ * muted so "open" never mixes with "done". Empty stages stay listed (a zero
+ * is information) but recede.
  */
 export function OrdersPipeline({ className = "" }: { className?: string }) {
   const t = useT();
@@ -38,6 +40,7 @@ export function OrdersPipeline({ className = "" }: { className?: string }) {
   const counts = orders.data ? summaryCounts(orders.data.statuses) : null;
   const total = counts?.total ?? 0;
   const open = counts ? counts.byStage.action + counts.byStage.preparing + counts.byStage.shipping : 0;
+  const largest = counts ? Math.max(1, ...ORDER_STAGES.map((stage) => counts.byStage[stage.id])) : 1;
   return (
     <Card className={`flex flex-col p-5 ${className}`}>
       <CardHeader
@@ -52,47 +55,48 @@ export function OrdersPipeline({ className = "" }: { className?: string }) {
         }
       />
       {!counts ? (
-        <Skeleton className="mt-5 h-32 w-full" />
+        <Skeleton className="mt-5 h-40 w-full" />
       ) : (
-        <>
-          {total > 0 ? (
-            <div className="mt-5 flex h-3 w-full gap-[3px] overflow-hidden rounded-pill" aria-hidden="true">
-              {ORDER_STAGES.filter((stage) => counts.byStage[stage.id] > 0).map((stage) => (
-                <span
-                  key={stage.id}
-                  className={`h-full origin-[inline-start] animate-area-in first:rounded-s-pill last:rounded-e-pill ${OPEN_STAGES.has(stage.id) ? "" : "opacity-35"}`}
-                  style={{ width: `${(counts.byStage[stage.id] / total) * 100}%`, background: stage.color }}
-                />
-              ))}
-            </div>
-          ) : null}
-          <ul role="list" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {ORDER_STAGES.map((stage) => {
-              const count = counts.byStage[stage.id];
-              const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-              const isOpen = OPEN_STAGES.has(stage.id);
-              return (
-                <li key={stage.id}>
-                  <Link
-                    to={`/orders?stage=${stage.id}&range=all`}
-                    className={`group flex flex-col rounded-lg border px-3 py-2.5 transition-[background-color,border-color] duration-200 ${
-                      isOpen ? "border-ink-200 bg-surface hover:border-ink-300 hover:bg-ink-100/50" : "border-transparent bg-ink-100/60 hover:bg-ink-100"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 text-small text-ink-600 group-hover:text-ink-900">
-                      <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${isOpen ? "" : "opacity-50"}`} style={{ background: stage.color }} />
-                      {t(`orders.stage.${stage.id}`)}
-                    </span>
-                    <span className="mt-1 flex items-baseline gap-1.5">
-                      <span className="figure text-heading6 text-ink-900">{formatNumber(count)}</span>
-                      <span className="text-caption text-ink-500 tabular-nums">{formatNumber(pct)}%</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <ul role="list" aria-labelledby="dash-stages" className="-mx-2 mt-4 flex flex-col">
+          {ORDER_STAGES.map((stage) => {
+            const count = counts.byStage[stage.id];
+            const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+            const isOpen = OPEN_STAGES.has(stage.id);
+            const empty = count === 0;
+            return (
+              <li key={stage.id}>
+                <Link
+                  to={`/orders?stage=${stage.id}&range=all`}
+                  aria-label={t("dashboard.stages.rowAria", {
+                    stage: t(`orders.stage.${stage.id}`),
+                    count: formatNumber(count),
+                    pct: formatNumber(pct),
+                  })}
+                  className="group grid grid-cols-[minmax(7rem,9rem)_1fr_auto] items-center gap-3 rounded-md px-2 py-2 transition-colors duration-150 hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <span className={`flex items-center gap-2 text-small ${empty ? "text-ink-500" : "text-ink-800"} group-hover:text-ink-900`}>
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 rounded-full ${isOpen ? "" : "opacity-60"}`}
+                      style={{ background: stage.color }}
+                    />
+                    {t(`orders.stage.${stage.id}`)}
+                  </span>
+                  <span aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-pill bg-ink-100">
+                    <span
+                      className={`block h-full origin-[inline-start] animate-area-in rounded-pill ${isOpen ? "" : "opacity-45"}`}
+                      style={{ width: `${(count / largest) * 100}%`, background: stage.color }}
+                    />
+                  </span>
+                  <span className="flex min-w-[5.5rem] items-baseline justify-end gap-2 tabular-nums">
+                    <span className={`text-body2 font-semibold ${empty ? "text-ink-500" : "text-ink-900"}`}>{formatNumber(count)}</span>
+                    <span className="w-9 text-end text-caption text-ink-500">{formatNumber(pct)}%</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </Card>
   );
