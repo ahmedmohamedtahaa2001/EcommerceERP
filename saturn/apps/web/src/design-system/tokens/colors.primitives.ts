@@ -7,8 +7,11 @@
  * src/styles/tokens.css are generated from this file
  * (`pnpm --filter @saturn/web tokens`), and a test fails if they drift.
  *
- * Starting values come from the Flora-inspired brief. Two shades were moved
- * after contrast testing; `adjusted` records the original and the reason.
+ * v4 "near-black" look: Primary Green is built around #1ED760 (the dark
+ * theme's accent, black text on it) and Deep Neutral is the near-black
+ * ramp #121212 → #FFFFFF that carries the default dark theme. Red 300,
+ * Amber 300 and Sky Blue 400 are the dark theme's error, warning and info
+ * colours. Shades moved from earlier values are listed in `adjusted`.
  */
 
 export const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
@@ -17,8 +20,8 @@ export type Ramp = Readonly<Record<Shade, string>>;
 
 export const palette = {
   primaryGreen: {
-    50: "#E6F5EF", 100: "#BDE8D4", 200: "#83D2AE", 300: "#4DBB88", 400: "#1A8A5C",
-    500: "#006B3F", 600: "#005532", 700: "#004D2D", 800: "#003520", 900: "#002518",
+    50: "#E8FBEF", 100: "#C1F4D3", 200: "#8CECAE", 300: "#54E087", 400: "#1ED760",
+    500: "#1DB954", 600: "#169443", 700: "#117535", 800: "#0C5726", 900: "#073A19",
   },
   premiumGold: {
     50: "#FBF5E6", 100: "#F5EDDA", 200: "#E8D6A5", 300: "#D4B86E", 400: "#C5A34D",
@@ -29,7 +32,7 @@ export const palette = {
     500: "#147F76", 600: "#106B64", 700: "#0C5853", 800: "#084641", 900: "#063631",
   },
   skyBlue: {
-    50: "#EFF7FF", 100: "#D9EBFF", 200: "#B6D9FF", 300: "#8BC2F7", 400: "#5CA5E8",
+    50: "#EFF7FF", 100: "#D9EBFF", 200: "#B6D9FF", 300: "#8BC2F7", 400: "#539DF5",
     500: "#3186D3", 600: "#246FB5", 700: "#1B5891", 800: "#15436F", 900: "#10304F",
   },
   indigo: {
@@ -45,11 +48,11 @@ export const palette = {
     500: "#D95775", 600: "#BD405E", 700: "#98324B", 800: "#732638", 900: "#501A29",
   },
   red: {
-    50: "#FFF0EF", 100: "#FFDBD8", 200: "#FFB8B2", 300: "#F58E85", 400: "#E7655B",
+    50: "#FFF0EF", 100: "#FFDBD8", 200: "#FFB8B2", 300: "#F3727F", 400: "#E7655B",
     500: "#D64545", 600: "#B83232", 700: "#922727", 800: "#6D1E1E", 900: "#4B1515",
   },
   amber: {
-    50: "#FFF8E8", 100: "#FFEDC2", 200: "#FFDB91", 300: "#F9C365", 400: "#E9A83F",
+    50: "#FFF8E8", 100: "#FFEDC2", 200: "#FFDB91", 300: "#FFA42B", 400: "#E9A83F",
     500: "#D38D24", 600: "#AF711B", 700: "#895716", 800: "#654011", 900: "#432B0B",
   },
   successGreen: {
@@ -61,8 +64,8 @@ export const palette = {
     500: "#D0D0CC", 600: "#BDBDBB", 700: "#8E8E8C", 800: "#6B6B6B", 900: "#4A4A4A",
   },
   deepNeutral: {
-    50: "#E8E8E5", 100: "#D0D0CC", 200: "#AFAFAA", 300: "#94948F", 400: "#666660",
-    500: "#4A4A4A", 600: "#383835", 700: "#2D2D2D", 800: "#20201F", 900: "#151515",
+    50: "#FFFFFF", 100: "#CBCBCB", 200: "#B3B3B3", 300: "#7C7C7C", 400: "#4D4D4D",
+    500: "#2A2A2A", 600: "#252525", 700: "#1F1F1F", 800: "#181818", 900: "#121212",
   },
 } as const satisfies Record<string, Ramp>;
 
@@ -96,10 +99,22 @@ export const adjusted: ReadonlyArray<{ ref: PrimitiveRef; from: string; to: stri
     why: "Was 2.68:1 on white. Input borders, chart lines and meaningful icons need 3:1 (WCAG 1.4.11); now 3.28:1 on white and 3.01:1 on the canvas. Same hue, 16 steps darker.",
   },
   {
-    ref: "deepNeutral.300",
-    from: "#858580",
-    to: "#94948F",
-    why: "In the dark theme this shade draws strong borders, meaningful icons, placeholders, sidebar labels and the previous-period line. It was 3.6:1 on the dark panel (#2D2D2D), too low for placeholder text; now 4.52:1 there and 5.35:1 on the dark canvas. Same hue, 15 steps lighter.",
+    ref: "red.300",
+    from: "#F58E85",
+    to: "#F3727F",
+    why: "The dark theme's error colour (\"negative red\"): 6.4:1 on the #181818 panel.",
+  },
+  {
+    ref: "amber.300",
+    from: "#F9C365",
+    to: "#FFA42B",
+    why: "The dark theme's warning orange: 9.0:1 on the #181818 panel. Still lighter than Amber 400, so the ramp stays in order.",
+  },
+  {
+    ref: "skyBlue.400",
+    from: "#5CA5E8",
+    to: "#539DF5",
+    why: "The dark theme's information blue: 6.4:1 on the #181818 panel.",
   },
 ];
 
@@ -125,13 +140,13 @@ export const families: Readonly<
 > = {
   primaryGreen: {
     role: "brand",
-    purpose: "Brand identity: main actions, active navigation, selection, primary progress.",
+    purpose: "The one accent: main actions, play-style controls, active navigation, focus. Never decorative, never a background.",
     use: ["Primary buttons", "Active navigation", "Selected rows and chips", "Focus ring", "Main chart series"],
     avoid: ["Success states (use Success Green)", "Large decorative fills", "Body text"],
-    textLight: 500,
-    textDark: 300,
-    fill: 500,
-    onFill: "white",
+    textLight: 700,
+    textDark: 400,
+    fill: 400,
+    onFill: "dark",
   },
   premiumGold: {
     role: "brand",
@@ -235,7 +250,7 @@ export const families: Readonly<
   },
   deepNeutral: {
     role: "neutral",
-    purpose: "Typography and dark UI: primary text, sidebar, dark-theme surfaces.",
+    purpose: "The default near-black interface: canvas #121212, panels #181818, controls #1F1F1F, silver and white text.",
     use: ["Body and heading text", "Sidebar", "Tooltips", "Dark-theme backgrounds"],
     avoid: ["Large dark fills in the light theme other than the sidebar"],
     textLight: 900,

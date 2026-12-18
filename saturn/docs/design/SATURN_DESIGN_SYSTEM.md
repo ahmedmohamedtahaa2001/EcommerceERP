@@ -37,22 +37,20 @@ There are 12 families × 10 shades (50–900), 120 primitives in all:
   - Success Green.
 - **Neutral:** Warm Neutral (light UI), Deep Neutral (text and dark UI).
 
-### Key semantic values
+### Key semantic values (dark is the default; generated reference: `COLOR_TOKEN_REFERENCE.md`)
 
 | Role | Class | Light | Dark |
 | --- | --- | --- | --- |
-| Canvas | `bg` | #F5F5F3 | #20201F |
-| Panel | `surface` | #FFFFFF | #2D2D2D |
-| Menu / dialog | `surface-elevated` | #FFFFFF | #383835 |
-| Sidebar | `shell` | #151515 | #151515 |
-| Text primary | `ink-900` | #151515 | #E8E8E5 |
-| Text muted | `ink-500` | #6B6B6B | #AFAFAA |
-| Divider / border | `ink-200` / `ink-300` | #E0E0DE / #D0D0CC | #383835 / #4A4A4A |
-| Input border (3:1) | `line-strong` | #8E8E8C | #94948F |
-| Brand / focus | `primary` | #006B3F | #4DBB88 |
-| Text on brand | `on-accent` | #FFFFFF | #151515 |
-| Selected tint | `primary-lightest` | #E6F5EF | #002518 |
-| Premium accent | `secondary` / `premium-accent` | #C5A34D | #C5A34D |
+| Canvas | `bg` | #F5F5F3 | #121212 |
+| Panel | `surface` | #FFFFFF | #181818 |
+| Menu / dialog | `surface-elevated` | #FFFFFF | #1F1F1F |
+| Sidebar | `shell` | #121212 | #121212 |
+| Text primary | `ink-900` | #121212 | #FFFFFF |
+| Text muted | `ink-500` | #6B6B6B | #B3B3B3 |
+| Input border (3:1) | `ink-400` | #8E8E8C | #7C7C7C |
+| Brand / focus | `primary` | #117535 | #1ED760 |
+| Text on brand | `on-accent` | #FFFFFF | #121212 |
+| Selected (neutral) | `primary-lightest` | #EEEEEC | #2A2A2A |
 | Success (icon / text / tint) | `success` / `-dark` / `-light` | #246A2A / #1C5622 / #ECF8EF | #7AC88E / #A8DDB5 / #0D2B11 |
 | Warning | `warning` / `-dark` / `-light` | #AF711B / #895716 / #FFF8E8 | #F9C365 / #FFDB91 / #432B0B |
 | Error | `alert` / `-dark` / `-light` | #B83232 / #922727 / #FFF0EF | #F58E85 / #FFB8B2 / #4B1515 |

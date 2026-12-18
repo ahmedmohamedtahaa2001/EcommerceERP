@@ -247,7 +247,7 @@ export function Sidebar({
                     onBlur={collapsed ? () => setTip(null) : undefined}
                     className={`group/item relative flex h-9 items-center gap-3 rounded-lg px-3 text-body2 transition-[background-color,color] duration-200 focus-visible:outline-shell-indicator ${
                       isActive
-                        ? "bg-shell-raised font-medium text-shell-fg shadow-[inset_0_0_0_1px_rgb(var(--color-shell-fg)/0.06)]"
+                        ? "bg-shell-raised font-bold text-shell-fg"
                         : "text-shell-muted hover:bg-shell-raised/60 hover:text-shell-fg"
                     } ${collapsed ? "justify-center px-0" : ""}`}
                   >

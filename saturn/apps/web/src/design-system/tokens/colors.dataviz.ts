@@ -11,24 +11,24 @@ const tok = (light: PrimitiveRef, dark: PrimitiveRef, use: string, avoid?: strin
   avoid ? { light, dark, use, avoid } : { light, dark, use };
 
 export const dataviz = {
-  "chart.series1": tok("primaryGreen.500", "primaryGreen.400", "Main series, this period"),
-  "chart.series2": tok("skyBlue.600", "skyBlue.200", "Second series"),
-  "chart.series3": tok("premiumGold.500", "premiumGold.400", "Third series"),
-  "chart.series4": tok("violet.400", "violet.300", "Fourth series"),
-  "chart.series5": tok("botanicalTeal.400", "botanicalTeal.300", "Fifth series"),
-  "chart.series6": tok("rose.500", "rose.100", "Sixth series", "In a chart that also shows errors in Red"),
+  "chart.series1": tok("primaryGreen.700", "primaryGreen.400", "Main series, this period"),
+  "chart.series2": tok("skyBlue.500", "skyBlue.100", "Second series"),
+  "chart.series3": tok("premiumGold.500", "premiumGold.200", "Third series"),
+  "chart.series4": tok("violet.600", "violet.300", "Fourth series"),
+  "chart.series5": tok("botanicalTeal.700", "botanicalTeal.500", "Fifth series"),
+  "chart.series6": tok("rose.500", "rose.300", "Sixth series", "In a chart that also shows errors in Red"),
   "chart.previous": tok("warmNeutral.700", "deepNeutral.300", "Previous period (always dashed)"),
   "chart.positive": tok("successGreen.600", "successGreen.300", "Gains, delivered, paid"),
-  "chart.negative": tok("rose.600", "rose.300", "Losses and falling trends"),
+  "chart.negative": tok("red.600", "red.300", "Losses and falling trends"),
   "chart.neutral": tok("warmNeutral.700", "deepNeutral.300", "Neither good nor bad, 'other'"),
-  "chart.target": tok("premiumGold.600", "premiumGold.300", "Goal and target lines"),
-  "chart.grid": tok("warmNeutral.400", "deepNeutral.600", "Gridlines (dashed)"),
+  "chart.target": tok("warmNeutral.800", "deepNeutral.100", "Goal and target lines (dashed)"),
+  "chart.grid": tok("warmNeutral.400", "deepNeutral.500", "Gridlines (dashed)"),
   "chart.axis": tok("warmNeutral.800", "deepNeutral.200", "Axis labels and ticks"),
   "chart.tooltipBg": tok("deepNeutral.800", "deepNeutral.600", "Tooltip background"),
   "chart.tooltipFg": tok("warmNeutral.50", "deepNeutral.50", "Tooltip text"),
   "chart.tooltipUp": tok("successGreen.200", "successGreen.200", "Up change inside the (always dark) tooltip"),
   "chart.tooltipDown": tok("rose.200", "rose.200", "Down change inside the (always dark) tooltip"),
-  "chart.empty": tok("warmNeutral.300", "deepNeutral.800", "Empty chart area and skeleton"),
+  "chart.empty": tok("warmNeutral.300", "deepNeutral.700", "Empty chart area and skeleton"),
 } as const satisfies Record<string, SemanticToken>;
 
 export type DatavizName = keyof typeof dataviz;

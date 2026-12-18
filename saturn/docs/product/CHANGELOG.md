@@ -5,7 +5,24 @@ and what was not.
 
 ---
 
-## Unreleased: colour system and dark theme (branch `feature/color-system`)
+## Near-black look: dark by default (pill buttons, #1ED760 accent)
+
+Front end only; no API, data, permission or routing change.
+
+- **Dark is the default.** Near-black canvas #121212, panels #181818, controls and search #1F1F1F, white and silver (#B3B3B3) text. Light stays in the profile menu (Theme → Light) and is restyled to match. Anyone who already picked Light or Device keeps their choice.
+- **One accent:** green #1ED760 with near-black text for main actions, active items and focus (light theme: #117535 with white text). Green is no longer used for selected-row backgrounds or decoration. AI, analytics and premium marks are neutral.
+- **Status colours kept:** errors #F3727F, warnings #FFA42B, information #539DF5, success green, plus six chart colours re-chosen to stay apart for colour-blind people.
+- **Shape and type:** pill buttons with bold labels (uppercase and widely spaced in English; Arabic unchanged, since spacing breaks joined letters), pill search fields, 8px card corners, heavier shadows, weights 400/600/700, active sidebar item bold white. Input borders are now #7C7C7C so fields stay visible on near-black.
+- **Font:** Inter and IBM Plex Sans Arabic stay. The reference design's font is proprietary.
+- **Checked:**
+  - all 156 colour pairs pass WCAG AA in both themes;
+  - all 8 chart colour-blindness rows pass;
+  - lint, typecheck and the full repo tests pass (1,120);
+  - Playwright 61/61 on the local demo: dark default, exact colours, pill shape, uppercase English labels, light switch, no-flash reload, focus rings, Explorer, and rendered text contrast on 11 screens in both themes plus Arabic RTL workflows;
+  - screenshots of all screens in dark (desktop English, phone Arabic) and light, with no console errors and no sideways scrolling.
+- **Not checked:** real phones, screen readers, the live site.
+
+## Colour system and dark theme (live since `9dec47311e`)
 
 Front end only; no API, data, permission or routing change.
 

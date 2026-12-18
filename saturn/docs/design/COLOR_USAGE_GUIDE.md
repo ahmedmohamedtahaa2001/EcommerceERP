@@ -134,8 +134,10 @@ or the audit says it passes.
   - hover: 600 light / 200 dark;
   - pressed: 700 / 100;
   - tint: 50 light / 900 dark (`surface.selected`).
-- **Light vs dark:** the brand lifts from 500 #006B3F to 300 #4DBB88 in dark,
-  and the text on it turns dark (`on-accent`).
+- **Light vs dark:** in dark (the default) the accent is 400 #1ED760 with
+  near-black text (`on-accent`); in light it deepens to 700 #117535 with white
+  text. Green is never a background or a decoration: selected rows and chips
+  are neutral.
 - **Components:** `Button variant="primary"` (`bg-primary text-on-accent`),
   active tab or link (`text-primary`), selected row (`bg-primary-lightest`),
   focus outline (automatic).
@@ -330,21 +332,24 @@ or the audit says it passes.
 - **Shades:**
   - light theme text: 900 #151515 primary, 600 secondary, 500 tertiary;
   - sidebar: 900, with raised items 700.
-  - dark theme surfaces: canvas 800 #20201F, panels 700 #2D2D2D, menus 600 #383835;
-  - dark theme text: 50 #E8E8E5 primary, 100–200 secondary and muted, 300
-    strong borders and meaningful icons.
+  - dark theme surfaces (near-black): canvas 900 #121212, panels 800 #181818,
+    menus, controls and search 700 #1F1F1F, hover 600 #252525;
+  - dark theme text: 50 #FFFFFF primary, 100 #CBCBCB secondary, 200 #B3B3B3
+    muted (silver), 300 #7C7C7C input borders and meaningful icons.
 - **Components:** `text-ink-900`, `bg-shell`, `bg-surface-inverse text-on-inverse` (toasts).
 - **Charts:** the tooltip background (800 in light, 600 in dark) and dark-theme
   gridlines (600).
 
 ## 4. Changes from the brief's starting palette
 
-Two shades moved. Each kept its hue and changed lightness only:
-
 | Shade | From | To | Why |
 | --- | --- | --- | --- |
-| `warmNeutral.700` | #9E9E9C | **#8E8E8C** | Was 2.68:1 on white. Input borders, chart lines and meaningful icons need 3:1 (WCAG 1.4.11). Now 3.28:1 on white and 3.01:1 on the canvas. |
-| `deepNeutral.300` | #858580 | **#94948F** | In dark, this shade draws strong borders, meaningful icons, placeholders, sidebar labels and the previous-period line. It was 3.6:1 on the dark panel; now 4.52:1 there and 5.35:1 on the dark canvas. |
+| `warmNeutral.700` | #9E9E9C | **#8E8E8C** | Was 2.68:1 on white. Input borders, chart lines and meaningful icons need 3:1 (WCAG 1.4.11). Now 3.28:1 on white. |
+| `primaryGreen.*` | #006B3F ramp | **#1ED760 ramp** | Near-black look: the ramp is rebuilt around #1ED760 (400). |
+| `deepNeutral.*` | #151515 ramp | **#121212 → #FFFFFF** | Near-black look: canvas #121212, panels #181818, controls #1F1F1F, silver #B3B3B3, white text. |
+| `red.300` | #F58E85 | **#F3727F** | Dark-theme error red, 6.4:1 on #181818. |
+| `amber.300` | #F9C365 | **#FFA42B** | Dark-theme warning orange, 9.0:1 on #181818. |
+| `skyBlue.400` | #5CA5E8 | **#539DF5** | Dark-theme information blue, 6.4:1 on #181818. |
 
 Usage rules were used instead of further value changes:
 - Gold text uses 700.
@@ -354,23 +359,36 @@ Usage rules were used instead of further value changes:
 
 ## 5. Light and dark themes
 
-The dark theme is designed on its own, not inverted:
+The dark theme is the default ("content-first darkness": the interface
+recedes, data and product photos carry the colour). It is designed on its own,
+not inverted:
 
-| | Light | Dark |
+| | Light | Dark (default) |
 | --- | --- | --- |
-| Canvas | Warm 200 #F5F5F3 | Deep 800 #20201F |
-| Panels | Warm 50 #FFFFFF | Deep 700 #2D2D2D |
-| Menus, dialogs | Warm 50 + shadow | Deep 600 #383835 |
-| Primary text | Deep 900 #151515 | Deep 50 #E8E8E5 (not pure white) |
-| Muted text | Warm 800 #6B6B6B | Deep 200 #AFAFAA |
-| Brand | Green 500 #006B3F, white text | Green 300 #4DBB88, dark text |
-| Status | 600–700 on 50 tints | 200–300 on 900 tints |
-| Sidebar | Deep 900 | Deep 900 (dark in both; the dark canvas is a step lighter) |
-| Shadows | Soft, strength 1 | Black, strength 2.4 |
+| Canvas | Warm 200 #F5F5F3 | Deep 900 #121212 |
+| Panels | Warm 50 #FFFFFF | Deep 800 #181818 |
+| Menus, dialogs, search | Warm 50 + shadow | Deep 700 #1F1F1F + heavy shadow |
+| Primary text | Deep 900 #121212 | Deep 50 #FFFFFF |
+| Muted text | Warm 800 #6B6B6B | Deep 200 #B3B3B3 (silver) |
+| Accent | Green 700 #117535, white text | Green 400 #1ED760, near-black text |
+| Status | 600–700 on 50 tints | red #F3727F, orange #FFA42B, blue #539DF5 on 900 tints |
+| Sidebar | Deep 900 | Deep 900 (near-black in both) |
+| Shadows | Soft, strength 1 | Black, strength 2.4 (cards 0.3, menus and dialogs 0.5) |
+
+**Shape and type:**
+- Buttons are full pills. Solid and outlined buttons use bold labels; in
+  English they are uppercase with 0.1em tracking. Arabic keeps normal case and
+  spacing (letter-spacing breaks joined letters).
+- Search fields are pills on the control fill (#1F1F1F in dark).
+- Cards and panels use 8px corners, inputs 6px.
+- Weights are 400 / 600 / 700; the active sidebar item is bold white,
+  inactive items are regular silver.
+- AI, analytics and premium marks are neutral. Green plus greys is the
+  interface palette; only status colours and chart series add hue.
 
 **Switching:**
 - In the profile menu (top right), "Theme" offers Light, Dark or Device. The
-  default is Light.
+  default is Dark.
 - The choice is stored in `localStorage` as `saturn.theme` and applied as
   `data-theme` on `<html>`, so dialogs and drawers follow it.
 - A small script in `index.html` sets the theme before the first paint, so

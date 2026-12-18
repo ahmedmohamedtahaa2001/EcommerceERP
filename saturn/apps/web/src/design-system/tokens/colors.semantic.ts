@@ -19,47 +19,48 @@ const tok = (light: PrimitiveRef, dark: PrimitiveRef, use: string, avoid?: strin
   avoid ? { light, dark, use, avoid } : { light, dark, use };
 
 export const semantic = {
-  // Actions
-  "action.primary": tok("primaryGreen.500", "primaryGreen.300", "Primary button fill, active nav, selected controls", "Success states"),
-  "action.primaryHover": tok("primaryGreen.600", "primaryGreen.200", "Primary button hover; brand text on tints"),
-  "action.primaryActive": tok("primaryGreen.700", "primaryGreen.100", "Primary button pressed; strongest brand text"),
-  "action.primaryMuted": tok("primaryGreen.400", "primaryGreen.400", "Brand marks, progress fills, sparkline strokes", "Text"),
+  // Actions. One accent: Primary Green. Dark (the default): #1ED760 with
+  // near-black text, like a play button. Light: a deeper green for contrast.
+  "action.primary": tok("primaryGreen.700", "primaryGreen.400", "Primary button fill, active nav, selected controls, brand links", "Backgrounds and decoration"),
+  "action.primaryHover": tok("primaryGreen.800", "primaryGreen.300", "Primary button hover; brand text on selected fills"),
+  "action.primaryActive": tok("primaryGreen.900", "primaryGreen.200", "Primary button pressed"),
+  "action.primaryMuted": tok("primaryGreen.600", "primaryGreen.500", "Progress fills, sparkline strokes, brand marks", "Text"),
   "action.primaryDisabled": tok("warmNeutral.400", "deepNeutral.600", "Disabled primary button fill"),
   "action.onPrimary": tok("warmNeutral.50", "deepNeutral.900", "Text and icons on primary, destructive and status fills"),
-  "action.secondary": tok("warmNeutral.50", "deepNeutral.600", "Secondary (outlined) button fill"),
-  "action.secondaryHover": tok("warmNeutral.200", "deepNeutral.500", "Secondary and ghost button hover"),
-  "action.tertiary": tok("primaryGreen.600", "primaryGreen.200", "Ghost / text button label"),
-  "action.destructive": tok("red.600", "red.300", "Delete and destructive buttons", "Negative trends"),
+  "action.secondary": tok("warmNeutral.50", "deepNeutral.700", "Secondary (dark pill) button fill"),
+  "action.secondaryHover": tok("warmNeutral.300", "deepNeutral.600", "Secondary and ghost button hover"),
+  "action.tertiary": tok("primaryGreen.700", "deepNeutral.50", "Ghost / text button label"),
+  "action.destructive": tok("red.600", "red.300", "Delete and destructive buttons"),
   "action.destructiveHover": tok("red.700", "red.200", "Destructive hover"),
-  "action.focusRing": tok("primaryGreen.500", "primaryGreen.300", "Keyboard focus outline on every control"),
+  "action.focusRing": tok("primaryGreen.700", "primaryGreen.400", "Keyboard focus outline on every control"),
 
-  // Surfaces
-  "surface.canvas": tok("warmNeutral.200", "deepNeutral.800", "Page background behind panels"),
-  "surface.default": tok("warmNeutral.50", "deepNeutral.700", "Cards, panels, tables, inputs"),
-  "surface.subtle": tok("warmNeutral.100", "deepNeutral.800", "Quiet areas inside a panel (footers, headers)"),
-  "surface.elevated": tok("warmNeutral.50", "deepNeutral.600", "Menus, popovers, dialogs, drawers"),
-  "surface.sunken": tok("warmNeutral.300", "deepNeutral.800", "Tracks, wells, segmented-control rails"),
+  // Surfaces: depth by shade, not borders.
+  "surface.canvas": tok("warmNeutral.200", "deepNeutral.900", "Page background (#121212 in dark)"),
+  "surface.default": tok("warmNeutral.50", "deepNeutral.800", "Cards, panels, tables (#181818 in dark)"),
+  "surface.subtle": tok("warmNeutral.100", "deepNeutral.900", "Quiet areas inside a panel"),
+  "surface.elevated": tok("warmNeutral.50", "deepNeutral.700", "Menus, popovers, dialogs (#1F1F1F, heavy shadow)"),
+  "surface.sunken": tok("warmNeutral.300", "deepNeutral.700", "Tracks, wells, segmented rails, search pill"),
   "surface.overlay": tok("deepNeutral.900", "deepNeutral.900", "Modal backdrop (used at 40–60% opacity)"),
   "surface.inverse": tok("deepNeutral.800", "deepNeutral.50", "Tooltips and toasts that stand out from the page"),
-  "surface.selected": tok("primaryGreen.50", "primaryGreen.900", "Selected rows, active chips, current nav tint"),
-  "surface.hover": tok("warmNeutral.200", "deepNeutral.600", "Row and item hover"),
+  "surface.selected": tok("warmNeutral.300", "deepNeutral.500", "Selected rows and chips (neutral: green is never a background)"),
+  "surface.hover": tok("warmNeutral.200", "deepNeutral.600", "Row and card hover (a slight lightening in dark)"),
 
-  // Text
+  // Text: white and silver.
   "text.primary": tok("deepNeutral.900", "deepNeutral.50", "Headings, body text, figures"),
-  "text.secondary": tok("deepNeutral.600", "deepNeutral.100", "Labels, table cells"),
+  "text.secondary": tok("deepNeutral.700", "deepNeutral.100", "Labels, table cells"),
   "text.tertiary": tok("deepNeutral.500", "deepNeutral.100", "Supporting text"),
-  "text.muted": tok("warmNeutral.800", "deepNeutral.200", "Hints, meta, timestamps, placeholders"),
-  "text.disabled": tok("warmNeutral.700", "deepNeutral.400", "Disabled labels (exempt from contrast, still readable)"),
+  "text.muted": tok("warmNeutral.800", "deepNeutral.200", "Hints, meta, inactive nav (silver #B3B3B3 in dark)"),
+  "text.disabled": tok("warmNeutral.700", "deepNeutral.300", "Disabled labels (exempt from contrast, still readable)"),
   "text.inverse": tok("warmNeutral.50", "deepNeutral.900", "Text on surface.inverse"),
-  "text.link": tok("skyBlue.700", "skyBlue.300", "Links inside sentences", "Navigation and buttons (use brand)"),
-  "text.linkHover": tok("skyBlue.800", "skyBlue.200", "Link hover"),
+  "text.link": tok("skyBlue.700", "skyBlue.400", "Links inside sentences", "Navigation and buttons"),
+  "text.linkHover": tok("skyBlue.800", "skyBlue.300", "Link hover"),
 
-  // Borders
+  // Borders: rare; shade and shadow do the separating.
   "border.subtle": tok("warmNeutral.400", "deepNeutral.600", "Dividers between rows and sections"),
-  "border.default": tok("warmNeutral.500", "deepNeutral.500", "Card and panel outlines"),
-  "border.strong": tok("warmNeutral.700", "deepNeutral.300", "Input, select and checkbox borders (3:1)"),
-  "border.interactive": tok("primaryGreen.500", "primaryGreen.300", "Selected card or option outline"),
-  "border.focus": tok("primaryGreen.500", "primaryGreen.300", "Focused input border"),
+  "border.default": tok("warmNeutral.500", "deepNeutral.500", "Card outlines where one is needed"),
+  "border.strong": tok("warmNeutral.700", "deepNeutral.300", "Input, select, checkbox and outlined-pill borders (3:1)"),
+  "border.interactive": tok("primaryGreen.700", "primaryGreen.400", "Selected option outline"),
+  "border.focus": tok("primaryGreen.700", "primaryGreen.400", "Focused input border"),
   "border.error": tok("red.600", "red.300", "Invalid field border"),
 
   // Status (fg = text on bg; icon = dot, icon or solid mark)
@@ -67,54 +68,55 @@ export const semantic = {
   "status.success.bg": tok("successGreen.50", "successGreen.900", "Success banner and badge fill"),
   "status.success.border": tok("successGreen.200", "successGreen.700", "Success banner outline"),
   "status.success.icon": tok("successGreen.600", "successGreen.300", "Success icon, dot, solid fill"),
-  "status.warning.fg": tok("amber.700", "amber.200", "Warning text", "Premium"),
+  "status.warning.fg": tok("amber.700", "amber.300", "Warning text (orange #FFA42B in dark)"),
   "status.warning.bg": tok("amber.50", "amber.900", "Warning banner fill"),
   "status.warning.border": tok("amber.200", "amber.700", "Warning outline"),
   "status.warning.icon": tok("amber.600", "amber.300", "Warning icon, dot"),
-  "status.danger.fg": tok("red.700", "red.200", "Error text"),
+  "status.danger.fg": tok("red.700", "red.300", "Error text (negative red #F3727F in dark)"),
   "status.danger.bg": tok("red.50", "red.900", "Error banner fill"),
   "status.danger.border": tok("red.200", "red.700", "Error outline"),
   "status.danger.icon": tok("red.600", "red.300", "Error icon, dot, solid fill"),
-  "status.info.fg": tok("skyBlue.700", "skyBlue.200", "Information text"),
+  "status.info.fg": tok("skyBlue.700", "skyBlue.400", "Information text (blue #539DF5 in dark)"),
   "status.info.bg": tok("skyBlue.50", "skyBlue.900", "Information banner fill"),
   "status.info.border": tok("skyBlue.200", "skyBlue.700", "Information outline"),
-  "status.info.icon": tok("skyBlue.600", "skyBlue.300", "Information icon, dot"),
-  "status.pending.fg": tok("amber.800", "amber.100", "Pending text (always with a clock icon)"),
+  "status.info.icon": tok("skyBlue.600", "skyBlue.400", "Information icon, dot"),
+  "status.pending.fg": tok("amber.800", "amber.200", "Pending text (always with a clock icon)"),
   "status.pending.bg": tok("amber.100", "amber.800", "Pending badge fill"),
   "status.pending.border": tok("amber.300", "amber.600", "Pending outline"),
   "status.pending.icon": tok("amber.700", "amber.200", "Pending icon"),
 
-  // Features
-  "feature.ai": tok("violet.600", "violet.300", "AI-generated content and assistants", "Human-entered data"),
-  "feature.aiSubtle": tok("violet.50", "violet.900", "AI badge and panel fill"),
-  "feature.aiBorder": tok("violet.200", "violet.700", "AI panel outline"),
-  "feature.automation": tok("violet.500", "violet.400", "Automation workflow marks (icons, lines)"),
-  "feature.analytics": tok("indigo.600", "indigo.300", "Analytics feature marks and headers"),
-  "feature.analyticsSubtle": tok("indigo.50", "indigo.900", "Analytics badge fill"),
-  "feature.premium": tok("premiumGold.700", "premiumGold.300", "Premium label text", "Warnings"),
-  "feature.premiumSubtle": tok("premiumGold.50", "premiumGold.900", "Premium badge fill"),
-  "feature.premiumAccent": tok("premiumGold.400", "premiumGold.400", "Logo ring, premium decorative marks", "Text"),
-  "feature.premiumAccentLight": tok("premiumGold.300", "premiumGold.300", "Premium highlights on dark surfaces"),
-  "feature.premiumStrong": tok("premiumGold.800", "premiumGold.200", "Premium text on gold tints"),
+  // Features: no extra hues (green + greys is the palette); these stay
+  // neutral so AI, analytics and premium marks read as quiet labels.
+  "feature.ai": tok("deepNeutral.500", "deepNeutral.100", "AI-generated content label"),
+  "feature.aiSubtle": tok("warmNeutral.300", "deepNeutral.700", "AI badge and panel fill"),
+  "feature.aiBorder": tok("warmNeutral.500", "deepNeutral.500", "AI panel outline"),
+  "feature.automation": tok("warmNeutral.800", "deepNeutral.200", "Automation marks (icons, lines)"),
+  "feature.analytics": tok("deepNeutral.500", "deepNeutral.100", "Analytics labels"),
+  "feature.analyticsSubtle": tok("warmNeutral.300", "deepNeutral.700", "Analytics badge fill"),
+  "feature.premium": tok("deepNeutral.600", "deepNeutral.100", "Premium label text", "Warnings"),
+  "feature.premiumSubtle": tok("warmNeutral.300", "deepNeutral.700", "Premium badge fill; light-pill button in dark"),
+  "feature.premiumAccent": tok("warmNeutral.700", "deepNeutral.300", "Neutral decorative marks", "Text"),
+  "feature.premiumAccentLight": tok("warmNeutral.500", "deepNeutral.200", "Neutral highlights"),
+  "feature.premiumStrong": tok("deepNeutral.800", "warmNeutral.300", "Inverted pill fill (dark pill in light, light pill #EEEEEC in dark)"),
 
-  // Trends (change pills)
+  // Trends (change pills): up = success, down = the error red (a trend, so no icon beyond the arrow).
   "trend.positive": tok("successGreen.700", "successGreen.200", "Up change text"),
   "trend.positiveBg": tok("successGreen.50", "successGreen.900", "Up change fill"),
-  "trend.negative": tok("rose.700", "rose.200", "Down change text (a trend, not an error)"),
-  "trend.negativeBg": tok("rose.50", "rose.900", "Down change fill"),
+  "trend.negative": tok("red.700", "red.300", "Down change text"),
+  "trend.negativeBg": tok("red.50", "red.900", "Down change fill"),
 
-  // Shell (the sidebar stays dark in both themes)
+  // Shell (the sidebar is near-black in both themes)
   "shell.bg": tok("deepNeutral.900", "deepNeutral.900", "Sidebar background"),
   "shell.raised": tok("deepNeutral.700", "deepNeutral.700", "Sidebar hover and active item"),
   "shell.border": tok("deepNeutral.800", "deepNeutral.700", "Sidebar edge and dividers"),
-  "shell.fg": tok("deepNeutral.50", "deepNeutral.50", "Sidebar item text"),
-  "shell.muted": tok("deepNeutral.200", "deepNeutral.200", "Sidebar idle text and icons"),
-  "shell.label": tok("deepNeutral.300", "deepNeutral.300", "Sidebar section labels"),
-  "shell.indicator": tok("primaryGreen.300", "primaryGreen.300", "Active page rail"),
+  "shell.fg": tok("deepNeutral.50", "deepNeutral.50", "Active and hovered sidebar text (white, bold)"),
+  "shell.muted": tok("deepNeutral.200", "deepNeutral.200", "Inactive sidebar text and icons (silver)"),
+  "shell.label": tok("deepNeutral.200", "deepNeutral.200", "Sidebar section labels"),
+  "shell.indicator": tok("primaryGreen.400", "primaryGreen.400", "Active page rail and focus in the sidebar"),
 
   // Neutral ramp behind the long-standing `ink-*` classes: low numbers are
   // fills, high numbers are text, in both themes.
-  "ink.100": tok("warmNeutral.300", "deepNeutral.800", "Sunken fill, chip and track background"),
+  "ink.100": tok("warmNeutral.300", "deepNeutral.700", "Sunken fill, chip and track background"),
   "ink.200": tok("warmNeutral.400", "deepNeutral.600", "Dividers"),
   "ink.300": tok("warmNeutral.500", "deepNeutral.500", "Borders"),
   "ink.400": tok("warmNeutral.700", "deepNeutral.300", "Meaningful icons, strong borders"),

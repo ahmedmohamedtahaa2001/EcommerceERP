@@ -100,11 +100,11 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
         type="button"
         onClick={openPalette}
         aria-keyshortcuts="Meta+K Control+K"
-        className="flex h-9 min-w-0 max-w-md flex-1 items-center gap-2 rounded-lg border border-ink-200 bg-surface px-3 text-start text-body2 text-ink-500 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-ink-300 hover:shadow-sm xl:ms-4"
+        className="flex h-10 min-w-0 max-w-md flex-1 items-center gap-2 rounded-pill border border-ink-400 bg-ink-100 px-4 text-start text-body2 text-ink-500 transition-[border-color,box-shadow] duration-200 hover:border-ink-600 xl:ms-4"
       >
         <SearchIcon size={16} className="shrink-0" />
         <span className="truncate">{t("topbar.searchPlaceholder")}</span>
-        <kbd className="ms-auto hidden shrink-0 rounded border border-ink-200 bg-surface px-1.5 font-sans text-caption text-ink-600 sm:inline-block" dir="ltr">
+        <kbd className="ms-auto hidden shrink-0 rounded-pill border border-ink-300 bg-surface px-1.5 font-sans text-caption text-ink-600 sm:inline-block" dir="ltr">
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       </button>

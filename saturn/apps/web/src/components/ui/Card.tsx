@@ -18,7 +18,7 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 const VARIANT: Record<CardVariant, string> = {
   panel: "rounded-lg bg-surface shadow-sm",
-  hero: "rounded-xl bg-surface shadow-hero",
+  hero: "rounded-lg bg-surface shadow-hero",
   sunken: "rounded-lg bg-ink-100/70",
   alert:
     "relative overflow-hidden rounded-lg bg-surface shadow-sm before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-warning",

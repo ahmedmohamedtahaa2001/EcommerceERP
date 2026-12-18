@@ -8,15 +8,15 @@ describe("theme preference", () => {
     delete document.documentElement.dataset.theme;
   });
 
-  it("defaults to light and puts the theme on <html>", () => {
+  it("defaults to dark and puts the theme on <html>", () => {
     applyTheme();
-    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
   it("remembers a choice and applies it", () => {
-    setThemePref("dark");
-    expect(window.localStorage.getItem("saturn.theme")).toBe("dark");
-    expect(document.documentElement.dataset.theme).toBe("dark");
+    setThemePref("light");
+    expect(window.localStorage.getItem("saturn.theme")).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
   });
 
   it("system follows the device", () => {

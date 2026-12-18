@@ -131,8 +131,8 @@ export default {
       // steps: headings read firm without the heaviness of a true 700.
       fontWeight: {
         medium: "500",
-        semibold: "580",
-        bold: "640",
+        semibold: "600",
+        bold: "700",
         extrabold: "700",
       },
       fontSize: {
@@ -150,12 +150,13 @@ export default {
         display: ["40px", { lineHeight: "44px", letterSpacing: "-0.03em" }],
       },
       borderRadius: {
-        DEFAULT: "8px",
-        sm: "6px",
-        md: "8px",
-        lg: "12px",
-        xl: "14px",
-        "2xl": "20px",
+        // Compact corners on surfaces; buttons and search are pills (rounded-pill).
+        DEFAULT: "6px",
+        sm: "4px",
+        md: "6px",
+        lg: "8px",
+        xl: "10px",
+        "2xl": "16px",
         pill: "999px",
       },
       boxShadow: {
@@ -163,8 +164,9 @@ export default {
         // Tier 2 (hero / hover): a soft long shadow. Floats (menus, dialogs): lg.
         xs: `0 1px 2px 0 ${sh(0.05)}`,
         sm: `0 0 0 1px ${sh(0.07)}, 0 1px 2px 0 ${sh(0.04)}`,
-        md: `0 0 0 1px ${sh(0.07)}, 0 6px 16px -6px ${sh(0.14)}`,
-        lg: `0 0 0 1px ${sh(0.06)}, 0 20px 48px -12px ${sh(0.24)}`,
+        // Heavy on purpose: on near-black, light shadows vanish.
+        md: `0 8px 8px ${sh(0.12)}`,
+        lg: `0 0 0 1px ${sh(0.06)}, 0 8px 24px ${sh(0.21)}`,
         hero: `0 0 0 1px ${sh(0.07)}, 0 1px 2px ${sh(0.05)}, 0 8px 24px -18px ${sh(0.16)}`,
         ring: "0 0 0 3px rgb(var(--color-action-focus-ring) / 0.28)",
       },

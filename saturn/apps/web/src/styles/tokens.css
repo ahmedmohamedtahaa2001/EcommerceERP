@@ -4,16 +4,16 @@
 
 /* 120 primitives: the same in every theme. Components never use these directly. */
 :root {
-  --c-primary-green-50: 230 245 239; /* #E6F5EF */
-  --c-primary-green-100: 189 232 212; /* #BDE8D4 */
-  --c-primary-green-200: 131 210 174; /* #83D2AE */
-  --c-primary-green-300: 77 187 136; /* #4DBB88 */
-  --c-primary-green-400: 26 138 92; /* #1A8A5C */
-  --c-primary-green-500: 0 107 63; /* #006B3F */
-  --c-primary-green-600: 0 85 50; /* #005532 */
-  --c-primary-green-700: 0 77 45; /* #004D2D */
-  --c-primary-green-800: 0 53 32; /* #003520 */
-  --c-primary-green-900: 0 37 24; /* #002518 */
+  --c-primary-green-50: 232 251 239; /* #E8FBEF */
+  --c-primary-green-100: 193 244 211; /* #C1F4D3 */
+  --c-primary-green-200: 140 236 174; /* #8CECAE */
+  --c-primary-green-300: 84 224 135; /* #54E087 */
+  --c-primary-green-400: 30 215 96; /* #1ED760 */
+  --c-primary-green-500: 29 185 84; /* #1DB954 */
+  --c-primary-green-600: 22 148 67; /* #169443 */
+  --c-primary-green-700: 17 117 53; /* #117535 */
+  --c-primary-green-800: 12 87 38; /* #0C5726 */
+  --c-primary-green-900: 7 58 25; /* #073A19 */
   --c-premium-gold-50: 251 245 230; /* #FBF5E6 */
   --c-premium-gold-100: 245 237 218; /* #F5EDDA */
   --c-premium-gold-200: 232 214 165; /* #E8D6A5 */
@@ -38,7 +38,7 @@
   --c-sky-blue-100: 217 235 255; /* #D9EBFF */
   --c-sky-blue-200: 182 217 255; /* #B6D9FF */
   --c-sky-blue-300: 139 194 247; /* #8BC2F7 */
-  --c-sky-blue-400: 92 165 232; /* #5CA5E8 */
+  --c-sky-blue-400: 83 157 245; /* #539DF5 */
   --c-sky-blue-500: 49 134 211; /* #3186D3 */
   --c-sky-blue-600: 36 111 181; /* #246FB5 */
   --c-sky-blue-700: 27 88 145; /* #1B5891 */
@@ -77,7 +77,7 @@
   --c-red-50: 255 240 239; /* #FFF0EF */
   --c-red-100: 255 219 216; /* #FFDBD8 */
   --c-red-200: 255 184 178; /* #FFB8B2 */
-  --c-red-300: 245 142 133; /* #F58E85 */
+  --c-red-300: 243 114 127; /* #F3727F */
   --c-red-400: 231 101 91; /* #E7655B */
   --c-red-500: 214 69 69; /* #D64545 */
   --c-red-600: 184 50 50; /* #B83232 */
@@ -87,7 +87,7 @@
   --c-amber-50: 255 248 232; /* #FFF8E8 */
   --c-amber-100: 255 237 194; /* #FFEDC2 */
   --c-amber-200: 255 219 145; /* #FFDB91 */
-  --c-amber-300: 249 195 101; /* #F9C365 */
+  --c-amber-300: 255 164 43; /* #FFA42B */
   --c-amber-400: 233 168 63; /* #E9A83F */
   --c-amber-500: 211 141 36; /* #D38D24 */
   --c-amber-600: 175 113 27; /* #AF711B */
@@ -114,16 +114,16 @@
   --c-warm-neutral-700: 142 142 140; /* #8E8E8C */
   --c-warm-neutral-800: 107 107 107; /* #6B6B6B */
   --c-warm-neutral-900: 74 74 74; /* #4A4A4A */
-  --c-deep-neutral-50: 232 232 229; /* #E8E8E5 */
-  --c-deep-neutral-100: 208 208 204; /* #D0D0CC */
-  --c-deep-neutral-200: 175 175 170; /* #AFAFAA */
-  --c-deep-neutral-300: 148 148 143; /* #94948F */
-  --c-deep-neutral-400: 102 102 96; /* #666660 */
-  --c-deep-neutral-500: 74 74 74; /* #4A4A4A */
-  --c-deep-neutral-600: 56 56 53; /* #383835 */
-  --c-deep-neutral-700: 45 45 45; /* #2D2D2D */
-  --c-deep-neutral-800: 32 32 31; /* #20201F */
-  --c-deep-neutral-900: 21 21 21; /* #151515 */
+  --c-deep-neutral-50: 255 255 255; /* #FFFFFF */
+  --c-deep-neutral-100: 203 203 203; /* #CBCBCB */
+  --c-deep-neutral-200: 179 179 179; /* #B3B3B3 */
+  --c-deep-neutral-300: 124 124 124; /* #7C7C7C */
+  --c-deep-neutral-400: 77 77 77; /* #4D4D4D */
+  --c-deep-neutral-500: 42 42 42; /* #2A2A2A */
+  --c-deep-neutral-600: 37 37 37; /* #252525 */
+  --c-deep-neutral-700: 31 31 31; /* #1F1F1F */
+  --c-deep-neutral-800: 24 24 24; /* #181818 */
+  --c-deep-neutral-900: 18 18 18; /* #121212 */
 }
 
 /* Light theme (default). Also applies inside any [data-theme="light"] element. */
@@ -132,30 +132,30 @@
   color-scheme: light;
   --shadow-color: 21 21 21;
   --shadow-strength: 1;
-  --color-action-primary: var(--c-primary-green-500); /* primaryGreen.500 #006B3F */
-  --color-action-primary-hover: var(--c-primary-green-600); /* primaryGreen.600 #005532 */
-  --color-action-primary-active: var(--c-primary-green-700); /* primaryGreen.700 #004D2D */
-  --color-action-primary-muted: var(--c-primary-green-400); /* primaryGreen.400 #1A8A5C */
+  --color-action-primary: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
+  --color-action-primary-hover: var(--c-primary-green-800); /* primaryGreen.800 #0C5726 */
+  --color-action-primary-active: var(--c-primary-green-900); /* primaryGreen.900 #073A19 */
+  --color-action-primary-muted: var(--c-primary-green-600); /* primaryGreen.600 #169443 */
   --color-action-primary-disabled: var(--c-warm-neutral-400); /* warmNeutral.400 #E0E0DE */
   --color-action-on-primary: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
   --color-action-secondary: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
-  --color-action-secondary-hover: var(--c-warm-neutral-200); /* warmNeutral.200 #F5F5F3 */
-  --color-action-tertiary: var(--c-primary-green-600); /* primaryGreen.600 #005532 */
+  --color-action-secondary-hover: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
+  --color-action-tertiary: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
   --color-action-destructive: var(--c-red-600); /* red.600 #B83232 */
   --color-action-destructive-hover: var(--c-red-700); /* red.700 #922727 */
-  --color-action-focus-ring: var(--c-primary-green-500); /* primaryGreen.500 #006B3F */
+  --color-action-focus-ring: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
   --color-surface-canvas: var(--c-warm-neutral-200); /* warmNeutral.200 #F5F5F3 */
   --color-surface-default: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
   --color-surface-subtle: var(--c-warm-neutral-100); /* warmNeutral.100 #FAFAF8 */
   --color-surface-elevated: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
   --color-surface-sunken: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
-  --color-surface-overlay: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-surface-inverse: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-surface-selected: var(--c-primary-green-50); /* primaryGreen.50 #E6F5EF */
+  --color-surface-overlay: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-surface-inverse: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
+  --color-surface-selected: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
   --color-surface-hover: var(--c-warm-neutral-200); /* warmNeutral.200 #F5F5F3 */
-  --color-text-primary: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-text-secondary: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-text-tertiary: var(--c-deep-neutral-500); /* deepNeutral.500 #4A4A4A */
+  --color-text-primary: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-text-secondary: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-text-tertiary: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
   --color-text-muted: var(--c-warm-neutral-800); /* warmNeutral.800 #6B6B6B */
   --color-text-disabled: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
   --color-text-inverse: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
@@ -164,8 +164,8 @@
   --color-border-subtle: var(--c-warm-neutral-400); /* warmNeutral.400 #E0E0DE */
   --color-border-default: var(--c-warm-neutral-500); /* warmNeutral.500 #D0D0CC */
   --color-border-strong: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
-  --color-border-interactive: var(--c-primary-green-500); /* primaryGreen.500 #006B3F */
-  --color-border-focus: var(--c-primary-green-500); /* primaryGreen.500 #006B3F */
+  --color-border-interactive: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
+  --color-border-focus: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
   --color-border-error: var(--c-red-600); /* red.600 #B83232 */
   --color-status-success-fg: var(--c-success-green-700); /* successGreen.700 #1C5622 */
   --color-status-success-bg: var(--c-success-green-50); /* successGreen.50 #ECF8EF */
@@ -185,53 +185,53 @@
   --color-status-info-icon: var(--c-sky-blue-600); /* skyBlue.600 #246FB5 */
   --color-status-pending-fg: var(--c-amber-800); /* amber.800 #654011 */
   --color-status-pending-bg: var(--c-amber-100); /* amber.100 #FFEDC2 */
-  --color-status-pending-border: var(--c-amber-300); /* amber.300 #F9C365 */
+  --color-status-pending-border: var(--c-amber-300); /* amber.300 #FFA42B */
   --color-status-pending-icon: var(--c-amber-700); /* amber.700 #895716 */
-  --color-feature-ai: var(--c-violet-600); /* violet.600 #6C43A9 */
-  --color-feature-ai-subtle: var(--c-violet-50); /* violet.50 #F6F0FF */
-  --color-feature-ai-border: var(--c-violet-200); /* violet.200 #D4B9FA */
-  --color-feature-automation: var(--c-violet-500); /* violet.500 #8055C4 */
-  --color-feature-analytics: var(--c-indigo-600); /* indigo.600 #504CB0 */
-  --color-feature-analytics-subtle: var(--c-indigo-50); /* indigo.50 #F0F0FF */
-  --color-feature-premium: var(--c-premium-gold-700); /* premiumGold.700 #7A632D */
-  --color-feature-premium-subtle: var(--c-premium-gold-50); /* premiumGold.50 #FBF5E6 */
-  --color-feature-premium-accent: var(--c-premium-gold-400); /* premiumGold.400 #C5A34D */
-  --color-feature-premium-accent-light: var(--c-premium-gold-300); /* premiumGold.300 #D4B86E */
-  --color-feature-premium-strong: var(--c-premium-gold-800); /* premiumGold.800 #604D25 */
+  --color-feature-ai: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-feature-ai-subtle: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
+  --color-feature-ai-border: var(--c-warm-neutral-500); /* warmNeutral.500 #D0D0CC */
+  --color-feature-automation: var(--c-warm-neutral-800); /* warmNeutral.800 #6B6B6B */
+  --color-feature-analytics: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-feature-analytics-subtle: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
+  --color-feature-premium: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-feature-premium-subtle: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
+  --color-feature-premium-accent: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
+  --color-feature-premium-accent-light: var(--c-warm-neutral-500); /* warmNeutral.500 #D0D0CC */
+  --color-feature-premium-strong: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
   --color-trend-positive: var(--c-success-green-700); /* successGreen.700 #1C5622 */
   --color-trend-positive-bg: var(--c-success-green-50); /* successGreen.50 #ECF8EF */
-  --color-trend-negative: var(--c-rose-700); /* rose.700 #98324B */
-  --color-trend-negative-bg: var(--c-rose-50); /* rose.50 #FFF0F2 */
-  --color-shell-bg: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-shell-raised: var(--c-deep-neutral-700); /* deepNeutral.700 #2D2D2D */
-  --color-shell-border: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-shell-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-shell-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #AFAFAA */
-  --color-shell-label: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
-  --color-shell-indicator: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
+  --color-trend-negative: var(--c-red-700); /* red.700 #922727 */
+  --color-trend-negative-bg: var(--c-red-50); /* red.50 #FFF0EF */
+  --color-shell-bg: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-shell-raised: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-shell-border: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
+  --color-shell-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-shell-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-shell-label: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-shell-indicator: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
   --color-ink-100: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
   --color-ink-200: var(--c-warm-neutral-400); /* warmNeutral.400 #E0E0DE */
   --color-ink-300: var(--c-warm-neutral-500); /* warmNeutral.500 #D0D0CC */
   --color-ink-400: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
   --color-ink-500: var(--c-warm-neutral-800); /* warmNeutral.800 #6B6B6B */
-  --color-ink-600: var(--c-deep-neutral-500); /* deepNeutral.500 #4A4A4A */
-  --color-ink-700: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-ink-800: var(--c-deep-neutral-700); /* deepNeutral.700 #2D2D2D */
-  --color-ink-900: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-chart-series1: var(--c-primary-green-500); /* primaryGreen.500 #006B3F */
-  --color-chart-series2: var(--c-sky-blue-600); /* skyBlue.600 #246FB5 */
+  --color-ink-600: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-ink-700: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-ink-800: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-ink-900: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-chart-series1: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
+  --color-chart-series2: var(--c-sky-blue-500); /* skyBlue.500 #3186D3 */
   --color-chart-series3: var(--c-premium-gold-500); /* premiumGold.500 #A6873D */
-  --color-chart-series4: var(--c-violet-400); /* violet.400 #9A72DC */
-  --color-chart-series5: var(--c-botanical-teal-400); /* botanicalTeal.400 #279A90 */
+  --color-chart-series4: var(--c-violet-600); /* violet.600 #6C43A9 */
+  --color-chart-series5: var(--c-botanical-teal-700); /* botanicalTeal.700 #0C5853 */
   --color-chart-series6: var(--c-rose-500); /* rose.500 #D95775 */
   --color-chart-previous: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
   --color-chart-positive: var(--c-success-green-600); /* successGreen.600 #246A2A */
-  --color-chart-negative: var(--c-rose-600); /* rose.600 #BD405E */
+  --color-chart-negative: var(--c-red-600); /* red.600 #B83232 */
   --color-chart-neutral: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
-  --color-chart-target: var(--c-premium-gold-600); /* premiumGold.600 #8D7132 */
+  --color-chart-target: var(--c-warm-neutral-800); /* warmNeutral.800 #6B6B6B */
   --color-chart-grid: var(--c-warm-neutral-400); /* warmNeutral.400 #E0E0DE */
   --color-chart-axis: var(--c-warm-neutral-800); /* warmNeutral.800 #6B6B6B */
-  --color-chart-tooltip-bg: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
+  --color-chart-tooltip-bg: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
   --color-chart-tooltip-fg: var(--c-warm-neutral-50); /* warmNeutral.50 #FFFFFF */
   --color-chart-tooltip-up: var(--c-success-green-200); /* successGreen.200 #A8DDB5 */
   --color-chart-tooltip-down: var(--c-rose-200); /* rose.200 #FFBFCB */
@@ -326,110 +326,110 @@
   color-scheme: dark;
   --shadow-color: 0 0 0;
   --shadow-strength: 2.4;
-  --color-action-primary: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
-  --color-action-primary-hover: var(--c-primary-green-200); /* primaryGreen.200 #83D2AE */
-  --color-action-primary-active: var(--c-primary-green-100); /* primaryGreen.100 #BDE8D4 */
-  --color-action-primary-muted: var(--c-primary-green-400); /* primaryGreen.400 #1A8A5C */
-  --color-action-primary-disabled: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-action-on-primary: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-action-secondary: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-action-secondary-hover: var(--c-deep-neutral-500); /* deepNeutral.500 #4A4A4A */
-  --color-action-tertiary: var(--c-primary-green-200); /* primaryGreen.200 #83D2AE */
-  --color-action-destructive: var(--c-red-300); /* red.300 #F58E85 */
+  --color-action-primary: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-action-primary-hover: var(--c-primary-green-300); /* primaryGreen.300 #54E087 */
+  --color-action-primary-active: var(--c-primary-green-200); /* primaryGreen.200 #8CECAE */
+  --color-action-primary-muted: var(--c-primary-green-500); /* primaryGreen.500 #1DB954 */
+  --color-action-primary-disabled: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-action-on-primary: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-action-secondary: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-action-secondary-hover: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-action-tertiary: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-action-destructive: var(--c-red-300); /* red.300 #F3727F */
   --color-action-destructive-hover: var(--c-red-200); /* red.200 #FFB8B2 */
-  --color-action-focus-ring: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
-  --color-surface-canvas: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-surface-default: var(--c-deep-neutral-700); /* deepNeutral.700 #2D2D2D */
-  --color-surface-subtle: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-surface-elevated: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-surface-sunken: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-surface-overlay: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-surface-inverse: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-surface-selected: var(--c-primary-green-900); /* primaryGreen.900 #002518 */
-  --color-surface-hover: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-text-primary: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-text-secondary: var(--c-deep-neutral-100); /* deepNeutral.100 #D0D0CC */
-  --color-text-tertiary: var(--c-deep-neutral-100); /* deepNeutral.100 #D0D0CC */
-  --color-text-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #AFAFAA */
-  --color-text-disabled: var(--c-deep-neutral-400); /* deepNeutral.400 #666660 */
-  --color-text-inverse: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-text-link: var(--c-sky-blue-300); /* skyBlue.300 #8BC2F7 */
-  --color-text-link-hover: var(--c-sky-blue-200); /* skyBlue.200 #B6D9FF */
-  --color-border-subtle: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-border-default: var(--c-deep-neutral-500); /* deepNeutral.500 #4A4A4A */
-  --color-border-strong: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
-  --color-border-interactive: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
-  --color-border-focus: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
-  --color-border-error: var(--c-red-300); /* red.300 #F58E85 */
+  --color-action-focus-ring: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-surface-canvas: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-surface-default: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
+  --color-surface-subtle: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-surface-elevated: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-surface-sunken: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-surface-overlay: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-surface-inverse: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-surface-selected: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-surface-hover: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-text-primary: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-text-secondary: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-text-tertiary: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-text-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-text-disabled: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
+  --color-text-inverse: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-text-link: var(--c-sky-blue-400); /* skyBlue.400 #539DF5 */
+  --color-text-link-hover: var(--c-sky-blue-300); /* skyBlue.300 #8BC2F7 */
+  --color-border-subtle: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-border-default: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-border-strong: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
+  --color-border-interactive: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-border-focus: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-border-error: var(--c-red-300); /* red.300 #F3727F */
   --color-status-success-fg: var(--c-success-green-200); /* successGreen.200 #A8DDB5 */
   --color-status-success-bg: var(--c-success-green-900); /* successGreen.900 #0D2B11 */
   --color-status-success-border: var(--c-success-green-700); /* successGreen.700 #1C5622 */
   --color-status-success-icon: var(--c-success-green-300); /* successGreen.300 #7AC88E */
-  --color-status-warning-fg: var(--c-amber-200); /* amber.200 #FFDB91 */
+  --color-status-warning-fg: var(--c-amber-300); /* amber.300 #FFA42B */
   --color-status-warning-bg: var(--c-amber-900); /* amber.900 #432B0B */
   --color-status-warning-border: var(--c-amber-700); /* amber.700 #895716 */
-  --color-status-warning-icon: var(--c-amber-300); /* amber.300 #F9C365 */
-  --color-status-danger-fg: var(--c-red-200); /* red.200 #FFB8B2 */
+  --color-status-warning-icon: var(--c-amber-300); /* amber.300 #FFA42B */
+  --color-status-danger-fg: var(--c-red-300); /* red.300 #F3727F */
   --color-status-danger-bg: var(--c-red-900); /* red.900 #4B1515 */
   --color-status-danger-border: var(--c-red-700); /* red.700 #922727 */
-  --color-status-danger-icon: var(--c-red-300); /* red.300 #F58E85 */
-  --color-status-info-fg: var(--c-sky-blue-200); /* skyBlue.200 #B6D9FF */
+  --color-status-danger-icon: var(--c-red-300); /* red.300 #F3727F */
+  --color-status-info-fg: var(--c-sky-blue-400); /* skyBlue.400 #539DF5 */
   --color-status-info-bg: var(--c-sky-blue-900); /* skyBlue.900 #10304F */
   --color-status-info-border: var(--c-sky-blue-700); /* skyBlue.700 #1B5891 */
-  --color-status-info-icon: var(--c-sky-blue-300); /* skyBlue.300 #8BC2F7 */
-  --color-status-pending-fg: var(--c-amber-100); /* amber.100 #FFEDC2 */
+  --color-status-info-icon: var(--c-sky-blue-400); /* skyBlue.400 #539DF5 */
+  --color-status-pending-fg: var(--c-amber-200); /* amber.200 #FFDB91 */
   --color-status-pending-bg: var(--c-amber-800); /* amber.800 #654011 */
   --color-status-pending-border: var(--c-amber-600); /* amber.600 #AF711B */
   --color-status-pending-icon: var(--c-amber-200); /* amber.200 #FFDB91 */
-  --color-feature-ai: var(--c-violet-300); /* violet.300 #B995EF */
-  --color-feature-ai-subtle: var(--c-violet-900); /* violet.900 #301D4D */
-  --color-feature-ai-border: var(--c-violet-700); /* violet.700 #57358B */
-  --color-feature-automation: var(--c-violet-400); /* violet.400 #9A72DC */
-  --color-feature-analytics: var(--c-indigo-300); /* indigo.300 #A1A0F3 */
-  --color-feature-analytics-subtle: var(--c-indigo-900); /* indigo.900 #22204F */
-  --color-feature-premium: var(--c-premium-gold-300); /* premiumGold.300 #D4B86E */
-  --color-feature-premium-subtle: var(--c-premium-gold-900); /* premiumGold.900 #46391B */
-  --color-feature-premium-accent: var(--c-premium-gold-400); /* premiumGold.400 #C5A34D */
-  --color-feature-premium-accent-light: var(--c-premium-gold-300); /* premiumGold.300 #D4B86E */
-  --color-feature-premium-strong: var(--c-premium-gold-200); /* premiumGold.200 #E8D6A5 */
+  --color-feature-ai: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-feature-ai-subtle: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-feature-ai-border: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-feature-automation: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-feature-analytics: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-feature-analytics-subtle: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-feature-premium: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-feature-premium-subtle: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-feature-premium-accent: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
+  --color-feature-premium-accent-light: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-feature-premium-strong: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
   --color-trend-positive: var(--c-success-green-200); /* successGreen.200 #A8DDB5 */
   --color-trend-positive-bg: var(--c-success-green-900); /* successGreen.900 #0D2B11 */
-  --color-trend-negative: var(--c-rose-200); /* rose.200 #FFBFCB */
-  --color-trend-negative-bg: var(--c-rose-900); /* rose.900 #501A29 */
-  --color-shell-bg: var(--c-deep-neutral-900); /* deepNeutral.900 #151515 */
-  --color-shell-raised: var(--c-deep-neutral-700); /* deepNeutral.700 #2D2D2D */
-  --color-shell-border: var(--c-deep-neutral-700); /* deepNeutral.700 #2D2D2D */
-  --color-shell-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-shell-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #AFAFAA */
-  --color-shell-label: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
-  --color-shell-indicator: var(--c-primary-green-300); /* primaryGreen.300 #4DBB88 */
-  --color-ink-100: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
-  --color-ink-200: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-ink-300: var(--c-deep-neutral-500); /* deepNeutral.500 #4A4A4A */
-  --color-ink-400: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
-  --color-ink-500: var(--c-deep-neutral-200); /* deepNeutral.200 #AFAFAA */
-  --color-ink-600: var(--c-deep-neutral-100); /* deepNeutral.100 #D0D0CC */
-  --color-ink-700: var(--c-deep-neutral-100); /* deepNeutral.100 #D0D0CC */
-  --color-ink-800: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-ink-900: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
-  --color-chart-series1: var(--c-primary-green-400); /* primaryGreen.400 #1A8A5C */
-  --color-chart-series2: var(--c-sky-blue-200); /* skyBlue.200 #B6D9FF */
-  --color-chart-series3: var(--c-premium-gold-400); /* premiumGold.400 #C5A34D */
+  --color-trend-negative: var(--c-red-300); /* red.300 #F3727F */
+  --color-trend-negative-bg: var(--c-red-900); /* red.900 #4B1515 */
+  --color-shell-bg: var(--c-deep-neutral-900); /* deepNeutral.900 #121212 */
+  --color-shell-raised: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-shell-border: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-shell-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-shell-muted: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-shell-label: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-shell-indicator: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-ink-100: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
+  --color-ink-200: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-ink-300: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-ink-400: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
+  --color-ink-500: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-ink-600: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-ink-700: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-ink-800: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-ink-900: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
+  --color-chart-series1: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-chart-series2: var(--c-sky-blue-100); /* skyBlue.100 #D9EBFF */
+  --color-chart-series3: var(--c-premium-gold-200); /* premiumGold.200 #E8D6A5 */
   --color-chart-series4: var(--c-violet-300); /* violet.300 #B995EF */
-  --color-chart-series5: var(--c-botanical-teal-300); /* botanicalTeal.300 #55B7AE */
-  --color-chart-series6: var(--c-rose-100); /* rose.100 #FFDDE2 */
-  --color-chart-previous: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
+  --color-chart-series5: var(--c-botanical-teal-500); /* botanicalTeal.500 #147F76 */
+  --color-chart-series6: var(--c-rose-300); /* rose.300 #F99CAD */
+  --color-chart-previous: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
   --color-chart-positive: var(--c-success-green-300); /* successGreen.300 #7AC88E */
-  --color-chart-negative: var(--c-rose-300); /* rose.300 #F99CAD */
-  --color-chart-neutral: var(--c-deep-neutral-300); /* deepNeutral.300 #94948F */
-  --color-chart-target: var(--c-premium-gold-300); /* premiumGold.300 #D4B86E */
-  --color-chart-grid: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-chart-axis: var(--c-deep-neutral-200); /* deepNeutral.200 #AFAFAA */
-  --color-chart-tooltip-bg: var(--c-deep-neutral-600); /* deepNeutral.600 #383835 */
-  --color-chart-tooltip-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #E8E8E5 */
+  --color-chart-negative: var(--c-red-300); /* red.300 #F3727F */
+  --color-chart-neutral: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
+  --color-chart-target: var(--c-deep-neutral-100); /* deepNeutral.100 #CBCBCB */
+  --color-chart-grid: var(--c-deep-neutral-500); /* deepNeutral.500 #2A2A2A */
+  --color-chart-axis: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
+  --color-chart-tooltip-bg: var(--c-deep-neutral-600); /* deepNeutral.600 #252525 */
+  --color-chart-tooltip-fg: var(--c-deep-neutral-50); /* deepNeutral.50 #FFFFFF */
   --color-chart-tooltip-up: var(--c-success-green-200); /* successGreen.200 #A8DDB5 */
   --color-chart-tooltip-down: var(--c-rose-200); /* rose.200 #FFBFCB */
-  --color-chart-empty: var(--c-deep-neutral-800); /* deepNeutral.800 #20201F */
+  --color-chart-empty: var(--c-deep-neutral-700); /* deepNeutral.700 #1F1F1F */
   --cmp-button-primary-bg: var(--color-action-primary);
   --cmp-button-primary-hover-bg: var(--color-action-primary-hover);
   --cmp-button-primary-active-bg: var(--color-action-primary-active);

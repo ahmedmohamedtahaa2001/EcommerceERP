@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** Colour theme. "system" follows the device's light / dark setting. Default light. */
+/** Colour theme. "system" follows the device's light / dark setting. Default dark. */
 export type ThemePref = "light" | "dark" | "system";
 export type Theme = "light" | "dark";
 
@@ -10,9 +10,9 @@ const listeners = new Set<() => void>();
 function readPref(): ThemePref {
   try {
     const v = window.localStorage.getItem(KEY);
-    return v === "dark" || v === "system" ? v : "light";
+    return v === "light" || v === "system" ? v : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 
@@ -24,7 +24,7 @@ export function resolveTheme(pref: ThemePref): Theme {
   return pref === "system" ? systemTheme() : pref;
 }
 
-let pref: ThemePref = typeof window === "undefined" ? "light" : readPref();
+let pref: ThemePref = typeof window === "undefined" ? "dark" : readPref();
 
 /**
  * Puts the theme on <html> so portalled dialogs follow it; tokens.css reads
