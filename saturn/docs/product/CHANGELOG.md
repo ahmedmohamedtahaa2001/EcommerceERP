@@ -5,7 +5,7 @@ and what was not.
 
 ---
 
-## Near-black look: dark by default (pill buttons, #1ED760 accent)
+## v1.9: near-black look, dark by default (pill buttons, #1ED760 accent)
 
 Front end only; no API, data, permission or routing change.
 
