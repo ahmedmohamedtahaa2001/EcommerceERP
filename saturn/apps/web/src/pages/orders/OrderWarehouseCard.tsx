@@ -42,7 +42,7 @@ export function OrderWarehouseCard({ orderId }: { orderId: string }) {
 
   return (
     <Card className="p-6">
-      <h2 className="text-subtitle2 font-bold text-ink-900">{t("orders.warehouse.title")}</h2>
+      <h2 className="text-subtitle2 font-semibold text-ink-900">{t("orders.warehouse.title")}</h2>
       <ol className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {steps.map((step) => (
           <li key={step.key} className="flex flex-col gap-1">

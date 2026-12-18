@@ -17,6 +17,7 @@ import { useWorkspace } from "../lib/workspace/useWorkspace";
 import { Button } from "../components/ui/Button";
 import { BellIcon, ChevronDownIcon, LogOutIcon, MenuIcon, PanelLeftIcon, RowsIcon, SearchIcon, SettingsIcon } from "./icons";
 import { SyncStatus } from "./SyncStatus";
+import { NAV_SECTIONS } from "./nav-model";
 
 export interface TopbarProps {
   onToggleSidebar: () => void;
@@ -69,12 +70,14 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
     void navigate("/login");
   };
 
+  const context = usePageContext();
+
   const openPalette = () =>
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true }));
   const isMac = typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac");
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-ink-200 bg-surface/90 px-3 backdrop-blur-md sm:gap-3 sm:px-4 lg:px-6">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-ink-200/80 bg-bg/80 px-3 backdrop-blur-xl backdrop-saturate-150 sm:gap-3 sm:px-4 lg:px-6">
       <IconButton aria-label={t("action.toggleMenu")} onClick={onToggleSidebar} className="-ms-1">
         <span className="inline-flex md:hidden">
           <MenuIcon size={20} />
@@ -83,13 +86,20 @@ export function Topbar({ onToggleSidebar }: TopbarProps) {
           <PanelLeftIcon size={18} />
         </span>
       </IconButton>
+      {context && t(context.section) !== t(context.item) ? (
+        <nav aria-label={t("topbar.where")} className="hidden min-w-0 shrink items-center gap-1.5 text-body2 xl:flex">
+          <span className="truncate text-ink-500">{t(context.section)}</span>
+          <span aria-hidden="true" className="text-ink-300">/</span>
+          <span className="truncate font-medium text-ink-900" aria-current="page">{t(context.item)}</span>
+        </nav>
+      ) : null}
 
       {/* One way in: pages, actions and order search all live in the ⌘K palette. */}
       <button
         type="button"
         onClick={openPalette}
         aria-keyshortcuts="Meta+K Control+K"
-        className="flex h-9 min-w-0 max-w-md flex-1 items-center gap-2 rounded-md border border-ink-200 bg-ink-100/60 px-3 text-start text-body2 text-ink-600 transition-colors hover:border-ink-300 hover:bg-surface"
+        className="flex h-9 min-w-0 max-w-md flex-1 items-center gap-2 rounded-lg border border-ink-200 bg-surface px-3 text-start text-body2 text-ink-500 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-ink-300 hover:shadow-sm xl:ms-4"
       >
         <SearchIcon size={16} className="shrink-0" />
         <span className="truncate">{t("topbar.searchPlaceholder")}</span>
@@ -295,4 +305,19 @@ function PrimaryQuickAction() {
       {t(action.labelKey)}
     </Button>
   );
+}
+
+/** The nav section and item for the current page (most specific match). */
+function usePageContext(): { section: string; item: string } | null {
+  const { pathname } = useLocation();
+  let best: { section: string; item: string; length: number } | null = null;
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      const match = item.to === "/" ? pathname === "/" : pathname === item.to || pathname.startsWith(`${item.to}/`);
+      if (match && (!best || item.to.length > best.length)) {
+        best = { section: section.labelKey, item: item.labelKey, length: item.to.length };
+      }
+    }
+  }
+  return best && best.section !== best.item ? { section: best.section, item: best.item } : null;
 }

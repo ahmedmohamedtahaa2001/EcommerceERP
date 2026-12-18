@@ -90,7 +90,7 @@ export function AgentsPage() {
           {automations.map((automation) => (
             <Card key={automation.key} className="flex flex-col gap-3 p-5">
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-subtitle1 font-bold text-ink-900">
+                <h3 className="text-subtitle1 font-semibold text-ink-900">
                   {t(`agents.automation.${automation.key}`)}
                 </h3>
                 <Tag tone={automation.enabled ? "success" : "neutral"}>

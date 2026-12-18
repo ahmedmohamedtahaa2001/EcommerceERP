@@ -41,13 +41,13 @@ export function ProductSalesPanel({ productId }: { productId: string }) {
   return (
     <section aria-labelledby="product-sales-title" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="product-sales-title" className="text-subtitle2 font-bold text-ink-900">
+        <h2 id="product-sales-title" className="text-subtitle2 font-semibold text-ink-900">
           {t("sales.title")}
         </h2>
         <span className="text-caption text-ink-600">{t("sales.basis")}</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
         <StatCard label={t("sales.orders")} value={formatNumber(sales.orders)} hint={t("sales.allTime")} />
         <StatCard label={t("sales.units")} value={formatNumber(sales.units)} hint={t("sales.allTime")} />
         <StatCard

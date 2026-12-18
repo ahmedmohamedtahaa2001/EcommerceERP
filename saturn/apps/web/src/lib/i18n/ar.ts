@@ -201,6 +201,7 @@ export const ar: Record<string, string> = {
   "login.password": "كلمة المرور",
   "login.failed": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
 
+  "topbar.where": "مكانك الحالي",
   "topbar.searchPlaceholder": "ابحث عن طلب أو رقم هاتف، أو انتقل لصفحة…",
   "topbar.notifications": "الإشعارات",
   "topbar.account.signedInAs": "مسجل الدخول باسم",

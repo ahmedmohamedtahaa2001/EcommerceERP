@@ -24,11 +24,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-primary text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1px_2px_rgba(0,53,32,0.25)] hover:bg-primary-dark active:translate-y-px focus-visible:outline-primary",
+    "bg-primary text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(7,63,49,0.30),0_0_0_1px_rgba(7,63,49,0.55)] hover:bg-primary-dark focus-visible:outline-primary",
   secondary:
     "bg-secondary-darkest text-white hover:bg-secondary-dark focus-visible:outline-secondary-darkest shadow-xs",
   outlined:
-    "border border-ink-300 bg-surface text-ink-800 shadow-xs hover:border-ink-400 hover:bg-ink-100 active:translate-y-px focus-visible:outline-primary",
+    "border border-ink-300 bg-surface text-ink-800 shadow-xs hover:border-ink-400 hover:bg-ink-100/70 focus-visible:outline-primary",
   ghost:
     "bg-transparent text-ink-700 hover:bg-ink-100 focus-visible:outline-primary",
   text: "bg-transparent text-primary hover:text-primary-dark focus-visible:outline-primary",
@@ -63,7 +63,7 @@ export function Button({
       data-ui="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex select-none items-center justify-center whitespace-nowrap rounded-md font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex select-none items-center justify-center whitespace-nowrap rounded-lg font-semibold transition-[background-color,border-color,box-shadow,transform,color] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {loading ? (

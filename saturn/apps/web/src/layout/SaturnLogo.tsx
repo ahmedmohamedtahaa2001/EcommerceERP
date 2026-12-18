@@ -33,9 +33,9 @@ export function SaturnLogo({
     >
       <defs>
         <linearGradient id={body} x1="14" y1="10" x2="34" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#1A8A5C" />
-          <stop offset="0.55" stopColor="#006B3F" />
-          <stop offset="1" stopColor="#004D2D" />
+          <stop offset="0" stopColor="#16936F" />
+          <stop offset="0.55" stopColor="#0E6E55" />
+          <stop offset="1" stopColor="#0A4F3E" />
         </linearGradient>
         {/* Carves the ring's path and the star out of the planet. */}
         <mask id={gap} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
@@ -55,7 +55,7 @@ export function SaturnLogo({
       <path
         d="M3 24A21 7 0 0 1 45 24"
         transform="rotate(-20 24 24)"
-        stroke="#C5A34D"
+        stroke="#C8913A"
         strokeWidth="2.6"
         strokeLinecap="round"
       />
@@ -75,7 +75,7 @@ export function SaturnLogo({
       <path
         d="M45 24A21 7 0 0 1 3 24"
         transform="rotate(-20 24 24)"
-        stroke="#C5A34D"
+        stroke="#C8913A"
         strokeWidth="2.6"
         strokeLinecap="round"
         strokeDasharray="36 6 100"
@@ -84,8 +84,8 @@ export function SaturnLogo({
       {/* the star */}
       <path
         d="M14.7 28Q14.7 33.5 20.2 33.5Q14.7 33.5 14.7 39Q14.7 33.5 9.2 33.5Q14.7 33.5 14.7 28Z"
-        fill="#D4B86E"
-        stroke="#C5A34D"
+        fill="#E0B56B"
+        stroke="#C8913A"
         strokeWidth="0.6"
         strokeLinejoin="round"
       />

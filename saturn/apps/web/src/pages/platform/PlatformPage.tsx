@@ -231,7 +231,7 @@ function CreateStoreModal({ open, onClose }: { open: boolean; onClose: () => voi
           error={fieldError("businessName")}
         />
 
-        <h3 className="mt-2 text-body1 font-bold text-ink-900">{t("platform.form.ownerSection")}</h3>
+        <h3 className="mt-2 text-body1 font-semibold text-ink-900">{t("platform.form.ownerSection")}</h3>
         <Input label={t("platform.form.ownerName")} value={values.ownerName} onChange={set("ownerName")} />
         <Input
           label={t("platform.form.email")}
@@ -253,7 +253,7 @@ function CreateStoreModal({ open, onClose }: { open: boolean; onClose: () => voi
           autoComplete="new-password"
         />
 
-        <h3 className="mt-2 text-body1 font-bold text-ink-900">{t("platform.form.shopSection")}</h3>
+        <h3 className="mt-2 text-body1 font-semibold text-ink-900">{t("platform.form.shopSection")}</h3>
         <Input
           label={t("platform.form.shopDomain")}
           value={values.shopDomain}

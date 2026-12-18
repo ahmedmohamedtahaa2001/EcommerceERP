@@ -120,7 +120,7 @@ function ProductInfoCard({
         <div>
           <h2
             id="product-info-title"
-            className="text-subtitle1 font-bold text-ink-900"
+            className="text-subtitle1 font-semibold text-ink-900"
           >
             {t("detail.infoTitle")}
           </h2>
@@ -544,7 +544,7 @@ export function ProductDetailPage() {
 
       <section aria-labelledby="variants-title" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="variants-title" className="text-subtitle2 font-bold text-ink-900">
+          <h2 id="variants-title" className="text-subtitle2 font-semibold text-ink-900">
             {t("detail.variantsTitle")}
           </h2>
           <span className="text-caption text-ink-600">
@@ -642,7 +642,7 @@ function ImagesCard({ product, canWrite }: { product: Product; canWrite: boolean
   return (
     <section aria-labelledby="images-title" className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <h2 id="images-title" className="text-subtitle1 font-bold text-ink-900">
+        <h2 id="images-title" className="text-subtitle1 font-semibold text-ink-900">
           {t("images.title")}
         </h2>
         <span className="text-caption text-ink-600">{t("detail.imagesCount", { count: images.length })}</span>

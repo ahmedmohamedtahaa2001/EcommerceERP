@@ -200,6 +200,7 @@ export const en: Record<string, string> = {
   "login.password": "Password",
   "login.failed": "Incorrect email or password",
 
+  "topbar.where": "Where you are",
   "topbar.searchPlaceholder": "Search orders or phone, or jump to a page…",
   "topbar.notifications": "Notifications",
   "topbar.account.signedInAs": "Signed in as",

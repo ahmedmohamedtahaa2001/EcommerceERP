@@ -26,6 +26,8 @@ export interface OrdersTableProps {
   emptyTitle: string;
   emptyDescription: string;
   footer?: ReactNode;
+  /** Sits inside a panel that already draws the surface (no card of its own). */
+  embedded?: boolean;
   /** When set, rows get a checkbox for bulk actions. */
   selection?: {
     selected: ReadonlySet<string>;
@@ -114,6 +116,7 @@ export function OrdersTable({
   emptyDescription,
   footer,
   selection,
+  embedded = false,
 }: OrdersTableProps) {
   const t = useT();
   const navigate = useNavigate();
@@ -127,7 +130,7 @@ export function OrdersTable({
       <div
         role="status"
         aria-busy="true"
-        className="rounded-lg bg-surface shadow-sm"
+        className={embedded ? "" : "rounded-lg bg-surface shadow-sm"}
       >
         <Table ariaLabel={t("orders.title")}>
           <THead>
@@ -159,7 +162,7 @@ export function OrdersTable({
       <ErrorState
         error={error}
         onRetry={onRetry}
-        className="rounded-lg bg-surface shadow-sm"
+        className={embedded ? "" : "rounded-lg bg-surface shadow-sm"}
       />
     );
   }
@@ -170,7 +173,7 @@ export function OrdersTable({
         title={emptyTitle}
         description={emptyDescription}
         action={footer}
-        className="rounded-lg bg-surface shadow-sm"
+        className={embedded ? "" : "rounded-lg bg-surface shadow-sm"}
       />
     );
   }
@@ -179,7 +182,7 @@ export function OrdersTable({
     <div className="flex flex-col gap-3">
       {isError ? <StaleDataNotice onRetry={onRetry} /> : null}
       {/* Phones: one card per order with what decides the next step. */}
-      <ul role="list" aria-label={t("orders.title")} className="flex flex-col divide-y divide-ink-200 overflow-hidden rounded-lg bg-surface shadow-sm md:hidden">
+      <ul role="list" aria-label={t("orders.title")} className={`flex flex-col divide-y divide-ink-200 overflow-hidden md:hidden ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
         {rows.map((row) => (
           <li key={row.id} className="flex items-start gap-3 px-4 py-3">
             {selection ? (
@@ -212,7 +215,7 @@ export function OrdersTable({
           </li>
         ))}
       </ul>
-      <div className="hidden rounded-lg bg-surface shadow-sm md:block">
+      <div className={`hidden md:block ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
         <Table ariaLabel={t("orders.title")}>
           <THead>
             <tr>

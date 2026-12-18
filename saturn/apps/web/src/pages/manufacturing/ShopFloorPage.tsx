@@ -67,7 +67,7 @@ export function ShopFloorPage() {
                   <Link className="font-mono text-caption text-primary hover:underline" to={`/manufacturing/orders/${job.moId}`}>
                     {job.moNumber}
                   </Link>
-                  <h2 className="text-heading6 font-bold">{job.name}</h2>
+                  <h2 className="text-heading6 font-semibold">{job.name}</h2>
                   <p className="text-body-sm text-ink-600">
                     {job.productName} · {t(`mfg.dept.${job.department}`)}
                     {job.executionType === "outsourced" ? ` · ${t("mfg.exec.outsourced")}` : ""}
@@ -80,15 +80,15 @@ export function ShopFloorPage() {
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div>
-                  <div className="text-heading5 font-bold">{formatNumber(job.availableQty)}</div>
+                  <div className="text-heading5 font-semibold">{formatNumber(job.availableQty)}</div>
                   <div className="text-caption text-ink-600">{t("mfg.floor.toDo")}</div>
                 </div>
                 <div>
-                  <div className="text-heading5 font-bold text-success">{formatNumber(job.goodQty)}</div>
+                  <div className="text-heading5 font-semibold text-success">{formatNumber(job.goodQty)}</div>
                   <div className="text-caption text-ink-600">{t("mfg.qty.good")}</div>
                 </div>
                 <div>
-                  <div className="text-heading5 font-bold">{formatNumber(job.reworkQty + job.scrapQty + job.holdQty)}</div>
+                  <div className="text-heading5 font-semibold">{formatNumber(job.reworkQty + job.scrapQty + job.holdQty)}</div>
                   <div className="text-caption text-ink-600">{t("mfg.floor.notGood")}</div>
                 </div>
               </div>

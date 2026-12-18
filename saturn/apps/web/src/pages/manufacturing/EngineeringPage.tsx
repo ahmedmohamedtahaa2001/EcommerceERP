@@ -122,7 +122,7 @@ function ProductPanel({ productId }: { productId: string }) {
   if (!q.data) return <Skeleton className="h-64" />;
   return (
     <div className="space-y-4">
-      <h2 className="text-heading6 font-bold">{q.data.product.name}</h2>
+      <h2 className="text-heading6 font-semibold">{q.data.product.name}</h2>
       <Tabs
         value={tab}
         onChange={(v) => setTab(v as typeof tab)}

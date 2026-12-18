@@ -10,19 +10,20 @@ import { useSession } from "../../lib/auth/store";
 import { AttentionPanel } from "./AttentionPanel";
 import { AttentionList } from "./AttentionList";
 import { SetupChecklist } from "./NeedsYouNow";
-import { OrdersByStage, PERIODS, SalesOverview, type Period } from "./SalesOverview";
+import { PERIODS, type Period } from "./SalesOverview";
+import { SalesHero, TopProductsPanel } from "./SalesHero";
+import { LatestOrders, OrdersPipeline, QuickActions } from "./DashboardPanels";
 import { WorkHome } from "./WorkHome";
 import { useWorkspace } from "../../lib/workspace/useWorkspace";
 import { PlusIcon } from "../../layout/icons";
 
 /**
- * The owner's home (`/`). Read top to bottom it answers, in order:
- * 1. What needs me? — one attention list, only items that are waiting.
- * 2. How are sales? — four figures for the chosen period, each against the
- *    previous period, then the daily trend and the best sellers.
- * 3. Where do orders stand? — every order by stage, each stage a link.
- * 4. Open problems on orders (only when there are some), and the store
- *    setup checklist (only while unfinished).
+ * The owner's home (`/`), composed on a 12-column grid:
+ * - Focal point: the sales hero (revenue for the period as one big figure and
+ *   the period drawn over the previous one), with three supporting figures.
+ * - Beside it, the operations rail: only what is waiting, most urgent first.
+ * - Then where orders stand (pipeline) and what sells (top products).
+ * - Then the latest orders and shortcuts to the daily jobs.
  * Every number comes from an existing endpoint; nothing is estimated.
  */
 export function DashboardPage() {
@@ -66,6 +67,7 @@ export function DashboardPage() {
       <PageHeader
         eyebrow={today}
         title={greeting}
+        className="rise"
         actions={
           <>
             {canReadReports ? (
@@ -85,23 +87,43 @@ export function DashboardPage() {
         }
       />
 
-      {canReadOrders ? <AttentionList canSeeSupport={canSeeSupport} /> : null}
+      <div className="grid grid-cols-12 gap-5">
+        {canReadReports ? (
+          <div className={`col-span-12 min-w-0 ${canReadOrders ? "xl:col-span-8" : ""}`}>
+            <SalesHero days={days} />
+          </div>
+        ) : null}
+        {canReadOrders ? (
+          <AttentionList
+            canSeeSupport={canSeeSupport}
+            className={`rise col-span-12 min-w-0 ${canReadReports ? "xl:col-span-4 xl:self-start" : ""}`}
+          />
+        ) : null}
 
-      {canReadReports ? <SalesOverview days={days} /> : null}
+        {canReadOrders ? <OrdersPipeline className={`rise col-span-12 min-w-0 ${canReadReports ? "lg:col-span-7" : ""}`} /> : null}
+        {canReadReports ? <TopProductsPanel days={days} className={`rise col-span-12 min-w-0 ${canReadOrders ? "lg:col-span-5" : ""}`} /> : null}
 
-      {canReadOrders ? <OrdersByStage /> : null}
+        {canReadOrders ? <LatestOrders className="rise col-span-12 min-w-0 xl:col-span-8" /> : null}
+        <QuickActions permissions={permissions} className={`rise col-span-12 min-w-0 ${canReadOrders ? "xl:col-span-4" : ""}`} />
 
-      {canReadOrders && exceptions.length > 0 ? (
-        <AttentionPanel
-          exceptions={exceptions}
-          isLoading={openExceptions.isLoading}
-          isError={openExceptions.isError}
-          error={openExceptions.error}
-          onRetry={() => void openExceptions.refetch()}
-        />
-      ) : null}
+        {canReadOrders && exceptions.length > 0 ? (
+          <div className="col-span-12 min-w-0">
+            <AttentionPanel
+              exceptions={exceptions}
+              isLoading={openExceptions.isLoading}
+              isError={openExceptions.isError}
+              error={openExceptions.error}
+              onRetry={() => void openExceptions.refetch()}
+            />
+          </div>
+        ) : null}
 
-      {canSetup ? <SetupChecklist /> : null}
+        {canSetup ? (
+          <div className="col-span-12 min-w-0">
+            <SetupChecklist />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

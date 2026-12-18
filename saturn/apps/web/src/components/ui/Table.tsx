@@ -37,7 +37,7 @@ export function Table({
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="sticky top-0 z-10 bg-ink-100 text-start">
+    <thead className="sticky top-0 z-10 bg-[rgb(var(--flora-ink-100-rgb)/0.85)] text-start backdrop-blur-sm">
       {children}
     </thead>
   );
@@ -51,7 +51,7 @@ export function TH({
   return (
     <th
       scope="col"
-      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2 text-start text-caption font-medium text-ink-600 ${className}`}
+      className={`whitespace-nowrap border-b border-ink-200 px-4 py-2.5 text-start text-caption font-semibold text-ink-600 first:ps-5 last:pe-5 ${className}`}
       {...rest}
     >
       {children}
@@ -69,7 +69,7 @@ export function TR({
   const { zebra } = useContext(TableContext);
   return (
     <tr
-      className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200 transition-colors duration-100 last:border-b-0 hover:bg-ink-100/50 ${className}`}
+      className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200/80 transition-colors duration-150 last:border-b-0 hover:bg-primary-lightest/40 ${className}`}
     >
       {children}
     </tr>
@@ -82,7 +82,7 @@ export function TD({
   ...rest
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td className={`px-4 py-2.5 align-middle ${className}`} {...rest}>
+    <td className={`px-4 py-3 align-middle first:ps-5 last:pe-5 ${className}`} {...rest}>
       {children}
     </td>
   );

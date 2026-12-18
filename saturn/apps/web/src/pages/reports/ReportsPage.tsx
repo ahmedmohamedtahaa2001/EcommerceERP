@@ -68,7 +68,7 @@ export function ReportsPage() {
 
       {/* Daily summary */}
       <Card className="p-4 sm:p-6">
-        <h2 className="mb-4 text-subtitle2 font-bold text-ink-900">
+        <h2 className="mb-4 text-subtitle2 font-semibold text-ink-900">
           {t("reports.dailySummary")}
         </h2>
 
@@ -119,7 +119,7 @@ export function ReportsPage() {
       {/* Orders by status */}
       {statusRows.length > 0 ? (
         <Card className="p-4 sm:p-6">
-          <h2 className="mb-4 text-subtitle2 font-bold text-ink-900">
+          <h2 className="mb-4 text-subtitle2 font-semibold text-ink-900">
             {t("reports.byStatus")}
           </h2>
           <Table ariaLabel={t("reports.byStatus")} zebra>
@@ -148,7 +148,7 @@ export function ReportsPage() {
         aria-labelledby="kpi-title"
         className="rounded-lg bg-surface p-4 shadow-sm sm:p-6"
       >
-        <h2 id="kpi-title" className="mb-4 text-subtitle2 font-bold text-ink-900">
+        <h2 id="kpi-title" className="mb-4 text-subtitle2 font-semibold text-ink-900">
           {t("reports.kpis")}
         </h2>
 

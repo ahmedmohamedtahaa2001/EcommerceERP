@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 /**
@@ -328,12 +328,30 @@ export function Segmented<T extends string | number>({
   ariaLabel: string;
   className?: string;
 }) {
+  // A white thumb slides under the chosen option (measured after layout).
+  const groupRef = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+  const index = options.findIndex((o) => o.value === value);
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    const button = group?.querySelectorAll<HTMLButtonElement>("button")[index];
+    if (!group || !button) return;
+    setThumb({ left: button.offsetLeft, width: button.offsetWidth });
+  }, [index, options.length]);
   return (
     <div
+      ref={groupRef}
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex max-w-full overflow-x-auto rounded-md border border-ink-200 bg-ink-100/70 p-0.5 ${className}`}
+      className={`relative inline-flex max-w-full overflow-x-auto rounded-lg bg-ink-100 p-1 shadow-[inset_0_0_0_1px_rgb(var(--flora-ink-200-rgb))] ${className}`}
     >
+      {thumb ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-1 bottom-1 rounded-md bg-surface shadow-md transition-[left,width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+          style={{ left: thumb.left, width: thumb.width }}
+        />
+      ) : null}
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -342,8 +360,8 @@ export function Segmented<T extends string | number>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`whitespace-nowrap rounded-[6px] px-3 py-1 text-small font-medium transition-colors duration-150 ${
-              selected ? "bg-surface text-ink-900 shadow-md" : "text-ink-600 hover:text-ink-900"
+            className={`relative z-[1] whitespace-nowrap rounded-md px-3 py-1 text-small font-medium transition-colors duration-200 ${
+              selected ? `text-ink-900 ${thumb ? "" : "bg-surface shadow-md"}` : "text-ink-600 hover:text-ink-900"
             }`}
           >
             {option.label}

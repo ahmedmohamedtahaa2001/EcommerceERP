@@ -1,5 +1,9 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+
+import { AnimatedNumber } from "./AnimatedNumber";
+import { smoothPath } from "./AreaChart";
 
 export type StatTone = "primary" | "info" | "success" | "warning" | "alert" | "neutral";
 
@@ -25,6 +29,11 @@ export interface StatCardProps {
   sparkline?: readonly number[] | undefined;
   /** Makes the whole tile a link (e.g. to the filtered list). */
   to?: string | undefined;
+  /** When given, the figure counts up to this number, shown with `format`. */
+  count?: { value: number; format: (value: number) => string } | undefined;
+  /** Visible comparison text under the figure (e.g. "vs previous 30 days"). */
+  compare?: string | undefined;
+  className?: string | undefined;
 }
 
 /** Icon colour only: neutral unless the tile is a warning or a problem. */
@@ -61,10 +70,14 @@ export function StatCard({
   deltaLabel,
   sparkline,
   to,
+  count,
+  compare,
+  className = "",
 }: StatCardProps) {
+  const showDelta = delta !== undefined && delta !== null;
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 px-4 pt-4">
         <p className="truncate text-small font-medium text-ink-600">{label}</p>
         {icon !== undefined ? (
           <span className={`shrink-0 [&>svg]:h-4 [&>svg]:w-4 ${TONES[tone]}`} aria-hidden="true">
@@ -72,26 +85,35 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      {loading ? (
-        <Skeleton className="mt-2 h-8 w-28" />
+      <div className="px-4">
+        {loading ? (
+          <Skeleton className="mt-2.5 h-8 w-32" />
+        ) : (
+          <p className="figure mt-1.5 min-w-0 whitespace-nowrap text-heading5 text-ink-900 xl:text-heading4">
+            {count ? <AnimatedNumber value={count.value} format={count.format} /> : value}
+          </p>
+        )}
+        {!loading && (showDelta || compare !== undefined) ? (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-ink-600">
+            {showDelta ? <DeltaBadge delta={delta} invert={invertDelta} label={deltaLabel} /> : null}
+            {compare !== undefined ? <span>{compare}</span> : null}
+          </p>
+        ) : null}
+        {hint !== undefined && !loading ? (
+          <p className="mt-1.5 text-caption text-ink-600">{hint}</p>
+        ) : null}
+      </div>
+      {isTrend(sparkline) && !loading ? (
+        <Sparkline values={sparkline} className="mt-auto" />
       ) : (
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p className="min-w-0 break-words text-subtitle1 font-semibold text-ink-900 tabular-nums sm:text-heading5">{value}</p>
-          {delta !== undefined && delta !== null ? (
-            <DeltaBadge delta={delta} invert={invertDelta} label={deltaLabel} />
-          ) : null}
-        </div>
+        <span className="block h-4" aria-hidden="true" />
       )}
-      {hint !== undefined && !loading ? (
-        <p className="mt-1 text-caption text-ink-600">{hint}</p>
-      ) : null}
-      {isTrend(sparkline) && !loading ? <Sparkline values={sparkline} /> : null}
     </>
   );
 
-  const base = "block min-w-0 rounded-lg bg-surface px-4 py-3.5 shadow-sm transition-shadow duration-150";
+  const base = `group flex min-w-0 flex-col overflow-hidden rounded-lg bg-surface shadow-sm ${className}`;
   return to ? (
-    <Link to={to} className={`${base} hover:shadow-md focus-visible:shadow-md`}>
+    <Link to={to} className={`${base} lift press focus-visible:shadow-ring`}>
       {body}
     </Link>
   ) : (
@@ -117,54 +139,59 @@ export function DeltaBadge({
     : good
       ? "bg-success-light text-success-dark"
       : "bg-alert-light text-alert-dark";
-  const arrow = flat ? "→" : pct > 0 ? "↑" : "↓";
+  const arrow = flat ? "→" : pct > 0 ? "▲" : "▼";
   return (
     <span
-      className={`inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 text-caption font-semibold tabular-nums ${cls}`}
+      className={`inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-caption font-semibold tabular-nums ${cls}`}
       title={label}
       dir="ltr"
     >
-      <span aria-hidden="true">{arrow}</span>
+      <span aria-hidden="true" className="text-[9px]">{arrow}</span>
       {Math.abs(pct)}%{label ? <span className="sr-only"> {label}</span> : null}
     </span>
   );
 }
 
-/** Tiny inline trend line; decorative (the figure itself is the value). */
+/** Full-width soft area trend at the foot of a tile; decorative (the figure is the value). */
 export function Sparkline({ values, className = "" }: { values: readonly number[]; className?: string }) {
-  const w = 100;
-  const h = 28;
+  const id = useId();
+  const w = 200;
+  const h = 44;
   const max = Math.max(...values, 1);
   const min = Math.min(...values, 0);
   const span = max - min || 1;
   const step = w / (values.length - 1);
-  const points = values.map((v, i) => `${(i * step).toFixed(2)},${(h - ((v - min) / span) * (h - 4) - 2).toFixed(2)}`);
+  const pts = values.map((v, i) => [i * step, h - ((v - min) / span) * (h - 8) - 3] as const);
+  const line = smoothPath(pts);
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
       preserveAspectRatio="none"
       aria-hidden="true"
-      className={`mt-2.5 h-8 w-full text-primary [direction:ltr] rtl:-scale-x-100 ${className}`}
+      className={`mt-3 block h-11 w-full [direction:ltr] rtl:-scale-x-100 ${className}`}
     >
-      <polyline
-        points={`0,${h} ${points.join(" ")} ${w},${h}`}
-        fill="currentColor"
-        fillOpacity="0.08"
-        stroke="none"
-      />
-      <polyline
-        points={points.join(" ")}
+      <defs>
+        <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L ${w} ${h} L 0 ${h} Z`} fill={`url(#${id}-g)`} className="animate-fade-in" />
+      <path
+        d={line}
         fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
+        stroke="var(--chart-1)"
+        strokeWidth="1.75"
         strokeLinejoin="round"
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
+        pathLength={1}
+        className="chart-draw"
       />
     </svg>
   );
 }
 
 function Skeleton({ className }: { className: string }) {
-  return <div className={`animate-pulse rounded bg-ink-200 ${className}`} />;
+  return <div data-skeleton="" className={`animate-shimmer rounded-md bg-[linear-gradient(90deg,rgb(var(--flora-ink-100-rgb))_0%,rgb(var(--flora-ink-200-rgb)/0.9)_40%,rgb(var(--flora-ink-100-rgb))_80%)] bg-[length:200%_100%] ${className}`} />;
 }

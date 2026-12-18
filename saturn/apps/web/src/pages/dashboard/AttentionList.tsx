@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { apiFetch } from "../../lib/api/client";
 import { getAttention, type AttentionQueue } from "../../lib/api/finance";
-import { formatMoney, formatNumber } from "../../lib/format";
+import { formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { Skeleton } from "../../components/ui";
 import { CheckCircleIcon, ChevronRightIcon } from "../../layout/icons";
@@ -71,7 +71,7 @@ function queueRow(key: string, label: string, queue: AttentionQueue, to: string,
  * Built from the same two endpoints as before (`/v1/dashboard/today` and the
  * attention queues), so nothing here is estimated or invented.
  */
-export function AttentionList({ canSeeSupport }: { canSeeSupport: boolean }) {
+export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport: boolean; className?: string }) {
   const t = useT();
   const today = useQuery({
     queryKey: ["dashboard-today"],
@@ -150,38 +150,51 @@ export function AttentionList({ canSeeSupport }: { canSeeSupport: boolean }) {
   }
   rows.sort((x, y) => TONE_ORDER[x.tone] - TONE_ORDER[y.tone]);
 
+  const urgent = rows.filter((r) => r.tone === "alert").length;
+  const updated = today.dataUpdatedAt > 0 ? new Date(today.dataUpdatedAt) : null;
+
   return (
-    <section aria-labelledby="dash-attention" className="rounded-lg border border-ink-200 bg-surface">
-      <header className="flex items-center justify-between gap-3 border-b border-ink-200 px-5 py-3.5">
-        <h2 id="dash-attention" className="text-body1 font-semibold text-ink-900">
-          {t("dashboard.att.title")}
-        </h2>
+    <section aria-labelledby="dash-attention" className={`flex flex-col overflow-hidden rounded-xl bg-surface shadow-sm ${className}`}>
+      <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
+        <div>
+          <p className="eyebrow mb-1">{t("dashboard.att.eyebrow")}</p>
+          <h2 id="dash-attention" className="text-body1 font-semibold text-ink-900">
+            {t("dashboard.att.title")}
+          </h2>
+        </div>
         {!loading && rows.length > 0 ? (
-          <span className="text-caption text-ink-600">{t("dashboard.att.count", { n: formatNumber(rows.length) })}</span>
+          <span className={`rounded-pill px-2.5 py-1 text-caption font-semibold ${urgent > 0 ? "bg-alert-light text-alert-dark" : "bg-warning-light text-warning-dark"}`}>
+            {urgent > 0 ? t("dashboard.att.urgentCount", { n: formatNumber(urgent) }) : t("dashboard.att.count", { n: formatNumber(rows.length) })}
+          </span>
         ) : null}
       </header>
       {loading ? (
-        <div className="flex flex-col gap-2 p-5" aria-busy="true">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-2/3" />
+        <div className="flex flex-col gap-2 px-5 pb-5" aria-busy="true">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-2/3" />
         </div>
       ) : rows.length === 0 ? (
-        <p role="status" className="flex items-center gap-2.5 px-5 py-5 text-body2 text-ink-700">
-          <span className="text-success [&>svg]:h-5 [&>svg]:w-5">
+        <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 px-5 pb-8 pt-4 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-full bg-success-light text-success [&>svg]:h-6 [&>svg]:w-6">
             <CheckCircleIcon />
           </span>
-          {t("today.allClear")}
-        </p>
+          <p className="text-body2 font-medium text-ink-900">{t("today.allClear")}</p>
+        </div>
       ) : (
-        <ul role="list" className="grid divide-y divide-ink-200 lg:grid-cols-2 lg:divide-y-0 lg:[&>li:nth-child(n+3)]:border-t lg:[&>li:nth-child(even)]:border-s lg:[&>li]:border-ink-200">
-          {rows.map((row) => (
-            <li key={row.key} className="min-w-0">
+        <ul role="list" className="flex-1 border-t border-ink-200">
+          {rows.map((row, i) => (
+            <li key={row.key} className="rise min-w-0 border-b border-ink-200 last:border-b-0" style={{ ["--i" as string]: i + 2 }}>
               <AttentionRow row={row} />
             </li>
           ))}
         </ul>
       )}
+      {updated ? (
+        <p className="border-t border-ink-200 bg-ink-100/50 px-5 py-2.5 text-caption text-ink-600">
+          {t("dashboard.att.updated", { time: formatRelative(updated.toISOString()) })}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -191,10 +204,10 @@ function AttentionRow({ row }: { row: Row }): ReactNode {
   return (
     <Link
       to={row.to}
-      className="group flex h-full min-w-0 items-center gap-3 px-4 py-3 sm:gap-3.5 sm:px-5 transition-colors hover:bg-ink-100/60 focus-visible:-outline-offset-2"
+      className="group relative flex h-full min-w-0 items-center gap-3 px-5 py-3 transition-colors hover:bg-ink-100/60 focus-visible:-outline-offset-2"
     >
       <span
-        className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded-md px-2 text-body1 font-semibold tabular-nums ${COUNT_CLASS[row.tone]}`}
+        className={`figure flex h-10 min-w-10 shrink-0 items-center justify-center rounded-lg px-2 text-body1 ${COUNT_CLASS[row.tone]}`}
       >
         {row.count === null ? "!" : formatNumber(row.count)}
       </span>

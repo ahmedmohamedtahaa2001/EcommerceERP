@@ -46,7 +46,7 @@ export function ExportsPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {EXPORT_RESOURCES.map((resource) => (
           <Card key={resource}>
-            <h2 className="text-subtitle1 font-bold text-ink-900">
+            <h2 className="text-subtitle1 font-semibold text-ink-900">
               {t(`exports.${resource}.title`)}
             </h2>
             <p className="mt-1 text-body2 text-ink-700">

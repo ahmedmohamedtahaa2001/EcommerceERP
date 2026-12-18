@@ -273,7 +273,7 @@ export function OrderDetailPage() {
             <OrderShippingCard orderId={id} />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
-            <h2 className="text-subtitle2 font-bold text-ink-900">
+            <h2 className="text-subtitle2 font-semibold text-ink-900">
               {t("orders.detail.timeline.title")}
             </h2>
             <div className="mt-4">

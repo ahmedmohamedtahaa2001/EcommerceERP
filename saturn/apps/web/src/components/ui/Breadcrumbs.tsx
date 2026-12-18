@@ -94,11 +94,11 @@ export function PageHeader({
     >
       <div className="min-w-0">
         {eyebrow !== undefined ? (
-          <p className="mb-1 text-body2 text-ink-600">{eyebrow}</p>
+          <p className="mb-1.5 text-small font-medium text-ink-500">{eyebrow}</p>
         ) : null}
-        <h1 className="text-heading6 font-semibold tracking-tight text-ink-900 md:text-heading5">{title}</h1>
+        <h1 className="text-heading5 font-semibold tracking-[-0.025em] text-ink-900 md:text-heading4 rtl:tracking-normal">{title}</h1>
         {description !== undefined ? (
-          <p className="mt-1 max-w-2xl text-body2 text-ink-600">
+          <p className="mt-1.5 max-w-2xl text-body2 text-ink-600">
             {description}
           </p>
         ) : null}

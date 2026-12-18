@@ -158,7 +158,7 @@ function DangerZoneCard({ store }: { store: StoreDetail }) {
   const matches = typed.trim() === store.name.trim();
   return (
     <Card className="flex flex-col gap-3 border border-alert/40 p-4">
-      <h2 className="text-subtitle1 font-bold text-alert">{t("platform.store.dangerZone")}</h2>
+      <h2 className="text-subtitle1 font-semibold text-alert">{t("platform.store.dangerZone")}</h2>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-body2 text-ink-700">{t("platform.store.deleteHint")}</p>
         <Button
@@ -278,7 +278,7 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
   return (
     <Card className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">{t("platform.store.link")}</h2>
+        <h2 className="text-subtitle1 font-semibold text-ink-900">{t("platform.store.link")}</h2>
         {connection === null ? (
           <Tag tone="neutral">{t("platform.status.notLinked")}</Tag>
         ) : connection.lastTestError !== null ? (
@@ -399,7 +399,7 @@ function InstantUpdatesCard({ storeId }: { storeId: string }) {
   return (
     <Card className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">{t("platform.instant.title")}</h2>
+        <h2 className="text-subtitle1 font-semibold text-ink-900">{t("platform.instant.title")}</h2>
         {state ? (
           <Tag tone={state.enabled ? "success" : "neutral"}>
             {state.enabled ? t("platform.instant.on") : t("platform.instant.off")}
@@ -481,7 +481,7 @@ function AccountsCard({ store }: { store: StoreDetail }) {
   return (
     <Card className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subtitle1 font-bold text-ink-900">{t("platform.store.accounts")}</h2>
+        <h2 className="text-subtitle1 font-semibold text-ink-900">{t("platform.store.accounts")}</h2>
         <Button size="sm" onClick={() => setAdding(true)}>
           {t("platform.store.addAccount")}
         </Button>

@@ -31,7 +31,7 @@ export function WorkHome({ greeting, workspace }: { greeting: string; workspace:
 
       {myWork ? (
         <section aria-labelledby="my-work-title" className="flex flex-col gap-3">
-          <h2 id="my-work-title" className="text-subtitle2 font-bold text-ink-900">
+          <h2 id="my-work-title" className="text-subtitle2 font-semibold text-ink-900">
             {t("nav.section.myWork")}
           </h2>
           <ul role="list" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

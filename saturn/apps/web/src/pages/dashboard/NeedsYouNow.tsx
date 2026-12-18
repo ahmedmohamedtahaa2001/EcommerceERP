@@ -36,7 +36,7 @@ function QueueCard({
     >
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-body2 font-semibold text-ink-800">{title}</span>
-        <span className="text-heading5 font-bold text-ink-900">{formatNumber(queue.count)}</span>
+        <span className="text-heading5 font-semibold text-ink-900">{formatNumber(queue.count)}</span>
       </div>
       <p className="mt-1 text-caption text-ink-600">
         {oldest
@@ -73,7 +73,7 @@ export function NeedsYouNow() {
         >
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-body2 font-semibold text-ink-800">{t("needs.problems")}</span>
-            <span className="text-heading5 font-bold text-ink-900">{formatNumber(a.problems.count)}</span>
+            <span className="text-heading5 font-semibold text-ink-900">{formatNumber(a.problems.count)}</span>
           </div>
           <p className={`mt-1 text-caption ${a.problems.overdue > 0 ? "font-semibold text-alert" : "text-ink-600"}`}>
             {a.problems.overdue > 0 ? t("needs.overdue", { n: formatNumber(a.problems.overdue) }) : t("needs.none")}

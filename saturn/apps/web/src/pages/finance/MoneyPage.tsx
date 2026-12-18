@@ -13,6 +13,7 @@ import {
 import { listGovernorates } from "../../lib/api/meta";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, isoDay } from "../../lib/format";
+import { ProfitWaterfall } from "./ProfitWaterfall";
 import { Card, ErrorState, PageHeader, Segmented, Skeleton, StatCard, Table, TD, TH, THead, TR } from "../../components/ui";
 
 const DAY = 86_400_000;
@@ -55,7 +56,6 @@ export function MoneyPage() {
     return g ? (locale === "ar" ? g.nameAr : g.nameEn) : code;
   };
   const currency = chain.data?.currency ?? "EGP";
-  const realProfit = chain.data?.lines.find((line) => line.key === "real_profit")?.amountMinor ?? null;
 
   return (
     <div className="space-y-6">
@@ -88,45 +88,32 @@ export function MoneyPage() {
         }
       />
 
-      <section aria-label={t("money.cash.title")} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard
-          loading={chain.isLoading}
-          label={t("money.line.real_profit")}
-          tone={realProfit !== null && realProfit < 0 ? "alert" : (chain.data?.linesMissingCost ?? 0) > 0 ? "warning" : "neutral"}
-          value={
-            realProfit === null ? (
-              "—"
-            ) : (
-              <bdi className={realProfit < 0 ? "text-alert-dark" : ""}>{formatMoney(realProfit, currency)}</bdi>
-            )
-          }
-          hint={
-            (chain.data?.linesMissingCost ?? 0) > 0 ? (
-              <span className="text-warning-dark">{t("money.headline.costsMissing")}</span>
-            ) : (
-              t("money.headline.period", { days })
-            )
-          }
-        />
-        <StatCard
-          loading={cash.isLoading}
-          label={t("money.cash.owes")}
-          value={cash.data ? formatMoney(cash.data.courierOwesMinor, cash.data.currency) : "—"}
-          hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.courierOwesOrders) }) : undefined}
-        />
-        <StatCard
-          loading={cash.isLoading}
-          label={t("money.cash.outForDelivery")}
-          value={cash.data ? formatMoney(cash.data.outForDeliveryMinor, cash.data.currency) : "—"}
-          hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.outForDeliveryOrders) }) : undefined}
-        />
-        <StatCard
-          loading={cash.isLoading}
-          label={t("money.cash.withCourier")}
-          value={cash.data ? formatMoney(cash.data.withCourierMinor, cash.data.currency) : "—"}
-          hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.withCourierOrders) }) : undefined}
-        />
-      </section>
+      <div className="grid grid-cols-12 gap-5">
+        <div className="col-span-12 min-w-0 xl:col-span-7">
+          <ProfitWaterfall chain={chain.data} loading={chain.isLoading} days={days} />
+        </div>
+        <section aria-label={t("money.cash.title")} className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-5">
+          <h2 className="eyebrow pt-1">{t("money.cash.title")}</h2>
+          <StatCard
+            loading={cash.isLoading}
+            label={t("money.cash.owes")}
+            value={cash.data ? formatMoney(cash.data.courierOwesMinor, cash.data.currency) : "—"}
+            hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.courierOwesOrders) }) : undefined}
+          />
+          <StatCard
+            loading={cash.isLoading}
+            label={t("money.cash.outForDelivery")}
+            value={cash.data ? formatMoney(cash.data.outForDeliveryMinor, cash.data.currency) : "—"}
+            hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.outForDeliveryOrders) }) : undefined}
+          />
+          <StatCard
+            loading={cash.isLoading}
+            label={t("money.cash.withCourier")}
+            value={cash.data ? formatMoney(cash.data.withCourierMinor, cash.data.currency) : "—"}
+            hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.withCourierOrders) }) : undefined}
+          />
+        </section>
+      </div>
 
       <Card className="p-5">
         <h2 className="mb-1 text-subtitle1 font-semibold text-ink-900">{t("money.chain.title")}</h2>

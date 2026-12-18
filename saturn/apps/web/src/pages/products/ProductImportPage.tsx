@@ -270,7 +270,7 @@ function ReportStep({
     <div className="flex flex-col gap-4">
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-subtitle1 font-bold text-ink-900">
+          <h2 className="text-subtitle1 font-semibold text-ink-900">
             {t("import.reportTitle")}
           </h2>
           <Tag tone={result.dryRun ? "info" : "alert"}>
@@ -322,7 +322,7 @@ function ReportStep({
       </Card>
       {result.errors.length > 0 ? (
         <Card className="border-warning p-4">
-          <h3 className="text-subtitle2 font-bold text-ink-900">
+          <h3 className="text-subtitle2 font-semibold text-ink-900">
             {t("import.errorsTitle")}
           </h3>
           <p className="mt-1 text-caption text-ink-600">

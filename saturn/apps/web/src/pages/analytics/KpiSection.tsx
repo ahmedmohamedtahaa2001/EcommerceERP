@@ -12,7 +12,7 @@ import type { KpiSources, ProductStats } from "./hooks";
 
 export function KpiSection({ sources }: { sources: KpiSources }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="kpi-strip grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
       <ExceptionsKpi exceptions={sources.exceptions} />
       <ProductsKpi products={sources.products} />
       <LocationsKpi locations={sources.locations} />

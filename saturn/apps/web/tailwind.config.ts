@@ -27,7 +27,10 @@ export default {
           darkest: "rgb(var(--flora-secondary-darkest-rgb) / <alpha-value>)",
         },
         bg: "rgb(var(--flora-bg-rgb) / <alpha-value>)",
-        shell: "rgb(var(--saturn-shell-rgb) / <alpha-value>)",
+        shell: {
+          DEFAULT: "rgb(var(--saturn-shell-rgb) / <alpha-value>)",
+          raised: "rgb(var(--saturn-shell-raised-rgb) / <alpha-value>)",
+        },
         surface: "rgb(var(--flora-surface-rgb) / <alpha-value>)",
         ink: {
           100: "rgb(var(--flora-ink-100-rgb) / <alpha-value>)",
@@ -79,7 +82,7 @@ export default {
       },
       fontSize: {
         // 12 / 13 / 14 / 16 / 18 / 20 / 22 / 24 / 28 / 32 — one scale for the whole console.
-        caption: ["12px", { lineHeight: "16px" }],
+        caption: ["12px", { lineHeight: "16px", letterSpacing: "0.005em" }],
         small: ["13px", { lineHeight: "18px" }],
         body2: ["14px", { lineHeight: "20px" }],
         body1: ["16px", { lineHeight: "24px" }],
@@ -89,23 +92,26 @@ export default {
         heading5: ["24px", { lineHeight: "32px", letterSpacing: "-0.02em" }],
         heading4: ["28px", { lineHeight: "34px", letterSpacing: "-0.02em" }],
         heading3: ["32px", { lineHeight: "38px", letterSpacing: "-0.025em" }],
+        display: ["40px", { lineHeight: "44px", letterSpacing: "-0.03em" }],
       },
       borderRadius: {
         DEFAULT: "8px",
         sm: "6px",
         md: "8px",
         lg: "12px",
-        xl: "16px",
+        xl: "14px",
         "2xl": "20px",
         pill: "999px",
       },
       boxShadow: {
-        // Surfaces at rest are separated by a hairline, not a lift; real
-        // elevation (md, lg) is kept for things that float: menus, dialogs.
-        xs: "0 1px 1px 0 rgba(20,32,26,0.04)",
-        sm: "0 0 0 1px rgba(20,32,26,0.08)",
-        md: "0 0 0 1px rgba(20,32,26,0.08), 0 4px 12px -2px rgba(20,32,26,0.10)",
-        lg: "0 0 0 1px rgba(20,32,26,0.08), 0 16px 40px -8px rgba(20,32,26,0.18)",
+        // Tier 1 (resting panel): a hairline plus a 1px contact shadow.
+        // Tier 2 (hero / hover): a soft long shadow. Floats (menus, dialogs): lg.
+        xs: "0 1px 2px 0 rgba(22,25,27,0.05)",
+        sm: "0 0 0 1px rgba(22,25,27,0.07), 0 1px 2px 0 rgba(22,25,27,0.04)",
+        md: "0 0 0 1px rgba(22,25,27,0.07), 0 6px 16px -6px rgba(22,25,27,0.14)",
+        lg: "0 0 0 1px rgba(22,25,27,0.06), 0 20px 48px -12px rgba(22,25,27,0.24)",
+        hero: "0 0 0 1px rgba(22,25,27,0.07), 0 1px 2px rgba(22,25,27,0.05), 0 8px 24px -18px rgba(22,25,27,0.16)",
+        ring: "0 0 0 3px rgba(14,110,85,0.22)",
       },
       keyframes: {
         "fade-up": {
@@ -117,6 +123,18 @@ export default {
           to: { opacity: "1", transform: "translateY(0) scale(1)" },
         },
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+        "area-in": {
+          from: { opacity: "0", transform: "scaleY(0.6)" },
+          to: { opacity: "1", transform: "scaleY(1)" },
+        },
+        "slide-down": {
+          from: { opacity: "0", transform: "translateY(-6px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        shimmer: {
+          from: { backgroundPosition: "200% 0" },
+          to: { backgroundPosition: "-200% 0" },
+        },
         // The drawer slides in from the inline end (right in LTR, left in RTL).
         drawer: {
           from: { transform: "translateX(var(--drawer-from, 100%))" },
@@ -124,10 +142,13 @@ export default {
         },
       },
       animation: {
-        "fade-up": "fade-up 180ms cubic-bezier(0.2,0,0,1) both",
-        pop: "pop 140ms cubic-bezier(0.2,0,0,1) both",
-        "fade-in": "fade-in 140ms ease-out both",
-        drawer: "drawer 220ms cubic-bezier(0.2,0,0,1) both",
+        "fade-up": "fade-up 220ms cubic-bezier(0.2,0.8,0.2,1) both",
+        pop: "pop 160ms cubic-bezier(0.2,0.8,0.2,1) both",
+        "fade-in": "fade-in 160ms ease-out both",
+        drawer: "drawer 260ms cubic-bezier(0.2,0.8,0.2,1) both",
+        "area-in": "area-in 700ms cubic-bezier(0.2,0.8,0.2,1) both",
+        "slide-down": "slide-down 180ms cubic-bezier(0.2,0.8,0.2,1) both",
+        shimmer: "shimmer 1.6s linear infinite",
       },
       maxWidth: {
         content: "80rem",

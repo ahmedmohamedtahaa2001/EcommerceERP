@@ -89,7 +89,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   return (
     <Card className="p-6">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-subtitle2 font-bold text-ink-900">
+        <h2 className="text-subtitle2 font-semibold text-ink-900">
           {t("orders.detail.detailsTitle")}
         </h2>
         {canEditAddress ? (
@@ -133,7 +133,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
       </dl>
 
       <div className="mt-6 flex items-center justify-between gap-2">
-        <h3 className="text-body1 font-bold text-ink-900">
+        <h3 className="text-body1 font-semibold text-ink-900">
           {t("orders.detail.lines")}
         </h3>
         {canEditItems ? (
@@ -195,7 +195,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
       ) : null}
 
       <div className="mt-4 flex items-center justify-between rounded bg-ink-100 px-4 py-3">
-        <span className="text-body1 font-bold text-ink-800">
+        <span className="text-body1 font-semibold text-ink-800">
           {t("orders.detail.total")}
           {order.status === "cancelled" ? (
             <span className="ms-2 text-caption font-semibold text-alert-dark">
@@ -203,7 +203,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
             </span>
           ) : null}
         </span>
-        <span className="text-body1 font-bold text-ink-900">
+        <span className="text-body1 font-semibold text-ink-900">
           {formatMoney(totalMinor, order.currency)}
         </span>
       </div>

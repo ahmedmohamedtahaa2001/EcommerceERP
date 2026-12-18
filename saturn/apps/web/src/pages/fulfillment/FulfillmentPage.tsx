@@ -110,7 +110,7 @@ function Bottlenecks({ onOpen }: { onOpen: (s: SlaStage) => void }) {
             className={`rounded-lg border p-4 text-start transition-colors hover:bg-ink-100/60 ${c.breached > 0 ? "border-alert bg-alert/5" : "border-ink-200 bg-surface"}`}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-body2 font-semibold text-ink-800">{locale === "ar" ? c.waitingFor.ar : c.waitingFor.en}</span>
-              <span className="text-heading5 font-bold">{formatNumber(c.count)}</span>
+              <span className="text-heading5 font-semibold">{formatNumber(c.count)}</span>
             </div>
             {c.breached > 0 ? <p className="mt-1 text-caption font-semibold text-alert">{t("ff.overSla", { n: formatNumber(c.breached) })}</p> : null}
             <p className="mt-1 text-caption text-ink-600">
@@ -123,7 +123,7 @@ function Bottlenecks({ onOpen }: { onOpen: (s: SlaStage) => void }) {
         <Link to="/exceptions" className={`rounded-lg border p-4 hover:bg-ink-100/60 ${q.data.issues.count > 0 ? "border-warning" : "border-ink-200"}`}>
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-body2 font-semibold text-ink-800">{t("ff.issues")}</span>
-            <span className="text-heading5 font-bold">{formatNumber(q.data.issues.count)}</span>
+            <span className="text-heading5 font-semibold">{formatNumber(q.data.issues.count)}</span>
           </div>
           <p className="mt-1 text-caption text-ink-600">
             {q.data.issues.oldestHours !== null ? t("ff.oldestIssue", { age: hrs(q.data.issues.oldestHours, t) }) : t("ff.none")}

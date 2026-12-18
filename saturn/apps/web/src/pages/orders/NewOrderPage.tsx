@@ -188,7 +188,7 @@ function CustomerSection({
 
   return (
     <Card>
-      <h2 className="text-subtitle1 font-bold text-ink-900">
+      <h2 className="text-subtitle1 font-semibold text-ink-900">
         {t("newOrder.customer")}
       </h2>
       <div className="mt-3 flex flex-col gap-3">
@@ -258,7 +258,7 @@ function AddressSection({
   const t = useT();
   return (
     <Card>
-      <h2 className="text-subtitle1 font-bold text-ink-900">
+      <h2 className="text-subtitle1 font-semibold text-ink-900">
         {t("newOrder.address")}
       </h2>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -345,7 +345,7 @@ function LinesSection({
 
   return (
     <Card>
-      <h2 className="text-subtitle1 font-bold text-ink-900">
+      <h2 className="text-subtitle1 font-semibold text-ink-900">
         {t("newOrder.lines")}
       </h2>
       <div className="mt-3 flex flex-col gap-3">
@@ -498,7 +498,7 @@ function PaymentSection({
   const t = useT();
   return (
     <Card>
-      <h2 className="text-subtitle1 font-bold text-ink-900">
+      <h2 className="text-subtitle1 font-semibold text-ink-900">
         {t("newOrder.payment")}
       </h2>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">

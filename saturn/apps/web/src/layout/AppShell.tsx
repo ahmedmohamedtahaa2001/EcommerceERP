@@ -75,7 +75,7 @@ export function AppShell() {
         <OfflineBanner />
         <Topbar onToggleSidebar={toggleSidebar} />
         <CommandPalette />
-        <main id="main" className="mx-auto w-full max-w-wide flex-1 px-4 pb-16 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+        <main id="main" className="mx-auto w-full max-w-wide flex-1 px-4 pb-20 pt-5 sm:px-6 sm:pt-7 lg:px-8">
           {/* One crumb would only repeat the page title; detail pages draw their own. */}
           {crumbs.length > 1 ? (
             <Breadcrumbs items={crumbs} className="mb-4" />

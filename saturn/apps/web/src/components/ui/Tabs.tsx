@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 export interface TabsProps {
   items: readonly { id: string; label: string }[];
@@ -63,6 +63,14 @@ export function Tabs({
     focusAndSelect(target);
   }
 
+  // The green underline slides to the selected tab.
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const tab = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[activeIndex];
+    if (!tab) return;
+    setBar({ left: tab.offsetLeft, width: tab.offsetWidth });
+  }, [activeIndex, items.length]);
+
   return (
     <div className={className}>
       <div
@@ -70,8 +78,15 @@ export function Tabs({
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="flex gap-1 overflow-x-auto border-b border-ink-200"
+        className="relative flex gap-1 overflow-x-auto border-b border-ink-200"
       >
+        {bar ? (
+          <span
+            aria-hidden="true"
+            className="absolute bottom-0 h-0.5 rounded-pill bg-primary transition-[left,width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+            style={{ left: bar.left, width: bar.width }}
+          />
+        ) : null}
         {items.map((item, index) => {
           const selected = index === activeIndex;
           return (
@@ -86,8 +101,8 @@ export function Tabs({
               onClick={() => onChange(item.id)}
               className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
                 selected
-                  ? "border-primary text-ink-900"
-                  : "border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900"
+                  ? `${bar ? "border-transparent" : "border-primary"} text-ink-900`
+                  : "border-transparent text-ink-600 hover:text-ink-900"
               }`}
             >
               {item.label}

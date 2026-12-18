@@ -30,6 +30,7 @@ import {
   Modal,
   PageHeader,
   SearchBar,
+  Segmented,
   Select,
   Skeleton,
   StatCard,
@@ -360,7 +361,7 @@ function ProductsTable({
 
   return (
     <div className="rounded-lg bg-surface shadow-sm">
-      <Table ariaLabel={t("products.ariaTable")} zebra>
+      <Table ariaLabel={t("products.ariaTable")}>
         <THead>
           <tr>
             <TH>{t("products.col.name")}</TH>
@@ -550,7 +551,7 @@ export function ProductsPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
         <StatCard label={t("products.stats.total")} value={formatNumber(counts.total)} loading={summary.isLoading} />
         <StatCard
           label={t("products.stats.active")}
@@ -588,29 +589,32 @@ export function ProductsPage() {
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <section className="panel-embed" aria-label={t("products.ariaTable")}>
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
         <SearchBar
           value={search}
           onChange={setSearch}
           placeholder={t("products.searchPlaceholderSku")}
           className="min-w-[16rem] max-w-md flex-1"
         />
-        <div className="flex flex-wrap gap-1" role="group" aria-label={t("productStatus.aria")}>
-          <FilterChip active={status === "all"} onClick={() => setStatus("all")}>
-            {t("products.filter.all")} · {counts.total}
-          </FilterChip>
-          {(["active", "draft", "archived"] as const).map((value) => (
-            <FilterChip key={value} active={status === value} onClick={() => setStatus(value)}>
-              {t(`productStatus.${value}`)} · {counts[value]}
-            </FilterChip>
-          ))}
-        </div>
+        <Segmented
+          ariaLabel={t("productStatus.aria")}
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "all" as const, label: `${t("products.filter.all")} · ${formatNumber(counts.total)}` },
+            ...(["active", "draft", "archived"] as const).map((value) => ({
+              value,
+              label: `${t(`productStatus.${value}`)} · ${formatNumber(counts[value])}`,
+            })),
+          ]}
+        />
         <label className="ms-auto flex items-center gap-2 text-body2 text-ink-700">
           {t("products.sort.label")}
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as ProductSort)}
-            className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
+            className="select-chevron h-9 appearance-none rounded-lg border border-ink-300 bg-surface ps-3 pe-9 text-body2 shadow-xs hover:border-ink-400"
           >
             <option value="newest">{t("products.sort.newest")}</option>
             <option value="name">{t("products.sort.name")}</option>
@@ -625,11 +629,13 @@ export function ProductsPage() {
         </label>
       </div>
 
+      <div className="px-4 pb-3 empty:hidden sm:px-5">
       <ProductFiltersPanel
         values={filterValues}
         onChange={setFilterValues}
         choices={summary.data ?? { brands: [], categories: [], tags: [] }}
       />
+      </div>
 
       {loading ? (
         <ProductsSkeleton />
@@ -648,7 +654,7 @@ export function ProductsPage() {
         <>
           <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
           {list.hasNextPage ? (
-            <div className="flex justify-center">
+            <div className="flex justify-center border-t border-ink-200 py-3">
               <Button variant="outlined" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
                 {t("products.loadMore")}
               </Button>
@@ -656,33 +662,9 @@ export function ProductsPage() {
           ) : null}
         </>
       )}
+      </section>
       {createOpen ? <ProductFormModal open onClose={() => setCreateOpen(false)} /> : null}
     </div>
-  );
-}
-
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors ${
-        active
-          ? "border-primary bg-primary text-white"
-          : "border-ink-300 bg-surface text-ink-700 hover:bg-ink-100"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 

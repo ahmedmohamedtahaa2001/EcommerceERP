@@ -144,7 +144,7 @@ export function ReservationsPage() {
       </p>
 
       <Card className="p-4">
-        <h2 className="text-subtitle2 font-bold text-ink-900">
+        <h2 className="text-subtitle2 font-semibold text-ink-900">
           {t("reservations.createTitle")}
         </h2>
         <div className="mt-3 flex flex-col gap-3">
@@ -192,7 +192,7 @@ export function ReservationsPage() {
         />
       ) : (
         <Card className="p-4">
-          <h2 className="text-subtitle2 font-bold text-ink-900">
+          <h2 className="text-subtitle2 font-semibold text-ink-900">
             {t("reservations.activeCardTitle")}
           </h2>
           <dl className="mt-3 grid grid-cols-1 gap-3 text-body2 sm:grid-cols-3">
@@ -243,7 +243,7 @@ export function ReservationsPage() {
       )}
 
       <Card className="p-4">
-        <h2 className="text-subtitle2 font-bold text-ink-900">
+        <h2 className="text-subtitle2 font-semibold text-ink-900">
           {t("reservations.releaseTitle")}
         </h2>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">

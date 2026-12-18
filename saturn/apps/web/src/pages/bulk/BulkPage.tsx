@@ -101,7 +101,7 @@ export function BulkPage() {
       <PageHeader title={t("bulk.title")} description={t("bulk.description")} />
 
       <Card>
-        <h2 className="text-subtitle1 font-bold text-ink-900">
+        <h2 className="text-subtitle1 font-semibold text-ink-900">
           {t("bulk.select")}
         </h2>
         <p className="mt-1 text-body2 text-ink-700">
@@ -147,7 +147,7 @@ export function BulkPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
-          <h2 className="text-subtitle1 font-bold text-ink-900">
+          <h2 className="text-subtitle1 font-semibold text-ink-900">
             {t("bulk.status.title")}
           </h2>
           <p className="mt-1 text-body2 text-ink-700">
@@ -185,7 +185,7 @@ export function BulkPage() {
         </Card>
 
         <Card>
-          <h2 className="text-subtitle1 font-bold text-ink-900">
+          <h2 className="text-subtitle1 font-semibold text-ink-900">
             {t("bulk.prices.title")}
           </h2>
           <p className="mt-1 text-body2 text-ink-700">
@@ -239,7 +239,7 @@ export function BulkPage() {
 
       {result ? (
         <Card>
-          <h2 className="text-subtitle1 font-bold text-ink-900">
+          <h2 className="text-subtitle1 font-semibold text-ink-900">
             {result.title}
           </h2>
           <p className="mt-2 text-body2 text-ink-800" role="status">

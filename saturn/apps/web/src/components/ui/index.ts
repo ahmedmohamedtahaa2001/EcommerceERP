@@ -4,7 +4,7 @@ export { Input, type InputProps } from "./Input";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { SearchBar, type SearchBarProps } from "./SearchBar";
-export { Card, type CardProps } from "./Card";
+export { Card, CardHeader, type CardProps, type CardVariant } from "./Card";
 export { Badge, type BadgeProps } from "./Badge";
 export { Tag, type TagProps, type TagTone } from "./Tag";
 export {
@@ -59,3 +59,5 @@ export {
   type TrendPoint,
 } from "./Charts";
 export { ActiveFilters, type ActiveFilter, type ActiveFiltersProps } from "./ActiveFilters";
+export { AreaChart, smoothPath, type AreaPoint, type AreaChartProps } from "./AreaChart";
+export { AnimatedNumber, useCountUp } from "./AnimatedNumber";

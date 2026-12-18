@@ -19,7 +19,7 @@ import { Input } from "../../components/ui/Input";
 
 /**
  * Epic-design cinematic login (UI_PLAN §9): a full-viewport split with a
- * dark `#003520` scene panel at the inline start and the warm form side.
+ * dark graphite scene panel at the inline start and the warm form side.
  * Depth system: 0 gradient atmosphere → 1 blurred glow blobs → 2 floating
  * geometric shapes → 3 brand mark → 4 headline + features. Pure CSS/SVG —
  * no image assets. `prefers-reduced-motion` kills all animation; touch
@@ -28,23 +28,24 @@ import { Input } from "../../components/ui/Input";
 
 const SCENE_CSS = `
 .lgx-scene{position:absolute;inset:0;overflow:hidden;background:
-  radial-gradient(120% 90% at 72% 12%, rgba(26,138,92,0.28), transparent 62%),
-  linear-gradient(155deg, var(--flora-primary-dark) 0%, var(--flora-primary-darkest) 100%);}
+  radial-gradient(110% 80% at 78% 8%, rgba(19,137,106,0.30), transparent 60%),
+  radial-gradient(90% 70% at 10% 100%, rgba(200,145,58,0.14), transparent 60%),
+  linear-gradient(160deg, #1b1f22 0%, var(--saturn-shell) 55%, #0f1214 100%);}
 .lgx-blob{position:absolute;border-radius:9999px;filter:blur(48px);pointer-events:none;}
 .lgx-blob-gold{width:30rem;height:30rem;top:-8rem;inset-inline-end:-10rem;background:
-  radial-gradient(closest-side, rgba(197,163,77,0.34), rgba(197,163,77,0) 72%);
+  radial-gradient(closest-side, rgba(200,145,58,0.34), rgba(200,145,58,0) 72%);
   animation:lgx-drift 24s ease-in-out infinite alternate;}
 .lgx-bloom{width:26rem;height:26rem;bottom:-10rem;inset-inline-start:-8rem;background:
-  radial-gradient(closest-side, rgba(26,138,92,0.42), rgba(26,138,92,0) 70%);
+  radial-gradient(closest-side, rgba(19,137,106,0.42), rgba(19,137,106,0) 70%);
   animation:lgx-drift 30s ease-in-out infinite alternate-reverse;}
 .lgx-shape{position:absolute;pointer-events:none;animation:lgx-float 10s ease-in-out infinite alternate;}
-.lgx-shape-ring{width:6rem;height:6rem;border:2px solid rgba(197,163,77,0.38);border-radius:9999px;
+.lgx-shape-ring{width:6rem;height:6rem;border:2px solid rgba(200,145,58,0.38);border-radius:9999px;
   top:18%;inset-inline-start:12%;animation-duration:9s;}
-.lgx-shape-square{width:4rem;height:4rem;border:2px solid rgba(26,138,92,0.55);border-radius:1rem;
+.lgx-shape-square{width:4rem;height:4rem;border:2px solid rgba(19,137,106,0.55);border-radius:1rem;
   top:56%;inset-inline-end:14%;animation-duration:12s;animation-delay:-4s;}
-.lgx-shape-dot{width:1.25rem;height:1.25rem;background:rgba(26,138,92,0.4);border-radius:0.375rem;
+.lgx-shape-dot{width:1.25rem;height:1.25rem;background:rgba(19,137,106,0.4);border-radius:0.375rem;
   top:36%;inset-inline-end:26%;animation-duration:7s;animation-delay:-2s;}
-.lgx-shape-chip{width:2.5rem;height:2.5rem;background:rgba(197,163,77,0.16);border-radius:0.75rem;
+.lgx-shape-chip{width:2.5rem;height:2.5rem;background:rgba(200,145,58,0.16);border-radius:0.75rem;
   bottom:14%;inset-inline-start:22%;animation-duration:14s;animation-delay:-6s;}
 .lgx-rise{animation:lgx-rise 640ms cubic-bezier(0.22,1,0.36,1) backwards;}
 .lgx-elastic{animation:lgx-elastic 720ms cubic-bezier(0.34,1.56,0.64,1) backwards;}

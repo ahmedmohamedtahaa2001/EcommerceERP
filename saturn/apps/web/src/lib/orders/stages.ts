@@ -12,7 +12,7 @@ export const ORDER_STAGES = [
   {
     id: "shipping",
     statuses: ["carrier_accepted", "shipped", "out_for_delivery"],
-    color: "var(--flora-secondary)",
+    color: "var(--chart-4)",
   },
   { id: "done", statuses: ["delivered", "closed"], color: "var(--flora-primary)" },
   { id: "cancelled", statuses: ["cancelled"], color: "var(--flora-ink-500)" },

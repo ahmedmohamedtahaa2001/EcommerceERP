@@ -5,6 +5,22 @@ and what was not.
 
 ---
 
+## Unreleased: new look, "Graphite & Jade" (branch `feature/ui-art-direction`)
+
+Front end only. No migration, no API or permission change. Design system in `docs/design/SATURN_DESIGN_SYSTEM.md`; the three directions considered in `SATURN_VISUAL_DIRECTIONS.md`.
+
+- **New colours:** graphite sidebar, warm stone background, a deeper jade for actions and money, amber only for the Saturn ring and attention. Every text colour checked for WCAG AA contrast; errors and success are easier to tell apart from the brand green. The logo is re-tinted to match.
+- **Dashboard rebuilt on a 12-column grid.** The focal point is revenue for the period as one large figure with this period and the previous one drawn over each other (hover any day for both values and the change; click a day to open that day's orders). Beside it, what needs you. Then the orders pipeline, top products, the latest orders and shortcuts.
+- **Figures:** KPI rows are one divided strip with the comparison period written out, a change pill and a soft trend line; numbers count up once when they load.
+- **Money & profit** opens with real profit and a waterfall: cash collected, minus courier fees, product cost and business costs.
+- **Lists** (Orders, Products): filters and table are one panel; status filters are a sliding switch; table headers stay visible while scrolling.
+- **Motion:** panels rise in order on load, the sidebar marker, tab underline and switches slide, menus and tooltips fade in, buttons press. All of it stops when the device asks for reduced motion.
+- **Sidebar:** collapsed icons show their names on hover; **top bar** shows where you are.
+
+Checked: lint, typecheck, web tests (166 passed); screenshots of 20 screens at 1920, 1440, 1280, 768 and 390 px in English and Arabic against the local demo database. Not checked: the live store's data, real phones, screen readers.
+
+---
+
 ## Unreleased: calmer, clearer console (branch `feature/ui-redesign`)
 
 Front end only. No migration, no API or permission change. Design notes in `docs/design/`.

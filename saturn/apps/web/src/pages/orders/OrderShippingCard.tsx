@@ -119,7 +119,7 @@ export function OrderShippingCard({ orderId }: { orderId: string }) {
   const list = shipments.data?.shipments ?? [];
   return (
     <Card className="flex flex-col gap-3 p-6">
-      <h2 className="text-subtitle2 font-bold text-ink-900">
+      <h2 className="text-subtitle2 font-semibold text-ink-900">
         {t("bosta.shippingTitle")}
       </h2>
       {shipments.isLoading ? (

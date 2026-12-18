@@ -133,7 +133,7 @@ export function OrderProfitCard({ orderId }: { orderId: string }) {
     ) : null;
   return (
     <Card className="p-6">
-      <h2 className="text-subtitle2 font-bold text-ink-900">{t("pp.cardTitle")}</h2>
+      <h2 className="text-subtitle2 font-semibold text-ink-900">{t("pp.cardTitle")}</h2>
       <div className="mt-3 space-y-1.5">
         {line(t("pp.col.revenue"), p.revenueMinor, "")}
         {line(t("pp.col.refunds"), p.refundsMinor)}

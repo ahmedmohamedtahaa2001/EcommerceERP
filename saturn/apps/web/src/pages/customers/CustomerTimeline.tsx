@@ -51,7 +51,7 @@ export function CustomerTimeline({ customerId }: { customerId: string }) {
   };
   return (
     <Card className="p-6">
-      <h2 className="text-subtitle2 font-bold text-ink-900">{t("ctl.title")}</h2>
+      <h2 className="text-subtitle2 font-semibold text-ink-900">{t("ctl.title")}</h2>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : q.isLoading ? (

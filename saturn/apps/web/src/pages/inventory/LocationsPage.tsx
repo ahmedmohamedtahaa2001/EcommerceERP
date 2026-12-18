@@ -170,7 +170,7 @@ export function LocationsPage() {
               <div className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-subtitle2 font-bold text-ink-900">
+                    <h2 className="text-subtitle2 font-semibold text-ink-900">
                       {t("locations.detailTitle")}
                     </h2>
                     <p className="text-caption text-ink-600">
@@ -236,7 +236,7 @@ export function LocationsPage() {
 
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-3">
-                    <h3 className="text-subtitle2 font-bold text-ink-900">
+                    <h3 className="text-subtitle2 font-semibold text-ink-900">
                       {t("locations.binsTitle")}
                     </h3>
                     <div className="flex items-center gap-2">
@@ -567,7 +567,7 @@ function CapacityPanel({ location }: { location: Location }) {
       <div className="flex items-center justify-between gap-3">
         <h3
           id="capacity-title"
-          className="text-subtitle2 font-bold text-ink-900"
+          className="text-subtitle2 font-semibold text-ink-900"
         >
           {t("locations.capacity.title")}
         </h3>

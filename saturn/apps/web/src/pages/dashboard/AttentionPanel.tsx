@@ -101,7 +101,7 @@ export function AttentionPanel({
     <Card className="p-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-subtitle2 font-bold text-ink-900">
+          <h2 className="text-subtitle2 font-semibold text-ink-900">
             {t("dashboard.attention.title")}
           </h2>
           <p className="text-caption text-ink-600">

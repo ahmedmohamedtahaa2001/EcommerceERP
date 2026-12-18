@@ -81,7 +81,7 @@ export function ConfirmationsPage() {
       />
 
       {canReport ? (
-        <section aria-label={t("confirm.report")} className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <section aria-label={t("confirm.report")} className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
           <StatCard loading={report.isLoading} label={t("confirm.kpi.open")} value={r ? formatNumber(r.totals.open) : "—"} />
           <StatCard
             loading={report.isLoading}

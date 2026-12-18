@@ -94,7 +94,7 @@ export function CustomersPage() {
 
       <section
         aria-label={t("customers.summary")}
-        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+        className="kpi-strip grid grid-cols-2 lg:grid-cols-4"
       >
         <StatCard
           loading={summary.isLoading}

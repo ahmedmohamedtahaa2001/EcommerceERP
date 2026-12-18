@@ -77,7 +77,7 @@ export function CustomerDetailPage() {
       <BackLink />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-4">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-dark text-heading6 font-bold text-white shadow-sm" aria-hidden="true">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary-dark text-heading6 font-semibold text-white shadow-sm" aria-hidden="true">
             {(customer.fullName ?? customer.phone).trim().slice(0, 1).toUpperCase()}
           </span>
           <PageHeader
@@ -108,7 +108,7 @@ export function CustomerDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
         <StatCard label={t("customers.detail.kpi.orders")} value={formatNumber(orderList.length)} loading={orders.isLoading}
           hint={returned > 0 ? t("customers.detail.kpi.returned", { count: returned }) : undefined} />
         <StatCard label={t("customers.detail.kpi.spent")} value={<span dir="ltr">{formatMoney(spentMinor, currency)}</span>} loading={orders.isLoading} />
@@ -120,7 +120,7 @@ export function CustomerDetailPage() {
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">
           <section aria-labelledby="customer-orders" className="rounded-lg bg-surface shadow-sm">
-            <h2 id="customer-orders" className="px-4 pb-2 pt-4 text-subtitle2 font-bold text-ink-900">
+            <h2 id="customer-orders" className="px-4 pb-2 pt-4 text-subtitle2 font-semibold text-ink-900">
               {t("customers.detail.orders")}
             </h2>
             {orders.isLoading ? (
@@ -138,7 +138,7 @@ export function CustomerDetailPage() {
 
         <aside className="flex flex-col gap-4">
           <Card className="p-4">
-            <h2 className="text-subtitle2 font-bold text-ink-900">{t("customers.detail.profile")}</h2>
+            <h2 className="text-subtitle2 font-semibold text-ink-900">{t("customers.detail.profile")}</h2>
             <dl className="mt-3 flex flex-col gap-3 text-body2">
               <Field label={t("customers.form.phone")} value={customer.phone} mono />
               <Field label={t("customers.form.email")} value={customer.email ?? "—"} />
@@ -147,7 +147,7 @@ export function CustomerDetailPage() {
             </dl>
           </Card>
           <Card className="p-4" aria-labelledby="customer-addresses">
-            <h2 id="customer-addresses" className="text-subtitle2 font-bold text-ink-900">
+            <h2 id="customer-addresses" className="text-subtitle2 font-semibold text-ink-900">
               {t("customers.detail.addresses")}
             </h2>
             {addresses.length === 0 ? (

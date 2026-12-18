@@ -1,114 +1,91 @@
-# SATURN design system
+# SATURN design system — v2 "Graphite & Jade"
 
-The console's look, written down so new screens match it. There is **one**
-design system: tokens in `apps/web/src/styles/globals.css` (CSS variables),
-mirrored in `apps/web/tailwind.config.ts`, and the components in
-`apps/web/src/components/ui/`. Do not add a second one.
+One design system: CSS variables in `apps/web/src/styles/globals.css`,
+mirrored in `apps/web/tailwind.config.ts`, components in
+`apps/web/src/components/ui/`. Directions explored: `SATURN_VISUAL_DIRECTIONS.md`.
 
-Direction in one line: **calm, dense, honest.** A quiet frame (dark green
-sidebar, warm off-white page, white cards with hairline borders) so the data
-is the loudest thing on screen. Colour means status, never decoration.
+Personality: calm, financial-grade, warm. A graphite shell and stone canvas
+so the brand jade means "action" or "money in", amber only for the Saturn
+ring and attention. Built for hours of daily use in English and Arabic.
 
-## 1. Colour
+## 1. Colour (HEX)
 
-| Role | Token / class | Value | Use |
-| --- | --- | --- | --- |
-| Brand | `primary` | #006b3f | primary buttons, links, selected state, progress |
-| Brand tint | `primary-lightest` | #e8f3ed | selected rows/options, soft highlights |
-| Accent | `secondary` | #c5a34d | only the active-nav bar and the logo. Never as a fill for data |
-| Shell | `shell` | #0c2a1e | sidebar background |
-| Page | `bg` | #f6f6f3 | page background |
-| Surface | `surface` | #ffffff | cards, tables, dialogs |
-| Ink scale | `ink-100` … `ink-900` | #f2f3f0 … #14201a | text (900 main, 600 secondary, 500 meta), borders (200/300), fills (100) |
-| Success | `success` / `-light` / `-dark` | #2e7d32 | done, paid, delivered |
-| Warning | `warning` / `-light` / `-dark` | #f9a825, bg #fcf0d4 | needs attention soon |
-| Alert | `alert` / `-light` / `-dark` | #c62828, bg #fbe6e4 | urgent, failed, losing money |
-| Info | `info` | #1565c0 | neutral status only (e.g. "preparing"). **Not for links** |
+| Role | Token / class | HEX |
+| --- | --- | --- |
+| Canvas (primary background) | `bg` | #F3F2EE |
+| Sunken / secondary background | `ink-100` | #EEEDE8 |
+| Content surface | `surface` | #FFFFFF |
+| Elevated surface | `surface` + `shadow-md`/`lg` | #FFFFFF |
+| Sidebar | `shell` | #14171A (raised #1E2226) |
+| Text primary | `ink-900` | #16191B |
+| Text secondary | `ink-600` / `ink-700` | #50565B / #3A3F43 |
+| Text muted (lowest allowed) | `ink-500` | #62686D (5.1:1 on canvas) |
+| Decorative only | `ink-400` | #9DA2A6 |
+| Border / divider | `ink-200` / `ink-300` | #E3E1DB / #D3D1CA |
+| Brand (jade) | `primary` | #0E6E55 (6.2:1 on white) |
+| Brand hover / active | `primary-dark` / `primary-darkest` | #0A5643 / #073F31 |
+| Brand tint (selected rows, chips) | `primary-lightest` | #E4F1EC |
+| Focus | `primary` ring, 2px outline / `shadow-ring` | #0E6E55 @ 22–35% |
+| Accent (amber, fills only) | `secondary` | #C8913A |
+| Success | `success` / light / dark | #2E7D3A / #E5F2E4 / #1E5A28 |
+| Warning | `warning` / light / dark | #B7791F / #FBF0DC / #8C5D12 (text) |
+| Error | `alert` / light / dark | #B3261E / #FBE8E6 / #8E1F18 |
+| Information | `info` / light / dark | #3B6EA5 / #E4EDF7 / #2A527F |
+| Sidebar text / active rail | white @70% / `#3FB48E` | |
 
-Rules
-- Links are `text-primary` (green), never `text-info`.
-- Status is never colour alone: every coloured chip has a word, and urgency
-  rows carry sr-only "Urgent"/"Soon" text.
-- Warning text on light backgrounds uses `warning-dark`, not `warning` (contrast).
-- Red only when something is wrong *now*. A draft product with no stock is
-  muted grey, not red.
+Charts: `--chart-1` #0E6E55 (current period), `--chart-prev` #A3ACB2 (previous
+period, dashed, no fill), then #4F7CAC, #C8913A, #8E5A86, #B9A27A, #5E8C7A, one
+hue per series, never a ramp. Gridlines dashed `ink-200`, axis text `ink-500`.
+
+Order stages: needs action = warning, preparing = info blue, on the way =
+plum, delivered = jade, cancelled = grey, returned = error.
+
+Rules: amber and warning never as body text on light surfaces (use
+`warning-dark`). Status is always a word plus colour (dot, pill or icon).
 
 ## 2. Type
 
-- **Inter** (variable) for Latin, **IBM Plex Sans Arabic** for Arabic. In
-  Arabic (`html[lang=ar]`) Plex comes first with line-height 1.6.
-- Body 14px. Numbers are tabular everywhere in tables (`td` gets `tnum`) and via
-  `.tabular-nums`. `font-mono` is Inter with tabular, slashed-zero numerals for order
-  numbers and phones. Real code uses `font-code`.
-- Weights: 400 body, 500 `medium` (labels, tabs), 580 `semibold` (titles,
-  key numbers), 640 `bold` (rare). Avoid `font-bold` on headings.
+Inter (variable) + IBM Plex Sans Arabic; body 14/22. Weights 400 / 500 /
+580 semibold / 640. Figures use `.figure` (tabular, -0.025em; 0 in Arabic).
+Arabic never gets negative tracking or uppercase.
 
-| Class | Size | Used for |
+| Class | Size | Use |
 | --- | --- | --- |
-| `text-caption` | 12/16 | meta, table headers, hints |
-| `text-small` | 13/18 | sidebar, breadcrumbs, KPI labels, segmented options |
-| `text-body2` | 14/20 | default text |
-| `text-body1` | 16/24 | emphasised single values |
-| `text-subtitle1` | 20/28 | card titles (`font-semibold`) |
-| `text-heading5` | 24/32 | page titles on desktop, KPI values |
+| `.eyebrow` | 12, caps +0.06em (Arabic 13, plain) | panel context labels |
+| `text-caption` / `text-small` | 12 / 13 | meta, labels |
+| `text-body2` / `text-body1` | 14 / 16 | text, panel titles |
+| `text-heading4` | 28 | page titles, KPI figures |
+| `text-display` | 40 | the one focal figure per page |
 
-## 3. Space, shape, depth
+## 3. Grid, space, surfaces
 
-- 4px grid. Cards use `p-5` (`p-4` dense); page gutters `px-4 sm:px-6 lg:px-8`.
-- Content width `max-w-wide` (90rem); text-heavy pages `max-w-content` (80rem).
-- Radius: `rounded-sm` chips, `rounded-md` (8px) controls, `rounded-lg` cards.
-- Depth is **borders, not shadows**: `shadow-sm` is a 1px hairline ring. Real
-  elevation (`shadow-md`/`lg`) only for things that float: menus, dialogs,
-  the selected segmented option.
+- 12-column grid, 20px gutters (`gap-5`), max width 90rem, page padding 16/24/32.
+- 4px spacing scale; panels pad 20–24px.
+- Radius: 6 chips, 8 controls (`rounded-lg` on buttons/inputs), 12 panels, 14 hero.
+- Surface tiers (`Card variant`): `panel` (hairline + 1px contact shadow),
+  `hero` (focal panel, faint long shadow, dotted `hero-surface` header),
+  `sunken` (stone fill, secondary info), `alert` (amber rail at inline start).
+- `.kpi-strip`: supporting figures share one surface split by hairlines.
+- `.panel-embed`: a list screen's toolbar and table read as one panel.
 
-## 4. Layout
+## 4. Components
 
-- **Sidebar** (`layout/Sidebar.tsx`): dark `bg-shell`, 10 sections in
-  sentence case, items h-9, active item lighter fill and a 2px gold bar at the
-  inline start. Collapses to icons; on phones it is a drawer.
-- **Top bar** (`layout/Topbar.tsx`, h-14): menu toggle, one search box
-  (opens the ⌘K palette; order numbers and phones search orders first),
-  sync status chip, the page's primary quick action, language, notifications,
-  avatar menu (account, density, store, sign out).
-- **Page header** (`PageHeader`): optional eyebrow, title, one-line
-  description, actions on the end side. One primary button per page at most.
+AreaChart (current vs previous, crosshair, tooltip with both values and the
+change, keyboard, click to drill into that day), StatCard (figure, delta pill,
+visible comparison text, full-width sparkline), Segmented (sliding thumb),
+Tabs (sliding underline), Table (sticky translucent header, jade-tint hover),
+Skeleton (shimmer), Card/CardHeader, AnimatedNumber, Select (custom chevron).
 
-## 5. Components (in `components/ui`)
+## 5. Motion
 
-| Component | Notes |
-| --- | --- |
-| `Button` / `IconButton` | primary, outlined, ghost; h-10; IconButton always has an aria-label |
-| `Card` | white, hairline border, `rounded-lg` |
-| `StatCard` | label, value, optional hint and delta. Sparkline only when `isTrend()` (≥7 points, ≥3 non-zero) so flat noise isn't drawn. Tone colours the icon only |
-| `Table` (+ `THead`, `TH`, `TD`, `TR`) | sentence-case grey header, no zebra, hover tint; wrap with `overflow-x-auto`. Lists people use on phones also get a card layout (see Orders) |
-| `Tabs` | underline tabs with optional count chips |
-| `Segmented` (Charts.tsx) | period / metric switches; scrolls horizontally rather than overflowing |
-| `TrendChart`, `Sparkline` | hand-built SVG; only real data, weekly buckets for 90 days |
-| `Tag`, `StatusPill` | small chips, word + colour |
-| `Modal`, `Drawer`, `ConfirmDialog` | fade + pop/slide; drawer slides from the inline end (RTL aware) |
-| `EmptyState`, `ErrorState`, `Skeleton`, `StaleDataNotice` | every query has loading, empty and error states |
-| `SearchBar`, `Input`, `Select`, `Checkbox` | h-10 controls, visible labels or `aria-label` |
+| What | Duration | Curve |
+| --- | --- | --- |
+| Panel rise on first paint (`.rise`, `--i` stagger 55ms) | 420ms | (0.2,0.8,0.2,1) |
+| Nav rail, segmented thumb, tab underline | 300ms | (0.4,0,0.2,1) |
+| Chart line draw / area grow | 900 / 700ms | same |
+| Menus, tooltips, dialogs (`pop`) | 160ms | (0.2,0.8,0.2,1) |
+| Hover lift / press scale 0.98 | 140–220ms | ease-out |
+| Number count-up | 450ms | ease-out cubic |
 
-## 6. Motion
-
-`--saturn-fast` 120ms, `--saturn-base` 180ms, one ease. Used for fades, menu
-pops and drawers only. `prefers-reduced-motion` turns all animation and
-transition off globally.
-
-## 7. Accessibility (WCAG 2.2 AA)
-
-- Text contrast ≥ 4.5:1 (ink-500 on white is the lowest text colour allowed).
-- Visible focus ring on every interactive element; hit targets ≥ 24px, main
-  controls 36–40px.
-- Nothing only on hover: truncated names carry a `title` *and* the full name on
-  the detail page; actions are visible buttons.
-- RTL: use logical properties (`ms-`, `pe-`, `start-`), mirror chevrons with
-  `rtl:-scale-x-100`, wrap LTR values (money, phones, SKUs) in `<bdi>` or `dir="ltr"`.
-- Numbers in Arabic use `formatNumber` (Arabic-Indic digits); never print a raw
-  number next to translated text.
-
-## 8. Data honesty
-
-No invented numbers, no decorative charts. Every KPI says what it counts and over
-what period; estimates are marked (e.g. `*` estimated courier fees); missing
-inputs (product costs) are called out next to the number they distort.
+All motion uses transform/opacity/stroke only and is switched off by
+`prefers-reduced-motion`.

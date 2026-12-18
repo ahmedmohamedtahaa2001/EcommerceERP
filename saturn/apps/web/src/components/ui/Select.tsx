@@ -46,7 +46,7 @@ export function Select({
       </label>
       <select
         id={selectId}
-        className={`h-10 rounded-md border border-ink-300 bg-surface px-3 text-body2 text-ink-900 shadow-xs outline-none hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-ink-100 ${className}`}
+        className={`select-chevron h-10 appearance-none rounded-lg border border-ink-300 bg-surface ps-3 pe-9 text-body2 text-ink-900 shadow-xs outline-none transition-[border-color,box-shadow] duration-150 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-ink-100 ${className}`}
         {...rest}
       >
         {unmatched ? (

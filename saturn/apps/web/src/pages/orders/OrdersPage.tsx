@@ -156,7 +156,7 @@ export function OrdersPage() {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t("orders.summary.count")}
           value={formatNumber(totals?.count ?? 0)}
@@ -191,6 +191,8 @@ export function OrdersPage() {
         />
       </div>
 
+      <section aria-label={t("orders.title")} className="rounded-xl bg-surface shadow-sm">
+        <div className="flex flex-col gap-3 px-4 pb-3 pt-2 sm:px-5">
       <OrdersFilters
         stage={stage}
         counts={counts}
@@ -221,12 +223,13 @@ export function OrdersPage() {
         }
       />
 
-      <p className="-mt-1 text-caption text-ink-600" role="status">
+      <p className="text-caption text-ink-600" role="status">
         {t("orders.range.loaded", {
           shown: formatNumber(rows.length),
           total: formatNumber(totals?.count ?? rows.length),
         })}
       </p>
+        </div>
 
       {selected.size > 0 ? (
         <OrdersBulkBar
@@ -235,6 +238,7 @@ export function OrdersPage() {
         />
       ) : null}
       <OrdersTable
+        embedded
         selection={
           canWrite
             ? {
@@ -283,6 +287,7 @@ export function OrdersPage() {
           </div>
         }
       />
+      </section>
     </div>
   );
 }
