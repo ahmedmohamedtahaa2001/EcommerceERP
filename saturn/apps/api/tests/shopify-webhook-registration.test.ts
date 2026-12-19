@@ -14,6 +14,9 @@ function fakeShopify(initial: Array<{ id: string; callbackUrl: string }>) {
     let data: unknown;
     if (query.includes("webhookSubscriptionCreate")) {
       calls.push("create");
+      // 2026-01: `uri` replaced the deprecated `callbackUrl` input.
+      expect(query).toContain("uri: $url");
+      expect(query).not.toContain("callbackUrl");
       subs.push({ id: `gid://${subs.length + 1}`, callbackUrl: variables.url! });
       data = { webhookSubscriptionCreate: { webhookSubscription: { id: "x" }, userErrors: [] } };
     } else if (query.includes("webhookSubscriptionDelete")) {
@@ -22,9 +25,10 @@ function fakeShopify(initial: Array<{ id: string; callbackUrl: string }>) {
       data = { webhookSubscriptionDelete: { deletedWebhookSubscriptionId: variables.id, userErrors: [] } };
     } else {
       calls.push("list");
+      expect(query).not.toContain("callbackUrl");
       data = {
         webhookSubscriptions: {
-          nodes: subs.map((s) => ({ id: s.id, endpoint: { __typename: "WebhookHttpEndpoint", callbackUrl: s.callbackUrl } })),
+          nodes: subs.map((s) => ({ id: s.id, uri: s.callbackUrl })),
         },
       };
     }

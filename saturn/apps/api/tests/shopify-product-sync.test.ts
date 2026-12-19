@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { mapShopifyProduct, planProductPull } from "../src/contexts/integration/integrations/shopify/product-sync";
+import {
+  deletedProductAction,
+  mapShopifyProduct,
+  planProductPull,
+  productGidFromWebhook,
+} from "../src/contexts/integration/integrations/shopify/product-sync";
 
 const base = {
   id: "gid://shopify/Product/1",
@@ -119,5 +124,30 @@ describe("planProductPull", () => {
       "not-an-id",
     ]);
     expect(plan.query).toBe("(updated_at:>='2026-12-01T10:50:00.000Z') OR id:111 OR id:222");
+  });
+});
+
+describe("products/delete webhook", () => {
+  it("turns the webhook's id into the product gid links use", () => {
+    expect(productGidFromWebhook("7001")).toBe("gid://shopify/Product/7001");
+    expect(productGidFromWebhook("gid://shopify/Product/7001")).toBe("gid://shopify/Product/7001");
+    expect(productGidFromWebhook(null)).toBeNull();
+    expect(productGidFromWebhook("")).toBeNull();
+    expect(productGidFromWebhook("abc")).toBeNull();
+  });
+
+  it("archives only when Shopify no longer returns the product", () => {
+    expect(deletedProductAction(false, "active")).toBe("archive");
+    expect(deletedProductAction(false, "draft")).toBe("archive");
+    // A late or replayed delete for a product that exists does nothing.
+    expect(deletedProductAction(true, "active")).toBe("still-in-shopify");
+    expect(deletedProductAction(false, null)).toBe("not-linked");
+  });
+
+  it("a delete delivered twice changes nothing the second time", () => {
+    const first = deletedProductAction(false, "active");
+    expect(first).toBe("archive");
+    // After the first, the product is archived.
+    expect(deletedProductAction(false, "archived")).toBe("already-archived");
   });
 });

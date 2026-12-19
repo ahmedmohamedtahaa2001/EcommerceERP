@@ -121,7 +121,11 @@ import { UserAdminService } from "./contexts/platform/users/service";
 import { CompanyService } from "./contexts/platform/company/service";
 import { ShopifyService } from "./contexts/integration/integrations/shopify/service";
 import { AdminTokenManager } from "./contexts/integration/integrations/shopify/admin-token";
-import { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
+import {
+  ProductSyncBusyError,
+  productGidFromWebhook,
+  ShopifyProductSync,
+} from "./contexts/integration/integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
 import { ShopifyOrderSync } from "./contexts/integration/integrations/shopify/order-sync";
@@ -478,6 +482,9 @@ export function buildFullApp(
     bosta,
     pendingWrites,
   });
+  // Same advisory lock the sync engine holds: a webhook's targeted work never
+  // runs alongside a sync of the same business.
+  const shopifySyncLock = tenantSyncLock(controlPool);
   const testing = process.env.NODE_ENV === "test";
   const syncScheduler = new SyncScheduler(syncService, pool, {
     autoSync: !testing,
@@ -511,9 +518,26 @@ export function buildFullApp(
         events.changed(event.organizationId, "orders", null);
       },
       // A store change (product, stock, order, customer) only asks for a
-      // sync soon; the sync reads the data itself.
+      // sync soon; the sync reads the data itself. A product delete is acted
+      // on at once (the incremental pull cannot see deletes): the product is
+      // archived only if Shopify no longer returns it.
       "shopify:store-change": async (event) => {
-        syncScheduler.requestSoon(event.organizationId, null);
+        const topic = (event.payload as { topic?: string } | null)?.topic ?? "";
+        const gid = topic === "products/delete" ? productGidFromWebhook(event.externalResourceId) : null;
+        if (!gid) {
+          syncScheduler.requestSoon(event.organizationId, null);
+          return;
+        }
+        const action = await shopifySyncLock(event.organizationId, async () => {
+          try {
+            return await productSync.archiveDeletedInShopify(event.organizationId, gid);
+          } catch (error) {
+            if (error instanceof ProductSyncBusyError) return null;
+            throw error;
+          }
+        });
+        if (action === null) throw new InboxRetryLater("A Shopify sync for this business is running.");
+        if (action === "archive") events.changed(event.organizationId, "products", null);
       },
       "bosta:delivery-state": async (event) => {
         const outcome = await bosta.applyWebhook(event.organizationId, event.payload);

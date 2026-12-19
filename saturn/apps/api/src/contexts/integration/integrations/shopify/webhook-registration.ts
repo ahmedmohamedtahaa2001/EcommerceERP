@@ -54,14 +54,14 @@ export interface WebhookRegistration {
 const LIST = `
   query saturnWebhooks {
     webhookSubscriptions(first: 50, topics: [ORDERS_CREATE]) {
-      nodes { id endpoint { __typename ... on WebhookHttpEndpoint { callbackUrl } } }
+      nodes { id uri }
     }
   }
 `;
 
 const CREATE = `
-  mutation saturnWebhookCreate($url: URL!) {
-    webhookSubscriptionCreate(topic: ORDERS_CREATE, webhookSubscription: { callbackUrl: $url, format: JSON }) {
+  mutation saturnWebhookCreate($url: String!) {
+    webhookSubscriptionCreate(topic: ORDERS_CREATE, webhookSubscription: { uri: $url, format: JSON }) {
       webhookSubscription { id }
       userErrors { message }
     }
@@ -79,7 +79,8 @@ const DELETE = `
 
 interface Subscription {
   id: string;
-  endpoint: { __typename: string; callbackUrl?: string } | null;
+  /** The delivery address (`uri` replaced the deprecated `endpoint.callbackUrl` in 2026-01). */
+  uri: string | null;
 }
 
 /**
@@ -101,7 +102,7 @@ export class ShopifyWebhookRegistrar {
     try {
       const token = await this.tokens.getAccessToken(tenantId);
       const existing = await this.list(shop, token);
-      if (existing.some((s) => s.endpoint?.callbackUrl === callbackUrl)) {
+      if (existing.some((s) => s.uri === callbackUrl)) {
         return { registered: true, error: null };
       }
       const data = await this.call<{
@@ -121,7 +122,7 @@ export class ShopifyWebhookRegistrar {
   async removeOrderWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<number> {
     try {
       const token = await this.tokens.getAccessToken(tenantId);
-      const ours = (await this.list(shop, token)).filter((s) => s.endpoint?.callbackUrl === callbackUrl);
+      const ours = (await this.list(shop, token)).filter((s) => s.uri === callbackUrl);
       for (const s of ours) await this.call(shop, token, DELETE, { id: s.id });
       return ours.length;
     } catch {

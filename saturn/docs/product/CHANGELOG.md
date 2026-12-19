@@ -5,6 +5,15 @@ and what was not.
 
 ---
 
+## Products deleted in Shopify are archived within seconds
+
+API only; no migration, no UI change, nothing sent to the store.
+
+- **Product deletes:** when instant updates are on, Shopify's `products/delete` webhook now archives that product in SATURN within seconds, instead of waiting for the daily full product listing (up to 24 hours). SATURN first asks Shopify for the product and archives it only if Shopify no longer returns it, so a late or repeated delivery cannot archive a product that exists. It is archived, never deleted: orders and stock keep pointing at it. It runs under the same per-business lock as the sync and is retried if a sync is running. Other change webhooks still ask for a sync soon, as before.
+- **Order webhook setup** uses Shopify's `uri` field instead of `callbackUrl` / `endpoint`, deprecated in API 2026-01.
+- **Checked:** lint, typecheck, full repo tests (1,165, with new tests for the delete rule and the new field); the three GraphQL operations validated against Admin API 2026-01 with Shopify's validator (no warnings).
+- **Not checked:** DB integration tests, a real delete webhook from the store, the live site. Customer deletes are deliberately not handled: SATURN keeps the customer (orders point at them), and unlinking would make a writable store re-create them in Shopify.
+
 ## Dropdowns look the same everywhere
 
 Front end only (one stylesheet); no API, data, permission or routing change.

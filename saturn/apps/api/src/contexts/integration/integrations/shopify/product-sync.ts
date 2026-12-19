@@ -102,6 +102,32 @@ export function planProductPull(
   return { full: false, query: `(${changed}) OR ${retry.map((id) => `id:${id}`).join(" OR ")}` };
 }
 
+/**
+ * The product gid a `products/delete` webhook names: its body's `id` is the
+ * numeric id ("123") or, rarely, a gid. Anything else → null. Pure.
+ */
+export function productGidFromWebhook(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const id = numericShopifyId(String(value));
+  return id ? `gid://shopify/Product/${id}` : null;
+}
+
+/** What to do with a linked product after Shopify said it was deleted. Pure. */
+export type DeletedProductAction = "archive" | "already-archived" | "still-in-shopify" | "not-linked";
+
+/**
+ * A delete webhook is only a hint: SATURN archives the product only when
+ * Shopify itself no longer returns it, so a late or replayed delivery can
+ * never archive a product that exists. Archived products are never brought
+ * back by the incremental pull (Shopify does not list them), so no separate
+ * tombstone is needed. Pure, for tests.
+ */
+export function deletedProductAction(stillInShopify: boolean, linkedStatus: string | null): DeletedProductAction {
+  if (stillInShopify) return "still-in-shopify";
+  if (linkedStatus === null) return "not-linked";
+  return linkedStatus === "archived" ? "already-archived" : "archive";
+}
+
 /** "gid://shopify/Product/123" or "123" → "123"; anything else → null. */
 function numericShopifyId(value: string): string | null {
   const match = /(?:^|\/)(\d+)$/.exec(value.trim());
@@ -400,6 +426,12 @@ const PRODUCT_NODE_QUERY = `
         }
       }
     }
+  }
+`;
+
+const PRODUCT_EXISTS_QUERY = `
+  query syncProductExists($id: ID!) {
+    product(id: $id) { id }
   }
 `;
 
@@ -1309,6 +1341,53 @@ export class ShopifyProductSync {
     }
   }
 
+  /**
+   * `products/delete` webhook: archives that one product within seconds
+   * instead of waiting for the daily full listing. Reads Shopify first and
+   * acts only when the product is really gone. Never deletes: orders and
+   * stock keep pointing at it. Throws `ProductSyncBusyError` while a product
+   * sync runs (the inbox retries it soon).
+   */
+  async archiveDeletedInShopify(tenantId: string, shopifyProductGid: string): Promise<DeletedProductAction | "not-connected"> {
+    if (running.has(tenantId)) {
+      throw new ProductSyncBusyError("A Shopify product sync is already running.");
+    }
+    if (!(await this.isConnected(tenantId))) return "not-connected";
+    const connection = await this.loadConnection(tenantId);
+    const token = await this.tokens.getAccessToken(tenantId);
+    const data = await graphql<{ product: { id: string } | null }>(
+      connection.shop_domain,
+      token,
+      PRODUCT_EXISTS_QUERY,
+      { id: shopifyProductGid },
+      this.fetchImpl,
+    );
+    return withOrg(this.pool, tenantId, async (client) => {
+      const linked = await client.query<{ product_id: string; status: string }>(
+        `select l.product_id, p.status
+           from shopify_product_links l join products p on p.id = l.product_id
+          where l.organization_id = $1 and l.shopify_product_id = $2`,
+        [tenantId, shopifyProductGid],
+      );
+      const row = linked.rows[0] ?? null;
+      const action = deletedProductAction(data.product !== null, row?.status ?? null);
+      if (action === "archive" && row) await this.archiveLinked(client, tenantId, row.product_id);
+      return action;
+    });
+  }
+
+  /** Archives one linked product (Shopify no longer has it) and marks its link as checked. */
+  private async archiveLinked(client: PoolClient, tenantId: string, productId: string): Promise<void> {
+    await client.query(
+      `update products set status = 'archived', updated_at = now() where id = $2 and organization_id = $1`,
+      [tenantId, productId],
+    );
+    await client.query(
+      `update shopify_product_links set synced_at = now() where organization_id = $1 and product_id = $2`,
+      [tenantId, productId],
+    );
+  }
+
   /** Shopify products that vanished from a complete listing are archived in the ERP. */
   private async archiveUnlisted(
     tenantId: string,
@@ -1326,14 +1405,7 @@ export class ShopifyProductSync {
       for (const row of linked.rows) {
         if (seen.has(row.shopify_product_id)) continue;
         if (row.status !== "archived") {
-          await client.query(
-            `update products set status = 'archived', updated_at = now() where id = $2 and organization_id = $1`,
-            [tenantId, row.product_id],
-          );
-          await client.query(
-            `update shopify_product_links set synced_at = now() where organization_id = $1 and product_id = $2`,
-            [tenantId, row.product_id],
-          );
+          await this.archiveLinked(client, tenantId, row.product_id);
           archived += 1;
         }
         this.addProblem(problems, {
