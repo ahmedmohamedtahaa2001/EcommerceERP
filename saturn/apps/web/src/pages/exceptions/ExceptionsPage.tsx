@@ -131,7 +131,7 @@ function ExceptionRow({
             >
               {t("action.assign")}
             </Button>
-            <Button size="sm" disabled={blocked} onClick={() => onResolve(exception)}>
+            <Button variant="outlined" size="sm" disabled={blocked} onClick={() => onResolve(exception)}>
               {t("action.resolve")}
             </Button>
           </div>

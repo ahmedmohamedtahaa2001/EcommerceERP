@@ -187,7 +187,7 @@ export function OrdersTable({
     <div className="flex flex-col gap-3">
       {isError ? <StaleDataNotice onRetry={onRetry} /> : null}
       {/* Phones: one card per order with what decides the next step. */}
-      <ul role="list" aria-label={t("orders.title")} className={`flex flex-col divide-y divide-ink-200 overflow-hidden md:hidden ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
+      <ul role="list" aria-label={t("orders.title")} className={`flex flex-col divide-y divide-ink-200 overflow-hidden lg:hidden ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
         {rows.map((row) => (
           <li key={row.id} className="flex items-start gap-3 px-4 py-3">
             {selection ? (
@@ -220,7 +220,7 @@ export function OrdersTable({
           </li>
         ))}
       </ul>
-      <div className={`hidden md:block ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
+      <div className={`hidden lg:block ${embedded ? "border-t border-ink-200" : "rounded-lg bg-surface shadow-sm"}`}>
         <Table ariaLabel={t("orders.title")}>
           <THead>
             <tr>

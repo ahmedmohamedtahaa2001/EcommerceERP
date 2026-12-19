@@ -18,12 +18,33 @@ import { useApplyWorkspaceLayout, useWorkspace } from "../lib/workspace/useWorks
  * App shell (UI_PLAN §6): dark inline-start sidebar + topbar, calm `--flora-bg`
  * content area with `max-w` 1280, breadcrumbs above the routed page.
  * Collapses to icon-only on the sidebar toggle (kept for md+; the sidebar
- * itself is the only chrome on small screens).
+ * itself is the only chrome on small screens). From 768 to 1279px it starts
+ * icon-only so wide tables keep their columns on screen.
  */
 const DESKTOP_QUERY = "(min-width: 768px)";
+/** Tablets and small laptops: the full sidebar would leave tables too narrow. */
+const NARROW_QUERY = "(min-width: 768px) and (max-width: 1279px)";
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query).matches : false,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
 
 export function AppShell() {
-  const [collapsed, setCollapsed] = useState(false);
+  // Icon-only by default on narrow screens; the toggle overrides it.
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const collapsed = choice ?? narrow;
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = useT();
   const location = useLocation();
@@ -45,7 +66,7 @@ export function AppShell() {
 
   const toggleSidebar = () => {
     if (window.matchMedia(DESKTOP_QUERY).matches) {
-      setCollapsed((value) => !value);
+      setChoice(!collapsed);
     } else {
       setMobileOpen((value) => !value);
     }

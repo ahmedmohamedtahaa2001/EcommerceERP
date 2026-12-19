@@ -233,7 +233,7 @@ export function OrdersPage() {
           })}
         </p>
         <ViewMenu
-          className="hidden md:inline-block"
+          className="hidden lg:inline-block"
           prefs={columnPrefs}
           columns={ORDERS_TABLE_COLUMNS.map((key) => ({
             key,

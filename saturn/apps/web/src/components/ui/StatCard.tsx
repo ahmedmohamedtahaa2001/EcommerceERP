@@ -89,7 +89,7 @@ export function StatCard({
         {loading ? (
           <Skeleton className="mt-2.5 h-8 w-32" />
         ) : (
-          <p className="figure mt-1.5 min-w-0 whitespace-nowrap text-heading5 text-ink-900 xl:text-heading4">
+          <p className="figure mt-1.5 min-w-0 whitespace-nowrap text-subtitle1 text-ink-900 sm:text-heading5 xl:text-heading4">
             {count ? <AnimatedNumber value={count.value} format={count.format} /> : value}
           </p>
         )}
