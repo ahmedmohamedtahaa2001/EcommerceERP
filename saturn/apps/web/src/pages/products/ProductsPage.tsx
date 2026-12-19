@@ -40,7 +40,9 @@ import {
   TH,
   TD,
   useToast,
+  ViewMenu,
 } from "../../components/ui";
+import { useColumnPrefs } from "../../lib/ui-prefs/columns";
 import type { ProductSort } from "./product-attributes";
 import {
   EMPTY_PRODUCT_FILTERS,
@@ -359,16 +361,24 @@ export function ProductPrice({ summary }: { summary: Product["summary"] }) {
   );
 }
 
+/** Switchable columns of the products table (the name always shows). */
+const PRODUCT_COLUMNS = ["status", "price", "stock", "orders", "units", "revenue", "lastOrdered", "created"] as const;
+type ProductColumn = (typeof PRODUCT_COLUMNS)[number];
+const SALES_COLUMNS = new Set<ProductColumn>(["orders", "units", "revenue", "lastOrdered"]);
+
 function ProductsTable({
   products,
   sales,
   showSales,
+  isColumnVisible,
 }: {
   products: Product[];
   sales: Map<string, ProductSalesSummary>;
   showSales: boolean;
+  isColumnVisible: (key: string) => boolean;
 }) {
   const t = useT();
+  const show = (key: ProductColumn): boolean => (showSales || !SALES_COLUMNS.has(key)) && isColumnVisible(key);
   const { locale } = useLocale();
   const navigate = useNavigate();
   const primaryName = (product: Product) => (locale === "ar" ? product.nameAr : product.nameEn);
@@ -380,18 +390,14 @@ function ProductsTable({
         <THead>
           <tr>
             <TH>{t("products.col.name")}</TH>
-            <TH>{t("products.col.status")}</TH>
-            <TH numeric>{t("products.col.price")}</TH>
-            <TH numeric>{t("products.col.stock")}</TH>
-            {showSales ? (
-              <>
-                <TH numeric>{t("products.col.orders")}</TH>
-                <TH numeric>{t("products.col.units")}</TH>
-                <TH numeric>{t("products.col.revenue")}</TH>
-                <TH>{t("products.col.lastOrdered")}</TH>
-              </>
-            ) : null}
-            <TH>{t("products.col.created")}</TH>
+            {show("status") ? <TH>{t("products.col.status")}</TH> : null}
+            {show("price") ? <TH numeric>{t("products.col.price")}</TH> : null}
+            {show("stock") ? <TH numeric>{t("products.col.stock")}</TH> : null}
+            {show("orders") ? <TH numeric>{t("products.col.orders")}</TH> : null}
+            {show("units") ? <TH numeric>{t("products.col.units")}</TH> : null}
+            {show("revenue") ? <TH numeric>{t("products.col.revenue")}</TH> : null}
+            {show("lastOrdered") ? <TH>{t("products.col.lastOrdered")}</TH> : null}
+            {show("created") ? <TH>{t("products.col.created")}</TH> : null}
           </tr>
         </THead>
         <tbody>
@@ -407,7 +413,6 @@ function ProductsTable({
                         to={`/products/${product.id}`}
                         className="block max-w-[20rem] truncate font-medium text-ink-900 hover:text-primary hover:underline"
                         title={primaryName(product)}
-                        aria-label={t("products.rowHint")}
                         onClick={(event) => event.stopPropagation()}
                       >
                         {primaryName(product)}
@@ -424,12 +429,17 @@ function ProductsTable({
                     </div>
                   </div>
                 </TD>
-                <TD>
-                  <Tag tone={STATUS_TONES[product.status]}>{t(`productStatus.${product.status}`)}</Tag>
-                </TD>
-                <TD numeric>
-                  <ProductPrice summary={product.summary} />
-                </TD>
+                {show("status") ? (
+                  <TD>
+                    <Tag tone={STATUS_TONES[product.status]}>{t(`productStatus.${product.status}`)}</Tag>
+                  </TD>
+                ) : null}
+                {show("price") ? (
+                  <TD numeric>
+                    <ProductPrice summary={product.summary} />
+                  </TD>
+                ) : null}
+                {show("stock") ? (
                 <TD numeric>
                   {product.summary === undefined || product.summary === null ? (
                     "—"
@@ -445,21 +455,24 @@ function ProductsTable({
                     </span>
                   )}
                 </TD>
-                {showSales ? (
-                  <>
-                    <TD numeric>{formatNumber(s?.orders ?? 0)}</TD>
-                    <TD numeric>{formatNumber(s?.units ?? 0)}</TD>
-                    <TD numeric className="font-medium text-ink-900">
-                      {s ? formatMoney(s.revenueMinor) : "—"}
-                    </TD>
-                    <TD className="whitespace-nowrap text-ink-600">
-                      {s?.lastOrderedAt ? formatRelative(s.lastOrderedAt) : "—"}
-                    </TD>
-                  </>
                 ) : null}
-                <TD className="whitespace-nowrap text-ink-600">
-                  {formatDate(product.createdAt, undefined, { year: "numeric", month: "short", day: "numeric" })}
-                </TD>
+                {show("orders") ? <TD numeric>{formatNumber(s?.orders ?? 0)}</TD> : null}
+                {show("units") ? <TD numeric>{formatNumber(s?.units ?? 0)}</TD> : null}
+                {show("revenue") ? (
+                  <TD numeric className="font-medium text-ink-900">
+                    {s ? formatMoney(s.revenueMinor) : "—"}
+                  </TD>
+                ) : null}
+                {show("lastOrdered") ? (
+                  <TD className="whitespace-nowrap text-ink-600">
+                    {s?.lastOrderedAt ? formatRelative(s.lastOrderedAt) : "—"}
+                  </TD>
+                ) : null}
+                {show("created") ? (
+                  <TD className="whitespace-nowrap text-ink-600">
+                    {formatDate(product.createdAt, undefined, { year: "numeric", month: "short", day: "numeric" })}
+                  </TD>
+                ) : null}
               </ClickableRow>
             );
           })}
@@ -481,6 +494,7 @@ function useDebounced<T>(value: T, ms = 300): T {
 /** /products — catalog with search (name, SKU, barcode), status filter, sales and create. */
 export function ProductsPage() {
   const t = useT();
+  const columnPrefs = useColumnPrefs("products", ["name"]);
   const { session } = useSession();
   const permissions = session?.user.permissions ?? [];
   const canWrite = permissions.includes("products:write");
@@ -642,6 +656,17 @@ export function ProductsPage() {
             ) : null}
           </select>
         </label>
+        <ViewMenu
+          className="hidden md:inline-block"
+          prefs={columnPrefs}
+          columns={[
+            { key: "name", label: t("products.col.name"), locked: true },
+            ...PRODUCT_COLUMNS.filter((key) => canSeeSales || !SALES_COLUMNS.has(key)).map((key) => ({
+              key,
+              label: t(`products.col.${key}`),
+            })),
+          ]}
+        />
       </div>
 
       <div className="px-4 pb-3 empty:hidden sm:px-5">
@@ -667,7 +692,7 @@ export function ProductsPage() {
         />
       ) : (
         <>
-          <ProductsTable products={rows} sales={sales} showSales={canSeeSales} />
+          <ProductsTable products={rows} sales={sales} showSales={canSeeSales} isColumnVisible={columnPrefs.isVisible} />
           {list.hasNextPage ? (
             <div className="flex justify-center border-t border-ink-200 py-3">
               <Button variant="outlined" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>

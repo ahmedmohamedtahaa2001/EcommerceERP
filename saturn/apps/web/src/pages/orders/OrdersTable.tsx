@@ -33,6 +33,8 @@ export interface OrdersTableProps {
     toggle: (id: string) => void;
     toggleAll: (ids: string[]) => void;
   } | undefined;
+  /** Which columns show (from the page's View menu); every column when absent. */
+  isColumnVisible?: (key: string) => boolean;
 }
 
 const SKELETON_ROWS = 8;
@@ -46,6 +48,8 @@ const COLUMN_HEADERS = [
   "orders.columns.status",
   "orders.columns.created",
 ] as const;
+/** The table's columns, for the page's View menu (the order number always shows). */
+export const ORDERS_TABLE_COLUMNS: readonly string[] = COLUMN_HEADERS;
 const NUMERIC_COLUMNS = new Set<string>(["orders.columns.items", "orders.columns.total"]);
 
 /** Missing (real-data) cells render as a muted dash — never a fake value. */
@@ -115,8 +119,11 @@ export function OrdersTable({
   footer,
   selection,
   embedded = false,
+  isColumnVisible = () => true,
 }: OrdersTableProps) {
   const t = useT();
+  const columns = COLUMN_HEADERS.filter((key) => key === "orders.columns.orderNumber" || isColumnVisible(key));
+  const show = (key: (typeof COLUMN_HEADERS)[number]): boolean => columns.includes(key);
   const navigate = useNavigate();
 
   const openDetail = (row: OrderListItem): void => {
@@ -133,7 +140,7 @@ export function OrdersTable({
         <Table ariaLabel={t("orders.title")}>
           <THead>
             <tr>
-              {COLUMN_HEADERS.map((key) => (
+              {columns.map((key) => (
                 <TH key={key} numeric={NUMERIC_COLUMNS.has(key)}>{t(key)}</TH>
               ))}
             </tr>
@@ -141,7 +148,7 @@ export function OrdersTable({
           <tbody>
             {Array.from({ length: SKELETON_ROWS }, (_, index) => (
               <tr key={index} className="border-b border-ink-200">
-                {COLUMN_HEADERS.map((key) => (
+                {columns.map((key) => (
                   <TD key={key}>
                     <Skeleton className="h-4 w-full min-w-16" />
                   </TD>
@@ -228,7 +235,7 @@ export function OrdersTable({
                   />
                 </TH>
               ) : null}
-              {COLUMN_HEADERS.map((key) => (
+              {columns.map((key) => (
                 <TH key={key} numeric={NUMERIC_COLUMNS.has(key)}>{t(key)}</TH>
               ))}
             </tr>
@@ -262,52 +269,66 @@ export function OrdersTable({
                     </div>
                   ) : null}
                 </TD>
-                <TD>
-                  <div className="flex flex-col gap-0.5">
-                    <Cell value={row.customerName} />
-                    <span
-                      className="font-mono text-caption text-ink-500"
-                      dir="ltr"
-                    >
-                      <Cell value={row.customerPhone} />
-                    </span>
-                  </div>
-                </TD>
-                <TD>
-                  <Cell value={row.governorate} />
-                </TD>
-                <TD numeric>
-                  {row.itemsCount === undefined ? (
-                    <Missing />
-                  ) : (
-                    t(
-                      row.itemsCount === 1
-                        ? "orders.itemsCountOne"
-                        : "orders.itemsCount",
-                      {
-                        count: row.itemsCount,
-                      },
-                    )
-                  )}
-                </TD>
-                <TD numeric className="font-medium text-ink-900">
-                  {row.totalMinor === undefined ? (
-                    <Missing />
-                  ) : (
-                    formatMoney(row.totalMinor, row.currency)
-                  )}
-                </TD>
-                <TD>
-                  <PaymentCell method={row.paymentMethod ?? undefined} />
-                </TD>
-                <TD>
-                  <StatusPill kind={{ type: "order", status: row.status }} />
-                </TD>
-                <TD className="whitespace-nowrap text-ink-500">
-                  <time dateTime={row.createdAt} title={formatRelative(row.createdAt)}>
-                    {t("orders.placedAt", formatDayAndTime(row.createdAt))}
-                  </time>
-                </TD>
+                {show("orders.columns.customer") ? (
+                  <TD>
+                    <div className="flex flex-col gap-0.5">
+                      <Cell value={row.customerName} />
+                      <span
+                        className="font-mono text-caption text-ink-500"
+                        dir="ltr"
+                      >
+                        <Cell value={row.customerPhone} />
+                      </span>
+                    </div>
+                  </TD>
+                ) : null}
+                {show("orders.columns.governorate") ? (
+                  <TD>
+                    <Cell value={row.governorate} />
+                  </TD>
+                ) : null}
+                {show("orders.columns.items") ? (
+                  <TD numeric>
+                    {row.itemsCount === undefined ? (
+                      <Missing />
+                    ) : (
+                      t(
+                        row.itemsCount === 1
+                          ? "orders.itemsCountOne"
+                          : "orders.itemsCount",
+                        {
+                          count: row.itemsCount,
+                        },
+                      )
+                    )}
+                  </TD>
+                ) : null}
+                {show("orders.columns.total") ? (
+                  <TD numeric className="font-medium text-ink-900">
+                    {row.totalMinor === undefined ? (
+                      <Missing />
+                    ) : (
+                      formatMoney(row.totalMinor, row.currency)
+                    )}
+                  </TD>
+                ) : null}
+                {show("orders.columns.payment") ? (
+                  <TD>
+                    <PaymentCell method={row.paymentMethod ?? undefined} />
+                  </TD>
+                ) : null}
+                {show("orders.columns.status") ? (
+                  <TD>
+                    <StatusPill kind={{ type: "order", status: row.status }} />
+                  </TD>
+                ) : null}
+                {show("orders.columns.created") ? (
+                  <TD className="whitespace-nowrap text-ink-500">
+                    <time dateTime={row.createdAt} title={formatRelative(row.createdAt)}>
+                      {t("orders.placedAt", formatDayAndTime(row.createdAt))}
+                    </time>
+                  </TD>
+                ) : null}
               </Row>
             ))}
           </tbody>

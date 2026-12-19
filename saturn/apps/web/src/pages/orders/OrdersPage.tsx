@@ -7,8 +7,9 @@ import { useSession } from "../../lib/auth/store";
 import { useT } from "../../lib/i18n";
 import { getOrdersSummary, listOrdersPage } from "../../lib/api/orders";
 import type { OrderListItem } from "../../lib/api/orders";
-import { Button, PageHeader, Segmented } from "../../components/ui";
+import { Button, PageHeader, Segmented, ViewMenu } from "../../components/ui";
 import { OrdersFilters } from "./OrdersFilters";
+import { useColumnPrefs } from "../../lib/ui-prefs/columns";
 import {
   MORE_FILTER_KEYS,
   OrdersMoreFilters,
@@ -17,7 +18,7 @@ import {
   toMinor,
   type MoreFilterValues,
 } from "./OrdersMoreFilters";
-import { OrdersTable } from "./OrdersTable";
+import { ORDERS_TABLE_COLUMNS, OrdersTable } from "./OrdersTable";
 import { ORDER_STAGES, isStageId, stageOf } from "../../lib/orders/stages";
 import {
   DEFAULT_RANGE,
@@ -47,6 +48,7 @@ export function OrdersPage() {
     "orders:write",
   );
   const t = useT();
+  const columnPrefs = useColumnPrefs("orders", ["orders.columns.orderNumber"]);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const rawStage = searchParams.get("stage") ?? "";
@@ -223,12 +225,23 @@ export function OrdersPage() {
         }
       />
 
-      <p className="text-caption text-ink-600" role="status">
-        {t("orders.range.loaded", {
-          shown: formatNumber(rows.length),
-          total: formatNumber(totals?.count ?? rows.length),
-        })}
-      </p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-caption text-ink-600" role="status">
+          {t("orders.range.loaded", {
+            shown: formatNumber(rows.length),
+            total: formatNumber(totals?.count ?? rows.length),
+          })}
+        </p>
+        <ViewMenu
+          className="hidden md:inline-block"
+          prefs={columnPrefs}
+          columns={ORDERS_TABLE_COLUMNS.map((key) => ({
+            key,
+            label: t(key),
+            locked: key === "orders.columns.orderNumber",
+          }))}
+        />
+      </div>
         </div>
 
       {selected.size > 0 ? (
@@ -239,6 +252,7 @@ export function OrdersPage() {
       ) : null}
       <OrdersTable
         embedded
+        isColumnVisible={columnPrefs.isVisible}
         selection={
           canWrite
             ? {

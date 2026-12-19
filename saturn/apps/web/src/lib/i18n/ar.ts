@@ -196,6 +196,10 @@ export const ar: Record<string, string> = {
     "سيعمل فريق الواجهة على بناء هذه الشاشة في المرحلة التالية.",
 
   "table.page": "صفحة {page} من {total}",
+  "table.view": "العرض",
+  "table.columns": "الأعمدة",
+  "table.hiddenCount": "{count} مخفي",
+  "table.showAllColumns": "إظهار كل الأعمدة",
   "table.rows": "{count} سجل",
   "table.showing": "عرض {from}–{to} من {total}",
 

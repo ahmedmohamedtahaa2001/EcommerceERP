@@ -195,6 +195,10 @@ export const en: Record<string, string> = {
     "A page agent will build this screen in the next phase.",
 
   "table.page": "Page {page} of {total}",
+  "table.view": "View",
+  "table.columns": "Columns",
+  "table.hiddenCount": "{count} hidden",
+  "table.showAllColumns": "Show all columns",
   "table.rows": "{count} rows",
   "table.showing": "Showing {from}–{to} of {total}",
 

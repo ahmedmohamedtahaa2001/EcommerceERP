@@ -14,6 +14,7 @@ export {
   type StatusPillKind,
 } from "./StatusPill";
 export { Table, THead, TH, TR, TD, type TableProps } from "./Table";
+export { ViewMenu, type ViewMenuColumn, type ViewMenuProps } from "./ViewMenu";
 export {
   DataTable,
   type Column,
