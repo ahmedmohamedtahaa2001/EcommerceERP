@@ -5,6 +5,26 @@ and what was not.
 
 ---
 
+## Calmer tables, View menu, no empty space in grids
+
+Front end, plus one read-only API addition: the exceptions list now also
+returns each order's number. No database, permission or routing change.
+
+- **Exceptions show order numbers** (`#1159`) instead of the order's internal id, on the dashboard and the Exceptions page.
+- **Buttons** are sentence case (no more uppercase, widely spaced labels) and no longer grow on hover. This replaces the uppercase labels from v1.9.
+- **Number columns line up:** totals, revenue, stock and counts on Orders and Products are end-aligned with even-width digits. Payment on Orders is plain text instead of a badge.
+- **View menu** on Orders and Products: choose which columns show and switch compact rows. Kept per table on this device; the order number or product name always shows.
+- **Dashboard:** orders by stage is one linked row per stage; open exceptions sit beside the latest orders; shortcuts are a full-width row; every card in a row ends on the same line.
+- **No empty space in grids:** Money (profit card and courier cards), Analytics (sales by category, reports banner) and Warehouse (pick batch and courier handover in one column, pack by scan in the other) fill their rows.
+- **Products without a photo** show the name's initials instead of a dash.
+- **Tablets and small laptops (768–1279px):** the sidebar starts icon-only (the toggle still opens it); Orders shows cards below 1024px. Stat figures are one size smaller on phones so money amounts fit.
+- **Checked:**
+  - lint, typecheck and the full repo tests pass (1,123, including new tests for the column choices);
+  - Playwright on the local demo (90 orders, 10 products): every screen above at 1440px, plus the dashboard and Orders at 390px and 768px, in English and Arabic RTL;
+  - a measured check on 19 main screens at 1440px finds no card shorter than its neighbour and no blank tail;
+  - no sideways scrolling at 390px.
+- **Not checked:** the live site, real phones, screen readers, and the other ~50 screens for grid gaps.
+
 ## v1.9: near-black look, dark by default (pill buttons, #1ED760 accent)
 
 Front end only; no API, data, permission or routing change.
