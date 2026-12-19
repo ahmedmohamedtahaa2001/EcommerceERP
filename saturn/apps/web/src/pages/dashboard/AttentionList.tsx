@@ -182,9 +182,9 @@ export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport
           <p className="text-body2 font-medium text-ink-900">{t("today.allClear")}</p>
         </div>
       ) : (
-        <ul role="list" className="flex-1 border-t border-ink-200">
+        <ul role="list" className="flex flex-1 flex-col border-t border-ink-200">
           {rows.map((row, i) => (
-            <li key={row.key} className="rise min-w-0 border-b border-ink-200 last:border-b-0" style={{ ["--i" as string]: i + 2 }}>
+            <li key={row.key} className="rise flex min-w-0 flex-1 flex-col border-b border-ink-200 last:border-b-0 [&>a]:flex-1" style={{ ["--i" as string]: i + 2 }}>
               <AttentionRow row={row} />
             </li>
           ))}

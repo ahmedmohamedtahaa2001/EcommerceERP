@@ -217,11 +217,11 @@ export function TopProductsPanel({ days, className = "" }: { days: Period; class
       ) : items.length === 0 ? (
         <p className="py-10 text-center text-body2 text-ink-600">{t("dashboard.sales.noSales")}</p>
       ) : (
-        <ol className="mt-4 flex flex-col">
+        <ol className="mt-4 flex flex-1 flex-col">
           {items.map((p, index) => {
             const share = total > 0 ? Math.round((p.revenueMinor / total) * 100) : 0;
             return (
-              <li key={p.productId}>
+              <li key={p.productId} className="flex flex-1 flex-col [&>a]:flex-1">
                 <Link
                   to={`/products/${p.productId}`}
                   className="group -mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-ink-100/70"

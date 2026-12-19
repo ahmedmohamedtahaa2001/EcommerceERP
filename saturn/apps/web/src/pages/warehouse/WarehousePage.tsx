@@ -172,11 +172,13 @@ export function WarehousePage() {
         )}
       </Card>
 
+      {/* Two even columns: pick and hand over on one side, pack by scan on the other. */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="space-y-3 p-4">
+        <div className="flex min-w-0 flex-col gap-4">
+        <Card className="flex flex-1 flex-col gap-3 p-4">
           <h2 className="font-semibold">{t("warehouse.batchTitle")}</h2>
           <Input label={t("warehouse.orderIds")} value={orderIds} onChange={(e) => setOrderIds(e.target.value)} />
-          <Button loading={batch.isPending} onClick={() => batch.mutate(undefined)}>{t("warehouse.createBatch")}</Button>
+          <Button className="self-start" loading={batch.isPending} onClick={() => batch.mutate(undefined)}>{t("warehouse.createBatch")}</Button>
           {items.length > 0 ? (
             <ul className="divide-y divide-ink-200 rounded border border-ink-200" aria-label={t("warehouse.currentBatch")}>
               {items.map((i) => {
@@ -205,8 +207,18 @@ export function WarehousePage() {
                 );
               })}
             </ul>
-          ) : null}
+          ) : (
+            <p className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-ink-200 px-4 py-5 text-center text-small text-ink-600">
+              {t("warehouse.batchEmpty")}
+            </p>
+          )}
         </Card>
+        <Card className="space-y-3 p-4">
+          <h2 className="font-semibold">{t("warehouse.handoverTitle")}</h2>
+          <Input label={t("warehouse.orderIds")} value={handoverIds} onChange={(e) => setHandoverIds(e.target.value)} />
+          <Button variant="outlined" loading={hand.isPending} onClick={() => hand.mutate()}>{t("warehouse.handoverAction")}</Button>
+        </Card>
+        </div>
 
         <Card className="space-y-3 p-4">
           <h2 className="font-semibold">{t("warehouse.packTitle")}</h2>
@@ -246,9 +258,6 @@ export function WarehousePage() {
             <Input label={t("warehouse.photoUrl")} value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
           )}
           <Button loading={pack.isPending} onClick={() => pack.mutate()}>{t("warehouse.packAction")}</Button>
-          <h2 className="pt-2 font-semibold">{t("warehouse.handoverTitle")}</h2>
-          <Input label={t("warehouse.orderIds")} value={handoverIds} onChange={(e) => setHandoverIds(e.target.value)} />
-          <Button variant="outlined" loading={hand.isPending} onClick={() => hand.mutate()}>{t("warehouse.handoverAction")}</Button>
         </Card>
       </div>
 

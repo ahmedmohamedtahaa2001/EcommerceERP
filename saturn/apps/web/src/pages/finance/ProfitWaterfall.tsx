@@ -42,7 +42,7 @@ export function ProfitWaterfall({
   const missing = chain?.linesMissingCost ?? 0;
 
   return (
-    <Card variant="hero" className="rise overflow-hidden">
+    <Card variant="hero" className="rise flex w-full flex-col overflow-hidden">
       <div className="hero-surface border-b border-ink-200/70 px-5 pb-5 pt-5 sm:px-6">
         <h2 className="eyebrow">{t("money.hero.eyebrow", { days: formatNumber(days) })}</h2>
         {loading || !chain ? (
@@ -66,14 +66,16 @@ export function ProfitWaterfall({
           )}
         </p>
       </div>
-      <div className="px-5 py-5 sm:px-6">
+      <div className="flex flex-1 flex-col px-5 py-5 sm:px-6">
         <h3 className="mb-4 text-small font-medium text-ink-700">{t("money.hero.how")}</h3>
         {loading || !chain ? (
           <Skeleton className="h-40 w-full" />
         ) : collected === 0 ? (
-          <p className="text-body2 text-ink-600">{t("money.hero.noCollected")}</p>
+          <p className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-ink-200 px-4 py-6 text-center text-body2 text-ink-600">
+            {t("money.hero.noCollected")}
+          </p>
         ) : (
-          <ol className="flex flex-col gap-3">
+          <ol className="flex flex-1 flex-col justify-around gap-3">
             {bars.map((bar) => (
               <li key={bar.key} className="grid grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_auto] items-center gap-3">
                 <span className={`truncate text-small ${bar.key === "real_profit" ? "font-semibold text-ink-900" : "text-ink-700"}`}>

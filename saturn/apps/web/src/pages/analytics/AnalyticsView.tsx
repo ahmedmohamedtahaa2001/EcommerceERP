@@ -51,20 +51,22 @@ export function AnalyticsView({ sources }: { sources: KpiSources }) {
 
       <section
         aria-labelledby="analytics-more"
-        className="rounded-lg bg-surface p-5 shadow-sm"
+        className="flex flex-col gap-4 rounded-lg bg-surface p-5 shadow-sm md:flex-row md:items-center md:justify-between"
       >
-        <h2
-          id="analytics-more"
-          className="text-subtitle1 font-semibold text-ink-900"
-        >
-          {t("analytics.more.title")}
-        </h2>
-        <p className="mt-1 max-w-3xl text-body2 text-ink-600">
-          {t("analytics.more.description")}
-        </p>
+        <div className="min-w-0">
+          <h2
+            id="analytics-more"
+            className="text-subtitle1 font-semibold text-ink-900"
+          >
+            {t("analytics.more.title")}
+          </h2>
+          <p className="mt-1 text-body2 text-ink-600">
+            {t("analytics.more.description")}
+          </p>
+        </div>
         <Link
           to="/reports"
-          className="mt-3 inline-block font-semibold text-primary hover:underline"
+          className="inline-flex h-10 shrink-0 items-center justify-center self-start rounded-pill border border-ink-400 px-5 text-body2 font-semibold text-ink-900 transition-colors hover:border-ink-900 md:self-auto"
         >
           {t("analytics.more.link")}
         </Link>

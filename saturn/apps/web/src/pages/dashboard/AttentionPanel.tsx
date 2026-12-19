@@ -5,6 +5,7 @@ import { formatRelative } from "../../lib/format";
 import type { OrderException } from "../../lib/api/orders";
 import {
   Card,
+  CardHeader,
   EmptyState,
   ErrorState,
   Skeleton,
@@ -48,7 +49,7 @@ function ExceptionRow({ exception }: { exception: OrderException }) {
   const overdue = new Date(exception.dueAt).getTime() < Date.now();
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-200 py-3 last:border-b-0">
+    <li className="flex flex-1 flex-wrap items-center justify-between gap-2 border-b border-ink-200 py-3 last:border-b-0">
       <div className="flex min-w-0 flex-col gap-0.5">
         <Link
           to={`/orders/${encodeURIComponent(exception.orderId)}`}
@@ -97,23 +98,19 @@ export function AttentionPanel({
   const t = useT();
 
   return (
-    <Card className="p-4">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h2 className="text-subtitle2 font-semibold text-ink-900">
-            {t("dashboard.attention.title")}
-          </h2>
-          <p className="text-caption text-ink-600">
-            {t("dashboard.attention.description")}
-          </p>
-        </div>
-        <Link
-          to="/exceptions"
-          className="text-body2 font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-        >
-          {t("dashboard.attention.viewAll")}
-        </Link>
-      </div>
+    <Card className="flex w-full flex-col p-5">
+      <CardHeader
+        title={t("dashboard.attention.title")}
+        hint={t("dashboard.attention.description")}
+        actions={
+          <Link
+            to="/exceptions"
+            className="inline-flex items-center gap-1 text-small font-medium text-primary hover:text-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {t("dashboard.attention.viewAll")}
+          </Link>
+        }
+      />
 
       {isLoading ? (
         <div
@@ -134,7 +131,7 @@ export function AttentionPanel({
           className="py-8"
         />
       ) : (
-        <ul role="list" className="flex flex-col">
+        <ul role="list" className="mt-3 flex flex-1 flex-col">
           {(exceptions ?? []).slice(0, 5).map((exception) => (
             <ExceptionRow key={exception.id} exception={exception} />
           ))}

@@ -89,10 +89,10 @@ export function MoneyPage() {
       />
 
       <div className="grid grid-cols-12 gap-5">
-        <div className="col-span-12 min-w-0 xl:col-span-7">
+        <div className="col-span-12 flex min-w-0 xl:col-span-7">
           <ProfitWaterfall chain={chain.data} loading={chain.isLoading} days={days} />
         </div>
-        <section aria-label={t("money.cash.title")} className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-5">
+        <section aria-label={t("money.cash.title")} className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-5 [&>:not(h2)]:flex-1">
           <h2 className="eyebrow pt-1">{t("money.cash.title")}</h2>
           <StatCard
             loading={cash.isLoading}

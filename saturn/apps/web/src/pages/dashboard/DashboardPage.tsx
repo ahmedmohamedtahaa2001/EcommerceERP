@@ -61,6 +61,7 @@ export function DashboardPage() {
     return <WorkHome greeting={greeting} workspace={workspace} />;
   }
   const exceptions = openExceptions.data?.exceptions ?? [];
+  const showExceptions = canReadOrders && exceptions.length > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -89,25 +90,25 @@ export function DashboardPage() {
 
       <div className="grid grid-cols-12 gap-5">
         {canReadReports ? (
-          <div className={`col-span-12 min-w-0 ${canReadOrders ? "xl:col-span-8" : ""}`}>
+          <div className={`col-span-12 flex min-w-0 flex-col ${canReadOrders ? "xl:col-span-8" : ""}`}>
             <SalesHero days={days} />
           </div>
         ) : null}
         {canReadOrders ? (
           <AttentionList
             canSeeSupport={canSeeSupport}
-            className={`rise col-span-12 min-w-0 ${canReadReports ? "xl:col-span-4 xl:self-start" : ""}`}
+            className={`rise col-span-12 min-w-0 ${canReadReports ? "xl:col-span-4" : ""}`}
           />
         ) : null}
 
         {canReadOrders ? <OrdersPipeline className={`rise col-span-12 min-w-0 ${canReadReports ? "lg:col-span-7" : ""}`} /> : null}
         {canReadReports ? <TopProductsPanel days={days} className={`rise col-span-12 min-w-0 ${canReadOrders ? "lg:col-span-5" : ""}`} /> : null}
 
+        {/* Open exceptions sit beside the latest orders, so no card spans the
+            full width half-empty; the shortcuts then become one row of tiles. */}
         {canReadOrders ? <LatestOrders className="rise col-span-12 min-w-0 xl:col-span-8" /> : null}
-        <QuickActions permissions={permissions} className={`rise col-span-12 min-w-0 ${canReadOrders ? "xl:col-span-4" : ""}`} />
-
-        {canReadOrders && exceptions.length > 0 ? (
-          <div className="col-span-12 min-w-0">
+        {showExceptions ? (
+          <div className="rise col-span-12 flex min-w-0 xl:col-span-4">
             <AttentionPanel
               exceptions={exceptions}
               isLoading={openExceptions.isLoading}
@@ -117,6 +118,11 @@ export function DashboardPage() {
             />
           </div>
         ) : null}
+        <QuickActions
+          permissions={permissions}
+          layout={showExceptions || !canReadOrders ? "row" : "column"}
+          className={`rise col-span-12 min-w-0 ${showExceptions || !canReadOrders ? "" : "xl:col-span-4"}`}
+        />
 
         {canSetup ? (
           <div className="col-span-12 min-w-0">

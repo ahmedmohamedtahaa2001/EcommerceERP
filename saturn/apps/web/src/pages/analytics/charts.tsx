@@ -27,6 +27,8 @@ export interface BarDistributionProps {
   /** Visible one-line text summary under the bars. */
   summary: string;
   emptyText: string;
+  /** Extra classes for the card (e.g. `flex-1` to fill a column; the bars then spread out). */
+  className?: string;
 }
 
 /**
@@ -42,15 +44,16 @@ export function BarDistribution({
   ariaLabel,
   summary,
   emptyText,
+  className = "",
 }: BarDistributionProps) {
   const visible = items.filter((item) => item.count > 0);
   const max = Math.max(...visible.map((item) => item.count), 1);
 
   return (
-    <Card className="p-4" role="group">
+    <Card className={`flex flex-col p-4 ${className}`} role="group">
       <h2 className="text-subtitle2 font-semibold text-ink-900">{title}</h2>
       {visible.length === 0 ? (
-        <p role="status" className="py-8 text-center text-body2 text-ink-600">
+        <p role="status" className="flex flex-1 items-center justify-center py-8 text-center text-body2 text-ink-600">
           {emptyText}
         </p>
       ) : (
@@ -58,7 +61,7 @@ export function BarDistribution({
           <div
             role="img"
             aria-label={ariaLabel}
-            className="mt-4 flex flex-col gap-3"
+            className="mt-4 flex flex-1 flex-col justify-around gap-3"
           >
             {visible.map((item) => (
               <div key={item.id} className="flex items-center gap-3">

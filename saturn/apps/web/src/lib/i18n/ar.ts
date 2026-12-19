@@ -333,6 +333,7 @@ export const ar: Record<string, string> = {
   "leads.moveAction": "نقل",
   "warehouse.title": "المخزن",
   "warehouse.description": "التجميع، والتغليف بالمسح، والتسليم للمندوب، ومتابعة أداء كل عامل.",
+  "warehouse.batchEmpty": "علّم على الطلبات في القائمة بالأعلى أو الصق أرقامها، ثم أنشئ دفعة لتجميعها معًا.",
   "warehouse.batchTitle": "دفعة تجميع",
   "warehouse.orderIds": "أرقام الطلبات (مفصولة بفاصلة)",
   "warehouse.createBatch": "إنشاء الدفعة",

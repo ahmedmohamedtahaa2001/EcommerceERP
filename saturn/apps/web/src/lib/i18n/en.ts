@@ -332,6 +332,7 @@ export const en: Record<string, string> = {
   "leads.moveAction": "Move",
   "warehouse.title": "Warehouse",
   "warehouse.description": "Pick, pack by scanning, hand over to the courier, and see how each worker does.",
+  "warehouse.batchEmpty": "Tick orders in the list above, or paste order numbers, then create a batch to pick them together.",
   "warehouse.batchTitle": "Pick batch",
   "warehouse.orderIds": "Order IDs (comma-separated)",
   "warehouse.createBatch": "Create batch",

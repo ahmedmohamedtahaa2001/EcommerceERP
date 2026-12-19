@@ -180,6 +180,7 @@ function PerformanceBody({
             ariaLabel={t("analytics.products.byCategory")}
             summary={t("analytics.products.byCategoryHint")}
             emptyText={t("analytics.products.noSales")}
+            className="flex-1"
           />
           <Card className="p-4">
             <h3 className="text-subtitle2 font-semibold text-ink-900">{t("analytics.products.notSelling")}</h3>

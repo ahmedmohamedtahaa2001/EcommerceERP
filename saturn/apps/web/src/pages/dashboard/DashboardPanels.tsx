@@ -57,14 +57,14 @@ export function OrdersPipeline({ className = "" }: { className?: string }) {
       {!counts ? (
         <Skeleton className="mt-5 h-40 w-full" />
       ) : (
-        <ul role="list" aria-labelledby="dash-stages" className="-mx-2 mt-4 flex flex-col">
+        <ul role="list" aria-labelledby="dash-stages" className="-mx-2 mt-4 flex flex-1 flex-col">
           {ORDER_STAGES.map((stage) => {
             const count = counts.byStage[stage.id];
             const pct = total > 0 ? Math.round((count / total) * 100) : 0;
             const isOpen = OPEN_STAGES.has(stage.id);
             const empty = count === 0;
             return (
-              <li key={stage.id}>
+              <li key={stage.id} className="flex flex-1 flex-col [&>a]:flex-1">
                 <Link
                   to={`/orders?stage=${stage.id}&range=all`}
                   aria-label={t("dashboard.stages.rowAria", {
@@ -172,7 +172,16 @@ interface QuickAction {
 }
 
 /** Shortcuts to the daily jobs the person may do (only those their role allows). */
-export function QuickActions({ permissions, className = "" }: { permissions: readonly string[]; className?: string }) {
+export function QuickActions({
+  permissions,
+  className = "",
+  layout = "column",
+}: {
+  permissions: readonly string[];
+  className?: string;
+  /** "column": a side panel (one tile per line on wide screens); "row": a full-width strip of tiles. */
+  layout?: "column" | "row";
+}) {
   const t = useT();
   const can = (p: string) => permissions.includes(p);
   const candidates: Array<QuickAction | null> = [
@@ -188,9 +197,14 @@ export function QuickActions({ permissions, className = "" }: { permissions: rea
   return (
     <Card variant="sunken" className={`flex flex-col p-5 ${className}`}>
       <CardHeader title={t("dashboard.quick.title")} />
-      <ul role="list" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1">
+      <ul
+        role="list"
+        className={`mt-3 grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 ${
+          layout === "row" ? "lg:grid-cols-3" : "xl:auto-rows-fr xl:grid-cols-1"
+        }`}
+      >
         {actions.map((a) => (
-          <li key={a.to}>
+          <li key={a.to} className="flex [&>a]:flex-1">
             <Link
               to={a.to}
               className="press group flex items-center gap-3 rounded-lg bg-surface px-3 py-2.5 shadow-sm transition-shadow duration-200 hover:shadow-md"
