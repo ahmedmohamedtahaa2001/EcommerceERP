@@ -392,3 +392,141 @@ html.theme-switching *::after {
 /* Table rows: a thin accent rail on the start side while hovered. */
 tr[data-row]:hover > td:first-child { box-shadow: inset 3px 0 0 rgb(var(--color-accent-green)); }
 [dir="rtl"] tr[data-row]:hover > td:first-child { box-shadow: inset -3px 0 0 rgb(var(--color-accent-green)); }
+
+/* ---------------------------------------------------------------------------
+   Dropdowns (every <select> in the console, the shared Select and the ones
+   written by hand). One look when closed: strong border, 6px corners, our
+   chevron on the inline-end side with room for it, hover and focus states.
+   Where the browser supports styling the open list (appearance: base-select,
+   Chromium 135+), the list is a themed popover with a checkmark on the
+   chosen option; other browsers keep their own list, already in the theme's
+   light or dark scheme.
+   --------------------------------------------------------------------------- */
+select:not([multiple]):not([size]) {
+  --chev: rgb(var(--color-ink-500));
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  min-width: 0;
+  border-color: rgb(var(--color-border-strong));
+  border-radius: 6px;
+  padding-inline-start: 0.75rem;
+  padding-inline-end: 2.25rem;
+  background-color: rgb(var(--color-surface-default));
+  color: rgb(var(--color-ink-900));
+  background-image: linear-gradient(45deg, transparent 50%, var(--chev) 50%, var(--chev) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+    linear-gradient(-45deg, transparent 50%, var(--chev) 50%, var(--chev) calc(50% + 1.5px), transparent calc(50% + 1.5px));
+  background-repeat: no-repeat;
+  background-size: 6px 6px, 6px 6px;
+  background-position: right 1.05rem center, right 0.7rem center;
+  text-overflow: ellipsis;
+  transition: border-color var(--saturn-base) var(--saturn-ease), box-shadow var(--saturn-base) var(--saturn-ease),
+    background-color var(--saturn-base) var(--saturn-ease);
+}
+[dir="rtl"] select:not([multiple]):not([size]) {
+  background-position: left 0.7rem center, left 1.05rem center;
+}
+select:not([multiple]):not([size]):hover:not(:disabled) {
+  --chev: rgb(var(--color-ink-900));
+  border-color: rgb(var(--color-ink-700));
+}
+select:not([multiple]):not([size]):focus-visible,
+select:not([multiple]):not([size]):focus {
+  outline: none;
+  --chev: rgb(var(--color-action-primary));
+  border-color: rgb(var(--color-border-focus));
+  box-shadow: 0 0 0 3px rgb(var(--color-action-focus-ring) / 0.22);
+}
+select:not([multiple]):not([size]):disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  background-color: rgb(var(--color-ink-100));
+}
+/* Hidden helpers (sr-only) keep their tiny box. */
+select.sr-only {
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]),
+  select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple]):not([size]) {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* Our chevron is the background; the built-in icon would be a second one. */
+  select:not([multiple]):not([size])::picker-icon {
+    display: none;
+  }
+  select:not([multiple]):not([size]):open {
+    --chev: rgb(var(--color-action-primary));
+    border-color: rgb(var(--color-border-focus));
+    box-shadow: 0 0 0 3px rgb(var(--color-action-focus-ring) / 0.22);
+  }
+
+  ::picker(select) {
+    margin-block: 6px;
+    min-width: anchor-size(width);
+    max-height: min(22rem, 60vh);
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid rgb(var(--color-border-subtle));
+    border-radius: 10px;
+    background: rgb(var(--color-surface-elevated));
+    color: rgb(var(--color-ink-900));
+    box-shadow: 0 0 0 1px rgb(var(--shadow-color) / calc(0.06 * var(--shadow-strength))),
+      0 12px 32px -8px rgb(var(--shadow-color) / calc(0.35 * var(--shadow-strength)));
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+    transition: opacity 160ms var(--saturn-ease), transform 160ms var(--saturn-ease),
+      overlay 160ms allow-discrete, display 160ms allow-discrete;
+  }
+  :open::picker(select) {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    :open::picker(select) {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.4rem 0.625rem;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    cursor: pointer;
+    transition: background-color 120ms var(--saturn-ease), color 120ms var(--saturn-ease);
+  }
+  select option:hover,
+  select option:focus-visible {
+    outline: none;
+    background: rgb(var(--color-surface-hover));
+  }
+  select option:checked {
+    font-weight: 600;
+    color: rgb(var(--color-accent-green));
+    background: rgb(var(--color-accent-green-subtle));
+  }
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    content: "✓";
+    color: rgb(var(--color-accent-green));
+  }
+  select option:disabled {
+    cursor: default;
+    color: rgb(var(--color-ink-500));
+    background: none;
+  }
+}

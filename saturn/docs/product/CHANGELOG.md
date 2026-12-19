@@ -5,6 +5,15 @@ and what was not.
 
 ---
 
+## Dropdowns look the same everywhere
+
+Front end only (one stylesheet); no API, data, permission or routing change.
+
+- **Every dropdown in the console** (the shared one and about 35 written on single screens) now has one look: the same border (clearly visible on near-black), 6px corners, room for the text, one chevron on the end side (left in Arabic), a hover state and a soft focus ring. Before, they mixed 4 heights, 3 corner sizes, faint borders, cramped padding and the browser's own arrow.
+- **The open list is themed** in Chrome and Edge: a rounded panel in the app's colours that fades in, roomy rows, hover highlight, and the chosen option in green with a tick. Safari and Firefox still show their own list (in the dark or light scheme).
+- **Checked:** lint, typecheck, full repo tests; Playwright on the local demo: the open list on Orders (Arabic, dark) and Products (Arabic, light); a measured check on 15 screens with dropdowns found no cut-off text.
+- **Not checked:** Safari, Firefox, real phones (phones keep their own picker), the live site.
+
 ## More colour and motion: accent hues, coloured tiles, click ripples
 
 Front end only; no API, data, permission or routing change.
