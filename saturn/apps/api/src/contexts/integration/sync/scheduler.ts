@@ -73,6 +73,20 @@ export class SyncScheduler {
   }
 
   /**
+   * The store link was switched off (the app was removed from Shopify):
+   * drop this business's waiting and follow-up sync requests. A run already
+   * going finishes on its own; its Shopify calls fail at once because the
+   * token lookup needs an active link. Scheduled runs skip the business
+   * because `syncableTenants` lists active links only.
+   */
+  forget(tenantId: string): void {
+    const pending = this.pending.get(tenantId);
+    if (pending) clearTimeout(pending.timer);
+    this.pending.delete(tenantId);
+    this.dirty.delete(tenantId);
+  }
+
+  /**
    * A change was made: sync this business soon. `areas` limits the run to
    * what a store-change webhook named (omitted: a full sync). Requests that
    * meet before the run starts are folded: any full request makes it full.

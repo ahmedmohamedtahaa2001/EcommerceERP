@@ -115,29 +115,43 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     );
   }
 
-  it("still requires a webhook secret when a fresh store connects with only Admin API credentials", async () => {
-    // No row yet: the webhook secret is what receives orders, so a
-    // connection cannot start without one, Admin API or not.
+  it("a fresh app link needs no webhook secret, a fresh legacy-token link still does", async () => {
+    // An app link (client ID + secret): SATURN registers the webhooks itself
+    // and Shopify signs them with the app's client secret (52bcb229a2).
     await client.query("delete from shopify_connections where organization_id = $1", [
       tenantId,
     ]);
-    const { impl } = fetchSequence([goodGrant]);
+    const app = fetchSequence([goodGrant]);
+    const saved = await service.saveConnection(
+      tenantId,
+      {
+        shopDomain: SHOP,
+        adminAuth: { authType: "dev_dashboard", clientId: "cid", clientSecret: "good" },
+      },
+      app.impl,
+    );
+    expect(saved).toMatchObject({ active: true, authType: "dev_dashboard", uninstalledAt: null });
+    const linked = await client.query<{ linked_at: Date | null }>(
+      "select linked_at from shopify_connections where organization_id = $1",
+      [tenantId],
+    );
+    expect(linked.rows[0]!.linked_at).not.toBeNull();
 
+    // A legacy token cannot register webhooks: the secret receives orders.
+    await client.query("delete from shopify_connections where organization_id = $1", [
+      tenantId,
+    ]);
+    const legacy = fetchSequence([goodProbe]);
     await expect(
       service.saveConnection(
         tenantId,
         {
           shopDomain: SHOP,
-          adminAuth: {
-            authType: "dev_dashboard",
-            clientId: "cid",
-            clientSecret: "good",
-          },
+          adminAuth: { authType: "legacy_token", legacyToken: `shpat_${"a1b2".repeat(8)}` },
         },
-        impl,
+        legacy.impl,
       ),
     ).rejects.toBeInstanceOf(ShopifySettingsError);
-
     const row = await client.query(
       "select count(*)::int as n from shopify_connections where organization_id = $1",
       [tenantId],

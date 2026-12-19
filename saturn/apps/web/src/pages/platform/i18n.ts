@@ -17,6 +17,9 @@ export const dict = {
     "platform.col.created": "تاريخ الإنشاء",
     "platform.status.linked": "مربوط",
     "platform.status.paused": "متوقف",
+    "platform.status.uninstalled": "التطبيق محذوف من Shopify",
+    "platform.store.uninstalledNote":
+      "حذف صاحب المتجر تطبيق SATURN من Shopify ({when}). توقفت المزامنة وحُذفت مفاتيح الدخول، وكل البيانات محفوظة. بعد إعادة تثبيت التطبيق في Shopify، احفظ الربط مرة أخرى لتعود المزامنة.",
     "platform.status.notLinked": "غير مربوط",
     "platform.status.testFailed": "فشل آخر اختبار",
 
@@ -128,6 +131,9 @@ export const dict = {
     "platform.col.created": "Created",
     "platform.status.linked": "Linked",
     "platform.status.paused": "Paused",
+    "platform.status.uninstalled": "App removed from Shopify",
+    "platform.store.uninstalledNote":
+      "The store owner removed the SATURN app from Shopify ({when}). Sync stopped and the access tokens were dropped; all data is kept. After the app is installed again in Shopify, save the link again to resume sync.",
     "platform.status.notLinked": "Not linked",
     "platform.status.testFailed": "Last test failed",
 

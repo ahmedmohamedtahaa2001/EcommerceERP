@@ -73,6 +73,11 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 
 ## 4. Decisions
 
+- [ ] **Save the je-x-store link once (platform screen)** so Shopify sends
+  SATURN the `app/uninstalled` webhook. Nothing needs changing: open the
+  business, press save. Links saved from now on register it by themselves.
+  (Added 2026-12-19, see `docs/architecture/shopify-app-lifecycle.md`.)
+
 - [ ] **4.1 Should Shopify orders be validated automatically when they arrive?**
   Today an order only follows its Bosta delivery after someone validates it
   (that step reserves stock). (Also in the roadmap as I-07.)

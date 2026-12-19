@@ -17,6 +17,7 @@ import type { ShopifyStockSync } from "./stock-sync";
 import type { PendingWriteStatus, ShopifyPendingWrites } from "./pending-writes";
 import type { InboxService } from "../../webhook-inbox/service";
 import { shopifyDeliveryId } from "../../webhook-inbox/rules";
+import { parseTriggeredAt, type ShopifyAppLifecycle } from "./app-lifecycle";
 import {
   ShopifyImportNotFoundError,
   type ShopifyService,
@@ -50,6 +51,10 @@ export function registerShopifyRoutes(
     syncLock?: TenantSyncLock;
     /** Asks for a sync of this business soon (optional store-change webhooks). */
     onStoreChange?: (tenantId: string) => void;
+    /** App lifecycle (`app/uninstalled`): switches the store link off. */
+    lifecycle?: Pick<ShopifyAppLifecycle, "uninstalled">;
+    /** Called once the link was switched off: drop waiting syncs, refresh consoles. */
+    onUninstalled?: (tenantId: string) => void;
   },
 ): void {
   const { service, requestAuth, audit, productSync, orderBackfill, stockSync } = options;
@@ -233,6 +238,58 @@ export function registerShopifyRoutes(
         );
         return { ok: true, sync: "soon" };
     }
+  });
+
+  /**
+   * Shopify `app/uninstalled`: the store owner removed SATURN's app. Signed
+   * by the app (checked even when the link is already off, so a resend is
+   * still answered 200). The link is switched off and the revoked tokens
+   * forgotten inside one transaction before Shopify gets its answer; no
+   * business data is touched. Duplicates and late deliveries from an
+   * earlier install change nothing (`uninstallDecision`).
+   */
+  app.post("/v1/webhooks/shopify/:tenantId/app", async (request, reply) => {
+    const { tenantId } = request.params as { tenantId: string };
+    if (!UUID_PATTERN.test(tenantId) || !options.lifecycle) {
+      reply.status(404);
+      return { error: "unknown business" };
+    }
+    const rawBody = request.rawBody ?? "";
+    const check = await service.verifyLifecycleWebhook(
+      tenantId,
+      { hmac: header(request.headers["x-shopify-hmac-sha256"]), shopDomain: header(request.headers["x-shopify-shop-domain"]) },
+      rawBody,
+    );
+    if (check === "not-connected") {
+      reply.status(404);
+      return { error: "no Shopify store is connected" };
+    }
+    if (check === "bad-signature") {
+      reply.status(401);
+      return { error: "invalid signature" };
+    }
+    const topic = header(request.headers["x-shopify-topic"]);
+    if (topic !== "app/uninstalled") return { ok: true, ignored: topic };
+    const triggeredAt = parseTriggeredAt(header(request.headers["x-shopify-triggered-at"]));
+    const result = await options.lifecycle.uninstalled(tenantId, triggeredAt);
+    if (result.decision === "uninstall") options.onUninstalled?.(tenantId);
+    await recordAudit(
+      request,
+      audit,
+      {
+        action: result.decision === "uninstall" ? "shopify.app_uninstalled" : "shopify.app_uninstalled_ignored",
+        objectType: "shopify_connection",
+        objectId: tenantId,
+        after: {
+          decision: result.decision,
+          editsHeld: result.editsHeld,
+          triggeredAt: triggeredAt?.toISOString() ?? null,
+          deliveryId: header(request.headers["x-shopify-webhook-id"]) || null,
+        },
+      },
+      { tenantId, actorType: "system", actorId: null },
+    );
+    return { ok: true, decision: result.decision };
   });
 
   app.get(

@@ -91,6 +91,12 @@ deliveries** (floating button, hourly, ~20 s after changes).
   `products/delete` archives that product at once if Shopify confirms it is
   gone. Off by default; the hourly full sync stays the main path (the schedule
   counts only full runs). Each run's Shopify call count is in its audit entry.
+- **App uninstall** (`app/uninstalled` → `POST /v1/webhooks/shopify/:tenantId/app`,
+  `app-lifecycle.ts`): the link goes inactive, cached/legacy tokens are
+  cleared, waiting edits become `failed`; no business data is touched. Late
+  copies (triggered before `linked_at`) and duplicates change nothing.
+  Reinstall = the super admin re-saves the link (Shopify verifies first).
+  Details: `saturn/docs/architecture/shopify-app-lifecycle.md`.
 - Order items change in SATURN only while `pending`/`on_hold` with no active
   reservation; later Shopify item changes become an order note instead.
 - Shopify Admin API version is pinned to `2026-01` in each Shopify file.

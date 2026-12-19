@@ -58,6 +58,8 @@ export class ShopifyImportNotFoundError extends DomainError {
 export interface ShopifyConnectionView {
   shopDomain: string;
   active: boolean;
+  /** When Shopify said SATURN's app was removed from the store (the link is then off); null while installed. */
+  uninstalledAt: string | null;
   hasWebhookSecret: boolean;
   /** `dev_dashboard` | `legacy_token` | null (null = webhook-only connection). */
   authType: "dev_dashboard" | "legacy_token" | null;
@@ -220,12 +222,13 @@ export class ShopifyService {
         token_scopes: string | null;
         last_test_at: Date | null;
         last_test_error: string | null;
+        uninstalled_at: Date | null;
         created_at: Date;
         updated_at: Date;
       }>(
         `select shop_domain, active, webhook_secret, auth_type, client_id,
                 client_secret, admin_token, token_scopes, last_test_at,
-                last_test_error, created_at, updated_at
+                last_test_error, uninstalled_at, created_at, updated_at
            from shopify_connections where organization_id = $1`,
         [tenantId],
       );
@@ -234,6 +237,7 @@ export class ShopifyService {
       return {
         shopDomain: row.shop_domain,
         active: row.active,
+        uninstalledAt: row.uninstalled_at?.toISOString() ?? null,
         hasWebhookSecret: row.webhook_secret !== "",
         authType: (row.auth_type as ShopifyConnectionView["authType"]) ?? null,
         clientId: row.client_id,
@@ -316,6 +320,13 @@ export class ShopifyService {
                     auth_type = $5, client_id = $6, client_secret = $7,
                     admin_token = $8, token = $9, token_expires_at = $10,
                     token_scopes = $11, last_test_at = $12, last_test_error = $13,
+                    -- Shopify just accepted these credentials: the app is
+                    -- installed now. Re-linking after an uninstall clears
+                    -- it and asks for one complete product listing, so
+                    -- products deleted in Shopify meanwhile are archived.
+                    linked_at = now(),
+                    products_full_at = case when $4 and uninstalled_at is not null then null else products_full_at end,
+                    uninstalled_at = case when $4 then null else uninstalled_at end,
                     updated_at = now()
               where organization_id = $1`,
             [
@@ -347,8 +358,8 @@ export class ShopifyService {
             `insert into shopify_connections
                (organization_id, shop_domain, webhook_secret, active,
                 auth_type, client_id, client_secret, admin_token,
-                token, token_expires_at, token_scopes, last_test_at, last_test_error)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+                token, token_expires_at, token_scopes, last_test_at, last_test_error, linked_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())`,
             [
               tenantId,
               shopDomain,
@@ -622,13 +633,27 @@ export class ShopifyService {
     return this.checkSignature(tenantId, headers, rawBody);
   }
 
+  /**
+   * Like `verifyWebhook`, but also for a link that is switched off: an
+   * `app/uninstalled` delivery may arrive again after the first one turned
+   * the link off, and must still be answered (signed by the same app).
+   */
+  async verifyLifecycleWebhook(
+    tenantId: string,
+    headers: { hmac?: string; shopDomain?: string },
+    rawBody: string,
+  ): Promise<"ok" | "not-connected" | "bad-signature"> {
+    return this.checkSignature(tenantId, headers, rawBody, true);
+  }
+
   /** Whether the webhook comes, signed, from the connected store. */
   private async checkSignature(
     tenantId: string,
     headers: { hmac?: string; shopDomain?: string },
     rawBody: string,
+    includeInactive = false,
   ): Promise<"ok" | "not-connected" | "bad-signature"> {
-    const connection = await this.webhookSecrets(tenantId);
+    const connection = await this.webhookSecrets(tenantId, includeInactive);
     if (!connection) return "not-connected";
     // Webhooks SATURN registered (or the app's own subscriptions) are signed
     // with the app's client secret; ones added by hand in the Shopify admin
@@ -645,7 +670,7 @@ export class ShopifyService {
     return "ok";
   }
 
-  private async webhookSecrets(tenantId: string) {
+  private async webhookSecrets(tenantId: string, includeInactive = false) {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
         shop_domain: string;
@@ -653,8 +678,8 @@ export class ShopifyService {
         client_secret: string | null;
       }>(
         `select shop_domain, webhook_secret, client_secret from shopify_connections
-          where organization_id = $1 and active`,
-        [tenantId],
+          where organization_id = $1 and (active or $2)`,
+        [tenantId, includeInactive],
       );
       const found = r.rows[0];
       return found

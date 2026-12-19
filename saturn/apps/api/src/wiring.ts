@@ -12,6 +12,7 @@ import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
 import { syncAreasForTopic } from "./contexts/integration/sync/sync-service";
 import { countingFetch, SHOPIFY_ADMIN_URL } from "./infrastructure/net/call-counter";
 import { ShopifyWebhookRegistrar } from "./contexts/integration/integrations/shopify/webhook-registration";
+import { ShopifyAppLifecycle } from "./contexts/integration/integrations/shopify/app-lifecycle";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./contexts/platform/api-keys/service";
 import { PgApiKeyStore } from "./contexts/platform/api-keys/pg-store";
@@ -529,6 +530,9 @@ export function buildFullApp(
       // archived only if Shopify no longer returns it.
       "shopify:store-change": async (event) => {
         const topic = (event.payload as { topic?: string } | null)?.topic ?? "";
+        // The app was removed from the store since this change was received:
+        // nothing to read (the link is off), the delivery is simply done.
+        if (!(await syncService.connections(event.organizationId)).shopify) return;
         const gid = topic === "products/delete" ? productGidFromWebhook(event.externalResourceId) : null;
         if (!gid) {
           // Only the steps this topic touches (unknown topic: everything).
@@ -560,6 +564,7 @@ export function buildFullApp(
     integrationHealth: new IntegrationHealthService(pool),
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
     syncLock: tenantSyncLock(controlPool),
+    shopifyLifecycle: new ShopifyAppLifecycle(pool),
     customerTimeline: new CustomerTimelineService(pool),
     workLocks: new WorkLockService(pool),
     observability: options.observability ?? {

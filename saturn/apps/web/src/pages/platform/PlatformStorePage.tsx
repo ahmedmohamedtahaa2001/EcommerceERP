@@ -237,7 +237,8 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
       shopDomain: connection?.shopDomain ?? "",
       clientId: connection?.clientId ?? "",
       clientSecret: "",
-      active: connection?.active ?? true,
+      // After an uninstall, saving the link again is the reinstall: active.
+      active: connection ? connection.active || !!connection.uninstalledAt : true,
     });
   }, [connection]);
 
@@ -281,6 +282,8 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         <h2 className="text-subtitle1 font-semibold text-ink-900">{t("platform.store.link")}</h2>
         {connection === null ? (
           <Tag tone="neutral">{t("platform.status.notLinked")}</Tag>
+        ) : connection.uninstalledAt ? (
+          <Tag tone="alert">{t("platform.status.uninstalled")}</Tag>
         ) : connection.lastTestError !== null ? (
           <Tag tone="alert">{t("platform.status.testFailed")}</Tag>
         ) : connection.active ? (
@@ -290,6 +293,11 @@ function StoreLinkCard({ store }: { store: StoreDetail }) {
         )}
       </div>
 
+      {connection?.uninstalledAt ? (
+        <p className="text-body2 text-alert">
+          {t("platform.store.uninstalledNote", { when: formatRelative(connection.uninstalledAt) })}
+        </p>
+      ) : null}
       <p className="text-body2 text-ink-700">{t("platform.store.webhookAuto")}</p>
       {webhook ? (
         webhook.registered ? (

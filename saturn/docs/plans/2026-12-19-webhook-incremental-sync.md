@@ -1,6 +1,8 @@
 # Webhook-driven incremental sync: what SATURN has and what is missing
 
-Status: **Batches 1–3 built** (2026-12-19, not yet pushed); Batch 4 waiting.
+Status: **Batches 1–4 built** (2026-12-19). Batch 4 (`app/uninstalled`) follows
+the owner's decision: keep all data, only stop syncing; see
+`docs/architecture/shopify-app-lifecycle.md`.
 Batch 3 limits runs by step, not by resource id: the incremental product and
 order pulls already read only what changed since the last pull (10-min overlap).
 Customer deletes were dropped from Batch 2: unlinking a customer would make a
@@ -97,7 +99,7 @@ write guard is untouched.
 - Measure first: count Shopify calls per webhook today vs after (log line +
   Health card). Do not claim a gain without the numbers.
 
-### Batch 4: `app/uninstalled` (small migration may be needed)
+### Batch 4: `app/uninstalled` — done (migration `20261222000100_shopify_app_lifecycle.sql`)
 - Mark the connection disconnected and stop scheduled syncs. Only the
   super admin reconnects (current rule). Needs the owner's decision on
   what happens to data (keep everything is the safe default).

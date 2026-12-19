@@ -105,7 +105,7 @@ export class AdminTokenManager {
         `update shopify_connections
             set token = $2, token_expires_at = $3, token_scopes = $4,
                 updated_at = now()
-          where organization_id = $1`,
+          where organization_id = $1 and active`,
         [tenantId, sealField(granted.accessToken), expiresAt, granted.scopes],
       );
     });

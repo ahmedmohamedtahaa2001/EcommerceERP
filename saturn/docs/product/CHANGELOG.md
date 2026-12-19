@@ -5,6 +5,21 @@ and what was not.
 
 ---
 
+## Shopify app uninstall stops sync safely; reinstall brings it back
+
+API, one additive migration (`20261222000100_shopify_app_lifecycle.sql`: two
+columns on `shopify_connections`, lifecycle columns added to the link guard
+trigger), a status line on the Integrations and platform store screens.
+Nothing is sent to the store's data; webhook subscriptions only.
+
+- **When the store owner removes SATURN's app**, Shopify's `app/uninstalled` webhook (new address `/v1/webhooks/shopify/<business>/app`) switches the store link off and drops the access tokens Shopify revoked, in one transaction before SATURN answers. Syncs, the schedule and store webhooks stop for that business at once; waiting sync requests are dropped. Products, orders, customers, stock, history and settings are never touched.
+- **People's edits** still waiting to go to Shopify are marked failed ("not sent: app removed"), so they are not sent by surprise later. They still protect the local value from the pull, and can be sent again from the Health screen.
+- **Duplicates and late deliveries** change nothing: a resend gets 200, and a delivery triggered before the store was re-linked cannot switch off the new install. Two deliveries at the same moment: one acts.
+- **Reinstall:** the super admin saves the store link again. Shopify checks the credentials first, then the link is active, both webhooks are registered again, and the next sync lists every product once (to archive products deleted meanwhile). Records match by Shopify id, so nothing is duplicated.
+- **Screens:** "App removed from Shopify" on Integrations (members) and on the platform store page (super admin), in English and Arabic.
+- **Checked:** lint; typecheck; full repo tests (unit 1,193+); every DB test against a fresh local database (1,591 passed). The 2 failures (order duplicate detection, tickets automation) fail the same way on `main`. One out-of-date Shopify test was corrected (app links need no webhook secret since `52bcb229a2`). GraphQL for the new subscription validated against Admin API 2026-01. Production build.
+- **Not checked:** a real uninstall and reinstall on a Shopify store (je-x-store is live); the super admin must save the je-x-store link once so Shopify starts sending `app/uninstalled`.
+
 ## Store-change webhooks run only the steps they need
 
 API only; no migration, no UI change, nothing sent to the store.

@@ -10,6 +10,7 @@ import {
   type ShopifyService,
 } from "../../integration/integrations/shopify/service";
 import {
+  appWebhookUrl,
   changesWebhookUrl,
   orderWebhookUrl,
   type InstantUpdates,
@@ -95,9 +96,14 @@ export interface PlatformAdminDeps {
   hasher: PasswordHasher;
   /** Ends the member's open sessions after a password reset. */
   sessions?: Pick<SessionStore, "deleteAllForUser">;
-  /** Registers and removes the store's order webhook in Shopify. */
+  /** Registers and removes the store's order (and app-uninstalled) webhooks in Shopify. */
   webhooks?: Pick<ShopifyWebhookRegistrar, "ensureOrderWebhook" | "removeOrderWebhook"> &
-    Partial<Pick<ShopifyWebhookRegistrar, "instantUpdates" | "setInstantUpdates">>;
+    Partial<
+      Pick<
+        ShopifyWebhookRegistrar,
+        "instantUpdates" | "setInstantUpdates" | "ensureUninstallWebhook" | "removeUninstallWebhook"
+      >
+    >;
 }
 
 function slugify(name: string): string {
@@ -418,11 +424,21 @@ export class PlatformAdminService {
   /** Best effort: a store whose webhook could not be registered still syncs on schedule. */
   private async registerWebhook(store: StoreDetail, options: LinkOptions): Promise<WebhookRegistration | null> {
     if (!this.deps.webhooks || !store.connection?.active || !options.publicBaseUrl) return null;
-    return this.deps.webhooks.ensureOrderWebhook(
+    const orders = await this.deps.webhooks.ensureOrderWebhook(
       store.id,
       store.connection.shopDomain,
       orderWebhookUrl(options.publicBaseUrl, store.id),
     );
+    // So SATURN stops syncing the moment the app is removed from the store.
+    const uninstall = (await this.deps.webhooks.ensureUninstallWebhook?.(
+      store.id,
+      store.connection.shopDomain,
+      appWebhookUrl(options.publicBaseUrl, store.id),
+    )) ?? { registered: true, error: null };
+    return {
+      registered: orders.registered && uninstall.registered,
+      error: orders.error ?? (uninstall.error ? `app/uninstalled: ${uninstall.error}` : null),
+    };
   }
 
   /** Optional instant updates: whether the store sends its changes to SATURN. */
@@ -458,6 +474,9 @@ export class PlatformAdminService {
     // Instant updates go with the order webhook (best effort, never throws).
     await this.deps.webhooks
       .setInstantUpdates?.(store.id, store.connection.shopDomain, changesWebhookUrl(options.publicBaseUrl, store.id), false)
+      .catch(() => undefined);
+    await this.deps.webhooks
+      .removeUninstallWebhook?.(store.id, store.connection.shopDomain, appWebhookUrl(options.publicBaseUrl, store.id))
       .catch(() => undefined);
     await this.deps.webhooks.removeOrderWebhook(
       store.id,

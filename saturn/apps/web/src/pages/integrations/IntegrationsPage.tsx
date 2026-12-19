@@ -156,6 +156,8 @@ function ShopifyConnectionCard() {
         <h2 className="text-subtitle1 font-semibold text-ink-900">Shopify</h2>
         {connection === null ? (
           <Tag tone="neutral">{t("shopify.status.notConnected")}</Tag>
+        ) : connection.uninstalledAt ? (
+          <Tag tone="alert">{t("shopify.status.uninstalled")}</Tag>
         ) : connection.active ? (
           <Tag tone="success">{t("shopify.status.connected")}</Tag>
         ) : (
@@ -163,6 +165,7 @@ function ShopifyConnectionCard() {
         )}
       </div>
       {connection === null ? <p className="text-body2 text-ink-600">{t("shopify.intro")}</p> : null}
+      {connection?.uninstalledAt ? <p className="text-body2 text-alert">{t("shopify.uninstalledNote")}</p> : null}
 
       {connection !== null ? (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-md bg-ink-100/60 px-4 py-3">

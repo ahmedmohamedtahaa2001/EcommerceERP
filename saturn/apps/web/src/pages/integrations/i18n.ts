@@ -7,6 +7,9 @@ export const dict = {
     "shopify.status.notConnected": "غير مربوط",
     "shopify.status.connected": "مربوط",
     "shopify.status.paused": "متوقف مؤقتًا",
+    "shopify.status.uninstalled": "التطبيق محذوف من Shopify",
+    "shopify.uninstalledNote":
+      "حُذف تطبيق SATURN من متجر Shopify، فتوقفت المزامنة. كل بياناتك محفوظة. اطلب من مسؤول المنصة إعادة الربط بعد تثبيت التطبيق مرة أخرى.",
     "shopify.instant.title": "تحديث فوري (اختياري)",
     "shopify.instant.body":
       "المزامنة كل ساعة وبعد أي تغيير تكفي. لو أردت أن يصل إنشاء وتعديل المنتجات والمخزون والطلبات والعملاء من Shopify خلال ثوانٍ، اطلب من مسؤول SATURN تشغيل التحديث الفوري. هذا هو العنوان الذي يرسل إليه Shopify.",
@@ -105,6 +108,9 @@ export const dict = {
     "shopify.status.notConnected": "Not connected",
     "shopify.status.connected": "Connected",
     "shopify.status.paused": "Paused",
+    "shopify.status.uninstalled": "App removed from Shopify",
+    "shopify.uninstalledNote":
+      "The SATURN app was removed from the Shopify store, so sync stopped. All your data is kept. Ask the platform administrator to link the store again after the app is reinstalled.",
     "shopify.instant.title": "Instant updates (optional)",
     "shopify.instant.body":
       "The hourly and after-change sync is enough. To have product, stock, order and customer creates and changes from Shopify arrive within seconds, ask the SATURN administrator to turn on instant updates. This is the address Shopify sends them to.",

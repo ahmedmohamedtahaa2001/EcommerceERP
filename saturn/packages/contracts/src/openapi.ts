@@ -1189,6 +1189,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "post",
+    path: "/v1/webhooks/shopify/:tenantId/app",
+    summary:
+      "Shopify app/uninstalled webhook for one business, signed by the app: switches the store link off and forgets its access tokens (business data is kept); duplicates and late deliveries change nothing",
+    tag: "Webhooks",
+    public: true,
+  },
+  {
+    method: "post",
     path: "/v1/webhook-subscriptions",
     summary: "Create an outbound webhook subscription",
     tag: "Webhooks",

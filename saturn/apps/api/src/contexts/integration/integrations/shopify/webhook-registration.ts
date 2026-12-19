@@ -12,6 +12,11 @@ export function changesWebhookUrl(publicBaseUrl: string, tenantId: string): stri
   return `${publicBaseUrl.replace(/\/+$/, "")}/v1/webhooks/shopify/${tenantId}/changes`;
 }
 
+/** Where Shopify sends app lifecycle events (`app/uninstalled`) for one business. */
+export function appWebhookUrl(publicBaseUrl: string, tenantId: string): string {
+  return `${publicBaseUrl.replace(/\/+$/, "")}/v1/webhooks/shopify/${tenantId}/app`;
+}
+
 /** Store changes that start a sync when instant updates are on. */
 export const CHANGE_TOPICS = [
   "PRODUCTS_CREATE",
@@ -68,6 +73,21 @@ const CREATE = `
   }
 `;
 
+const LIST_UNINSTALL = `
+  query saturnUninstallWebhooks {
+    webhookSubscriptions(first: 50, topics: [APP_UNINSTALLED]) { nodes { id uri } }
+  }
+`;
+
+const CREATE_UNINSTALL = `
+  mutation saturnUninstallWebhookCreate($url: String!) {
+    webhookSubscriptionCreate(topic: APP_UNINSTALLED, webhookSubscription: { uri: $url, format: JSON }) {
+      webhookSubscription { id }
+      userErrors { message }
+    }
+  }
+`;
+
 const DELETE = `
   mutation saturnWebhookDelete($id: ID!) {
     webhookSubscriptionDelete(id: $id) {
@@ -96,18 +116,47 @@ export class ShopifyWebhookRegistrar {
   ) {}
 
   async ensureOrderWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<WebhookRegistration> {
+    return this.ensure(tenantId, shop, callbackUrl, LIST, CREATE);
+  }
+
+  /** Removes SATURN's order webhook from the store (before a disconnect). Never throws. */
+  async removeOrderWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<number> {
+    return this.remove(tenantId, shop, callbackUrl, LIST);
+  }
+
+  /**
+   * Registers `app/uninstalled`, so SATURN stops syncing as soon as the app
+   * is removed from the store. Shopify deletes the store's subscriptions
+   * itself on uninstall; a reinstall (re-saving the link) registers it again.
+   */
+  async ensureUninstallWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<WebhookRegistration> {
+    return this.ensure(tenantId, shop, callbackUrl, LIST_UNINSTALL, CREATE_UNINSTALL);
+  }
+
+  /** Removes the `app/uninstalled` subscription (before a disconnect). Never throws. */
+  async removeUninstallWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<number> {
+    return this.remove(tenantId, shop, callbackUrl, LIST_UNINSTALL);
+  }
+
+  private async ensure(
+    tenantId: string,
+    shop: string,
+    callbackUrl: string,
+    listQuery: string,
+    createMutation: string,
+  ): Promise<WebhookRegistration> {
     if (!callbackUrl.startsWith("https://")) {
       return { registered: false, error: "Shopify only sends webhooks to an https address." };
     }
     try {
       const token = await this.tokens.getAccessToken(tenantId);
-      const existing = await this.list(shop, token);
+      const existing = await this.list(shop, token, listQuery);
       if (existing.some((s) => s.uri === callbackUrl)) {
         return { registered: true, error: null };
       }
       const data = await this.call<{
         webhookSubscriptionCreate: { webhookSubscription: { id: string } | null; userErrors: Array<{ message: string }> };
-      }>(shop, token, CREATE, { url: callbackUrl });
+      }>(shop, token, createMutation, { url: callbackUrl });
       const result = data.webhookSubscriptionCreate;
       if (!result.webhookSubscription) {
         return { registered: false, error: result.userErrors[0]?.message ?? "Shopify did not create the webhook." };
@@ -118,11 +167,10 @@ export class ShopifyWebhookRegistrar {
     }
   }
 
-  /** Removes SATURN's order webhook from the store (before a disconnect). Never throws. */
-  async removeOrderWebhook(tenantId: string, shop: string, callbackUrl: string): Promise<number> {
+  private async remove(tenantId: string, shop: string, callbackUrl: string, listQuery: string): Promise<number> {
     try {
       const token = await this.tokens.getAccessToken(tenantId);
-      const ours = (await this.list(shop, token)).filter((s) => s.uri === callbackUrl);
+      const ours = (await this.list(shop, token, listQuery)).filter((s) => s.uri === callbackUrl);
       for (const s of ours) await this.call(shop, token, DELETE, { id: s.id });
       return ours.length;
     } catch {
@@ -184,8 +232,8 @@ export class ShopifyWebhookRegistrar {
     return data.webhookSubscriptions.nodes;
   }
 
-  private async list(shop: string, token: string): Promise<Subscription[]> {
-    const data = await this.call<{ webhookSubscriptions: { nodes: Subscription[] } }>(shop, token, LIST, {});
+  private async list(shop: string, token: string, query: string): Promise<Subscription[]> {
+    const data = await this.call<{ webhookSubscriptions: { nodes: Subscription[] } }>(shop, token, query, {});
     return data.webhookSubscriptions.nodes;
   }
 

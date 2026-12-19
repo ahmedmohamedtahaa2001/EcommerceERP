@@ -3,6 +3,8 @@ import { apiFetch } from "./client";
 export interface ShopifyConnection {
   shopDomain: string;
   active: boolean;
+  /** When the app was removed from the Shopify store (the link is then off); null while installed. */
+  uninstalledAt?: string | null;
   hasWebhookSecret: boolean;
   /** `dev_dashboard` | `legacy_token` | null (null = Admin API not configured). */
   authType: "dev_dashboard" | "legacy_token" | null;

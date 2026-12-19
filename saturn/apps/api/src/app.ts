@@ -176,6 +176,8 @@ export interface BuildAppOptions {
   stockSync?: ShopifyStockSync;
   /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
   syncLock?: import("./contexts/integration/sync/tenant-lock").TenantSyncLock;
+  /** Shopify app lifecycle (`app/uninstalled`). */
+  shopifyLifecycle?: import("./contexts/integration/integrations/shopify/app-lifecycle").ShopifyAppLifecycle;
   bosta?: BostaService;
   /** Durable webhook inbox (stored deliveries, processed by its worker). */
   webhookInbox?: { service: WebhookInboxService; kick: () => void };
@@ -568,6 +570,16 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(options.syncLock ? { syncLock: options.syncLock } : {}),
         ...(options.sync
           ? { onStoreChange: (tenantId: string) => options.sync!.scheduler.requestSoon(tenantId, null) }
+          : {}),
+        ...(options.shopifyLifecycle ? { lifecycle: options.shopifyLifecycle } : {}),
+        ...(options.sync
+          ? {
+              onUninstalled: (tenantId: string) => {
+                options.sync!.scheduler.forget(tenantId);
+                // Every console of the business shows the link is off.
+                options.sync!.events.changed(tenantId, "*", null);
+              },
+            }
           : {}),
       });
     }
