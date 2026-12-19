@@ -334,7 +334,13 @@ describe.skipIf(!runDbTests)("Phase 3 services against Postgres", () => {
       clock: { now: () => new Date() },
       kpis: new KpiService({ pool, clock: { now: () => new Date() } }),
     });
+    // A ticket must name a customer that exists (the inbox checks it).
     const customerId = randomUUID();
+    await client.query(
+      `insert into customers (id, organization_id, phone, full_name)
+       values ($1,$2,$3,'Ticket Customer')`,
+      [customerId, tenantId, `+2011${customerId.replace(/-/g, "").slice(0, 8)}`],
+    );
     await service.createAutomation(tenantId, {
       key: "win_back",
       name: "Win back",

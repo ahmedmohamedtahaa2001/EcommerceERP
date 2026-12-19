@@ -12,7 +12,7 @@ import { OrderService } from "../src/contexts/sales/orders/service";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
-const tenant = "00000000-0000-4000-8000-000000001301";
+const tenant = "00000000-0000-4000-8000-000000001391";
 const userId = "00000000-0000-4000-8000-000000001302";
 const SINCE = "2000-01-01T00:00:00Z";
 

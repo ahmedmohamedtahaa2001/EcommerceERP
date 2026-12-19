@@ -9,10 +9,10 @@ import { IntegrationHealthService } from "./contexts/integration/health/service"
 import { InboxRetryLater } from "./contexts/integration/webhook-inbox/types";
 import type { ShopifyOrderPayload } from "./contexts/integration/integrations/shopify/inbound";
 import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
-import { syncAreasForTopic } from "./contexts/integration/sync/sync-service";
 import { countingFetch, SHOPIFY_ADMIN_URL } from "./infrastructure/net/call-counter";
 import { ShopifyWebhookRegistrar } from "./contexts/integration/integrations/shopify/webhook-registration";
 import { ShopifyAppLifecycle } from "./contexts/integration/integrations/shopify/app-lifecycle";
+import { storeChangeHandler } from "./contexts/integration/integrations/shopify/store-change-handler";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./contexts/platform/api-keys/service";
 import { PgApiKeyStore } from "./contexts/platform/api-keys/pg-store";
@@ -124,11 +124,7 @@ import { UserAdminService } from "./contexts/platform/users/service";
 import { CompanyService } from "./contexts/platform/company/service";
 import { ShopifyService } from "./contexts/integration/integrations/shopify/service";
 import { AdminTokenManager } from "./contexts/integration/integrations/shopify/admin-token";
-import {
-  ProductSyncBusyError,
-  productGidFromWebhook,
-  ShopifyProductSync,
-} from "./contexts/integration/integrations/shopify/product-sync";
+import { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
 import { ShopifyOrderSync } from "./contexts/integration/integrations/shopify/order-sync";
@@ -528,28 +524,14 @@ export function buildFullApp(
       // sync soon; the sync reads the data itself. A product delete is acted
       // on at once (the incremental pull cannot see deletes): the product is
       // archived only if Shopify no longer returns it.
-      "shopify:store-change": async (event) => {
-        const topic = (event.payload as { topic?: string } | null)?.topic ?? "";
-        // The app was removed from the store since this change was received:
-        // nothing to read (the link is off), the delivery is simply done.
-        if (!(await syncService.connections(event.organizationId)).shopify) return;
-        const gid = topic === "products/delete" ? productGidFromWebhook(event.externalResourceId) : null;
-        if (!gid) {
-          // Only the steps this topic touches (unknown topic: everything).
-          syncScheduler.requestSoon(event.organizationId, null, syncAreasForTopic(topic));
-          return;
-        }
-        const action = await shopifySyncLock(event.organizationId, async () => {
-          try {
-            return await productSync.archiveDeletedInShopify(event.organizationId, gid);
-          } catch (error) {
-            if (error instanceof ProductSyncBusyError) return null;
-            throw error;
-          }
-        });
-        if (action === null) throw new InboxRetryLater("A Shopify sync for this business is running.");
-        if (action === "archive") events.changed(event.organizationId, "products", null);
-      },
+      // Optional instant updates (store-change webhooks); see the module.
+      "shopify:store-change": storeChangeHandler({
+        isLinked: async (tenantId) => (await syncService.connections(tenantId)).shopify,
+        requestSoon: (tenantId, areas) => syncScheduler.requestSoon(tenantId, null, areas),
+        lock: shopifySyncLock,
+        archiveDeleted: (tenantId, gid) => productSync.archiveDeletedInShopify(tenantId, gid),
+        changed: (tenantId, area) => events.changed(tenantId, area, null),
+      }),
       "bosta:delivery-state": async (event) => {
         const outcome = await bosta.applyWebhook(event.organizationId, event.payload);
         if (outcome === "busy") throw new InboxRetryLater("A Bosta pass for this business is running.");

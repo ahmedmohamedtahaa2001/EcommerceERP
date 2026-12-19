@@ -143,6 +143,9 @@ ignored. A real uninstall later (triggered after `linked_at`) works again.
 | Route: 200/duplicate/stale/401/404/other topic, audit, callback only on a real uninstall | same |
 | Registration with `uri`, once, removal of only its own subscription, https only | same |
 | Scheduler forgets waiting and follow-up requests, other businesses unaffected | same |
+| Store-change handler: nothing done after an uninstall, targeted steps, product deletes under the lock, retries | `tests/shopify-store-change-handler.test.ts` |
+| Product delete against Postgres: archive only when gone, per business, resend, uninstall | `tests/shopify-product-delete.integration.test.ts` |
+| Order status pull: cancelled after dispatch opens one exception, order kept | `tests/shopify-order-status-flag.integration.test.ts` |
 | Against Postgres: link off, tokens dropped, data kept, edits held, nothing syncable, no token, no new queued edits, order webhook refused; two duplicates at once (one acts); forged and cross-business signatures; other business untouched; token renewal in flight; reinstall (once, full listing, no duplicates), stale copy after reinstall, real uninstall after; refused re-link; member cannot change lifecycle columns | `tests/shopify-app-lifecycle.integration.test.ts` (`RUN_DB_TESTS=1`, local DB only) |
 
 ## 7. Live setup

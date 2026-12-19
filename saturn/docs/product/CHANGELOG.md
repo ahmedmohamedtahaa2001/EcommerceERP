@@ -5,6 +5,16 @@ and what was not.
 
 ---
 
+## All tests green; store-change handling tested on its own
+
+API and tests only; no migration, no UI change.
+
+- **Store-change webhook handling** moved out of `wiring.ts` into `integrations/shopify/store-change-handler.ts`, unchanged in behaviour, with 8 unit tests: targeted steps per topic, full sync for unknown topics, product deletes archived under the sync lock, retry while a sync runs, Shopify errors retried by the inbox, nothing done after an uninstall, other businesses unaffected.
+- **Product deletes against Postgres** (5 new tests): archived (never deleted, link kept) only when Shopify no longer has the product, only in the business the webhook belongs to (the same Shopify id in two businesses), a resend changes nothing, a product Shopify still has is left alone, nothing is read after an uninstall.
+- **Two out-of-date tests corrected:** a second order with the same channel + external id is now refused by the database (since `20261209000100`), not flagged; a ticket must name a customer that exists.
+- **Test isolation:** two pairs of DB test files used the same test business ids and wiped each other's data when CI ran them in parallel; each now has its own.
+- **Checked:** lint; typecheck; unit tests (1,201); console tests (387); every DB test on a fresh local database: 1,607 passed, 0 failed, both one file at a time and twice in parallel as CI runs them; production build.
+
 ## Fix: Shopify order updates stopped syncing (live since 15:00, 19 Dec)
 
 API only, one line; no migration.

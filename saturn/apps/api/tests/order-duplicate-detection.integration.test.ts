@@ -147,23 +147,31 @@ describe.skipIf(!runDbTests)(
       expect(different.duplicate).toBeNull();
     });
 
-    it("flags a duplicate by matching external_order_id + channel even with different lines", async () => {
+    it("never creates the same external order twice (same channel + external id), even with different lines", async () => {
+      // Since 20261209000100 the database refuses a second order with the
+      // same (business, channel, external_order_id): a race or resend cannot
+      // create it twice, so there is nothing left to flag as a duplicate.
       const first = await placeOrder({
         customer: { phone: "01077788899" },
         channel: "shopify",
         externalOrderId: "SHOPIFY-1001",
       });
-      const second = await placeOrder({
-        customer: { phone: "01077788899" },
-        channel: "shopify",
-        externalOrderId: "SHOPIFY-1001",
-        lines: [
-          { sku: sku2, quantity: 1, unitPriceMinor: 1000, currency: "EGP" },
-        ],
-      });
-
-      expect(second.duplicate?.matchType).toBe("external_order_id");
-      expect(second.duplicate?.duplicateOfOrderId).toBe(first.result.order.id);
+      await expect(
+        placeOrder({
+          customer: { phone: "01077788899" },
+          channel: "shopify",
+          externalOrderId: "SHOPIFY-1001",
+          lines: [
+            { sku: sku2, quantity: 1, unitPriceMinor: 1000, currency: "EGP" },
+          ],
+        }),
+      ).rejects.toThrow(/orders_tenant_channel_external_key/);
+      const count = await client.query<{ n: number }>(
+        `select count(*)::int as n from orders where organization_id = $1 and channel = 'shopify' and external_order_id = 'SHOPIFY-1001'`,
+        [tenantA],
+      );
+      expect(count.rows[0]!.n).toBe(1);
+      expect(first.result.order.id).toBeTruthy();
     });
 
     it("review: accept keeps both orders and just resolves the exception", async () => {
