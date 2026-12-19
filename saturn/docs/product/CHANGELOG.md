@@ -5,6 +5,17 @@ and what was not.
 
 ---
 
+## Store-change webhooks run only the steps they need
+
+API only; no migration, no UI change, nothing sent to the store.
+
+- **Targeted syncs:** with instant updates on, a Shopify change webhook no longer runs the whole sync. A stock change runs only the stock step; an order change only the orders step; a product change the products step (a new product also its costs and stock); a customer change the customers step. People's queued edits always go first, as before. An unknown topic still runs everything.
+- **Folding:** webhooks that arrive within the 20-second wait become one run covering all their steps. If a person's change or a manual sync is in the same window, the run is a full one.
+- **The hourly full sync is not delayed by targeted runs:** the schedule counts only full runs (they record every step; targeted runs record only the steps they did).
+- **Measured, not claimed:** every sync now counts its Shopify Admin calls, in the server log ("sync finished") and the run's audit entry (`sync.*`, `after.shopifyCalls` and `after.areas`). The before/after comparison needs live runs: a full run's count is what every webhook cost before.
+- **Checked:** lint, typecheck, full repo tests (1,175; new tests for the topic → steps rule, folding, follow-up runs, a targeted run doing only its steps, the full-run rule, and the call counter). The new counting wrapper still goes through the Shopify write guard (it calls the guarded global fetch each time).
+- **Not checked:** DB integration tests, real webhooks from the store, live call counts.
+
 ## Products deleted in Shopify are archived within seconds
 
 API only; no migration, no UI change, nothing sent to the store.

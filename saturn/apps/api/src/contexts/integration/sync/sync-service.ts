@@ -13,6 +13,7 @@ import type { ShopifyCostSync } from "../integrations/shopify/cost-sync";
 import type { ShopifyCustomerSync } from "../integrations/shopify/customer-sync";
 import type { EventBus } from "../../../infrastructure/realtime/event-bus";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { countCalls } from "../../../infrastructure/net/call-counter";
 import { writableShops } from "../integrations/shopify/write-guard";
 
 export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
@@ -27,6 +28,61 @@ export interface SyncStep {
   error: string | null;
 }
 
+/**
+ * The parts of a sync a store-change webhook can ask for. A run limited to
+ * some areas (a "targeted" run) does only those steps, after people's
+ * edits; everything else waits for the next full run.
+ */
+export type SyncArea = "products" | "costs" | "orders" | "customers" | "stock";
+
+/**
+ * Which areas a Shopify webhook topic needs, or null for a full sync (an
+ * unknown topic). Pure, for tests.
+ * - a new product may bring new variants: their cost and stock too;
+ * - an inventory item carries the unit cost;
+ * - refunds, fulfilments and transactions change an order.
+ */
+export function syncAreasForTopic(topic: string): SyncArea[] | null {
+  const [resource, action] = topic.split("/");
+  switch (resource) {
+    case "products":
+      return action === "create" ? ["products", "costs", "stock"] : ["products"];
+    case "inventory_levels":
+      return ["stock"];
+    case "inventory_items":
+      return ["costs", "stock"];
+    case "orders":
+    case "refunds":
+    case "fulfillments":
+    case "fulfillment_events":
+    case "order_transactions":
+      return ["orders"];
+    case "customers":
+      return ["customers"];
+    default:
+      return null;
+  }
+}
+
+/**
+ * Two pending requests folded into one: null (a full sync) wins, otherwise
+ * the union of areas. Pure, for tests.
+ */
+export function mergeSyncAreas(
+  a: ReadonlySet<SyncArea> | null,
+  b: ReadonlySet<SyncArea> | null,
+): ReadonlySet<SyncArea> | null {
+  if (a === null || b === null) return null;
+  return new Set([...a, ...b]);
+}
+
+/**
+ * A full run always records the last step, "order-history" (run or
+ * skipped); a targeted run leaves out the steps it did not do. The schedule
+ * counts only full runs. SQL, kept beside the rule it encodes.
+ */
+const FULL_RUN_SQL = `steps @> '[{"name":"order-history"}]'::jsonb`;
+
 export interface SyncRun {
   id: string;
   trigger: SyncTrigger;
@@ -39,6 +95,8 @@ export interface SyncRun {
   error: string | null;
   /** More order history is waiting in Shopify: run again soon (not stored). */
   continues?: boolean;
+  /** Shopify Admin API calls this run made (not stored; in the audit entry and server log). */
+  shopifyCalls?: number;
 }
 
 export interface SyncDeps {
@@ -123,15 +181,18 @@ export class SyncService {
     tenantId: string,
     trigger: SyncTrigger,
     requestedBy: string | null,
+    /** Only these areas (a store-change webhook); null or omitted: everything. */
+    areas: ReadonlySet<SyncArea> | null = null,
   ): Promise<SyncRun | null> {
     const lock = tenantSyncLock(this.deps.lockPool ?? this.deps.pool);
-    return runAsServer(() => lock(tenantId, () => this.execute(tenantId, trigger, requestedBy)));
+    return runAsServer(() => lock(tenantId, () => this.execute(tenantId, trigger, requestedBy, areas)));
   }
 
   private async execute(
     tenantId: string,
     trigger: SyncTrigger,
     requestedBy: string | null,
+    areas: ReadonlySet<SyncArea> | null,
   ): Promise<SyncRun> {
     const { pool, events } = this.deps;
     const id = randomUUID();
@@ -166,6 +227,8 @@ export class SyncService {
       enabled: boolean,
       work: () => Promise<{ ok: boolean; summary: string; error: string | null }>,
     ) => {
+      // A targeted run does only its areas (and people's edits, always first).
+      if (areas !== null && name !== "edits" && !areas.has(name as SyncArea)) return;
       if (!enabled) {
         steps.push({ name, status: "skipped", durationMs: 0, summary: "", error: null });
         return;
@@ -192,6 +255,7 @@ export class SyncService {
     };
 
     const { productSync, stockSync, orderBackfill, shopifyOrderSync, costSync, customerSync, bosta, pendingWrites } = this.deps;
+    const { calls: shopifyCalls } = await countCalls(async () => {
     // People's edits made in SATURN go to Shopify first, so the reads that
     // follow bring back the store with those edits in it.
     await step("edits", connections.shopify && !!pendingWrites, async () => {
@@ -290,6 +354,7 @@ export class SyncService {
         error: r.error,
       };
     });
+    });
 
     const status = overallStatus(steps);
     const durationMs = Date.now() - started;
@@ -301,7 +366,7 @@ export class SyncService {
         returning id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error`,
       [id, status, durationMs, JSON.stringify(steps), error],
     );
-    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}) };
+    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}), shopifyCalls };
 
     await this.deps.audit
       .record({
@@ -311,7 +376,7 @@ export class SyncService {
         action: `sync.${trigger}`,
         objectType: "sync_run",
         objectId: id,
-        after: { status, durationMs, steps },
+        after: { status, durationMs, steps, shopifyCalls, areas: areas === null ? "all" : [...areas] },
       })
       .catch(() => undefined);
     await events.publish({
@@ -396,10 +461,10 @@ export class SyncService {
     return { running: running ? toRun(running) : null, last: last ? toRun(last) : null };
   }
 
-  /** When this business last finished a sync, or null. */
+  /** When this business last finished a full sync, or null (targeted runs do not count). */
   async lastFinishedAt(tenantId: string): Promise<Date | null> {
     const r = await this.deps.pool.query<{ at: Date | null }>(
-      `select max(finished_at) as at from sync_runs where organization_id = $1`,
+      `select max(finished_at) as at from sync_runs where organization_id = $1 and ${FULL_RUN_SQL}`,
       [tenantId],
     );
     return r.rows[0]?.at ?? null;

@@ -85,8 +85,12 @@ deliveries** (floating button, hourly, ~20 s after changes).
 - The pull never overwrites an edit still waiting in the queue.
 - Optional **instant updates**: the super admin can subscribe the store's
   change webhooks (products, stock, orders, customers) to
-  `POST /v1/webhooks/shopify/:tenantId/changes`; each one only asks the
-  scheduler for a sync soon. Off by default; the sync stays the main path.
+  `POST /v1/webhooks/shopify/:tenantId/changes`; each one asks the
+  scheduler for a *targeted* sync soon: only the steps its topic touches
+  (`syncAreasForTopic` in `sync-service.ts`), after people's edits. A
+  `products/delete` archives that product at once if Shopify confirms it is
+  gone. Off by default; the hourly full sync stays the main path (the schedule
+  counts only full runs). Each run's Shopify call count is in its audit entry.
 - Order items change in SATURN only while `pending`/`on_hold` with no active
   reservation; later Shopify item changes become an order note instead.
 - Shopify Admin API version is pinned to `2026-01` in each Shopify file.

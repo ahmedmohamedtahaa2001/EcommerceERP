@@ -9,6 +9,8 @@ import { IntegrationHealthService } from "./contexts/integration/health/service"
 import { InboxRetryLater } from "./contexts/integration/webhook-inbox/types";
 import type { ShopifyOrderPayload } from "./contexts/integration/integrations/shopify/inbound";
 import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
+import { syncAreasForTopic } from "./contexts/integration/sync/sync-service";
+import { countingFetch, SHOPIFY_ADMIN_URL } from "./infrastructure/net/call-counter";
 import { ShopifyWebhookRegistrar } from "./contexts/integration/integrations/shopify/webhook-registration";
 import { buildApp, type BuildAppOptions } from "./app";
 import { ApiKeyService } from "./contexts/platform/api-keys/service";
@@ -453,20 +455,24 @@ export function buildFullApp(
   );
 
   // Whole-system sync: one orchestrator, one schedule, one live event bus.
-  const productSync = new ShopifyProductSync(pool, shopifyTokens);
-  const shopifyOrderSync = new ShopifyOrderSync(pool, shopifyTokens, orderStore, reservations);
-  const orderBackfill = new ShopifyOrderBackfill(pool, shopifyTokens, shopifyService, fetch, shopifyOrderSync);
-  const stockSync = new ShopifyStockSync(pool, shopifyTokens, inventory, adjustments);
+  // Counts Shopify Admin calls inside a sync run (shown in its audit entry).
+  // Looks up the global fetch on every call, so it always goes through the
+  // Shopify write guard installed on it (`installShopifyWriteGuard`).
+  const shopifyFetch = countingFetch((input, init) => globalThis.fetch(input, init), SHOPIFY_ADMIN_URL);
+  const productSync = new ShopifyProductSync(pool, shopifyTokens, shopifyFetch);
+  const shopifyOrderSync = new ShopifyOrderSync(pool, shopifyTokens, orderStore, reservations, shopifyFetch);
+  const orderBackfill = new ShopifyOrderBackfill(pool, shopifyTokens, shopifyService, shopifyFetch, shopifyOrderSync);
+  const stockSync = new ShopifyStockSync(pool, shopifyTokens, inventory, adjustments, shopifyFetch);
   const events =
     process.env.NODE_ENV === "test" ? new EventBus(null) : new EventBus(controlPool, pool);
-  const costSync = new ShopifyCostSync(pool, shopifyTokens, finance);
-  const customerSync = new ShopifyCustomerSync(pool, shopifyTokens);
+  const costSync = new ShopifyCostSync(pool, shopifyTokens, finance, shopifyFetch);
+  const customerSync = new ShopifyCustomerSync(pool, shopifyTokens, shopifyFetch);
   const pendingWrites = new ShopifyPendingWrites(pool, shopifyTokens, {
     orders: shopifyOrderSync,
     customers: customerSync,
     costs: costSync,
     products: productSync,
-    orderEdits: new ShopifyOrderEdits(pool, shopifyTokens),
+    orderEdits: new ShopifyOrderEdits(pool, shopifyTokens, shopifyFetch),
   });
   const syncService = new SyncService({
     pool,
@@ -525,7 +531,8 @@ export function buildFullApp(
         const topic = (event.payload as { topic?: string } | null)?.topic ?? "";
         const gid = topic === "products/delete" ? productGidFromWebhook(event.externalResourceId) : null;
         if (!gid) {
-          syncScheduler.requestSoon(event.organizationId, null);
+          // Only the steps this topic touches (unknown topic: everything).
+          syncScheduler.requestSoon(event.organizationId, null, syncAreasForTopic(topic));
           return;
         }
         const action = await shopifySyncLock(event.organizationId, async () => {

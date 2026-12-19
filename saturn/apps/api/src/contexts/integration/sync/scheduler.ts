@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
-import type { SyncService, SyncTrigger } from "./sync-service";
+import { mergeSyncAreas, type SyncArea, type SyncService, type SyncTrigger } from "./sync-service";
 
 export interface SchedulerOptions {
   /** Off under tests: no change-triggered or scheduled runs. */
@@ -21,6 +21,8 @@ const CONTINUE_AFTER_MS = 5_000;
 interface Pending {
   timer: NodeJS.Timeout;
   requestedBy: string | null;
+  /** Only these areas (store-change webhooks); null: a full sync. */
+  areas: ReadonlySet<SyncArea> | null;
 }
 
 /**
@@ -36,7 +38,7 @@ interface Pending {
  */
 export class SyncScheduler {
   private readonly pending = new Map<string, Pending>();
-  private readonly dirty = new Map<string, string | null>();
+  private readonly dirty = new Map<string, { requestedBy: string | null; areas: ReadonlySet<SyncArea> | null }>();
   private readonly running = new Set<string>();
   private readonly lastStart = new Map<string, number>();
   private interval: NodeJS.Timeout | null = null;
@@ -70,29 +72,41 @@ export class SyncScheduler {
     this.pending.clear();
   }
 
-  /** A change was made in SATURN: sync this business soon. */
-  requestSoon(tenantId: string, requestedBy: string | null): void {
+  /**
+   * A change was made: sync this business soon. `areas` limits the run to
+   * what a store-change webhook named (omitted: a full sync). Requests that
+   * meet before the run starts are folded: any full request makes it full.
+   */
+  requestSoon(tenantId: string, requestedBy: string | null, areas: readonly SyncArea[] | null = null): void {
     if (this.stopped || !this.options.autoSync) return;
+    let want: ReadonlySet<SyncArea> | null = areas === null ? null : new Set(areas);
     if (this.running.has(tenantId)) {
-      this.dirty.set(tenantId, requestedBy);
+      const dirty = this.dirty.get(tenantId);
+      this.dirty.set(tenantId, {
+        requestedBy: requestedBy ?? dirty?.requestedBy ?? null,
+        areas: dirty ? mergeSyncAreas(dirty.areas, want) : want,
+      });
       return;
     }
     const existing = this.pending.get(tenantId);
     if (existing) {
       clearTimeout(existing.timer);
+      want = mergeSyncAreas(existing.areas, want);
+      requestedBy = requestedBy ?? existing.requestedBy;
     }
     const sinceLast = Date.now() - (this.lastStart.get(tenantId) ?? 0);
     const gapWait = Math.max(0, this.options.minGapSeconds * 1000 - sinceLast);
     const wait = Math.max(this.options.debounceSeconds * 1000, gapWait);
     // The timer must not inherit the request's signed-in user.
+    const by = requestedBy;
     const timer = runAsServer(() =>
       setTimeout(() => {
         this.pending.delete(tenantId);
-        void this.runNow(tenantId, "change", requestedBy);
+        void this.runNow(tenantId, "change", by, want);
       }, wait),
     );
     timer.unref();
-    this.pending.set(tenantId, { timer, requestedBy });
+    this.pending.set(tenantId, { timer, requestedBy: by, areas: want });
   }
 
   /** Runs a sync now unless one is already going for this business. */
@@ -100,18 +114,26 @@ export class SyncScheduler {
     tenantId: string,
     trigger: SyncTrigger,
     requestedBy: string | null,
+    areas: ReadonlySet<SyncArea> | null = null,
   ): Promise<Awaited<ReturnType<SyncService["run"]>>> {
     if (this.running.has(tenantId)) return null;
     const pending = this.pending.get(tenantId);
     if (pending) {
       clearTimeout(pending.timer);
       this.pending.delete(tenantId);
+      // The waiting request is done by this run (folded into it).
+      areas = mergeSyncAreas(areas, pending.areas);
     }
     this.running.add(tenantId);
     this.lastStart.set(tenantId, Date.now());
     try {
-      const run = await this.sync.run(tenantId, trigger, requestedBy);
-      if (run) this.options.log?.info({ tenantId, trigger, status: run.status, ms: run.durationMs }, "sync finished");
+      const run = await this.sync.run(tenantId, trigger, requestedBy, areas);
+      if (run) {
+        this.options.log?.info(
+          { tenantId, trigger, areas: areas === null ? "all" : [...areas], status: run.status, ms: run.durationMs, shopifyCalls: run.shopifyCalls },
+          "sync finished",
+        );
+      }
       if (run?.continues) this.continueSoon(tenantId);
       return run;
     } catch (error) {
@@ -119,10 +141,10 @@ export class SyncScheduler {
       return null;
     } finally {
       this.running.delete(tenantId);
-      if (this.dirty.has(tenantId)) {
-        const by = this.dirty.get(tenantId) ?? null;
+      const dirty = this.dirty.get(tenantId);
+      if (dirty) {
         this.dirty.delete(tenantId);
-        this.requestSoon(tenantId, by);
+        this.requestSoon(tenantId, dirty.requestedBy, dirty.areas === null ? null : [...dirty.areas]);
       }
     }
   }

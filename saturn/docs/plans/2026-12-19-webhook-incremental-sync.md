@@ -1,6 +1,8 @@
 # Webhook-driven incremental sync: what SATURN has and what is missing
 
-Status: **Batches 1–2 built** (2026-12-19, not yet pushed); Batches 3–4 waiting.
+Status: **Batches 1–3 built** (2026-12-19, not yet pushed); Batch 4 waiting.
+Batch 3 limits runs by step, not by resource id: the incremental product and
+order pulls already read only what changed since the last pull (10-min overlap).
 Customer deletes were dropped from Batch 2: unlinking a customer would make a
 writable store re-create them in Shopify, and keeping them is what SATURN wants.
 Input: the owner's blueprint `shopify-webhook-incremental-sync-blueprint.md`
