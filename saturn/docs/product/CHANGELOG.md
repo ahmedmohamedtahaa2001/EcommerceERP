@@ -5,6 +5,17 @@ and what was not.
 
 ---
 
+## More colour and motion: accent hues, coloured tiles, click ripples
+
+Front end only; no API, data, permission or routing change.
+
+- **Six accent hues** join the palette: green, blue, violet, teal, amber, rose, each with a text shade and a tint for both themes (design-system tokens `accent.*`, Tailwind `hue-*`). Every new pair passes WCAG AA.
+- **KPI tiles on every screen** take a hue each, in turn along the row: a coloured bar along the top that grows in, a coloured dot by the label, a tinted icon, the sparkline in that colour, and a soft glow that follows the pointer. A warning tile is always amber and a problem tile rose, so colour still means something there. Figures fade up when they change; tiles arrive one after another.
+- **Selected controls are coloured:** period pickers and toggles use a blue tint; tab bars have a green-teal-blue underline that slides; each order stage tab has its own colour (needs action amber, preparing blue, shipping violet, delivered green, cancelled teal, returned rose), and the status chips under it follow.
+- **Motion:** every button, icon button, tab and toggle shows a ripple from where it was clicked and presses in slightly; primary buttons glow on hover; table rows show a green rail on the start side when hovered. Under "reduce motion" all of this stays off.
+- **Checked:** lint, typecheck, full repo tests (1,162, with new ripple tests and 18 new contrast pairs); Playwright on the local demo: Orders in Arabic, Dashboard in dark and light, ripple created on click, computed colours of the selected stage tab and chip.
+- **Not checked:** the live site, real phones, screen readers, every screen one by one (the change is in shared components, so it reaches them all).
+
 ## Calmer tables, View menu, no empty space in grids
 
 Front end, plus one read-only API addition: the exceptions list now also

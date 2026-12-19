@@ -4,7 +4,7 @@
 
 Baseline WCAG 2.2 AA: text 4.5:1, large text 3:1, non-text (control borders, focus rings, icons, chart marks) 3:1. Every row is a pair the interface really draws, taken from the semantic tokens, checked in both themes. `src/design-system/contrast.test.ts` fails the build if any pair drops below AA.
 
-**Result:** 156 of 156 pairs pass AA (78/78 light, 78/78 dark); 97 also pass AAA.
+**Result:** 192 of 192 pairs pass AA (96/96 light, 96/96 dark); 115 also pass AAA.
 
 ## Failing pairs
 
@@ -89,6 +89,24 @@ None.
 | Chart axis labels | `chart.axis` #6B6B6B | `surface.default` #FFFFFF | 5.33 | text | pass | no |
 | Previous-period line | `chart.previous` #8E8E8C | `surface.default` #FFFFFF | 3.28 | ui | pass | n/a |
 | Main chart line | `chart.series1` #117535 | `surface.default` #FFFFFF | 5.80 | ui | pass | n/a |
+| Green accent text and tile figure | `accent.green` #117535 | `surface.default` #FFFFFF | 5.80 | text | pass | no |
+| Green accent text and tile figure | `accent.green` #117535 | `surface.canvas` #F5F5F3 | 5.31 | text | pass | no |
+| Green accent text and tile figure | `accent.green` #117535 | `accent.greenSubtle` #E8FBEF | 5.38 | text | pass | no |
+| Blue accent text and tile figure | `accent.blue` #1B5891 | `surface.default` #FFFFFF | 7.36 | text | pass | pass |
+| Blue accent text and tile figure | `accent.blue` #1B5891 | `surface.canvas` #F5F5F3 | 6.75 | text | pass | no |
+| Blue accent text and tile figure | `accent.blue` #1B5891 | `accent.blueSubtle` #EFF7FF | 6.81 | text | pass | no |
+| Violet accent text and tile figure | `accent.violet` #57358B | `surface.default` #FFFFFF | 9.18 | text | pass | pass |
+| Violet accent text and tile figure | `accent.violet` #57358B | `surface.canvas` #F5F5F3 | 8.41 | text | pass | pass |
+| Violet accent text and tile figure | `accent.violet` #57358B | `accent.violetSubtle` #F6F0FF | 8.23 | text | pass | pass |
+| Amber accent text and tile figure | `accent.amber` #895716 | `surface.default` #FFFFFF | 6.11 | text | pass | no |
+| Amber accent text and tile figure | `accent.amber` #895716 | `surface.canvas` #F5F5F3 | 5.59 | text | pass | no |
+| Amber accent text and tile figure | `accent.amber` #895716 | `accent.amberSubtle` #FFF8E8 | 5.77 | text | pass | no |
+| Teal accent text and tile figure | `accent.teal` #0C5853 | `surface.default` #FFFFFF | 8.28 | text | pass | pass |
+| Teal accent text and tile figure | `accent.teal` #0C5853 | `surface.canvas` #F5F5F3 | 7.58 | text | pass | pass |
+| Teal accent text and tile figure | `accent.teal` #0C5853 | `accent.tealSubtle` #E4F5F4 | 7.36 | text | pass | pass |
+| Rose accent text and tile figure | `accent.rose` #98324B | `surface.default` #FFFFFF | 7.26 | text | pass | pass |
+| Rose accent text and tile figure | `accent.rose` #98324B | `surface.canvas` #F5F5F3 | 6.65 | text | pass | no |
+| Rose accent text and tile figure | `accent.rose` #98324B | `accent.roseSubtle` #FFF0F2 | 6.57 | text | pass | no |
 | Input and checkbox border | `border.strong` #8E8E8C | `surface.default` #FFFFFF | 3.28 | ui | pass | n/a |
 | Input and checkbox border | `border.strong` #8E8E8C | `surface.canvas` #F5F5F3 | 3.01 | ui | pass | n/a |
 | Focus ring | `action.focusRing` #117535 | `surface.default` #FFFFFF | 5.80 | ui | pass | n/a |
@@ -172,6 +190,24 @@ None.
 | Chart axis labels | `chart.axis` #B3B3B3 | `surface.default` #181818 | 8.47 | text | pass | pass |
 | Previous-period line | `chart.previous` #7C7C7C | `surface.default` #181818 | 4.25 | ui | pass | n/a |
 | Main chart line | `chart.series1` #1ED760 | `surface.default` #181818 | 9.25 | ui | pass | n/a |
+| Green accent text and tile figure | `accent.green` #1ED760 | `surface.default` #181818 | 9.25 | text | pass | pass |
+| Green accent text and tile figure | `accent.green` #1ED760 | `surface.canvas` #121212 | 9.76 | text | pass | pass |
+| Green accent text and tile figure | `accent.green` #1ED760 | `accent.greenSubtle` #073A19 | 6.72 | text | pass | no |
+| Blue accent text and tile figure | `accent.blue` #539DF5 | `surface.default` #181818 | 6.35 | text | pass | no |
+| Blue accent text and tile figure | `accent.blue` #539DF5 | `surface.canvas` #121212 | 6.70 | text | pass | no |
+| Blue accent text and tile figure | `accent.blue` #539DF5 | `accent.blueSubtle` #10304F | 4.82 | text | pass | no |
+| Violet accent text and tile figure | `accent.violet` #B995EF | `surface.default` #181818 | 7.28 | text | pass | pass |
+| Violet accent text and tile figure | `accent.violet` #B995EF | `surface.canvas` #121212 | 7.68 | text | pass | pass |
+| Violet accent text and tile figure | `accent.violet` #B995EF | `accent.violetSubtle` #301D4D | 6.11 | text | pass | no |
+| Amber accent text and tile figure | `accent.amber` #FFA42B | `surface.default` #181818 | 8.96 | text | pass | pass |
+| Amber accent text and tile figure | `accent.amber` #FFA42B | `surface.canvas` #121212 | 9.45 | text | pass | pass |
+| Amber accent text and tile figure | `accent.amber` #FFA42B | `accent.amberSubtle` #432B0B | 6.67 | text | pass | no |
+| Teal accent text and tile figure | `accent.teal` #55B7AE | `surface.default` #181818 | 7.42 | text | pass | pass |
+| Teal accent text and tile figure | `accent.teal` #55B7AE | `surface.canvas` #121212 | 7.82 | text | pass | pass |
+| Teal accent text and tile figure | `accent.teal` #55B7AE | `accent.tealSubtle` #063631 | 5.55 | text | pass | no |
+| Rose accent text and tile figure | `accent.rose` #F99CAD | `surface.default` #181818 | 8.78 | text | pass | pass |
+| Rose accent text and tile figure | `accent.rose` #F99CAD | `surface.canvas` #121212 | 9.27 | text | pass | pass |
+| Rose accent text and tile figure | `accent.rose` #F99CAD | `accent.roseSubtle` #501A29 | 6.83 | text | pass | no |
 | Input and checkbox border | `border.strong` #7C7C7C | `surface.default` #181818 | 4.25 | ui | pass | n/a |
 | Input and checkbox border | `border.strong` #7C7C7C | `surface.canvas` #121212 | 4.49 | ui | pass | n/a |
 | Focus ring | `action.focusRing` #1ED760 | `surface.default` #181818 | 9.25 | ui | pass | n/a |

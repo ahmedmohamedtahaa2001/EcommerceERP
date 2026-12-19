@@ -284,3 +284,111 @@ html.theme-switching *::after {
   transition: background-color 240ms var(--saturn-ease-move), border-color 240ms var(--saturn-ease-move),
     color 240ms var(--saturn-ease-move), fill 240ms var(--saturn-ease-move), stroke 240ms var(--saturn-ease-move) !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Colour and motion layer: accent hues on tiles and selected controls, click
+   ripples, a cursor spotlight. All of it is decoration; the reduced-motion
+   block at the top of this file switches the animations off.
+   --------------------------------------------------------------------------- */
+
+/* Click ripple (lib/motion/ripple.ts adds the span). */
+[data-ripple] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.ripple {
+  position: absolute;
+  z-index: -1;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.22;
+  pointer-events: none;
+  transform: scale(0);
+  animation: saturn-ripple 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes saturn-ripple {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* KPI tiles: each tile in a row takes the next hue; data-accent (from the
+   tile's tone or accent) wins. --tile is used for the top bar, the label dot,
+   the icon, the sparkline, the glow and the figure on hover. */
+.stat-tile {
+  --tile: var(--color-accent-green);
+  --tile-subtle: var(--color-accent-green-subtle);
+  position: relative;
+  isolation: isolate;
+  transition: background-color var(--saturn-base) var(--saturn-ease);
+  animation: saturn-rise var(--saturn-slow) var(--saturn-ease) backwards;
+}
+.stat-tile:nth-child(6n + 2) { --tile: var(--color-accent-blue); --tile-subtle: var(--color-accent-blue-subtle); }
+.stat-tile:nth-child(6n + 3) { --tile: var(--color-accent-violet); --tile-subtle: var(--color-accent-violet-subtle); }
+.stat-tile:nth-child(6n + 4) { --tile: var(--color-accent-teal); --tile-subtle: var(--color-accent-teal-subtle); }
+.stat-tile:nth-child(6n + 5) { --tile: var(--color-accent-amber); --tile-subtle: var(--color-accent-amber-subtle); }
+.stat-tile:nth-child(6n + 6) { --tile: var(--color-accent-rose); --tile-subtle: var(--color-accent-rose-subtle); }
+.stat-tile:nth-child(2) { animation-delay: 60ms; }
+.stat-tile:nth-child(3) { animation-delay: 120ms; }
+.stat-tile:nth-child(4) { animation-delay: 180ms; }
+.stat-tile:nth-child(n + 5) { animation-delay: 240ms; }
+.stat-tile[data-accent="green"] { --tile: var(--color-accent-green); --tile-subtle: var(--color-accent-green-subtle); }
+.stat-tile[data-accent="blue"] { --tile: var(--color-accent-blue); --tile-subtle: var(--color-accent-blue-subtle); }
+.stat-tile[data-accent="violet"] { --tile: var(--color-accent-violet); --tile-subtle: var(--color-accent-violet-subtle); }
+.stat-tile[data-accent="teal"] { --tile: var(--color-accent-teal); --tile-subtle: var(--color-accent-teal-subtle); }
+.stat-tile[data-accent="amber"] { --tile: var(--color-accent-amber); --tile-subtle: var(--color-accent-amber-subtle); }
+.stat-tile[data-accent="rose"] { --tile: var(--color-accent-rose); --tile-subtle: var(--color-accent-rose-subtle); }
+
+/* The coloured bar along the top grows in from the start side. */
+.stat-tile::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, rgb(var(--tile)), rgb(var(--tile) / 0.25));
+  transform-origin: left center;
+  animation: saturn-bar 700ms var(--saturn-ease) 150ms backwards;
+  transition: height var(--saturn-base) var(--saturn-ease);
+}
+[dir="rtl"] .stat-tile::before {
+  background: linear-gradient(270deg, rgb(var(--tile)), rgb(var(--tile) / 0.25));
+  transform-origin: right center;
+}
+@keyframes saturn-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* A soft glow in the tile's colour that follows the pointer (StatCard sets
+   --mx/--my on pointer move). At rest it sits in the top end corner. */
+.stat-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(260px circle at var(--mx, 100%) var(--my, 0%), rgb(var(--tile) / 0.16), transparent 70%);
+  opacity: 0.55;
+  transition: opacity var(--saturn-base) var(--saturn-ease);
+}
+[dir="rtl"] .stat-tile::after {
+  background: radial-gradient(260px circle at var(--mx, 0%) var(--my, 0%), rgb(var(--tile) / 0.16), transparent 70%);
+}
+.stat-tile:hover::after { opacity: 1; }
+.stat-tile:hover::before { height: 4px; }
+.stat-tile:hover .stat-figure { color: rgb(var(--tile)); }
+.stat-figure {
+  transition: color var(--saturn-base) var(--saturn-ease);
+  animation: saturn-figure 480ms var(--saturn-ease) backwards;
+}
+@keyframes saturn-figure {
+  from { opacity: 0; transform: translateY(6px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+/* Table rows: a thin accent rail on the start side while hovered. */
+tr[data-row]:hover > td:first-child { box-shadow: inset 3px 0 0 rgb(var(--color-accent-green)); }
+[dir="rtl"] tr[data-row]:hover > td:first-child { box-shadow: inset -3px 0 0 rgb(var(--color-accent-green)); }

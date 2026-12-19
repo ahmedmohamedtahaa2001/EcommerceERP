@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { HUE, type Hue } from "./hue";
 
 /**
  * Small, dependency-free interactive charts. They follow the document
@@ -320,15 +321,19 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
   ariaLabel,
+  accent = "blue",
   className = "",
 }: {
   options: ReadonlyArray<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
   ariaLabel: string;
+  /** Colour of the chosen option (a tint with text in the same hue). */
+  accent?: Hue;
   className?: string;
 }) {
-  // A white thumb slides under the chosen option (measured after layout).
+  const tint = { thumb: `${HUE[accent].tint} ring-1 ${HUE[accent].ring}`, text: HUE[accent].text };
+  // A tinted thumb slides under the chosen option (measured after layout).
   const groupRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
   const index = options.findIndex((o) => o.value === value);
@@ -348,7 +353,7 @@ export function Segmented<T extends string | number>({
       {thumb ? (
         <span
           aria-hidden="true"
-          className="absolute top-1 bottom-1 rounded-md bg-surface shadow-md transition-[left,width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+          className={`absolute top-1 bottom-1 rounded-md shadow-md transition-[left,width] duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)] ${tint.thumb}`}
           style={{ left: thumb.left, width: thumb.width }}
         />
       ) : null}
@@ -359,9 +364,10 @@ export function Segmented<T extends string | number>({
             key={String(option.value)}
             type="button"
             aria-pressed={selected}
+            data-ripple=""
             onClick={() => onChange(option.value)}
             className={`relative z-[1] whitespace-nowrap rounded-md px-3 py-1 text-small font-medium transition-colors duration-200 ${
-              selected ? `text-ink-900 ${thumb ? "" : "bg-surface shadow-md"}` : "text-ink-600 hover:text-ink-900"
+              selected ? `font-semibold ${tint.text} ${thumb ? "" : tint.thumb}` : "text-ink-600 hover:text-ink-900"
             }`}
           >
             {option.label}

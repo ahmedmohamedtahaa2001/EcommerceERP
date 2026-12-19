@@ -83,7 +83,7 @@ export function Tabs({
         {bar ? (
           <span
             aria-hidden="true"
-            className="absolute bottom-0 h-0.5 rounded-pill bg-primary transition-[left,width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+            className="absolute bottom-0 h-[3px] rounded-pill bg-gradient-to-r from-hue-green via-hue-teal to-hue-blue shadow-[0_0_12px_rgb(var(--color-accent-teal)/0.55)] transition-[left,width] duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)] rtl:bg-gradient-to-l"
             style={{ left: bar.left, width: bar.width }}
           />
         ) : null}
@@ -98,11 +98,12 @@ export function Tabs({
               aria-selected={selected}
               aria-controls={selected && hasPanel ? panelId : undefined}
               tabIndex={selected ? 0 : -1}
+              data-ripple=""
               onClick={() => onChange(item.id)}
-              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
+              className={`-mb-px whitespace-nowrap rounded-t-md border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
                 selected
                   ? `${bar ? "border-transparent" : "border-primary"} text-ink-900`
-                  : "border-transparent text-ink-600 hover:text-ink-900"
+                  : "border-transparent text-ink-600 hover:bg-ink-100/60 hover:text-ink-900"
               }`}
             >
               {item.label}

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
-import { SearchBar, Select, type SelectOption } from "../../components/ui";
+import { HUE, SearchBar, Select, type SelectOption } from "../../components/ui";
 import { ORDER_STAGES, type OrderStageId } from "../../lib/orders/stages";
 
 export interface OrdersFiltersProps {
@@ -38,6 +38,8 @@ export function OrdersFilters({
   extra,
 }: OrdersFiltersProps) {
   const t = useT();
+  // Status chips take the colour of the stage they belong to.
+  const chipHue = HUE[ORDER_STAGES.find((s) => s.id === stage)?.hue ?? "green"];
 
   const channelOptions: readonly SelectOption[] = [
     { value: "", label: t("orders.filter.allChannels") },
@@ -57,8 +59,9 @@ export function OrdersFilters({
         aria-label={t("orders.filter.status")}
         className="scroll-thin flex gap-1 overflow-x-auto border-b border-ink-200"
       >
-        {[{ id: "" as const, color: "rgb(var(--color-ink-500))" }, ...ORDER_STAGES].map((s) => {
+        {[{ id: "" as const, color: "rgb(var(--color-ink-500))", hue: "green" as const }, ...ORDER_STAGES].map((s) => {
           const selected = stage === s.id;
+          const hue = HUE[s.hue];
           const n = s.id === "" ? counts?.total : counts?.byStage[s.id];
           return (
             <button
@@ -66,11 +69,12 @@ export function OrdersFilters({
               role="tab"
               type="button"
               aria-selected={selected}
+              data-ripple=""
               onClick={() => onStageChange(s.id)}
-              className={`-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
+              className={`-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md border-b-[3px] px-3 py-2.5 text-body2 font-medium transition-colors duration-200 ${
                 selected
-                  ? "border-primary text-ink-900"
-                  : "border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900"
+                  ? `${hue.border} ${hue.tint} text-ink-900`
+                  : "border-transparent text-ink-600 hover:border-ink-300 hover:bg-ink-100/60 hover:text-ink-900"
               }`}
             >
               {s.id === "" ? null : (
@@ -79,7 +83,7 @@ export function OrdersFilters({
               {s.id === "" ? t("orders.filter.all") : t(`orders.stage.${s.id}`)}
               <span
                 className={`rounded-sm px-1.5 text-caption font-medium tabular-nums ${
-                  selected ? "bg-primary-lightest text-primary-dark" : "bg-ink-100 text-ink-600"
+                  selected ? `bg-surface ${hue.text}` : "bg-ink-100 text-ink-600"
                 }`}
               >
                 {count(n)}
@@ -120,15 +124,16 @@ export function OrdersFilters({
                 key={value || "all"}
                 type="button"
                 aria-pressed={selected}
+                data-ripple=""
                 onClick={() => onStatusChange(value)}
                 className={`inline-flex h-8 items-center whitespace-nowrap rounded-pill border px-3 text-small font-medium transition-colors ${
                   selected
-                    ? "border-surface-inverse bg-surface-inverse text-on-inverse"
+                    ? `${chipHue.border} ${chipHue.tint} ${chipHue.text}`
                     : "border-ink-200 bg-surface text-ink-700 hover:border-ink-300 hover:bg-ink-100"
                 }`}
               >
                 {value === "" ? t("orders.filter.all") : t(`orderStatus.${value}`)}
-                <span className={`ms-1.5 tabular-nums ${selected ? "text-on-inverse/75" : "text-ink-500"}`}>{count(n)}</span>
+                <span className={`ms-1.5 tabular-nums ${selected ? "opacity-80" : "text-ink-500"}`}>{count(n)}</span>
               </button>
             );
           })}

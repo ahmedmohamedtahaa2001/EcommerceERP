@@ -198,6 +198,18 @@
   --color-feature-premium-accent: var(--c-warm-neutral-700); /* warmNeutral.700 #8E8E8C */
   --color-feature-premium-accent-light: var(--c-warm-neutral-500); /* warmNeutral.500 #D0D0CC */
   --color-feature-premium-strong: var(--c-deep-neutral-800); /* deepNeutral.800 #181818 */
+  --color-accent-green: var(--c-primary-green-700); /* primaryGreen.700 #117535 */
+  --color-accent-green-subtle: var(--c-primary-green-50); /* primaryGreen.50 #E8FBEF */
+  --color-accent-blue: var(--c-sky-blue-700); /* skyBlue.700 #1B5891 */
+  --color-accent-blue-subtle: var(--c-sky-blue-50); /* skyBlue.50 #EFF7FF */
+  --color-accent-violet: var(--c-violet-700); /* violet.700 #57358B */
+  --color-accent-violet-subtle: var(--c-violet-50); /* violet.50 #F6F0FF */
+  --color-accent-amber: var(--c-amber-700); /* amber.700 #895716 */
+  --color-accent-amber-subtle: var(--c-amber-50); /* amber.50 #FFF8E8 */
+  --color-accent-teal: var(--c-botanical-teal-700); /* botanicalTeal.700 #0C5853 */
+  --color-accent-teal-subtle: var(--c-botanical-teal-50); /* botanicalTeal.50 #E4F5F4 */
+  --color-accent-rose: var(--c-rose-700); /* rose.700 #98324B */
+  --color-accent-rose-subtle: var(--c-rose-50); /* rose.50 #FFF0F2 */
   --color-trend-positive: var(--c-success-green-700); /* successGreen.700 #1C5622 */
   --color-trend-positive-bg: var(--c-success-green-50); /* successGreen.50 #ECF8EF */
   --color-trend-negative: var(--c-red-700); /* red.700 #922727 */
@@ -392,6 +404,18 @@
   --color-feature-premium-accent: var(--c-deep-neutral-300); /* deepNeutral.300 #7C7C7C */
   --color-feature-premium-accent-light: var(--c-deep-neutral-200); /* deepNeutral.200 #B3B3B3 */
   --color-feature-premium-strong: var(--c-warm-neutral-300); /* warmNeutral.300 #EEEEEC */
+  --color-accent-green: var(--c-primary-green-400); /* primaryGreen.400 #1ED760 */
+  --color-accent-green-subtle: var(--c-primary-green-900); /* primaryGreen.900 #073A19 */
+  --color-accent-blue: var(--c-sky-blue-400); /* skyBlue.400 #539DF5 */
+  --color-accent-blue-subtle: var(--c-sky-blue-900); /* skyBlue.900 #10304F */
+  --color-accent-violet: var(--c-violet-300); /* violet.300 #B995EF */
+  --color-accent-violet-subtle: var(--c-violet-900); /* violet.900 #301D4D */
+  --color-accent-amber: var(--c-amber-300); /* amber.300 #FFA42B */
+  --color-accent-amber-subtle: var(--c-amber-900); /* amber.900 #432B0B */
+  --color-accent-teal: var(--c-botanical-teal-300); /* botanicalTeal.300 #55B7AE */
+  --color-accent-teal-subtle: var(--c-botanical-teal-900); /* botanicalTeal.900 #063631 */
+  --color-accent-rose: var(--c-rose-300); /* rose.300 #F99CAD */
+  --color-accent-rose-subtle: var(--c-rose-900); /* rose.900 #501A29 */
   --color-trend-positive: var(--c-success-green-200); /* successGreen.200 #A8DDB5 */
   --color-trend-positive-bg: var(--c-success-green-900); /* successGreen.900 #0D2B11 */
   --color-trend-negative: var(--c-red-300); /* red.300 #F3727F */

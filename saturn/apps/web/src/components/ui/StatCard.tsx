@@ -1,11 +1,13 @@
 import { useId } from "react";
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { AnimatedNumber } from "./AnimatedNumber";
+import type { Hue } from "./hue";
 import { smoothPath } from "./AreaChart";
 
 export type StatTone = "primary" | "info" | "success" | "warning" | "alert" | "neutral";
+export type { Hue } from "./hue";
 
 export interface StatCardProps {
   label: string;
@@ -13,8 +15,10 @@ export interface StatCardProps {
   value: ReactNode;
   hint?: ReactNode | undefined;
   icon?: ReactNode | undefined;
-  /** Colour of the icon chip. */
+  /** Meaning of the figure: a warning tile turns amber, a problem tile rose. */
   tone?: StatTone | undefined;
+  /** The tile's colour. Without it, tiles in a row take the hues in turn. */
+  accent?: Hue | undefined;
   loading?: boolean;
   /**
    * Change against the previous period, as a fraction (0.12 = +12%).
@@ -36,15 +40,20 @@ export interface StatCardProps {
   className?: string | undefined;
 }
 
-/** Icon colour only: neutral unless the tile is a warning or a problem. */
-const TONES: Record<StatTone, string> = {
-  primary: "text-ink-400",
-  info: "text-ink-400",
-  success: "text-ink-400",
-  neutral: "text-ink-400",
-  warning: "text-warning-dark",
-  alert: "text-alert",
-};
+/** Tones that carry meaning pin the tile's hue; the rest follow the row. */
+const TONE_HUE: Partial<Record<StatTone, Hue>> = { warning: "amber", alert: "rose" };
+
+/** Moves the tile's glow to the pointer (CSS reads --mx / --my). */
+function followPointer(event: PointerEvent<HTMLElement>) {
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+  el.style.setProperty("--my", `${event.clientY - rect.top}px`);
+}
+function resetPointer(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty("--mx");
+  event.currentTarget.style.removeProperty("--my");
+}
 
 /** True when a series has enough points and movement to be worth drawing. */
 export function isTrend(values: readonly number[] | undefined): values is readonly number[] {
@@ -54,9 +63,10 @@ export function isTrend(values: readonly number[] | undefined): values is readon
 
 /**
  * KPI tile for the dashboard and list headers: label, the figure, its change
- * against the previous period, and what the figure means. The icon (if any)
- * is a quiet monochrome hint, never a coloured chip; colour is kept for
- * meaning (the change, a warning), not decoration.
+ * against the previous period, and what the figure means. Each tile has a
+ * hue (a top bar, label dot, icon chip, sparkline and a glow that follows
+ * the pointer); a warning or problem tile is amber or rose so colour still
+ * carries meaning there.
  */
 export function StatCard({
   label,
@@ -64,6 +74,7 @@ export function StatCard({
   hint,
   icon,
   tone = "neutral",
+  accent,
   loading = false,
   delta,
   invertDelta = false,
@@ -78,9 +89,12 @@ export function StatCard({
   const body = (
     <>
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
-        <p className="truncate text-small font-medium text-ink-600">{label}</p>
+        <p className="flex min-w-0 items-center gap-2 text-small font-medium text-ink-600">
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[rgb(var(--tile))] shadow-[0_0_0_3px_rgb(var(--tile)/0.18)]" />
+          <span className="truncate">{label}</span>
+        </p>
         {icon !== undefined ? (
-          <span className={`shrink-0 [&>svg]:h-4 [&>svg]:w-4 ${TONES[tone]}`} aria-hidden="true">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[rgb(var(--tile-subtle))] text-[rgb(var(--tile))] [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">
             {icon}
           </span>
         ) : null}
@@ -89,7 +103,10 @@ export function StatCard({
         {loading ? (
           <Skeleton className="mt-2.5 h-8 w-32" />
         ) : (
-          <p className="figure mt-1.5 min-w-0 whitespace-nowrap text-subtitle1 text-ink-900 sm:text-heading5 xl:text-heading4">
+          <p
+            key={typeof value === "string" || typeof value === "number" ? String(value) : undefined}
+            className="figure stat-figure mt-1.5 min-w-0 whitespace-nowrap text-subtitle1 text-ink-900 sm:text-heading5 xl:text-heading4"
+          >
             {count ? <AnimatedNumber value={count.value} format={count.format} /> : value}
           </p>
         )}
@@ -111,13 +128,15 @@ export function StatCard({
     </>
   );
 
-  const base = `group flex min-w-0 flex-col overflow-hidden rounded-lg bg-surface shadow-sm ${className}`;
+  const base = `stat-tile group flex min-w-0 flex-col overflow-hidden rounded-lg bg-surface shadow-sm ${className}`;
+  const hue = accent ?? TONE_HUE[tone];
+  const shared = { "data-accent": hue, onPointerMove: followPointer, onPointerLeave: resetPointer };
   return to ? (
-    <Link to={to} className={`${base} lift press focus-visible:shadow-ring`}>
+    <Link to={to} data-ripple="" className={`${base} lift press focus-visible:shadow-ring`} {...shared}>
       {body}
     </Link>
   ) : (
-    <div className={base}>{body}</div>
+    <div className={base} {...shared}>{body}</div>
   );
 }
 
@@ -173,15 +192,15 @@ export function Sparkline({ values, className = "" }: { values: readonly number[
     >
       <defs>
         <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="rgb(var(--color-chart-series1))" stopOpacity="0" />
+          <stop offset="0%" stopColor="rgb(var(--tile, var(--color-chart-series1)))" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="rgb(var(--tile, var(--color-chart-series1)))" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={`${line} L ${w} ${h} L 0 ${h} Z`} fill={`url(#${id}-g)`} className="animate-fade-in" />
       <path
         d={line}
         fill="none"
-        stroke="rgb(var(--color-chart-series1))"
+        stroke="rgb(var(--tile, var(--color-chart-series1)))"
         strokeWidth="1.75"
         strokeLinejoin="round"
         strokeLinecap="round"

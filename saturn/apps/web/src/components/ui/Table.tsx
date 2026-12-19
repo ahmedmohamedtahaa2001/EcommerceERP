@@ -76,6 +76,7 @@ export function TR({
   const { zebra } = useContext(TableContext);
   return (
     <tr
+      data-row=""
       className={`${zebra ? "even:bg-ink-100/35" : ""} border-b border-ink-200/80 transition-colors duration-150 last:border-b-0 hover:bg-surface-hover ${className}`}
     >
       {children}

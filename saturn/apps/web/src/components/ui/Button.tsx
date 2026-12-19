@@ -24,7 +24,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-primary text-on-accent hover:bg-primary-dark focus-visible:outline-primary",
+    "bg-primary text-on-accent hover:bg-primary-dark hover:shadow-[0_6px_20px_-6px_rgb(var(--color-action-primary)/0.6)] focus-visible:outline-primary",
   secondary:
     "bg-surface-inverse text-on-inverse hover:bg-surface-inverse/85 focus-visible:outline-primary",
   outlined:
@@ -66,9 +66,10 @@ export function Button({
     <button
       type={type}
       data-ui="button"
+      data-ripple=""
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex select-none items-center justify-center whitespace-nowrap rounded-pill font-semibold transition-[background-color,border-color,box-shadow,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-40 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex select-none items-center justify-center whitespace-nowrap rounded-pill font-semibold transition-[background-color,border-color,box-shadow,color,transform] duration-150 ease-out active:scale-[0.97] disabled:active:scale-100 disabled:cursor-not-allowed disabled:opacity-40 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {loading ? (

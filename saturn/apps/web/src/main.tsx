@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router-dom";
 import { AppProviders } from "./app/providers";
 import { router } from "./app/router";
 import { isChunkLoadError, makeReference, reportClientError } from "./lib/errors/report";
+import { installRipple } from "./lib/motion/ripple";
 import { applyDensity } from "./lib/ui-prefs/density";
 import { applyTheme, watchSystemTheme } from "./lib/ui-prefs/theme";
 import "./styles/globals.css";
@@ -36,6 +37,7 @@ if (container === null) {
 applyDensity();
 applyTheme();
 watchSystemTheme();
+installRipple();
 
 createRoot(container).render(
   <StrictMode>

@@ -111,6 +111,18 @@ Shade roles (defaults; each family's text and fill shades are listed in the usag
 | `feature.premiumAccent` | `--color-feature-premium-accent` | warmNeutral.700 #8E8E8C | deepNeutral.300 #7C7C7C | Neutral decorative marks | Text |
 | `feature.premiumAccentLight` | `--color-feature-premium-accent-light` | warmNeutral.500 #D0D0CC | deepNeutral.200 #B3B3B3 | Neutral highlights |  |
 | `feature.premiumStrong` | `--color-feature-premium-strong` | deepNeutral.800 #181818 | warmNeutral.300 #EEEEEC | Inverted pill fill (dark pill in light, light pill #EEEEEC in dark) |  |
+| `accent.green` | `--color-accent-green` | primaryGreen.700 #117535 | primaryGreen.400 #1ED760 | Green accent: text, icon, bar |  |
+| `accent.greenSubtle` | `--color-accent-green-subtle` | primaryGreen.50 #E8FBEF | primaryGreen.900 #073A19 | Green tint |  |
+| `accent.blue` | `--color-accent-blue` | skyBlue.700 #1B5891 | skyBlue.400 #539DF5 | Blue accent: text, icon, bar |  |
+| `accent.blueSubtle` | `--color-accent-blue-subtle` | skyBlue.50 #EFF7FF | skyBlue.900 #10304F | Blue tint |  |
+| `accent.violet` | `--color-accent-violet` | violet.700 #57358B | violet.300 #B995EF | Violet accent: text, icon, bar |  |
+| `accent.violetSubtle` | `--color-accent-violet-subtle` | violet.50 #F6F0FF | violet.900 #301D4D | Violet tint |  |
+| `accent.amber` | `--color-accent-amber` | amber.700 #895716 | amber.300 #FFA42B | Amber accent: text, icon, bar | Error states |
+| `accent.amberSubtle` | `--color-accent-amber-subtle` | amber.50 #FFF8E8 | amber.900 #432B0B | Amber tint |  |
+| `accent.teal` | `--color-accent-teal` | botanicalTeal.700 #0C5853 | botanicalTeal.300 #55B7AE | Teal accent: text, icon, bar |  |
+| `accent.tealSubtle` | `--color-accent-teal-subtle` | botanicalTeal.50 #E4F5F4 | botanicalTeal.900 #063631 | Teal tint |  |
+| `accent.rose` | `--color-accent-rose` | rose.700 #98324B | rose.300 #F99CAD | Rose accent: text, icon, bar | Next to error red |
+| `accent.roseSubtle` | `--color-accent-rose-subtle` | rose.50 #FFF0F2 | rose.900 #501A29 | Rose tint |  |
 | `trend.positive` | `--color-trend-positive` | successGreen.700 #1C5622 | successGreen.200 #A8DDB5 | Up change text |  |
 | `trend.positiveBg` | `--color-trend-positive-bg` | successGreen.50 #ECF8EF | successGreen.900 #0D2B11 | Up change fill |  |
 | `trend.negative` | `--color-trend-negative` | red.700 #922727 | red.300 #F3727F | Down change text |  |

@@ -97,6 +97,13 @@ export default {
         alert: status("danger"),
         info: status("info"),
         pending: status("pending"),
+        // Six accent hues (src/design-system: accent.*): hue-blue, hue-blue-subtle, ...
+        hue: Object.fromEntries(
+          ["green", "blue", "violet", "amber", "teal", "rose"].map((h) => [
+            h,
+            { DEFAULT: c(`accent-${h}`), subtle: c(`accent-${h}-subtle`) },
+          ]),
+        ),
         trend: {
           up: c("trend-positive"),
           "up-bg": c("trend-positive-bg"),

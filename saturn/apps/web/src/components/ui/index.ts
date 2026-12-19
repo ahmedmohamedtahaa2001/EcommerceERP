@@ -51,6 +51,7 @@ export {
 export { StatCard, type StatCardProps } from "./StatCard";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { DeltaBadge, Sparkline, type StatTone } from "./StatCard";
+export { HUE, HUES, type Hue, type HueClasses } from "./hue";
 export {
   DonutChart,
   Segmented,

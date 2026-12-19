@@ -99,6 +99,22 @@ export const semantic = {
   "feature.premiumAccentLight": tok("warmNeutral.500", "deepNeutral.200", "Neutral highlights"),
   "feature.premiumStrong": tok("deepNeutral.800", "warmNeutral.300", "Inverted pill fill (dark pill in light, light pill #EEEEEC in dark)"),
 
+  // Accents: six named hues that give tiles, selected controls and highlights
+  // their own colour. `x` is text, icons, bars and lines on a surface;
+  // `xSubtle` is the tint behind them. Status meaning still uses status.*.
+  "accent.green": tok("primaryGreen.700", "primaryGreen.400", "Green accent: text, icon, bar"),
+  "accent.greenSubtle": tok("primaryGreen.50", "primaryGreen.900", "Green tint"),
+  "accent.blue": tok("skyBlue.700", "skyBlue.400", "Blue accent: text, icon, bar"),
+  "accent.blueSubtle": tok("skyBlue.50", "skyBlue.900", "Blue tint"),
+  "accent.violet": tok("violet.700", "violet.300", "Violet accent: text, icon, bar"),
+  "accent.violetSubtle": tok("violet.50", "violet.900", "Violet tint"),
+  "accent.amber": tok("amber.700", "amber.300", "Amber accent: text, icon, bar", "Error states"),
+  "accent.amberSubtle": tok("amber.50", "amber.900", "Amber tint"),
+  "accent.teal": tok("botanicalTeal.700", "botanicalTeal.300", "Teal accent: text, icon, bar"),
+  "accent.tealSubtle": tok("botanicalTeal.50", "botanicalTeal.900", "Teal tint"),
+  "accent.rose": tok("rose.700", "rose.300", "Rose accent: text, icon, bar", "Next to error red"),
+  "accent.roseSubtle": tok("rose.50", "rose.900", "Rose tint"),
+
   // Trends (change pills): up = success, down = the error red (a trend, so no icon beyond the arrow).
   "trend.positive": tok("successGreen.700", "successGreen.200", "Up change text"),
   "trend.positiveBg": tok("successGreen.50", "successGreen.900", "Up change fill"),
@@ -196,6 +212,12 @@ export const pairs: readonly Pair[] = [
   { fg: "chart.axis", bg: "surface.default", kind: "text", where: "Chart axis labels" },
   { fg: "chart.previous", bg: "surface.default", kind: "ui", where: "Previous-period line" },
   { fg: "chart.series1", bg: "surface.default", kind: "ui", where: "Main chart line" },
+  ...textOn(["surface.default", "surface.canvas", "accent.greenSubtle"], "accent.green", "Green accent text and tile figure"),
+  ...textOn(["surface.default", "surface.canvas", "accent.blueSubtle"], "accent.blue", "Blue accent text and tile figure"),
+  ...textOn(["surface.default", "surface.canvas", "accent.violetSubtle"], "accent.violet", "Violet accent text and tile figure"),
+  ...textOn(["surface.default", "surface.canvas", "accent.amberSubtle"], "accent.amber", "Amber accent text and tile figure"),
+  ...textOn(["surface.default", "surface.canvas", "accent.tealSubtle"], "accent.teal", "Teal accent text and tile figure"),
+  ...textOn(["surface.default", "surface.canvas", "accent.roseSubtle"], "accent.rose", "Rose accent text and tile figure"),
   // Non-text: controls and marks that must be seen (WCAG 1.4.11).
   ...textOn(["surface.default", "surface.canvas"], "border.strong", "Input and checkbox border", "ui"),
   ...textOn(["surface.default", "surface.canvas"], "action.focusRing", "Focus ring", "ui"),
