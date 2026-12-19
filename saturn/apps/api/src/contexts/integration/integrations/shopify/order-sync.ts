@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 
 import type { OrderStockReleaser } from "../../../sales/orders/lifecycle-service";
 import type { OrderStore } from "../../../sales/orders/types";
+import { defaultDueAt } from "../../../sales/orders/exception-sla";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
@@ -215,11 +216,13 @@ export class ShopifyOrderSync {
     if (decision.flag) {
       await withOrg(this.pool, tenantId, (client) =>
         client.query(
-          `insert into exceptions (organization_id, order_id, reason_code, status, metadata)
-           select $1, $2, $3, 'open', $4::jsonb
+          // `due_at` is required: without it the insert failed and took the
+          // whole orders step down on every run.
+          `insert into exceptions (organization_id, order_id, reason_code, status, metadata, due_at)
+           select $1, $2, $3, 'open', $4::jsonb, $5
             where not exists (select 1 from exceptions
                                where organization_id = $1 and order_id = $2 and reason_code = $3 and status = 'open')`,
-          [tenantId, row.order_id, decision.flag, JSON.stringify({ shopifyStatus: shopify, saturnStatus: row.status })],
+          [tenantId, row.order_id, decision.flag, JSON.stringify({ shopifyStatus: shopify, saturnStatus: row.status }), defaultDueAt(new Date())],
         ),
       );
     }

@@ -5,6 +5,15 @@ and what was not.
 
 ---
 
+## Fix: Shopify order updates stopped syncing (live since 15:00, 19 Dec)
+
+API only, one line; no migration.
+
+- **What broke:** when Shopify cancels an order SATURN already dispatched, the order sync opens an exception ("cancelled in Shopify after dispatch") for a person. That insert left out the required due time, so it failed, and the failure stopped the whole orders step. From 15:00 on 19 Dec every sync (44 runs) skipped order updates from Shopify. New orders from the webhook, products, stock and customers kept syncing.
+- **Fix:** the exception gets the standard 24-hour due time, like every other exception. The order itself is left as it is, for a person to decide.
+- **Checked:** a new DB test reproduces the exact live error on the old code and passes with the fix; lint, typecheck, unit tests, all DB tests on a fresh local database (same 2 failures as on `main`, unrelated).
+- **Found while** checking the live syncs after the app-uninstall deploy.
+
 ## Shopify app uninstall stops sync safely; reinstall brings it back
 
 API, one additive migration (`20261222000100_shopify_app_lifecycle.sql`: two
