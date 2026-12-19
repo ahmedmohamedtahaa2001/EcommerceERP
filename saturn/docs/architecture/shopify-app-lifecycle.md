@@ -151,3 +151,25 @@ The `app/uninstalled` subscription is registered when the super admin saves a
 store link. For a store linked before this change, the super admin saves the
 link once (no field needs changing). The platform screen then shows the webhook
 as registered.
+
+## 8. Deployment record (2026-12-19)
+
+- Live database: before the migration, a read-only check found exactly one
+  migration missing (this one). `20261222000100_shopify_app_lifecycle.sql`
+  was then applied (1 applied, 43 already applied). After it: the je-x-store
+  link was still active with its token, `linked_at` was filled in, and the
+  guard trigger was updated.
+- `main` fast-forwarded to `b48d6e127e` and pushed to `neworigin`. The new
+  route answered about 45 s later (`POST /v1/webhooks/shopify/<random id>/app`
+  → 404 "no Shopify store is connected", which the code before it did not
+  have); `/healthz` 200.
+- First sync on the new code: all steps ran; the only failures were the
+  ones below.
+- Found while checking: the orders step had failed on every sync since 15:00
+  (a `SHOPIFY_CANCELLED_AFTER_DISPATCH` exception was inserted without
+  `due_at`). Fixed in `b6bb707f2d`. The next sync (19:36) completed the orders
+  step and opened that exception (due in 24 h).
+- Remaining: Bosta answered 429 (rate limit) on recent runs. That is on
+  Bosta's side and not part of this change.
+- Not done live on purpose: a real uninstall or a forged-webhook call against
+  the live store.
