@@ -86,6 +86,17 @@ const PAGE_PAUSE_MS = 400;
 const HISTORY_BUDGET_MS = 60_000;
 
 /**
+ * True when a page has at least one delivery not read earlier in this run.
+ * A full page of repeats means the paging stopped moving. Pure, for tests.
+ */
+export function pageBringsNew(
+  deliveries: ReadonlyArray<{ trackingNumber: string }>,
+  seen: ReadonlySet<string>,
+): boolean {
+  return deliveries.some((d) => !seen.has(d.trackingNumber));
+}
+
+/**
  * Shopify order names a Bosta reference may hold: "store:#1234", "#1234",
  * "1234" or "Order 1234" all name Shopify order #1234.
  */
@@ -857,6 +868,13 @@ export class BostaService {
         if (history) {
           historyPage = page + 1;
           if (deliveries.length < 50) summary.historyComplete = true;
+        }
+        if (page > 1 && !pageBringsNew(deliveries, seen)) {
+          // The page repeats deliveries already read in this run: Bosta did
+          // not move to the next page, so nothing older can be read. Stop
+          // here instead of asking for the same page again every sync.
+          summary.historyComplete = true;
+          break;
         }
         for (const delivery of deliveries) {
           if (seen.has(delivery.trackingNumber)) continue;

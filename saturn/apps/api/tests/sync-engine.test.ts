@@ -305,7 +305,14 @@ describe("targeted syncs from store-change webhooks", () => {
     it("the schedule counts only full runs", async () => {
       const e = engine();
       await e.service.lastFinishedAt(TENANT);
-      expect(e.queries.at(-1)).toContain(`steps @> '[{"name":"order-history"}]'::jsonb`);
+      expect(e.queries.at(-1)).toContain(`steps @> '[{"name":"products"},{"name":"costs"},{"name":"orders"},{"name":"customers"},{"name":"stock"},{"name":"order-history"}]'::jsonb`);
+    });
+
+    it("a history run does people's edits, then only the two history steps", async () => {
+      const e = engine();
+      await e.service.run(TENANT, "scheduled", null, new Set(["history"] as const));
+      expect(e.ran).toEqual(["edits", "deliveries", "orders"]);
+      expect(e.steps().map((s) => s.name)).toEqual(["edits", "deliveries", "order-history"]);
     });
   });
 

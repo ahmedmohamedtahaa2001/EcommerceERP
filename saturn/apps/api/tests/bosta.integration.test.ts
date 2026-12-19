@@ -169,6 +169,8 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
   const bosta = new Map<string, BostaDelivery>();
   const created: { businessReference: string; city: string; codAmount: number; receiverPhone: string }[] = [];
   let timeoutAfterCreate = false;
+  let samePageEveryTime: BostaDelivery[] | null = null;
+  const pagesAsked: number[] = [];
   const fakeClient = {
     async getDelivery(tn: string) {
       const d = bosta.get(tn);
@@ -180,6 +182,9 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       return d;
     },
     async searchDeliveries(page: number) {
+      pagesAsked.push(page);
+      // Live Bosta answered every page with the same newest deliveries.
+      if (samePageEveryTime) return samePageEveryTime;
       return page === 1 ? [...bosta.values()] : [];
     },
     async createDelivery(input: { businessReference: string; city: string; codAmount: number; receiverPhone: string }) {
@@ -416,6 +421,27 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     expect(row("5100000002")).toMatchObject({ orderId: viaShopify.id, linked: true });
     expect(row("5100000003")).toMatchObject({ orderId: null, linked: false });
     expect(row("5100000004")).toMatchObject({ orderId: own.id, linked: false });
+  });
+
+  it("stops reading older history when Bosta answers every page with the same deliveries", async () => {
+    // A full page of 50, never matched to an order: only paging is tested.
+    samePageEveryTime = Array.from({ length: 50 }, (_, i) => delivery(`59000000${String(i).padStart(2, "0")}`, 10, `nobody:#${i}`));
+    await client.query("update bosta_connections set history_done = false, history_page = 5 where organization_id = $1", [tenantId]);
+    pagesAsked.length = 0;
+    try {
+      const summary = await service.sync(tenantId);
+      expect(summary.historyComplete).toBe(true);
+      expect(summary.checked).toBeGreaterThanOrEqual(50); // plus shipments still on their way
+      // Page 1, then page 2 repeats it: stop. Never the minute-long walk.
+      expect(pagesAsked).toEqual([1, 2]);
+      const row = await client.query<{ history_done: boolean }>("select history_done from bosta_connections where organization_id = $1", [tenantId]);
+      expect(row.rows[0]!.history_done).toBe(true);
+      pagesAsked.length = 0;
+      await service.sync(tenantId);
+      expect(pagesAsked).toEqual([1, 2]);
+    } finally {
+      samePageEveryTime = null;
+    }
   });
 
   it("counts deliveries that match no order without touching anything", async () => {

@@ -161,3 +161,11 @@ Not changed in this release, written down for the next decision:
 
 Both would cut most of today's Shopify calls and database writes. Measure
 before and after with the per-run `shopifyCalls` already in each audit entry.
+
+**Done (same day).** Cause of 1: Bosta ignores the page number, so the
+history never ended; the sync now stops at a page of repeats, and history
+continues as a "history"-only run, never a full sync. Cause of 2: customers
+whose Shopify phone/email belongs to another customer were "taken" every run
+without anything changing, and two Shopify customers sharing a phone swapped
+the link each run; both fixed (no write when nothing changes, the link stays).
+Incremental customer pulls by `updated_at` were not needed and not added.

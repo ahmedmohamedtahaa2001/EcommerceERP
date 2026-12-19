@@ -5,6 +5,15 @@ and what was not.
 
 ---
 
+## Sync cadence back to hourly; customers step no longer rewrites customers
+
+API only; no migration, no UI change. Measured on the live store first (plan `2026-12-19-webhook-incremental-sync.md` §7).
+
+- **Bosta history finished:** Bosta answers every page with the same newest deliveries (it ignores the page number SATURN sends), so "older deliveries" never ended: the page counter had reached 117,047 and every sync spent ~2 minutes re-reading the same 50. The sync now stops when a page brings no delivery it has not already read, and marks the history done.
+- **History no longer starts full syncs:** while order or delivery history is still being read, the scheduler continues with only the two history steps (after people's edits), not a full Shopify sync. The full sync stays once an hour, and a history run does not count as one.
+- **Customers step:** a customer whose Shopify phone or email belongs to another SATURN customer was rewritten on every sync (~550 every few minutes, ~230 s a run). Now nothing is written when nothing would change, and the link row is written only when it changes. Two Shopify customers sharing a phone or email no longer take the link from each other each sync: it stays, and moves only when the Shopify customer it points to is gone. The step's summary counts them ("share a phone or email").
+- **Checked:** lint; typecheck; unit tests (1,211); console tests (387); every DB test on a fresh local database, 1,622 passed, 0 failed, in parallel and one file at a time; production build. New: `tests/sync-cadence.test.ts`, `tests/shopify-customer-sync.integration.test.ts`, a Bosta repeated-page DB test, a history-run engine test.
+
 ## All tests green; store-change handling tested on its own
 
 API and tests only; no migration, no UI change.

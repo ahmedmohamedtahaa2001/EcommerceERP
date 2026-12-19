@@ -23,7 +23,33 @@ export interface CustomerSyncReport {
   createdInShopify: number;
   linked: number;
   inStep: number;
+  /** Shopify customers left unlinked: their phone or email is already another Shopify customer's link. */
+  shared: number;
   failed: number;
+}
+
+/**
+ * What taking Shopify's details would leave on a SATURN customer: a phone or
+ * email already used by another SATURN customer is kept off (never forced),
+ * a missing name keeps SATURN's. `phoneOwner`/`emailOwner` name the customer
+ * that holds Shopify's value now, if any. Pure, for tests.
+ */
+export function fieldsAfterTake(
+  mine: CustomerFields & { id: string },
+  shopify: CustomerFields,
+  owners: { phoneOwner: string | null; emailOwner: string | null },
+): CustomerFields {
+  const phone = shopify.phone && shopify.phone !== mine.phone && owners.phoneOwner === null ? shopify.phone : mine.phone;
+  const email =
+    shopify.email && shopify.email !== mine.email?.toLowerCase() && (owners.emailOwner === null || owners.emailOwner === mine.id)
+      ? shopify.email
+      : mine.email;
+  return { fullName: shopify.fullName ?? mine.fullName, email, phone };
+}
+
+/** True when two customers' kept details are exactly the same. */
+export function sameFields(a: CustomerFields, b: CustomerFields): boolean {
+  return a.fullName === b.fullName && a.email === b.email && a.phone === b.phone;
 }
 
 /** A stable fingerprint of the fields both sides keep. */
@@ -106,7 +132,7 @@ export class ShopifyCustomerSync {
   ) {}
 
   async run(tenantId: string, shop: string): Promise<CustomerSyncReport> {
-    const report: CustomerSyncReport = { created: 0, updatedFromShopify: 0, sentToShopify: 0, createdInShopify: 0, linked: 0, inStep: 0, failed: 0 };
+    const report: CustomerSyncReport = { created: 0, updatedFromShopify: 0, sentToShopify: 0, createdInShopify: 0, linked: 0, inStep: 0, shared: 0, failed: 0 };
     const token = await this.tokens.getAccessToken(tenantId);
     const local = await this.loadLocal(tenantId);
     const writes = writableShops()(shop);
@@ -114,6 +140,56 @@ export class ShopifyCustomerSync {
     const byPhone = new Map(local.map((c) => [c.phone, c]));
     const byEmail = new Map(local.filter((c) => c.email).map((c) => [c.email!.toLowerCase(), c]));
     const seen = new Set<string>();
+    const shopifySeen = new Set<string>();
+    // Shopify customers matching (by phone or email) a SATURN customer that is
+    // linked to another Shopify customer: decided after the whole list.
+    const later: Array<{ sc: ShopifyCustomer; remote: CustomerFields; mine: LocalCustomer }> = [];
+
+    const handle = async (sc: ShopifyCustomer, remote: CustomerFields, mine: LocalCustomer) => {
+      const current: CustomerFields = { fullName: mine.full_name, email: mine.email, phone: mine.phone };
+      const decision = customerDecision(remote, current, mine.shopify_customer_id === sc.id ? mine.synced_hash : null);
+      let agreed = current;
+      if (decision === "take") {
+        const target = fieldsAfterTake({ id: mine.id, ...current }, remote, {
+          phoneOwner: remote.phone ? (byPhone.get(remote.phone)?.id ?? null) : null,
+          emailOwner: remote.email ? (byEmail.get(remote.email)?.id ?? null) : null,
+        });
+        if (sameFields(target, current)) {
+          // Nothing Shopify has can be applied (its phone or email belongs
+          // to another customer): nothing to write, every sync.
+          report.inStep += 1;
+        } else {
+          agreed = await this.updateLocal(tenantId, mine, remote);
+          if (agreed.phone !== mine.phone) {
+            byPhone.delete(mine.phone);
+            if (agreed.phone) byPhone.set(agreed.phone, mine);
+          }
+          if (agreed.email && agreed.email !== mine.email) byEmail.set(agreed.email.toLowerCase(), mine);
+          mine.full_name = agreed.fullName;
+          mine.email = agreed.email;
+          mine.phone = agreed.phone ?? mine.phone;
+          report.updatedFromShopify += 1;
+        }
+      } else if (decision === "send" && !writes) {
+        // Read-only store: SATURN keeps its version; Shopify is not touched.
+        report.inStep += 1;
+      } else if (decision === "send") {
+        await this.updateRemote(shop, token, sc.id, agreed);
+        report.sentToShopify += 1;
+      } else {
+        report.inStep += 1;
+      }
+      if (mine.shopify_customer_id !== sc.id) report.linked += 1;
+      const baseline = baselineAfter(decision, writes, agreed);
+      // The link is written only when it changes: an unchanged customer costs no write.
+      if (baseline !== null && (mine.shopify_customer_id !== sc.id || mine.synced_hash !== baseline)) {
+        await this.saveLink(tenantId, mine.id, sc.id, baseline);
+        if (mine.shopify_customer_id) byLink.delete(mine.shopify_customer_id);
+        mine.shopify_customer_id = sc.id;
+        mine.synced_hash = baseline;
+        byLink.set(sc.id, mine);
+      }
+    };
 
     let cursor: string | null = null;
     for (;;) {
@@ -126,6 +202,7 @@ export class ShopifyCustomerSync {
           }
         }`, { cursor });
       for (const sc of data.customers.nodes) {
+        shopifySeen.add(sc.id);
         const remote: CustomerFields = {
           fullName: [sc.firstName, sc.lastName].filter(Boolean).join(" ").trim() || null,
           email: sc.email?.toLowerCase() ?? null,
@@ -136,32 +213,37 @@ export class ShopifyCustomerSync {
           if (!mine) {
             if (!remote.phone) continue; // SATURN identifies customers by mobile number
             mine = await this.createLocal(tenantId, remote);
+            byPhone.set(mine.phone, mine);
+            if (mine.email) byEmail.set(mine.email.toLowerCase(), mine);
             report.created += 1;
           }
           seen.add(mine.id);
-          const decision = customerDecision(remote, { fullName: mine.full_name, email: mine.email, phone: mine.phone }, mine.shopify_customer_id === sc.id ? mine.synced_hash : null);
-          let agreed: CustomerFields = { fullName: mine.full_name, email: mine.email, phone: mine.phone };
-          if (decision === "take") {
-            agreed = await this.updateLocal(tenantId, mine, remote);
-            report.updatedFromShopify += 1;
-          } else if (decision === "send" && !writes) {
-            // Read-only store: SATURN keeps its version; Shopify is not touched.
-            report.inStep += 1;
-          } else if (decision === "send") {
-            await this.updateRemote(shop, token, sc.id, agreed);
-            report.sentToShopify += 1;
-          } else {
-            report.inStep += 1;
+          if (mine.shopify_customer_id && mine.shopify_customer_id !== sc.id) {
+            later.push({ sc, remote, mine });
+            continue;
           }
-          if (mine.shopify_customer_id !== sc.id) report.linked += 1;
-          const baseline = baselineAfter(decision, writes, agreed);
-          if (baseline !== null) await this.saveLink(tenantId, mine.id, sc.id, baseline);
+          await handle(sc, remote, mine);
         } catch {
           report.failed += 1;
         }
       }
       if (!data.customers.pageInfo.hasNextPage) break;
       cursor = data.customers.pageInfo.endCursor;
+    }
+
+    // Two Shopify customers with one phone (or email) used to take the link
+    // from each other on every sync. The link moves only when the Shopify
+    // customer it points to is gone from the store.
+    for (const { sc, remote, mine } of later) {
+      if (mine.shopify_customer_id && mine.shopify_customer_id !== sc.id && shopifySeen.has(mine.shopify_customer_id)) {
+        report.shared += 1;
+        continue;
+      }
+      try {
+        await handle(sc, remote, mine);
+      } catch {
+        report.failed += 1;
+      }
     }
 
     // SATURN customers Shopify doesn't have yet (never on a read-only store).

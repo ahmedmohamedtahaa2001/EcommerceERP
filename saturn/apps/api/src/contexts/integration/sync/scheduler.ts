@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
-import { mergeSyncAreas, type SyncArea, type SyncService, type SyncTrigger } from "./sync-service";
+import { HISTORY_ONLY, mergeSyncAreas, type SyncArea, type SyncService, type SyncTrigger } from "./sync-service";
 
 export interface SchedulerOptions {
   /** Off under tests: no change-triggered or scheduled runs. */
@@ -164,13 +164,14 @@ export class SyncScheduler {
   }
 
   /**
-   * Order history is read a chunk per run (newest first); while some is
-   * left, the next chunk starts a few seconds after this run ends.
+   * Order and delivery history are read a chunk per run (newest first);
+   * while some is left, the next chunk starts a few seconds after this run
+   * ends: only the history steps, not a full Shopify sync.
    */
   private continueSoon(tenantId: string): void {
     if (this.stopped || !this.options.autoSync) return;
     const timer = runAsServer(() =>
-      setTimeout(() => void this.runNow(tenantId, "scheduled", null), CONTINUE_AFTER_MS),
+      setTimeout(() => void this.runNow(tenantId, "scheduled", null, HISTORY_ONLY), CONTINUE_AFTER_MS),
     );
     timer.unref();
   }
@@ -199,13 +200,12 @@ export class SyncScheduler {
       for (const tenantId of tenants) {
         if (this.stopped) return;
         const last = await this.sync.lastFinishedAt(tenantId);
-        // Unread order or delivery history continues now (a restart loses
-        // the in-memory "continue soon" timer); otherwise once an interval.
-        const due =
-          unfinished.has(tenantId) ||
-          !last ||
-          Date.now() - last.getTime() >= this.options.intervalMinutes * 60_000;
+        // A full sync once an interval. Between them, unread order or
+        // delivery history continues (a restart loses the in-memory
+        // "continue soon" timer) with only the history steps.
+        const due = !last || Date.now() - last.getTime() >= this.options.intervalMinutes * 60_000;
         if (due) await this.runNow(tenantId, "scheduled", null);
+        else if (unfinished.has(tenantId)) await this.runNow(tenantId, "scheduled", null, HISTORY_ONLY);
       }
     } catch (error) {
       this.options.log?.warn({ err: error }, "scheduled sync could not list businesses");

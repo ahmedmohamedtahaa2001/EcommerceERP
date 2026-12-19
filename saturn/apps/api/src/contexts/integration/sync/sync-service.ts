@@ -33,7 +33,21 @@ export interface SyncStep {
  * some areas (a "targeted" run) does only those steps, after people's
  * edits; everything else waits for the next full run.
  */
-export type SyncArea = "products" | "costs" | "orders" | "customers" | "stock";
+export type SyncArea = "products" | "costs" | "orders" | "customers" | "stock" | "history";
+
+/**
+ * The area each step belongs to: a step's own name, except the two that read
+ * older history (Bosta deliveries, Shopify order history), which together
+ * are "history". While history is still being read, the scheduler continues
+ * with only those two steps, never a full Shopify sync. Pure, for tests.
+ */
+export function stepArea(step: string): SyncArea | "edits" | "order-status" {
+  if (step === "deliveries" || step === "order-history") return "history";
+  return step as SyncArea | "edits" | "order-status";
+}
+
+/** The areas of a run that only continues unread history. */
+export const HISTORY_ONLY: ReadonlySet<SyncArea> = new Set<SyncArea>(["history"]);
 
 /**
  * Which areas a Shopify webhook topic needs, or null for a full sync (an
@@ -77,11 +91,11 @@ export function mergeSyncAreas(
 }
 
 /**
- * A full run always records the last step, "order-history" (run or
- * skipped); a targeted run leaves out the steps it did not do. The schedule
+ * A full run records every step (run or skipped); a targeted run, history
+ * continuations included, leaves out the steps it did not do. The schedule
  * counts only full runs. SQL, kept beside the rule it encodes.
  */
-const FULL_RUN_SQL = `steps @> '[{"name":"order-history"}]'::jsonb`;
+const FULL_RUN_SQL = `steps @> '[{"name":"products"},{"name":"costs"},{"name":"orders"},{"name":"customers"},{"name":"stock"},{"name":"order-history"}]'::jsonb`;
 
 export interface SyncRun {
   id: string;
@@ -228,7 +242,8 @@ export class SyncService {
       work: () => Promise<{ ok: boolean; summary: string; error: string | null }>,
     ) => {
       // A targeted run does only its areas (and people's edits, always first).
-      if (areas !== null && name !== "edits" && !areas.has(name as SyncArea)) return;
+      const area = stepArea(name);
+      if (areas !== null && area !== "edits" && !areas.has(area as SyncArea)) return;
       if (!enabled) {
         steps.push({ name, status: "skipped", durationMs: 0, summary: "", error: null });
         return;
@@ -300,7 +315,7 @@ export class SyncService {
       const r = await customerSync!.run(tenantId, connections.shopDomain!);
       return {
         ok: r.failed === 0,
-        summary: `${r.created} new from Shopify · ${r.updatedFromShopify} updated from Shopify · ${r.sentToShopify + r.createdInShopify} sent to Shopify · ${r.inStep} in step`,
+        summary: `${r.created} new from Shopify · ${r.updatedFromShopify} updated from Shopify · ${r.sentToShopify + r.createdInShopify} sent to Shopify · ${r.inStep} in step${r.shared ? ` · ${r.shared} share a phone or email with another Shopify customer` : ""}`,
         error: r.failed ? `${r.failed} customers could not be synced` : null,
       };
     });
