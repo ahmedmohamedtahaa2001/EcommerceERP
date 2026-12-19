@@ -143,3 +143,21 @@ problem with refetch cost (blueprint §18 benchmark plan).
 | `WebhookSubscriptionInput.uri` replaces deprecated `callbackUrl` | shopify.dev/docs/api/admin-graphql/2026-01/input-objects/WebhookSubscriptionInput (searched + validated with Shopify AI Toolkit) | 2026-01 |
 | Current registration queries are valid, with deprecation warnings | Shopify AI Toolkit `validate` | 2026-01 |
 | Delivery id stable across retries | already cited in `webhook-inbox/rules.ts` ("Verify webhook deliveries") | — |
+
+## 7. Measured on the live store after the release (2026-12-19, 20:20)
+
+Not changed in this release, written down for the next decision:
+
+1. **Full syncs run back to back, not hourly.** 227 runs in 24 h. Bosta's
+   delivery history is not finished (`bosta_connections.history_done =
+   false`), and `historyPendingTenants` makes every scheduler tick (5 min)
+   start a *full* sync, Shopify steps included. Suggested fix: while only
+   Bosta history is pending, run only the deliveries step (a new targeted
+   area), and keep the hourly full run.
+2. **The customers step takes ~230 s every run** and reports "675 updated
+   from Shopify" each time with nothing changed, so it rewrites the same
+   customers. Suggested fix: compare before writing (hash, like products) and
+   pull customers incrementally by `updated_at`.
+
+Both would cut most of today's Shopify calls and database writes. Measure
+before and after with the per-run `shopifyCalls` already in each audit entry.
