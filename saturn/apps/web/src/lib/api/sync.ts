@@ -1,7 +1,7 @@
 import { apiFetch } from "./client";
 
 export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
-export type SyncStatus = "running" | "success" | "partial" | "failed";
+export type SyncStatus = "running" | "success" | "partial" | "failed" | "interrupted";
 
 export interface SyncStep {
   name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries" | "order-history";

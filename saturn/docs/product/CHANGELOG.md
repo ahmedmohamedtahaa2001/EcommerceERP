@@ -5,6 +5,15 @@ and what was not.
 
 ---
 
+## Interrupted syncs closed within 5 minutes, by the sync lock (not yet deployed)
+
+Migration `20261222000200_sync_runs_interrupted.sql` (adds status `interrupted`); must be applied live before this code deploys.
+
+- A sync cut off by a deploy or crash used to stay "running" until a later run, or a 30-minute sweep, closed it. That sweep went only by age, so it could also close a long sync that was still going.
+- Now, on start and every 5-minute tick, each server closes a "running" run as **interrupted** (reason, finish time, duration) only when no session holds that business's sync lock. It reads the running rows first, then checks `pg_locks` without taking the lock, then closes only those rows if still running. A sync starting or finishing at the same moment is never closed or blocked; several servers and repeats are harmless. Only `sync_runs` is touched.
+- The sync status in the top bar shows the last real outcome, not an interrupted run. The age-based sweep is gone.
+- **Checked:** lint; typecheck; unit tests (1,213); console tests (387); every DB test on a fresh local database, 1,635 passed, 0 failed, in parallel and one file at a time; production build. New: `tests/sync-stale-runs.integration.test.ts` (11, real advisory locks), 2 scheduler tests.
+
 ## Sync cadence back to hourly; customers step no longer rewrites customers
 
 API only; no migration, no UI change. Measured on the live store first (plan `2026-12-19-webhook-incremental-sync.md` §7).

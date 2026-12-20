@@ -26,10 +26,12 @@ describe("sync cadence", () => {
     let last: Date | null;
     let pending: string[];
     let sync: SyncService;
+    let recovered: () => string[];
 
     beforeEach(() => {
       vi.useFakeTimers();
       runs = [];
+      recovered = () => [];
       sync = {
         run: vi.fn(async (_t: string, _trigger: string, _by: string | null, areas: ReadonlySet<string> | null) => {
           runs.push(areas === null ? "all" : [...areas]);
@@ -38,6 +40,7 @@ describe("sync cadence", () => {
         lastFinishedAt: vi.fn(async () => last),
         syncableTenants: vi.fn(async () => [TENANT]),
         historyPendingTenants: vi.fn(async () => pending),
+        recoverAbandonedRuns: vi.fn(async () => recovered()),
       } as unknown as SyncService;
     });
     afterEach(() => vi.useRealTimers());
@@ -78,6 +81,28 @@ describe("sync cadence", () => {
       const s = start();
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       expect(runs).toEqual([]);
+      s.stop();
+    });
+
+    it("every tick (and the start) checks for abandoned runs", async () => {
+      last = new Date();
+      pending = [];
+      const s = start();
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      // start + 3 ticks of 5 minutes
+      expect((sync.recoverAbandonedRuns as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(4);
+      s.stop();
+    });
+
+    it("a failing check never stops the sync schedule", async () => {
+      last = new Date(Date.now() - 61 * 60_000);
+      pending = [];
+      recovered = () => {
+        throw new Error("database blip");
+      };
+      const s = start();
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      expect(runs[0]).toBe("all");
       s.stop();
     });
 

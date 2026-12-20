@@ -13,9 +13,37 @@ export type TenantSyncLock = <T>(tenantId: string, work: () => Promise<T>) => Pr
  * The lock is a Postgres session advisory lock, so it also holds across
  * several API servers. `work` runs in the caller's own request context.
  */
+/** The advisory lock key of one business's sync (hashed with `hashtext`). */
+export function syncLockKey(tenantId: string, prefix = "saturn-sync"): string {
+  return `${prefix}:${tenantId}`;
+}
+
+/**
+ * True when some session, on any server, holds this business's sync lock
+ * right now. Reads `pg_locks` only: it never takes the lock, so it never
+ * makes a sync starting at the same moment find the lock busy.
+ *
+ * `pg_try_advisory_lock(bigint)` shows in `pg_locks` as locktype 'advisory',
+ * objsubid 1, classid = the key's high 32 bits, objid = its low 32 bits.
+ */
+export async function isSyncLockHeld(pool: Pick<Pool, "query">, tenantId: string, prefix = "saturn-sync"): Promise<boolean> {
+  const r = await pool.query<{ held: boolean }>(
+    `with k as (select hashtext($1)::bigint as v)
+     select exists (
+       select 1 from pg_locks l, k
+        where l.locktype = 'advisory' and l.objsubid = 1 and l.granted
+          and l.database = (select oid from pg_database where datname = current_database())
+          and l.classid::bigint = ((k.v >> 32) & 4294967295)
+          and l.objid::bigint = (k.v & 4294967295)
+     ) as held`,
+    [syncLockKey(tenantId, prefix)],
+  );
+  return r.rows[0]?.held === true;
+}
+
 export function tenantSyncLock(pool: Pool, prefix = "saturn-sync"): TenantSyncLock {
   return async (tenantId, work) => {
-    const key = `${prefix}:${tenantId}`;
+    const key = syncLockKey(tenantId, prefix);
     const client: PoolClient = await runAsServer(() => pool.connect());
     let locked = false;
     try {

@@ -195,6 +195,7 @@ export class SyncScheduler {
     if (this.stopped || this.ticking) return;
     this.ticking = true;
     try {
+      await this.recoverStaleRuns();
       const tenants = await this.sync.syncableTenants();
       const unfinished = new Set(await this.sync.historyPendingTenants());
       for (const tenantId of tenants) {
@@ -214,16 +215,17 @@ export class SyncScheduler {
     }
   }
 
-  /** A process that died mid-run leaves a "running" row; close those. */
+  /**
+   * A server that stopped mid-run leaves a "running" row; close the ones no
+   * server's sync lock covers any more (`SyncService.recoverAbandonedRuns`).
+   * At start and on every tick; never fatal to the tick.
+   */
   private async recoverStaleRuns(): Promise<void> {
     try {
-      await this.pool.query(
-        `update sync_runs
-            set status = 'failed', finished_at = now(), error = 'Interrupted (the server restarted).'
-          where status = 'running' and started_at < now() - interval '30 minutes'`,
-      );
-    } catch {
-      // the table may not exist yet on an old database; the next start retries
+      const closed = await this.sync.recoverAbandonedRuns();
+      if (closed.length) this.options.log?.info({ runs: closed }, "closed interrupted sync runs");
+    } catch (error) {
+      this.options.log?.warn({ err: error }, "could not check for interrupted sync runs");
     }
   }
 }

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { AuditWriter } from "../src/contexts/platform/audit/types";
 import type { EventBus } from "../src/infrastructure/realtime/event-bus";
-import { SyncService } from "../src/contexts/integration/sync/sync-service";
+import { INTERRUPTED_REASON, SyncService } from "../src/contexts/integration/sync/sync-service";
 
 import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 import type { AdminTokenManager } from "../src/contexts/integration/integrations/shopify/admin-token";
@@ -144,7 +144,7 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
       `select status, error from sync_runs where organization_id = $1 order by started_at`,
       [tenantId],
     );
-    expect(left.rows[0]).toMatchObject({ status: "failed", error: "Interrupted (the server restarted)." });
+    expect(left.rows[0]).toMatchObject({ status: "interrupted", error: INTERRUPTED_REASON });
     expect(left.rows.filter((r) => r.status === "running")).toHaveLength(0);
     await client.query("delete from sync_runs where organization_id = $1", [tenantId]);
   });

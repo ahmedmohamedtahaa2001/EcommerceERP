@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
 import type { AuditWriter } from "../../platform/audit/types";
-import { tenantSyncLock } from "./tenant-lock";
+import { isSyncLockHeld, tenantSyncLock } from "./tenant-lock";
+
+/** Why a run was closed as interrupted (shown with the run). */
+export const INTERRUPTED_REASON = "Interrupted: the server stopped during this sync (no server holds its lock any more).";
 import type { BostaService } from "../integrations/bosta/service";
 import type { ShopifyOrderBackfill } from "../integrations/shopify/order-backfill";
 import type { ShopifyProductSync } from "../integrations/shopify/product-sync";
@@ -17,7 +20,7 @@ import { countCalls } from "../../../infrastructure/net/call-counter";
 import { writableShops } from "../integrations/shopify/write-guard";
 
 export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
-export type SyncStatus = "running" | "success" | "partial" | "failed";
+export type SyncStatus = "running" | "success" | "partial" | "failed" | "interrupted";
 
 export interface SyncStep {
   name: "edits" | "products" | "costs" | "customers" | "stock" | "orders" | "order-status" | "deliveries" | "order-history";
@@ -160,7 +163,7 @@ function toRun(r: RunRow): SyncRun {
 }
 
 /** Overall status from the steps that actually ran. */
-export function overallStatus(steps: SyncStep[]): Exclude<SyncStatus, "running"> {
+export function overallStatus(steps: SyncStep[]): Exclude<SyncStatus, "running" | "interrupted"> {
   const ran = steps.filter((s) => s.status !== "skipped");
   if (ran.length === 0) return "success";
   const failed = ran.filter((s) => s.status === "failed").length;
@@ -215,9 +218,10 @@ export class SyncService {
     // "running" died with its server (a deploy or restart): close it.
     await pool.query(
       `update sync_runs
-          set status = 'failed', finished_at = now(), error = 'Interrupted (the server restarted).'
+          set status = 'interrupted', finished_at = now(), error = $2,
+              duration_ms = (extract(epoch from now() - started_at) * 1000)::int
         where organization_id = $1 and status = 'running'`,
-      [tenantId],
+      [tenantId, INTERRUPTED_REASON],
     );
     await pool.query(
       `insert into sync_runs (id, organization_id, trigger, status, requested_by)
@@ -458,7 +462,49 @@ export class SyncService {
     return r.rows.map(toRun);
   }
 
-  /** The running run (if any) and the last finished one. */
+  /**
+   * Closes runs left "running" by a server that stopped mid-sync. The sync
+   * lock is the truth: a run's row says "running" only while that run holds
+   * its business's lock, so a running row whose lock nobody holds is
+   * abandoned. Safe with several servers, overlapping ticks and deploys:
+   *
+   * 1. read the running rows first;
+   * 2. then check the lock in `pg_locks`, without taking it (a sync starting
+   *    now is never made to wait or skip);
+   * 3. close only the rows read in 1, and only if still "running".
+   *
+   * A run that starts after step 1 has a row not in the list; one that ends
+   * in between is no longer "running". So a live run is never closed, and a
+   * repeat (or another server doing the same) changes nothing. Touches only
+   * `sync_runs`. Returns the ids it closed. `afterRead` is for tests.
+   */
+  async recoverAbandonedRuns(afterRead?: () => Promise<void>): Promise<string[]> {
+    const { pool } = this.deps;
+    const lockPool = this.deps.lockPool ?? pool;
+    const r = await pool.query<{ id: string; organization_id: string }>(
+      `select id, organization_id from sync_runs where status = 'running'`,
+    );
+    if (r.rows.length === 0) return [];
+    await afterRead?.();
+    const byTenant = new Map<string, string[]>();
+    for (const row of r.rows) byTenant.set(row.organization_id, [...(byTenant.get(row.organization_id) ?? []), row.id]);
+    const closed: string[] = [];
+    for (const [tenantId, ids] of byTenant) {
+      if (await isSyncLockHeld(lockPool, tenantId)) continue; // a live run
+      const u = await pool.query<{ id: string }>(
+        `update sync_runs
+            set status = 'interrupted', finished_at = now(), error = $3,
+                duration_ms = (extract(epoch from now() - started_at) * 1000)::int
+          where organization_id = $1 and id = any($2::uuid[]) and status = 'running'
+          returning id`,
+        [tenantId, ids, INTERRUPTED_REASON],
+      );
+      closed.push(...u.rows.map((row) => row.id));
+    }
+    return closed;
+  }
+
+  /** The running run (if any) and the last finished one (an interrupted run is not an outcome). */
   async status(tenantId: string): Promise<{ running: SyncRun | null; last: SyncRun | null }> {
     const r = await this.deps.pool.query<RunRow>(
       `(select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
@@ -467,12 +513,12 @@ export class SyncService {
          order by started_at desc limit 1)
        union all
        (select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
-          from sync_runs where organization_id = $1 and status <> 'running'
+          from sync_runs where organization_id = $1 and status not in ('running', 'interrupted')
          order by started_at desc limit 1)`,
       [tenantId],
     );
     const running = r.rows.find((row) => row.status === "running");
-    const last = r.rows.find((row) => row.status !== "running");
+    const last = r.rows.find((row) => row.status !== "running" && row.status !== "interrupted");
     return { running: running ? toRun(running) : null, last: last ? toRun(last) : null };
   }
 
