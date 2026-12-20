@@ -36,11 +36,22 @@ as well: another business's runs are invisible even if its id is passed.
 
 ### Hidden is not zero
 
-Webhook (inbox) and dead-letter rows are readable with `settings:manage`
-only. For anyone else those counts are `null`, `visibility.webhooks` is
-false, the console shows "Hidden" and the integration's state is
-**Unknown** when nothing else is wrong, never Healthy. Background work (no
-signed-in user) sees everything for the business it names.
+Webhook (inbox) rows are readable with `settings:manage` only. For anyone
+else those counts are `null`, `visibility.webhooks` is false, the console
+shows "Hidden" and the integration's state is **Unknown** when nothing else
+is wrong, never Healthy. Two checks must agree: the caller itself holds
+`settings:write` (the route checks the session or the API key's scopes)
+and row security allows it. The first matters for API keys: they run
+without a user, so row security alone would show them every row of their
+business. Background work sees everything for the business it names.
+
+Recovery buttons are only a convenience: each action is an existing route
+that checks its own permission on the server (retry an edit or a webhook:
+`settings:write`; sync now: `orders:write`).
+
+The **dead-letter queue** (`dlq_entries`) is not reported. Nothing in the
+API writes to it today, so its count is always 0 and would only look like
+proof that nothing is stuck.
 
 ## Rules
 
@@ -79,6 +90,20 @@ over the last **30 days** (window), plus:
 - Shopify's pull marks (`orders_pulled_at`, `products_pulled_at`), shown as
   "Shopify changes read up to".
 
+Exact sources per area:
+
+| Area | Successful refresh | Attempt | "Read up to" |
+| --- | --- | --- | --- |
+| Shopify orders | `sync_runs.steps[name=orders]`, status success (full or store-change run) | same step, success or failed | `shopify_connections.orders_pulled_at` |
+| Shopify products | `steps[name=products]` | same | `shopify_connections.products_pulled_at` |
+| Shopify stock, customers, costs | `steps[name=stock / customers / costs]` | same | none stored |
+| Bosta deliveries | `steps[name=deliveries]`, or Bosta's background refresh (`bosta_connections.last_synced_at` with `last_sync_error` empty) | either | none stored |
+
+`lastSuccessSource` says which made the newest success: `sync-run` or
+`bosta-refresh` (the background refresh runs every few minutes outside sync
+runs and is not in the history; it stores only its end time, so its age
+counts from that end).
+
 Age = now − **start** of the newest successful refresh (the safe bound: the
 data reflects the source at some moment during that step). A successful
 step that changed nothing is a successful refresh. A newer failed attempt
@@ -105,7 +130,7 @@ does not make data fresh; it is shown beside it.
 | sync-failed | critical | integration's part of the last result failed | Open the run |
 | sync-partial | warning | partial | Open the run |
 | sync-interrupted | warning | last result interrupted and no run going | Sync now |
-| repeated-failure | critical | a step failed ≥ 3 times in a row | Open sync activity (problems) |
+| repeated-failure | critical | a step failed ≥ 3 times in a row: each measured area, and also edits, order status and order history | Open sync activity (problems) |
 | data-stale / data-late | critical / warning | freshness level | Sync now (or wait, while one runs) |
 | failed-edits | critical | edits Shopify refused after retries | Review and retry (settings:write, confirmed) |
 | slow-edits | warning | oldest waiting edit > 90 min | Sync now |
@@ -116,6 +141,14 @@ does not make data fresh; it is shown beside it.
 A button appears only when the person's role can use it; otherwise the row
 says who can. Retrying an edit or a webhook asks for confirmation first
 (it changes data) and uses the existing audited routes.
+
+### Skipped steps
+
+A step the sync switches off is recorded as `skipped` (for example order
+status, for a store that does not accept changes from SATURN). It is not a
+failure and raises no issue, but it is said out loud: the integration's
+`sync.skippedSteps` lists the steps the last full sync did not run, and the
+trends name steps that never ran in the range.
 
 ### Overall state (one per integration)
 
@@ -156,5 +189,5 @@ freshness expands only the last 30 days of runs.
   freshness; fine at today's volume, watch it with more stores.
 - Webhook health per topic, and Shopify webhook subscription state, are not
   measured.
-- `dlq_entries` is shown as a count only; nothing in the API writes to it
-  today.
+- The dead-letter queue is not reported (no producers).
+- Bosta's background refresh keeps no history rows and no start time.

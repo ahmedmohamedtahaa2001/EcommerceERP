@@ -43,6 +43,12 @@ export const domainFreshnessSchema = z.object({
   lastSuccessAt: z.string().nullable(),
   /** The run of that refresh, when it was a sync run (Bosta's own pass has none). */
   lastSuccessRunId: z.string().uuid().nullable(),
+  /**
+   * What made that refresh: a sync run (full or targeted), or Bosta's own
+   * background refresh (every few minutes, outside sync runs, not in the
+   * history). Null when there is none.
+   */
+  lastSuccessSource: z.enum(["sync-run", "bosta-refresh"]).nullable(),
   /** The newest attempt that finished, and how it went. */
   lastAttemptAt: z.string().nullable(),
   lastAttemptStatus: z.enum(["success", "failed"]).nullable(),
@@ -128,6 +134,12 @@ export const providerOverviewSchema = z.object({
     lastResultAt: z.string().nullable(),
     lastSuccessAt: z.string().nullable(),
     failedSteps: z.array(z.string()),
+    /**
+     * This provider's steps the last full sync did not run (switched off,
+     * e.g. order status for a store that does not accept changes). Nothing
+     * they handle was read or sent in that run.
+     */
+    skippedSteps: z.array(z.string()),
     /** Running now: ms since the active run started (server clock). */
     activeElapsedMs: z.number().nullable(),
   }),
@@ -169,9 +181,12 @@ export const healthOverviewResponseSchema = z.object({
   sync: syncStatusResponseSchema.pick({ activeRun: true, lastCompletedRun: true, lastInterruption: true, inProgress: true, nextScheduledAt: true }),
   providers: z.array(providerOverviewSchema),
   issues: z.array(healthIssueSchema),
-  /** What the caller may see; hidden facts are null above. */
-  visibility: z.object({ webhooks: z.boolean(), deadLetters: z.boolean() }),
-  deadLetters: z.number().int().nullable(),
+  /**
+   * What the caller may see; hidden facts are null above. The dead-letter
+   * queue is deliberately not reported: nothing writes to it today, so its
+   * empty count would prove nothing.
+   */
+  visibility: z.object({ webhooks: z.boolean() }),
   /** Freshness looks back this many days of sync runs. */
   windowDays: z.number().int(),
 });

@@ -91,12 +91,14 @@ export function domainFreshness(
   now: Date,
 ): DomainFreshness {
   let success = record?.lastSuccess ?? null;
+  let source: DomainFreshness["lastSuccessSource"] = success ? "sync-run" : null;
   let attempt = record?.lastAttempt ?? null;
   const own = extra.ownPass ?? null;
   if (own) {
     if (own.error === null && (!success || Date.parse(own.at) > Date.parse(success.finishedAt))) {
       // The pass records its end time only; use it as both bounds.
       success = { runId: null, startedAt: own.at, finishedAt: own.at };
+      source = "bosta-refresh";
     }
     if (!attempt || Date.parse(own.at) > Date.parse(attempt.finishedAt)) {
       attempt = { finishedAt: own.at, status: own.error === null ? "success" : "failed", error: own.error };
@@ -109,6 +111,7 @@ export function domainFreshness(
     step: area.step,
     lastSuccessAt: success?.finishedAt ?? null,
     lastSuccessRunId: success?.runId ?? null,
+    lastSuccessSource: source,
     lastAttemptAt: attempt?.finishedAt ?? null,
     lastAttemptStatus: attempt?.status ?? null,
     lastAttemptError: attempt?.status === "failed" ? attempt.error : null,
@@ -163,6 +166,11 @@ export interface ProviderFacts {
   /** The newest finished run that concerns this provider (interrupted included), with its result. */
   lastResult: { run: RunView; result: Exclude<ProviderSyncState, "running" | "never"> } | null;
   freshness: DomainFreshness[];
+  /**
+   * The provider's steps that refresh no measured area (edits, order status,
+   * order history): only their failure streaks, for repeated failures.
+   */
+  otherSteps?: ReadonlyArray<{ step: string; failureStreak: number; lastAttemptAt: string | null; lastAttemptError: string | null }>;
   editsFailed: number | null;
   editsWaiting: number | null;
   oldestWaitingEditAt: string | null;
@@ -190,8 +198,10 @@ function issue(
   fields: Partial<Omit<HealthIssue, "provider" | "category" | "severity" | "action">> = {},
 ): HealthIssue {
   const domain = fields.domain ?? null;
+  // A repeated failure of a step outside the measured areas is told apart by its step.
+  const subject = domain ?? (category === "repeated-failure" ? (fields.steps?.[0] ?? null) : null);
   return {
-    id: [category, provider, domain].filter(Boolean).join(":"),
+    id: [category, provider, subject].filter(Boolean).join(":"),
     severity,
     provider,
     category,
@@ -256,6 +266,18 @@ export function issuesOf(f: ProviderFacts, now: Date): HealthIssue[] {
       out.push(issue(p, "data-stale", "critical", f.running ? "wait-next-sync" : "sync-now", { domain: d.domain, lastSeenAt: d.lastSuccessAt }));
     } else if (d.level === "late") {
       out.push(issue(p, "data-late", "warning", f.running ? "wait-next-sync" : "sync-now", { domain: d.domain, lastSeenAt: d.lastSuccessAt }));
+    }
+  }
+  for (const s of f.otherSteps ?? []) {
+    if (s.failureStreak >= REPEATED_FAILURES) {
+      out.push(
+        issue(p, "repeated-failure", "critical", "open-run", {
+          steps: [s.step],
+          count: s.failureStreak,
+          lastSeenAt: s.lastAttemptAt,
+          error: s.lastAttemptError,
+        }),
+      );
     }
   }
   if (f.editsFailed !== null && f.editsFailed > 0) {

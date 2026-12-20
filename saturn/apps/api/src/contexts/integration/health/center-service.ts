@@ -148,14 +148,20 @@ export class IntegrationHealthCenterService {
     return this.deps.now?.() ?? new Date();
   }
 
-  async overview(tenantId: string): Promise<HealthOverviewResponse> {
+  /**
+   * `callerMaySeeWebhooks`: whether the caller itself holds settings:write
+   * (checked by the route from the session or the API key's scopes). An
+   * API key runs without a user, so row security alone would show it every
+   * row of its business; both must agree.
+   */
+  async overview(tenantId: string, callerMaySeeWebhooks: boolean): Promise<HealthOverviewResponse> {
     const [observation, nextScheduledAt] = await Promise.all([
       this.deps.observe(tenantId),
       this.deps.nextScheduledAt(tenantId),
     ]);
     const now = this.now();
     return withOrg(this.deps.pool, tenantId, async (client) => {
-      const canManage = await this.canManage(client, tenantId);
+      const canManage = callerMaySeeWebhooks && (await this.canManage(client, tenantId));
       const links = await this.links(client, tenantId);
       const records = await this.stepRecords(client, tenantId);
       const results = await this.lastResults(client, tenantId);
@@ -188,6 +194,20 @@ export class IntegrationHealthCenterService {
           running: running && takesPart,
           lastResult: last.result,
           freshness,
+          otherSteps:
+            link.state === "not-set-up"
+              ? []
+              : PROVIDER_STEPS[provider]
+                  .filter((step) => !FRESHNESS_AREAS.some((a) => a.step === step))
+                  .map((step) => {
+                    const rec = records.get(step);
+                    return {
+                      step,
+                      failureStreak: rec?.failureStreak ?? 0,
+                      lastAttemptAt: rec?.lastAttempt?.finishedAt ?? null,
+                      lastAttemptError: rec?.lastAttempt?.status === "failed" ? rec.lastAttempt.error : null,
+                    };
+                  }),
           ...(provider === "shopify"
             ? queue.shopify
             : {
@@ -225,6 +245,9 @@ export class IntegrationHealthCenterService {
             lastResultAt: last.result ? (last.result.run.finishedAt ?? last.result.run.startedAt) : null,
             lastSuccessAt: maxIso(last.successAt, provider === "bosta" && link.passError === null ? link.passAt : null),
             failedSteps: last.result ? failedStepsOf(provider, last.result.run) : [],
+            skippedSteps: last.fullSteps
+              .filter((st) => st.status === "skipped" && PROVIDER_STEPS[provider].includes(st.name))
+              .map((st) => st.name),
             activeElapsedMs: syncState === "running" ? (observation.activeRun?.elapsedMs ?? null) : null,
           },
           history: { complete: link.historyComplete, readBackTo: link.historyReadBackTo },
@@ -266,8 +289,7 @@ export class IntegrationHealthCenterService {
         },
         providers,
         issues: sortIssues(allIssues),
-        visibility: { webhooks: canManage, deadLetters: canManage },
-        deadLetters: queue.deadLetters,
+        visibility: { webhooks: canManage },
         windowDays: WINDOW_DAYS,
       };
     });
@@ -316,7 +338,7 @@ export class IntegrationHealthCenterService {
       params.push(c.startedAt, c.id);
       where.push(`(started_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`);
     }
-    const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
+    const limit = Math.min(Math.max(Math.floor(filter.limit ?? 25), 1), 100);
     params.push(limit + 1);
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<RunRow>(
@@ -437,7 +459,7 @@ export class IntegrationHealthCenterService {
     });
   }
 
-  /** Webhooks and dead letters are readable with settings:manage only; background work sees all. */
+  /** Webhooks are readable with settings:manage only; background work sees all. */
   private async canManage(client: PoolClient, tenantId: string): Promise<boolean> {
     const r = await client.query<{ ok: boolean }>(`select (auth.uid() is null or app_has_perm($1, 'settings:manage')) as ok`, [tenantId]);
     return r.rows[0]?.ok === true;
@@ -597,7 +619,7 @@ export class IntegrationHealthCenterService {
       `exists (select 1 from jsonb_array_elements(steps) e where e->>'name' = any(${n}::text[]) and e->>'status' <> 'skipped')`;
     const allOk = (n: string) =>
       `not exists (select 1 from jsonb_array_elements(steps) e where e->>'name' = any(${n}::text[]) and e->>'status' = 'failed')`;
-    const r = await client.query<RunRow & { provider: HealthProvider; kind: "last" | "ok" }>(
+    const r = await client.query<RunRow & { provider: HealthProvider; kind: "last" | "ok" | "full" }>(
       `(select 'shopify' as provider, 'last' as kind, ${RUN_COLS} from sync_runs
          where organization_id = $1 and finished_at is not null
            and (status = 'interrupted' or error = $4 or (${FULL_RUN_SQL} and ${concerns("$2")}))
@@ -614,10 +636,20 @@ export class IntegrationHealthCenterService {
        union all
        (select 'bosta', 'ok', ${RUN_COLS} from sync_runs
          where organization_id = $1 and finished_at is not null and ${concerns("$3")} and ${allOk("$3")}
+         order by started_at desc limit 1)
+       union all
+       (select 'shopify', 'full', ${RUN_COLS} from sync_runs
+         where organization_id = $1 and finished_at is not null and ${FULL_RUN_SQL}
          order by started_at desc limit 1)`,
       [tenantId, PROVIDER_STEPS.shopify, PROVIDER_STEPS.bosta, LEGACY_INTERRUPTED],
     );
-    const out = {} as Record<HealthProvider, { result: ProviderFacts["lastResult"]; successAt: string | null }>;
+    const out = {} as Record<
+      HealthProvider,
+      { result: ProviderFacts["lastResult"]; successAt: string | null; fullSteps: RunView["steps"] }
+    >;
+    // Steps the newest finished full run recorded (skipped ones included); every step is in a full run.
+    const full = r.rows.find((x) => x.kind === "full");
+    const fullSteps = full ? toHealthRun(full).steps : [];
     for (const provider of ["shopify", "bosta"] as const) {
       const last = r.rows.find((x) => x.provider === provider && x.kind === "last");
       const ok = r.rows.find((x) => x.provider === provider && x.kind === "ok");
@@ -628,7 +660,7 @@ export class IntegrationHealthCenterService {
         const res = providerRunResult(provider, view);
         if (res) result = { run: view, result: res };
       }
-      out[provider] = { result, successAt: iso(ok?.finished_at) };
+      out[provider] = { result, successAt: iso(ok?.finished_at), fullSteps };
     }
     return out;
   }
@@ -669,7 +701,6 @@ export class IntegrationHealthCenterService {
     };
     const webhooks: Record<HealthProvider, Hooks> = { shopify: { ...hidden }, bosta: { ...hidden } };
     const lastWebhookAt: Record<HealthProvider, string | null> = { shopify: null, bosta: null };
-    let deadLetters: number | null = null;
     if (canManage) {
       const inbox = await client.query<{
         provider: HealthProvider;
@@ -700,11 +731,6 @@ export class IntegrationHealthCenterService {
         };
         lastWebhookAt[row.provider] = iso(row.last);
       }
-      const dlq = await client.query<{ n: number }>(
-        `select count(*)::int as n from dlq_entries where organization_id = $1 and status = 'dead'`,
-        [tenantId],
-      );
-      deadLetters = dlq.rows[0]?.n ?? 0;
     }
     return {
       shopify: {
@@ -719,7 +745,6 @@ export class IntegrationHealthCenterService {
       },
       webhooks,
       lastWebhookAt,
-      deadLetters,
     };
   }
 }

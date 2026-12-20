@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 
 import {
   actorAndTenant,
+  principalCan,
   requirePermission,
   requirePrincipal,
   type RequestAuthenticator,
@@ -42,8 +43,9 @@ async function answer<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T
  * - `GET /v1/integrations/health/metrics`    runs per day, durations, step failures over a range
  *
  * The Health Center routes need `orders:read`, the same as sync runs (their
- * row security); webhook and dead-letter counts need `settings:manage` and
- * come back null without it.
+ * row security); webhook counts need `settings:write` (`settings:manage`)
+ * and come back null without it. The dead-letter queue is not reported
+ * (nothing writes to it, so an empty count would prove nothing).
  */
 export function registerIntegrationHealthRoutes(
   app: FastifyInstance,
@@ -66,8 +68,10 @@ export function registerIntegrationHealthRoutes(
     "/v1/integrations/health/overview",
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      return center.overview(tenantId);
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
+      // Webhook counts need settings:write from the caller itself (API keys have no user for row security).
+      return center.overview(tenantId, principalCan(principal, "settings:write"));
     },
   );
 

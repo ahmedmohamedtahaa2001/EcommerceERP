@@ -90,7 +90,27 @@ describe("freshness", () => {
       { sourceReadUpTo: null, ownPass: { at: ago(5 * MIN), error: null } },
       NOW,
     );
-    expect(d).toMatchObject({ level: "fresh", lastSuccessRunId: null, failureStreak: 0, lastAttemptStatus: "success" });
+    expect(d).toMatchObject({ level: "fresh", lastSuccessRunId: null, lastSuccessSource: "bosta-refresh", failureStreak: 0, lastAttemptStatus: "success" });
+  });
+
+  it("a successful step that changed nothing is a successful refresh, from a sync run", () => {
+    const d = domainFreshness(
+      orders,
+      { step: "orders", lastSuccess: { runId: "r2", startedAt: ago(20 * MIN), finishedAt: ago(19 * MIN) }, lastAttempt: { finishedAt: ago(19 * MIN), status: "success", error: null }, failureStreak: 0, streakSince: null },
+      { sourceReadUpTo: null },
+      NOW,
+    );
+    expect(d).toMatchObject({ level: "fresh", ageMs: 20 * MIN, lastSuccessSource: "sync-run", lastSuccessRunId: "r2" });
+  });
+
+  it("an older clean Bosta pass does not replace a newer sync-run success", () => {
+    const d = domainFreshness(
+      deliveries,
+      { step: "deliveries", lastSuccess: { runId: "r3", startedAt: ago(10 * MIN), finishedAt: ago(9 * MIN) }, lastAttempt: { finishedAt: ago(9 * MIN), status: "success", error: null }, failureStreak: 0, streakSince: null },
+      { sourceReadUpTo: null, ownPass: { at: ago(30 * MIN), error: null } },
+      NOW,
+    );
+    expect(d).toMatchObject({ lastSuccessSource: "sync-run", lastSuccessRunId: "r3", ageMs: 10 * MIN });
   });
 
   it("a failed own pass is an attempt, not a success", () => {
@@ -182,6 +202,18 @@ describe("health state", () => {
   it("flags a step failing many times in a row, a never-synced link, slow edits", () => {
     const streak = facts({ freshness: [{ ...facts().freshness[0]!, failureStreak: REPEATED_FAILURES }] });
     expect(issuesOf(streak, NOW).map((i) => i.category)).toContain("repeated-failure");
+    // Steps outside the measured areas (edits, order status, order history) too, each its own issue.
+    const other = facts({
+      otherSteps: [
+        { step: "order-history", failureStreak: REPEATED_FAILURES, lastAttemptAt: ago(MIN), lastAttemptError: "page failed" },
+        { step: "edits", failureStreak: REPEATED_FAILURES + 1, lastAttemptAt: ago(MIN), lastAttemptError: null },
+        { step: "order-status", failureStreak: 1, lastAttemptAt: ago(MIN), lastAttemptError: null },
+      ],
+    });
+    expect(issuesOf(other, NOW).filter((i) => i.category === "repeated-failure").map((i) => [i.id, i.count])).toEqual([
+      ["repeated-failure:shopify:order-history", REPEATED_FAILURES],
+      ["repeated-failure:shopify:edits", REPEATED_FAILURES + 1],
+    ]);
     const never = facts({ lastResult: null, freshness: [domainFreshness(orders, null, { sourceReadUpTo: null }, NOW)] });
     expect(issuesOf(never, NOW).map((i) => i.category)).toEqual(["never-synced"]);
     const slow = facts({ editsWaiting: 4, oldestWaitingEditAt: ago(3 * HOUR) });

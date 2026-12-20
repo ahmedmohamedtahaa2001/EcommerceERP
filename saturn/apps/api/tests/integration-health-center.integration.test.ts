@@ -119,7 +119,7 @@ describe.skipIf(!runDbTests)("Integration Health Center (DB)", () => {
   });
 
   it("keeps the connection and the sync apart, and finds each problem", async () => {
-    const o = await runWithUser(ownerA, () => center.overview(A));
+    const o = await runWithUser(ownerA, () => center.overview(A, true));
     expect(() => healthOverviewResponseSchema.parse(o)).not.toThrow();
     const shop = o.providers.find((p) => p.provider === "shopify")!;
     // The link works …
@@ -151,22 +151,35 @@ describe.skipIf(!runDbTests)("Integration Health Center (DB)", () => {
     expect(bosta.state).toBe("attention");
     expect(bosta.pending.editsFailed).toBeNull();
     expect(o.summary).toMatchObject({ integrations: 2, connected: 2, needingAttention: 2, activeRuns: 0, failedItems: 3 });
-    expect(o.deadLetters).toBe(0);
+    // The dead-letter queue has no producers: not reported at all.
+    expect(o).not.toHaveProperty("deadLetters");
+    // Deliveries are fresh thanks to Bosta's own refresh, and say so.
+    expect(bosta.freshness[0]!.lastSuccessSource).toBe("bosta-refresh");
+    expect(shop.freshness.find((d) => d.domain === "orders")!.lastSuccessSource).toBe("sync-run");
+    expect(shop.sync.skippedSteps).toEqual([]);
   });
 
   it("says unknown counts are hidden (null), never 0, for a role without settings:manage", async () => {
-    const o = await runWithUser(managerA, () => center.overview(A));
-    expect(o.visibility).toEqual({ webhooks: false, deadLetters: false });
+    const o = await runWithUser(managerA, () => center.overview(A, false));
+    expect(o.visibility).toEqual({ webhooks: false });
     const bosta = o.providers.find((p) => p.provider === "bosta")!;
     expect(bosta.pending.webhooksDead).toBeNull();
     expect(bosta.state).toBe("unknown");
     expect(o.summary.failedItems).toBeNull();
-    expect(o.deadLetters).toBeNull();
+    expect(o.issues.map((i) => i.category)).not.toContain("dead-webhooks");
+  });
+
+  it("hides webhooks from a caller without settings:write even where row security would not (API keys)", async () => {
+    // An API key runs with no user, so row security alone would show every row.
+    const o = await runAsServer(() => center.overview(A, false));
+    expect(o.visibility.webhooks).toBe(false);
+    expect(o.providers.find((p) => p.provider === "bosta")!.pending.webhooksDead).toBeNull();
+    expect(o.providers.find((p) => p.provider === "bosta")!.state).toBe("unknown");
   });
 
   it("reports a run as active only while its lock is held, however old", async () => {
     await run(A, "running", 6, "running", [], { finished: false });
-    let o = await runWithUser(ownerA, () => center.overview(A));
+    let o = await runWithUser(ownerA, () => center.overview(A, true));
     expect(o.sync.activeRun).toBeNull();
     expect(o.summary.activeRuns).toBe(0);
     let page = await runWithUser(ownerA, () => center.runs(A, { status: ["running"] }));
@@ -174,7 +187,7 @@ describe.skipIf(!runDbTests)("Integration Health Center (DB)", () => {
 
     await lockClient.query("select pg_advisory_lock(hashtext($1))", [syncLockKey(A)]);
     try {
-      o = await runWithUser(ownerA, () => center.overview(A));
+      o = await runWithUser(ownerA, () => center.overview(A, true));
       expect(o.sync.activeRun?.id).toBe(runIds.running);
       expect(o.summary.activeRuns).toBe(1);
       expect(o.providers.map((p) => p.sync.state)).toEqual(["running", "running"]);
@@ -236,8 +249,16 @@ describe.skipIf(!runDbTests)("Integration Health Center (DB)", () => {
     expect(await runWithUser(ownerB, () => center.run(A, runIds.allGood!))).toBeNull();
     const m = await runWithUser(ownerB, () => center.metrics(A, {}));
     expect(m.totals.runs).toBe(0);
+    // Asking for A's overview: none of A's links, runs, edits or webhooks.
+    const other = await runWithUser(ownerB, () => center.overview(A, true));
+    expect(other.providers.map((p) => p.connection.state)).toEqual(["not-set-up", "not-set-up"]);
+    expect(other.issues).toEqual([]);
+    expect(other.sync.lastCompletedRun).toBeNull();
+    expect(other.summary.failedItems ?? 0).toBe(0);
+    // Filters cannot widen the view either.
+    expect((await runWithUser(ownerB, () => center.runs(A, { status: ["success", "partial"], provider: "shopify" }))).items).toHaveLength(0);
     // Their own overview has only their own run and no links.
-    const own = await runWithUser(ownerB, () => center.overview(B));
+    const own = await runWithUser(ownerB, () => center.overview(B, true));
     expect(own.providers.map((p) => p.connection.state)).toEqual(["not-set-up", "not-set-up"]);
     expect(own.issues).toEqual([]);
     const ownRuns = await runWithUser(ownerB, () => center.runs(B, {}));
@@ -247,7 +268,25 @@ describe.skipIf(!runDbTests)("Integration Health Center (DB)", () => {
   });
 
   it("background work (no user) sees everything for the business it names", async () => {
-    const o = await runAsServer(() => center.overview(A));
+    const o = await runAsServer(() => center.overview(A, true));
     expect(o.visibility.webhooks).toBe(true);
+  });
+
+  it("names steps a full sync skipped, and flags repeated failures of steps outside the measured areas", async () => {
+    const steps = SHOPIFY_FULL.map((s) => (s === "order-status" ? { name: s, status: "skipped", durationMs: 0, summary: "", error: null } : ok(s)));
+    for (const h of [0.4, 0.3, 0.2]) {
+      await run(A, `skip${h}`, h, "partial", [...steps, ok("deliveries"), bad("order-history", "history page failed")]);
+    }
+    try {
+      const o = await runWithUser(ownerA, () => center.overview(A, true));
+      const shop = o.providers.find((p) => p.provider === "shopify")!;
+      expect(shop.sync.skippedSteps).toEqual(["order-status"]);
+      const repeated = o.issues.filter((i) => i.category === "repeated-failure").map((i) => i.id);
+      expect(repeated).toContain("repeated-failure:shopify:order-history");
+      // A skipped step is not a failure.
+      expect(o.issues.flatMap((i) => i.steps)).not.toContain("order-status");
+    } finally {
+      await client.query("delete from sync_runs where id = any($1::uuid[])", [[runIds["skip0.4"], runIds["skip0.3"], runIds["skip0.2"]]]);
+    }
   });
 });

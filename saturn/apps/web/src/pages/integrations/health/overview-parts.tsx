@@ -125,13 +125,52 @@ export function ProviderCard({ p, compact = false }: { p: ProviderOverview; comp
                     <span className="font-normal text-alert-dark">{stepList(t, p.sync.failedSteps)}</span>
                   </Fact>
                 ) : null}
+                {p.sync.skippedSteps.length > 0 ? (
+                  <Fact label={t("hc.sync.skippedSteps")} hint={t("hc.sync.skippedHelp")}>
+                    <span className="font-normal">{stepList(t, p.sync.skippedSteps)}</span>
+                  </Fact>
+                ) : null}
               </dl>
             </div>
           </div>
 
+          {!compact && p.provider === "bosta"
+            ? freshest.map((d) => (
+                <div key={d.domain} className="rounded-md bg-ink-100/60 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="eyebrow">{t("hc.bostaBox")}</p>
+                    <Tag tone={FRESH_TONE[d.level]}>{t(`hc.fresh.level.${d.level}`)}</Tag>
+                  </div>
+                  <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+                    <Fact
+                      label={t("hc.bostaBox.success")}
+                      hint={d.lastSuccessSource ? t(`hc.fresh.source.${d.lastSuccessSource}`) : undefined}
+                    >
+                      <When at={d.lastSuccessAt} empty={t("hc.fresh.notInWindow")} />
+                    </Fact>
+                    <Fact
+                      label={t("hc.bostaBox.attempt")}
+                      hint={d.lastAttemptError ?? t("hc.fresh.target", { duration: formatDuration(d.targetMs, t) })}
+                    >
+                      {d.lastAttemptAt ? (
+                        <span className={d.lastAttemptStatus === "failed" ? "text-alert-dark" : undefined}>
+                          {t(`hc.attempt.${d.lastAttemptStatus ?? "success"}`)} · <When at={d.lastAttemptAt} />
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </Fact>
+                    <Fact label={t("hc.bostaPass")} hint={t("hc.bostaPassHelp")}>
+                      <When at={p.connection.lastCheckedAt} empty={t("health.fact.never")} />
+                    </Fact>
+                  </dl>
+                </div>
+              ))
+            : null}
+
           {!compact ? (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-              {freshest.map((d) => (
+              {(p.provider === "bosta" ? [] : freshest).map((d) => (
                 <Fact key={d.domain} label={t(`hc.domain.${d.domain}`)}>
                   <Tag tone={FRESH_TONE[d.level]}>{d.ageMs === null ? t(`hc.fresh.level.${d.level}`) : formatDuration(d.ageMs, t)}</Tag>
                 </Fact>
@@ -155,11 +194,6 @@ export function ProviderCard({ p, compact = false }: { p: ProviderOverview; comp
               <Fact label={t("health.fact.deadWebhooks")}>
                 <Count value={p.pending.webhooksDead} hidden />
               </Fact>
-              {p.provider === "bosta" ? (
-                <Fact label={t("hc.bostaPass")}>
-                  <When at={p.connection.lastCheckedAt} empty={t("health.fact.never")} />
-                </Fact>
-              ) : null}
               <Fact label={t("health.fact.lastWebhook")}>
                 {p.pending.webhooksDead === null ? <Count value={null} hidden /> : <When at={p.pending.lastWebhookAt} empty={t("health.fact.never")} />}
               </Fact>
@@ -239,8 +273,10 @@ export function SyncNow({
             <button type="button" className="flex flex-col items-start gap-1 text-start" onClick={() => onOpenRun(lastCompletedRun.id)}>
               <Tag tone={RUN_TONE[lastCompletedRun.status]}>{t(`hc.runs.status.${lastCompletedRun.status}`)}</Tag>
               <span className="text-caption text-ink-600">
-                <When at={lastCompletedRun.finishedAt ?? lastCompletedRun.startedAt} /> · {formatDuration(lastCompletedRun.durationMs, t)}
+                <When at={lastCompletedRun.finishedAt ?? lastCompletedRun.startedAt} /> · {formatDuration(lastCompletedRun.durationMs, t)} ·{" "}
+                {t(`hc.runs.trigger.${lastCompletedRun.trigger}`)}
               </span>
+              <span className="text-caption text-ink-500">{t("hc.now.lastAnyKind")}</span>
             </button>
           ) : (
             <p className="text-body2 text-ink-600">{t("health.run.none")}</p>
@@ -289,11 +325,14 @@ export function FreshnessTable({ rows, windowDays, showProvider = true }: { rows
               </TD>
               <TD>
                 <Tag tone={FRESH_TONE[d.level]}>{t(`hc.fresh.level.${d.level}`)}</Tag>
-                <span className="block pt-1 text-caption text-ink-500">{t("hc.fresh.target", { duration: formatDuration(d.targetMs, t) })}</span>
+                <span className="block whitespace-nowrap pt-1 text-caption text-ink-500">{t("hc.fresh.target", { duration: formatDuration(d.targetMs, t) })}</span>
               </TD>
               <TD numeric>{d.ageMs === null ? "—" : formatDuration(d.ageMs, t)}</TD>
               <TD>
                 <When at={d.lastSuccessAt} empty={t("hc.fresh.notInWindowDays", { days: formatNumber(windowDays) })} />
+                {d.lastSuccessSource ? (
+                  <span className="block text-caption text-ink-500">{t(`hc.fresh.source.${d.lastSuccessSource}`)}</span>
+                ) : null}
               </TD>
               <TD>
                 {d.lastAttemptAt ? (
@@ -365,7 +404,7 @@ export function IssueList({
               <h3 className="text-body2 font-semibold text-ink-900">
                 {t(`hc.issue.${i.category}`, {
                   count: i.count === null ? "" : formatNumber(i.count),
-                  area: i.domain ? t(`hc.domain.${i.domain}`) : "",
+                  area: i.domain ? t(`hc.domain.${i.domain}`) : stepList(t, i.steps, 1),
                   steps: stepList(t, i.steps, 3),
                 })}
               </h3>

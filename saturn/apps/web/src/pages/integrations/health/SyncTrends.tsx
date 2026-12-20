@@ -5,7 +5,7 @@ import { getHealthMetrics, type HealthMetricsResponse } from "../../../lib/api/i
 import { formatDate, formatNumber, formatPercent, isoDay } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import { Card, CardHeader, EmptyState, ErrorState, Segmented, Skeleton } from "../../../components/ui";
-import { formatDuration, labelOr } from "./bits";
+import { formatDuration, labelOr, stepList } from "./bits";
 
 type Status = "success" | "partial" | "failed" | "interrupted" | "running";
 const ORDER: Status[] = ["success", "partial", "failed", "interrupted", "running"];
@@ -85,6 +85,8 @@ export function SyncTrends() {
   const m = metrics.data;
   const finished = m ? m.totals.success + m.totals.partial + m.totals.failed + m.totals.interrupted : 0;
   const steps = m ? [...m.steps].filter((s) => s.attempts > 0).sort((a, b) => b.failed - a.failed || b.attempts - a.attempts) : [];
+  // Steps recorded in runs but never run (skipped every time), said out loud rather than dropped.
+  const neverRan = m ? m.steps.filter((s) => s.attempts === 0).map((s) => s.step) : [];
 
   return (
     <Card className="flex flex-col gap-5 p-5">
@@ -164,6 +166,9 @@ export function SyncTrends() {
                 );
               })}
             </ul>
+            {neverRan.length > 0 ? (
+              <p className="mt-3 text-caption text-ink-500">{t("hc.charts.neverRan", { steps: stepList(t, neverRan) })}</p>
+            ) : null}
           </section>
         </div>
       )}

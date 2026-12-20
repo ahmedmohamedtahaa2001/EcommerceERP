@@ -19,12 +19,12 @@ function shopify(over: Partial<ProviderOverview> = {}): ProviderOverview {
     state: "attention",
     reasons: ["sync-partial"],
     connection: { state: "connected", identity: "je-x.myshopify.com", connectedSince: ago(90 * 24 * HOUR), lastCheckedAt: null, lastError: null },
-    sync: { state: "partial", runId: "00000000-0000-4000-8000-000000000001", lastResultAt: ago(HOUR), lastSuccessAt: ago(5 * HOUR), failedSteps: ["products"], activeElapsedMs: null },
+    sync: { state: "partial", runId: "00000000-0000-4000-8000-000000000001", lastResultAt: ago(HOUR), lastSuccessAt: ago(5 * HOUR), failedSteps: ["products"], skippedSteps: ["order-status"], activeElapsedMs: null },
     history: { complete: false, readBackTo: ago(400 * 24 * HOUR) },
     pending: { editsWaiting: 0, editsFailed: 2, oldestWaitingEditAt: null, webhooksWaiting: null, webhooksDead: null, oldestWaitingWebhookAt: null, lastWebhookAt: null, failedImports: 0 },
     freshness: [
-      { provider: "shopify", domain: "orders", step: "orders", lastSuccessAt: ago(HOUR), lastSuccessRunId: null, lastAttemptAt: ago(HOUR), lastAttemptStatus: "success", lastAttemptError: null, sourceReadUpTo: ago(HOUR), ageMs: HOUR, targetMs: 2 * HOUR, level: "fresh", failureStreak: 0 },
-      { provider: "shopify", domain: "products", step: "products", lastSuccessAt: ago(5 * HOUR), lastSuccessRunId: null, lastAttemptAt: ago(HOUR), lastAttemptStatus: "failed", lastAttemptError: "Throttled", sourceReadUpTo: null, ageMs: 5 * HOUR, targetMs: 2 * HOUR, level: "late", failureStreak: 3 },
+      { provider: "shopify", domain: "orders", step: "orders", lastSuccessAt: ago(HOUR), lastSuccessRunId: null, lastSuccessSource: "sync-run", lastAttemptAt: ago(HOUR), lastAttemptStatus: "success", lastAttemptError: null, sourceReadUpTo: ago(HOUR), ageMs: HOUR, targetMs: 2 * HOUR, level: "fresh", failureStreak: 0 },
+      { provider: "shopify", domain: "products", step: "products", lastSuccessAt: ago(5 * HOUR), lastSuccessRunId: null, lastSuccessSource: "sync-run", lastAttemptAt: ago(HOUR), lastAttemptStatus: "failed", lastAttemptError: "Throttled", sourceReadUpTo: null, ageMs: 5 * HOUR, targetMs: 2 * HOUR, level: "late", failureStreak: 3 },
     ],
     ...over,
   };
@@ -37,8 +37,7 @@ function overview(providers: ProviderOverview[]): HealthOverviewResponse {
     sync: { activeRun: null, lastCompletedRun: null, lastInterruption: null, inProgress: false, nextScheduledAt: null },
     providers,
     issues: [],
-    visibility: { webhooks: false, deadLetters: false },
-    deadLetters: null,
+    visibility: { webhooks: false },
     windowDays: 30,
   };
 }
