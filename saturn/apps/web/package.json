@@ -13,6 +13,7 @@
     "tokens": "tsx scripts/generate-color-tokens.ts"
   },
   "dependencies": {
+    "@saturn/contracts": "workspace:*",
     "@tanstack/react-query": "^5.62.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

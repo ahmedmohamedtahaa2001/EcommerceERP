@@ -11,6 +11,8 @@ import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { EventBus, SystemEvent } from "../../../infrastructure/realtime/event-bus";
 import type { SyncScheduler } from "./scheduler";
+import type { SyncStatusResponse } from "@saturn/contracts";
+
 import type { SyncObservation, SyncService } from "./sync-service";
 
 export interface SyncWiring {
@@ -216,10 +218,10 @@ export function registerSyncRoutes(
  */
 export function syncStatusBody(
   o: SyncObservation,
-  connections: unknown,
+  connections: SyncStatusResponse["connections"],
   nextScheduledAt: string | null,
   startingHere: boolean,
-) {
+): SyncStatusResponse {
   return {
     activeRun: o.activeRun,
     lastCompletedRun: o.lastCompletedRun,

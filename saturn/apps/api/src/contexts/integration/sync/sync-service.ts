@@ -150,7 +150,18 @@ interface RunRow {
 
 /** A run going on right now, with how long it has run (by the database clock). */
 export interface ActiveSyncRun extends SyncRun {
+  status: "running";
   elapsedMs: number;
+}
+
+/** A finished result: what the last completed sync did. */
+export interface CompletedSyncRun extends SyncRun {
+  status: "success" | "partial" | "failed";
+}
+
+/** A run a stopped server cut off. */
+export interface InterruptedSyncRun extends SyncRun {
+  status: "interrupted";
 }
 
 /**
@@ -166,8 +177,8 @@ export interface ActiveSyncRun extends SyncRun {
  */
 export interface SyncObservation {
   activeRun: ActiveSyncRun | null;
-  lastCompletedRun: SyncRun | null;
-  lastInterruption: SyncRun | null;
+  lastCompletedRun: CompletedSyncRun | null;
+  lastInterruption: InterruptedSyncRun | null;
   lockHeld: boolean;
 }
 
@@ -182,10 +193,14 @@ export function observationFrom(
   lockHeld: boolean,
   rows: { running: (SyncRun & { elapsedMs: number }) | null; completed: SyncRun | null; interrupted: SyncRun | null },
 ): SyncObservation {
-  const activeRun = lockHeld && rows.running ? rows.running : null;
+  const activeRun: ActiveSyncRun | null = lockHeld && rows.running ? { ...rows.running, status: "running" } : null;
+  const done = rows.completed;
+  const lastCompletedRun: CompletedSyncRun | null =
+    done && (done.status === "success" || done.status === "partial" || done.status === "failed") ? { ...done, status: done.status } : null;
   const newer = (a: SyncRun, b: SyncRun | null) => b === null || Date.parse(a.startedAt) > Date.parse(b.startedAt);
-  const lastInterruption = rows.interrupted && newer(rows.interrupted, rows.completed) ? { ...rows.interrupted, status: "interrupted" as const } : null;
-  return { activeRun, lastCompletedRun: rows.completed, lastInterruption, lockHeld };
+  const lastInterruption: InterruptedSyncRun | null =
+    rows.interrupted && newer(rows.interrupted, lastCompletedRun) ? { ...rows.interrupted, status: "interrupted" } : null;
+  return { activeRun, lastCompletedRun, lastInterruption, lockHeld };
 }
 
 function toRun(r: RunRow): SyncRun {

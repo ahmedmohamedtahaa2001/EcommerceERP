@@ -121,6 +121,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@saturn/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@tanstack/react-query':
         specifier: ^5.62.0
         version: 5.107.1(@types/react@18.3.31)(react@18.3.1)

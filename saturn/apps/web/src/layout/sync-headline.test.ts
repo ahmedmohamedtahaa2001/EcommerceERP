@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { SyncRun } from "../lib/api/sync";
-import { syncHeadline } from "./sync-headline";
+import { completedRun, durationParts, syncHeadline } from "./sync-headline";
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 20, 12, 0) - min * 60_000).toISOString();
-const runOf = (status: SyncRun["status"], minutesAgo: number): SyncRun => ({
+const runOf = <S extends SyncRun["status"]>(status: S, minutesAgo: number): SyncRun & { status: S } => ({
   id: `r-${status}-${minutesAgo}`,
   trigger: "scheduled",
   status,
@@ -58,5 +58,18 @@ describe("sync headline", () => {
   it("nothing yet", () => {
     expect(syncHeadline(state({}), opts)).toMatchObject({ key: "sync.never", tone: "none" });
     expect(syncHeadline(undefined, opts)).toMatchObject({ key: "sync.never" });
+  });
+
+  it("an older server's `last` counts only when it is a finished result", () => {
+    expect(completedRun({ lastCompletedRun: null, last: runOf("partial", 5) })?.status).toBe("partial");
+    expect(completedRun({ lastCompletedRun: null, last: runOf("running", 0) })).toBeNull();
+    expect(completedRun(undefined)).toBeNull();
+  });
+
+  it("durations: minutes under an hour, then hours and minutes; never zero", () => {
+    expect(durationParts(42)).toEqual({ hours: 0, minutes: 42 });
+    expect(durationParts(95)).toEqual({ hours: 1, minutes: 35 });
+    expect(durationParts(120)).toEqual({ hours: 2, minutes: 0 });
+    expect(durationParts(0)).toEqual({ hours: 0, minutes: 1 });
   });
 });

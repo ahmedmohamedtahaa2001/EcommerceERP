@@ -104,7 +104,7 @@ describe.skipIf(!runDbTests)("sync status (DB, advisory locks)", () => {
     try {
       const o = await service.observe(T);
       expect(o.activeRun).toBeNull();
-      expect(syncStatusBody(o, {}, null, false).inProgress).toBe(true);
+      expect(syncStatusBody(o, { shopify: true, bosta: false }, null, false).inProgress).toBe(true);
     } finally {
       await other.end();
     }

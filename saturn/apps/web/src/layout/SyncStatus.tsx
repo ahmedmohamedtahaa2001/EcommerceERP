@@ -7,7 +7,7 @@ import { useSession } from "../lib/auth/store";
 import { formatNumber, formatRelative } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { Button, useToast } from "../components/ui";
-import { syncHeadline, type SyncTone } from "./sync-headline";
+import { completedRun, durationParts, syncHeadline, type SyncTone } from "./sync-headline";
 
 const DOT: Record<SyncTone, string | null> = {
   running: null,
@@ -97,18 +97,23 @@ export function SyncStatus() {
   const data = status.data;
   const running = (data?.inProgress ?? false) || run.isPending;
   // Older servers (during a deploy) answer only `last`.
-  const last = data?.lastCompletedRun ?? data?.last ?? null;
+  const last = completedRun(data);
   const nothingConnected = data && !data.connections.shopify && !data.connections.bosta;
   const headline = syncHeadline(data && { ...data, lastCompletedRun: last }, {
     starting: run.isPending,
     receivedAt: status.dataUpdatedAt,
     now: Date.now(),
   });
+  const parts = durationParts(headline.minutes ?? 0);
+  const duration =
+    parts.hours > 0
+      ? t("sync.durationHours", { hours: formatNumber(parts.hours), minutes: formatNumber(parts.minutes) })
+      : t("sync.durationMinutes", { minutes: formatNumber(parts.minutes) });
   const words = (key: string) =>
-    t(key, {
-      when: headline.when ? formatRelative(headline.when) : "",
-      minutes: formatNumber(Math.max(1, headline.minutes ?? 0)),
-    });
+    t(key, { when: headline.when ? formatRelative(headline.when) : "", duration });
+  // The step list is the last completed sync's. Say so when the headline is
+  // about something else (a sync running now, or one cut off since).
+  const stepsAreOlder = (headline.tone === "running" || headline.tone === "interrupted") && !!last?.finishedAt;
   const label = words(headline.key);
   const short = words(headline.chipKey);
   const dot = DOT[headline.tone];
@@ -135,7 +140,9 @@ export function SyncStatus() {
         <div
           role="dialog"
           aria-label={t("sync.title")}
-          className="absolute end-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top animate-pop rounded-lg border border-ink-200 bg-surface p-4 shadow-lg"
+          // Phones: a full-width sheet under the top bar (anchored to the
+          // button it ran off the screen). Larger screens: under the button.
+          className="fixed inset-x-2 top-14 z-50 max-h-[calc(100dvh-4.5rem)] origin-top animate-pop overflow-y-auto rounded-lg border border-ink-200 bg-surface p-4 shadow-lg sm:absolute sm:inset-x-auto sm:end-0 sm:top-full sm:mt-2 sm:w-80"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -151,7 +158,13 @@ export function SyncStatus() {
           {nothingConnected ? (
             <p className="mt-3 text-body2 text-ink-700">{t("sync.nothingConnected")}</p>
           ) : last ? (
-            <ul className="mt-3 divide-y divide-ink-200 border-y border-ink-200 text-body2">
+            <>
+            {stepsAreOlder ? (
+              <p className="mt-3 text-caption font-medium text-ink-700">
+                {t("sync.stepsFromLast", { when: formatRelative(last.finishedAt!) })}
+              </p>
+            ) : null}
+            <ul className={`${stepsAreOlder ? "mt-1.5" : "mt-3"} divide-y divide-ink-200 border-y border-ink-200 text-body2`}>
               {last.steps.map((step) => (
                 <li key={step.name} className="flex flex-col py-1.5">
                   <span className="flex items-center justify-between gap-2">
@@ -161,11 +174,15 @@ export function SyncStatus() {
                     </span>
                   </span>
                   {step.status !== "skipped" ? (
-                    <span className="text-caption text-ink-600">{step.error ?? step.summary}</span>
+                    // Step summaries come from the server in English: their
+                    // own direction, so numbers and full stops stay in place
+                    // inside the Arabic (RTL) panel.
+                    <span dir="auto" className="text-caption text-ink-600">{step.error ?? step.summary}</span>
                   ) : null}
                 </li>
               ))}
             </ul>
+            </>
           ) : null}
 
           <p className="mt-3 text-caption text-ink-600">

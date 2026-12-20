@@ -3,6 +3,27 @@ import type { SyncState } from "../lib/api/sync";
 /** The colour the dot shows. */
 export type SyncTone = "running" | "success" | "partial" | "failed" | "interrupted" | "none";
 
+/**
+ * Minutes as the parts of a duration: under an hour only minutes, else
+ * hours and minutes ("1 h 35 min"). Pure, for tests.
+ */
+export function durationParts(minutes: number): { hours: number; minutes: number } {
+  const whole = Math.max(1, Math.floor(minutes));
+  return { hours: Math.floor(whole / 60), minutes: whole % 60 };
+}
+
+type CompletedRun = NonNullable<SyncState["lastCompletedRun"]>;
+
+/**
+ * The last completed sync, also from a server older than this console
+ * (during a deploy it answers only `last`, which was always a finished run).
+ */
+export function completedRun(data: Pick<SyncState, "lastCompletedRun" | "last"> | undefined): CompletedRun | null {
+  if (data?.lastCompletedRun) return data.lastCompletedRun;
+  const old = data?.last;
+  return old && (old.status === "success" || old.status === "partial" || old.status === "failed") ? { ...old, status: old.status } : null;
+}
+
 /** What the top bar says: an i18n key, its parameters, and a colour. */
 export interface SyncHeadline {
   /** Long form (panel, tooltip). */
