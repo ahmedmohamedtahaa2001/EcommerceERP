@@ -23,6 +23,7 @@ import { dict as problemsDict } from "./problems";
 import { dict as integrationsDict } from "../../pages/integrations/i18n";
 import { dict as bostaDict } from "../../pages/integrations/bosta-i18n";
 import { dict as integrationHealthDict } from "../../pages/integrations/health/i18n";
+import { dict as healthCenterDict } from "../../pages/integrations/health/center-i18n";
 import { dict as trackingDict } from "../../pages/tracking/i18n";
 import { dict as financeDict } from "../../pages/finance/i18n";
 import { dict as connectionsDict } from "../../pages/connections/i18n";
@@ -70,6 +71,7 @@ const DOMAIN_DICTS = [
   integrationsDict,
   bostaDict,
   integrationHealthDict,
+  healthCenterDict,
   trackingDict,
   workLocksDict,
   platformDict,

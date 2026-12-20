@@ -6,6 +6,7 @@ import type { FastifyInstance } from "fastify";
 import { InboxService as WebhookInboxService } from "./contexts/integration/webhook-inbox/service";
 import { InboxWorker } from "./contexts/integration/webhook-inbox/worker";
 import { IntegrationHealthService } from "./contexts/integration/health/service";
+import { IntegrationHealthCenterService } from "./contexts/integration/health/center-service";
 import { InboxRetryLater } from "./contexts/integration/webhook-inbox/types";
 import type { ShopifyOrderPayload } from "./contexts/integration/integrations/shopify/inbound";
 import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
@@ -544,6 +545,11 @@ export function buildFullApp(
     // Unit and DB tests keep the in-request path; the inbox has its own tests.
     ...(testing ? {} : { webhookInbox: { service: webhookInbox, kick: () => inboxWorker.kick() } }),
     integrationHealth: new IntegrationHealthService(pool),
+    integrationHealthCenter: new IntegrationHealthCenterService({
+      pool,
+      observe: (tenantId) => syncService.observe(tenantId),
+      nextScheduledAt: (tenantId) => syncScheduler.nextScheduledAt(tenantId),
+    }),
     sync: { service: syncService, scheduler: syncScheduler, events, activity },
     syncLock: tenantSyncLock(controlPool),
     shopifyLifecycle: new ShopifyAppLifecycle(pool),

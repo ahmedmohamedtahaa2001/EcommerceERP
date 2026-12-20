@@ -58,6 +58,7 @@ import { registerBostaRoutes } from "./contexts/integration/integrations/bosta/r
 import { registerWebhookInboxRoutes } from "./contexts/integration/webhook-inbox/routes";
 import { registerIntegrationHealthRoutes } from "./contexts/integration/health/routes";
 import type { IntegrationHealthService } from "./contexts/integration/health/service";
+import type { IntegrationHealthCenterService } from "./contexts/integration/health/center-service";
 import type { InboxService as WebhookInboxService } from "./contexts/integration/webhook-inbox/service";
 import type { BostaService } from "./contexts/integration/integrations/bosta/service";
 import type { ShopifyService } from "./contexts/integration/integrations/shopify/service";
@@ -183,6 +184,8 @@ export interface BuildAppOptions {
   webhookInbox?: { service: WebhookInboxService; kick: () => void };
   /** Read-only health of the Shopify and Bosta links (Integration Health screen). */
   integrationHealth?: IntegrationHealthService;
+  /** The Integration Health Center reads (overview, run history, metrics). */
+  integrationHealthCenter?: IntegrationHealthCenterService;
   orderLifecycle?: OrderLifecycleService;
   orderEdits?: OrderEditService;
   carrierEvents?: ProcessedEvents;
@@ -609,7 +612,11 @@ ${Object.entries(buildOpenApiDocument().paths)
       });
     }
     if (options.integrationHealth) {
-      registerIntegrationHealthRoutes(app, { health: options.integrationHealth, requestAuth });
+      registerIntegrationHealthRoutes(app, {
+        health: options.integrationHealth,
+        center: options.integrationHealthCenter,
+        requestAuth,
+      });
     }
     if (options.webhookInbox) {
       if (!options.audit) {

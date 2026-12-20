@@ -44,6 +44,14 @@ export function formatNumber(value: number, locale?: Locale): string {
   );
 }
 
+/** A share as a percent: `0.875` → "87.5%" / "٨٧٫٥٪". */
+export function formatPercent(share: number, locale?: Locale): string {
+  return new Intl.NumberFormat(intlLocale(locale ?? currentLocale()), {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(share);
+}
+
 export function formatDate(
   iso: string,
   locale?: Locale,

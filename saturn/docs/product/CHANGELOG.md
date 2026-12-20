@@ -5,6 +5,17 @@ and what was not.
 
 ---
 
+## Integration Health Center (not yet deployed)
+
+API, contract and console; no migration, no change to how syncs run. Rules: `docs/architecture/integration-health-center.md`.
+
+- New page `/integrations/health` with four tabs (Overview, Sync activity, Issues, Data freshness) and one page per integration (`/integrations/health/shopify`, `/bosta`). Six headline figures, one card per integration with **connection** and **sync** shown as two separate facts, the active sync by its database lock, open issues with the one action that fits, freshness per area (orders, products, stock, customers, costs, deliveries), sync history with server-side filters and paging, a run drawer with every step, and trends (runs per day by result, success rate, full-sync durations, failures by step).
+- New read-only routes: `GET /v1/integrations/health/overview`, `/runs`, `/runs/:id`, `/metrics` (`orders:read`), each with a response schema in `packages/contracts/src/integration-health.ts`; the console's types come from the same schemas.
+- Honest numbers: counts the person's role may not see (webhooks, dead letters) are "Hidden", never 0, and such an integration is Unknown, not Healthy. Freshness counts from the start of the last successful refresh, so a recent failed attempt does not look fresh. Shopify's sync state comes from the last full sync, so a quick store-change run cannot hide a failing products step.
+- Retrying a failed edit or a given-up webhook now asks for confirmation first.
+- **Checked:** lint; typecheck; unit tests (1,241); console tests (403); every DB test on a fresh local database, 1,681 passed, 0 failed; production build. Visual check with Playwright against a local demo database: English and Arabic, desktop (1440) and phone (390), loading, error and empty-filter states, run drawer, both detail pages; fixed "2 h 0 min", plural wording, filters stacking, long failed-step lists. New: `tests/integration-health-center-rules.test.ts` (20), `tests/integration-health-center.integration.test.ts` (7, tenant isolation, real locks), `pages/integrations/health/health-center.test.tsx` (8).
+- **Not checked:** the live database (no tests are run there). The page has not been seen with live data yet.
+
 ## Sync status: active run by its lock, last result and last interruption kept apart (not yet deployed)
 
 API, contract and top bar; no migration, no change to how syncs run.

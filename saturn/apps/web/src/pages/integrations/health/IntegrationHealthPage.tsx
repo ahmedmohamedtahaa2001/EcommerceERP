@@ -1,250 +1,264 @@
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  getIntegrationHealth,
-  listFailedEdits,
-  listStuckWebhooks,
-  retryFailedEdit,
-  retryWebhook,
-  type HealthLevel,
-  type ProviderHealth,
-} from "../../../lib/api/integration-health";
+import { getHealthOverview, type HealthIssue, type HealthOverviewResponse } from "../../../lib/api/integration-health";
+import { runSync } from "../../../lib/api/sync";
 import { problemMessage } from "../../../lib/api/problem-message";
 import { useSession } from "../../../lib/auth/store";
-import { formatRelative } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import {
   Button,
   Card,
+  CardHeader,
   EmptyState,
   ErrorState,
   PageHeader,
   Skeleton,
-  Table,
-  Tag,
-  type TagTone,
-  TD,
-  TH,
-  THead,
+  StaleDataNotice,
+  Tabs,
   useToast,
 } from "../../../components/ui";
+import { When } from "./bits";
+import { FreshnessTable, IssueList, ProviderCard, SummaryTiles, SyncNow } from "./overview-parts";
+import { RecoveryPanels } from "./Recovery";
+import { EMPTY_FILTER, RunDrawer, RunHistory, type HistoryFilter } from "./RunHistory";
+import { SyncTrends } from "./SyncTrends";
 
-const TONE: Record<HealthLevel, TagTone> = { off: "neutral", ok: "success", delayed: "warning", attention: "alert" };
+const TABS = ["overview", "activity", "issues", "freshness"] as const;
+type Tab = (typeof TABS)[number];
 
-/** The text for a translation key, or the raw value when no text exists for it. */
-function labelOr(t: (key: string) => string, key: string, raw: string): string {
-  const label = t(key);
-  return label === key ? raw : label;
+/** Who may do what on these screens (the API checks again). */
+export function useHealthPermissions() {
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  return {
+    canRead: permissions.includes("orders:read"),
+    canRun: permissions.includes("orders:write"),
+    canWrite: permissions.includes("settings:write"),
+  };
 }
 
-function ProviderCard({ health }: { health: ProviderHealth }) {
-  const t = useT();
-  const when = (iso: string | null) => (iso ? formatRelative(iso) : t("health.fact.never"));
-  const facts: Array<[string, string | number]> = health.connected
-    ? [
-        ["health.fact.lastSuccess", when(health.lastSuccessAt)],
-        ["health.fact.lastWebhook", when(health.lastWebhookAt)],
-        ...(health.provider === "shopify"
-          ? ([
-              ["health.fact.pendingEdits", health.pendingEdits],
-              ["health.fact.failedEdits", health.failedEdits],
-              ["health.fact.failedImports", health.failedImports],
-            ] as Array<[string, number]>)
-          : []),
-        ["health.fact.waitingWebhooks", health.waitingWebhooks],
-        ["health.fact.deadWebhooks", health.deadWebhooks],
-      ]
-    : [];
-  return (
-    <Card className="flex flex-col gap-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-heading6 font-semibold text-ink-900">{t(`health.provider.${health.provider}`)}</h2>
-        <Tag tone={TONE[health.level]}>{t(`health.level.${health.level}`)}</Tag>
-      </div>
-      {health.reasons.length > 0 ? (
-        <ul className="list-disc ps-5 text-body2 text-ink-700">
-          {health.reasons.map((r) => (
-            <li key={r}>{labelOr(t, `health.reason.${r}`, r)}</li>
-          ))}
-        </ul>
-      ) : null}
-      {facts.length > 0 ? (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-body2">
-          {facts.map(([key, value]) => (
-            <div key={key} className="flex flex-col">
-              <dt className="text-caption text-ink-500">{t(key)}</dt>
-              <dd className="font-semibold text-ink-900">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {health.connected && health.lastError ? (
-        <p className="text-body2 text-ink-700">
-          <span className="font-semibold">{t("health.fact.lastError")}: </span>
-          {health.lastError}
-        </p>
-      ) : null}
-    </Card>
-  );
+/** The overview, polled faster while a sync runs; refreshed by sync events too (useLiveUpdates). */
+export function useHealthOverview(enabled: boolean) {
+  return useQuery({
+    queryKey: ["integration-health", "overview"],
+    queryFn: ({ signal }) => getHealthOverview(signal),
+    enabled,
+    // Polling pauses while the tab is hidden (React Query default).
+    refetchInterval: (q) => (q.state.data?.sync.inProgress ? 10_000 : 60_000),
+  });
 }
 
-export function IntegrationHealthPage() {
+/** "Sync everything now" through the existing sync API (joins a running sync). */
+export function useSyncNow() {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { session } = useSession();
-  const canWrite = session?.user.permissions?.includes("settings:write") ?? false;
-
-  const health = useQuery({
-    queryKey: ["integration-health"],
-    queryFn: ({ signal }) => getIntegrationHealth(signal),
-    refetchInterval: 60_000,
-  });
-  const edits = useQuery({
-    queryKey: ["integration-health", "failed-edits"],
-    queryFn: ({ signal }) => listFailedEdits(signal),
-  });
-  const webhooks = useQuery({
-    queryKey: ["integration-health", "dead-webhooks"],
-    queryFn: ({ signal }) => listStuckWebhooks(signal),
-  });
-
-  const onRetried = {
-    onSuccess: () => {
-      toast.showToast("success", t("health.retried"));
+  return useMutation({
+    mutationFn: runSync,
+    onSuccess: (r) => {
+      toast.showToast("success", r.started ? t("sync.started") : t("sync.alreadyRunning"));
       void queryClient.invalidateQueries({ queryKey: ["integration-health"] });
+      void queryClient.invalidateQueries({ queryKey: ["sync-status"] });
     },
-    onError: (error: unknown) => toast.showToast("error", problemMessage(error, t("health.retryFailed"))),
+    onError: (error) => toast.showToast("error", problemMessage(error, t("sync.failed"))),
+  });
+}
+
+/** Header line: when the figures were read, and a warning when a refresh failed (shown data is older). */
+export function CheckedLine({ data, refreshFailed, onRetry }: { data: HealthOverviewResponse; refreshFailed: boolean; onRetry: () => void }) {
+  const t = useT();
+  return refreshFailed ? (
+    <StaleDataNotice onRetry={onRetry} />
+  ) : (
+    <p className="text-caption text-ink-500">
+      {t("hc.checked")} <When at={data.checkedAt} />
+    </p>
+  );
+}
+
+/** What an issue's button does. */
+export function useIssueAction(options: { openRun: (id: string) => void; showProblems: () => void; goToRecovery: (anchor: string) => void }) {
+  const navigate = useNavigate();
+  const sync = useSyncNow();
+  return {
+    syncing: sync.isPending,
+    act: (issue: HealthIssue) => {
+      switch (issue.action) {
+        case "open-run":
+          if (issue.runId) options.openRun(issue.runId);
+          else options.showProblems();
+          return;
+        case "retry-edits":
+          options.goToRecovery("failed-edits");
+          return;
+        case "retry-webhooks":
+          options.goToRecovery("dead-webhooks");
+          return;
+        case "sync-now":
+          sync.mutate();
+          return;
+        case "open-integrations":
+          navigate("/integrations");
+          return;
+        default:
+          return;
+      }
+    },
+    syncNow: () => sync.mutate(),
   };
-  const retryEdit = useMutation({ mutationFn: retryFailedEdit, ...onRetried });
-  const retryHook = useMutation({ mutationFn: retryWebhook, ...onRetried });
+}
+
+function scrollToAnchor(id: string) {
+  // After the tab's panel has rendered.
+  window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+}
+
+/**
+ * Integration Health Center: are the integrations connected and working,
+ * is a sync running, how fresh is the data, what failed and what to do.
+ * Every figure comes from `/v1/integrations/health/*`; nothing is invented.
+ */
+export function IntegrationHealthPage() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "overview";
+  const setTab = (next: string) =>
+    setParams(
+      (p) => {
+        p.set("tab", next);
+        return p;
+      },
+      { replace: true },
+    );
+  const { canRead, canRun, canWrite } = useHealthPermissions();
+  const overview = useHealthOverview(canRead);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryFilter>(EMPTY_FILTER);
+  const issueAction = useIssueAction({
+    openRun: setRunId,
+    showProblems: () => {
+      setHistory({ ...EMPTY_FILTER, status: "problems" });
+      setTab("activity");
+    },
+    goToRecovery: (anchor) => {
+      setTab("issues");
+      scrollToAnchor(anchor);
+    },
+  });
+  const data = overview.data;
+  const issueCount = data?.issues.length ?? 0;
+
+  if (!canRead) {
+    return (
+      <div className="mx-auto flex w-full max-w-content flex-col gap-4">
+        <PageHeader title={t("hc.title")} />
+        <EmptyState title={t("hc.noAccess")} description={t("hc.noAccessHint")} />
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto flex w-full max-w-content flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-content flex-col gap-5">
       <PageHeader
-        title={t("health.title")}
-        description={t("health.description")}
+        eyebrow={
+          <Link to="/integrations" className="hover:text-ink-900 hover:underline">
+            {t("health.back")}
+          </Link>
+        }
+        title={t("hc.title")}
+        description={t("hc.description")}
+        meta={data ? <CheckedLine data={data} refreshFailed={overview.isRefetchError} onRetry={() => void overview.refetch()} /> : undefined}
         actions={
-          <div className="flex gap-2">
-            <Link to="/integrations" className="text-body2 font-semibold text-primary underline-offset-2 hover:underline">
-              {t("health.back")}
-            </Link>
-            <Button variant="secondary" onClick={() => void queryClient.invalidateQueries({ queryKey: ["integration-health"] })}>
-              {t("health.refresh")}
-            </Button>
-          </div>
+          <Button variant="secondary" onClick={() => void queryClient.invalidateQueries({ queryKey: ["integration-health"] })} disabled={overview.isFetching}>
+            {t("health.refresh")}
+          </Button>
         }
       />
 
-      {health.isLoading ? (
-        <Skeleton className="h-40" />
-      ) : health.isError ? (
-        <ErrorState error={health.error} onRetry={() => void health.refetch()} />
-      ) : health.data ? (
-        <>
-          <p className="text-caption text-ink-500">{t("health.checkedAt", { when: formatRelative(health.data.checkedAt) })}</p>
-          <div className="grid gap-4 md:grid-cols-2">
-            {health.data.providers.map((p) => (
-              <ProviderCard key={p.provider} health={p} />
+      {overview.isLoading ? (
+        <div className="flex flex-col gap-4" aria-busy="true">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-28" />
             ))}
           </div>
-          <Card className="flex flex-col gap-1 p-4">
-            <h2 className="text-heading6 font-semibold text-ink-900">{t("health.run.title")}</h2>
-            {health.data.lastRun ? (
-              <p className="text-body2 text-ink-700">
-                {labelOr(t, `health.run.status.${health.data.lastRun.status}`, health.data.lastRun.status)} ·{" "}
-                {formatRelative(health.data.lastRun.startedAt)}
-                {health.data.lastRun.failedSteps.length > 0
-                  ? ` · ${t("health.run.failedSteps", {
-                      steps: health.data.lastRun.failedSteps.map((s) => labelOr(t, `sync.step.${s}`, s)).join("، "),
-                    })}`
-                  : ""}
-              </p>
-            ) : (
-              <p className="text-body2 text-ink-600">{t("health.run.none")}</p>
-            )}
-          </Card>
-        </>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Skeleton className="h-80" />
+            <Skeleton className="h-80" />
+          </div>
+        </div>
+      ) : overview.isError && !data ? (
+        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />
+      ) : data ? (
+        <Tabs
+          label={t("hc.tabs")}
+          value={tab}
+          onChange={setTab}
+          items={TABS.map((id) => ({
+            id,
+            label: id === "issues" && issueCount > 0 ? `${t(`hc.tab.${id}`)} (${issueCount})` : t(`hc.tab.${id}`),
+          }))}
+        >
+          {tab === "overview" ? (
+            <div className="flex flex-col gap-5">
+              <SummaryTiles data={data} />
+              <section aria-label={t("hc.cards")} className="grid gap-4 lg:grid-cols-2">
+                {data.providers.map((p) => (
+                  <ProviderCard key={p.provider} p={p} />
+                ))}
+              </section>
+              <SyncNow data={data} canRun={canRun} onRun={issueAction.syncNow} running={issueAction.syncing} onOpenRun={setRunId} />
+              <Card className="py-5">
+                <CardHeader
+                  className="px-5 pb-3"
+                  title={t("hc.issues.title")}
+                  hint={t("hc.issues.hint")}
+                  actions={
+                    issueCount > 3 ? (
+                      <Button size="sm" variant="secondary" onClick={() => setTab("issues")}>
+                        {t("hc.issues.all", { count: issueCount })}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+                <IssueList issues={data.issues.slice(0, 3)} onAction={issueAction.act} canWrite={canWrite} canRun={canRun} />
+              </Card>
+              <Card className="pt-5">
+                <CardHeader className="px-5 pb-3" title={t("hc.fresh.title")} hint={t("hc.fresh.hint")} />
+                <FreshnessTable rows={data.providers.flatMap((p) => p.freshness)} windowDays={data.windowDays} />
+              </Card>
+              <SyncTrends />
+            </div>
+          ) : tab === "activity" ? (
+            <div className="flex flex-col gap-5">
+              <SyncNow data={data} canRun={canRun} onRun={issueAction.syncNow} running={issueAction.syncing} onOpenRun={setRunId} />
+              <Card className="pt-5">
+                <CardHeader className="px-5 pb-3" title={t("hc.runs.title")} hint={t("hc.runs.hint")} />
+                <RunHistory filter={history} onFilterChange={setHistory} onOpenRun={setRunId} />
+              </Card>
+              <SyncTrends />
+            </div>
+          ) : tab === "issues" ? (
+            <div className="flex flex-col gap-5">
+              <Card className="py-5">
+                <CardHeader className="px-5 pb-3" title={t("hc.issues.title")} hint={t("hc.issues.hint")} />
+                <IssueList issues={data.issues} onAction={issueAction.act} canWrite={canWrite} canRun={canRun} />
+              </Card>
+              <RecoveryPanels canWrite={canWrite} canSeeWebhooks={data.visibility.webhooks} />
+            </div>
+          ) : (
+            <Card className="pt-5">
+              <CardHeader className="px-5 pb-3" title={t("hc.fresh.title")} hint={t("hc.fresh.hint")} />
+              <FreshnessTable rows={data.providers.flatMap((p) => p.freshness)} windowDays={data.windowDays} />
+            </Card>
+          )}
+        </Tabs>
       ) : null}
 
-      <Card className="flex flex-col gap-3 p-4">
-        <h2 className="text-heading6 font-semibold text-ink-900">{t("health.edits.title")}</h2>
-        {edits.isLoading ? (
-          <Skeleton className="h-20" />
-        ) : (edits.data?.items.length ?? 0) === 0 ? (
-          <EmptyState title={t("health.edits.empty")} />
-        ) : (
-          <Table ariaLabel={t("health.edits.title")}>
-            <THead>
-              <tr>
-                <TH>{t("health.edits.kind")}</TH>
-                <TH>{t("health.edits.attempts")}</TH>
-                <TH>{t("health.edits.error")}</TH>
-                <TH>{t("health.edits.when")}</TH>
-                {canWrite ? <TH /> : null}
-              </tr>
-            </THead>
-            <tbody>
-              {edits.data!.items.map((item) => (
-                <tr key={item.id}>
-                  <TD>{labelOr(t, `health.kind.${item.kind}`, item.kind)}</TD>
-                  <TD>{item.attempts}</TD>
-                  <TD className="max-w-md truncate" title={item.lastError ?? ""}>{item.lastError ?? ""}</TD>
-                  <TD>{formatRelative(item.createdAt)}</TD>
-                  {canWrite ? (
-                    <TD>
-                      <Button size="sm" variant="secondary" disabled={retryEdit.isPending} onClick={() => retryEdit.mutate(item.id)}>
-                        {t("health.retry")}
-                      </Button>
-                    </TD>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Card>
-
-      <Card className="flex flex-col gap-3 p-4">
-        <h2 className="text-heading6 font-semibold text-ink-900">{t("health.webhooks.title")}</h2>
-        {webhooks.isLoading ? (
-          <Skeleton className="h-20" />
-        ) : (webhooks.data?.items.length ?? 0) === 0 ? (
-          <EmptyState title={t("health.webhooks.empty")} />
-        ) : (
-          <Table ariaLabel={t("health.webhooks.title")}>
-            <THead>
-              <tr>
-                <TH>{t("health.webhooks.source")}</TH>
-                <TH>{t("health.webhooks.reference")}</TH>
-                <TH>{t("health.edits.attempts")}</TH>
-                <TH>{t("health.edits.error")}</TH>
-                <TH>{t("health.edits.when")}</TH>
-                {canWrite ? <TH /> : null}
-              </tr>
-            </THead>
-            <tbody>
-              {webhooks.data!.items.map((item) => (
-                <tr key={item.id}>
-                  <TD>{t(`health.provider.${item.provider}`)}</TD>
-                  <TD>{item.externalResourceId ?? ""}</TD>
-                  <TD>{item.attempts}</TD>
-                  <TD className="max-w-md truncate" title={item.lastError ?? ""}>{item.lastError ?? ""}</TD>
-                  <TD>{formatRelative(item.receivedAt)}</TD>
-                  {canWrite ? (
-                    <TD>
-                      <Button size="sm" variant="secondary" disabled={retryHook.isPending} onClick={() => retryHook.mutate(item.id)}>
-                        {t("health.retry")}
-                      </Button>
-                    </TD>
-                  ) : null}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Card>
+      <RunDrawer id={runId} onClose={() => setRunId(null)} />
     </div>
   );
 }

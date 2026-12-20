@@ -531,6 +531,15 @@ developer and no keys passed around in chat.
 labels, status updates), Salla and EasyOrders (orders).
 **How it helps:** one system of record, with every channel feeding into it.
 
+### Integration Health Center
+**What it is:** one page that shows whether Shopify and Bosta are connected
+and syncing (two separate answers), whether a sync is running now, how old
+each kind of data is (orders, products, stock, customers, costs, deliveries),
+what failed and what to do, with the sync history and trends. Numbers a role
+may not see show as "Hidden", never as 0.
+**How it helps:** you know your data is current, or exactly what is stuck,
+without reading logs.
+
 ---
 
 ## 15. Team, Permissions and Security

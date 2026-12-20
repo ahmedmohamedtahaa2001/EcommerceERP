@@ -152,6 +152,7 @@ export function useLiveUpdates(
       } else if (event.type === "sync") {
         void queryClient.invalidateQueries({ queryKey: ["sync-status"] });
         void queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
+        void queryClient.invalidateQueries({ queryKey: ["integration-health"] });
       } else if (event.type === "changed") {
         refreshVisible(Array.isArray(event.resources) ? event.resources : null);
       }

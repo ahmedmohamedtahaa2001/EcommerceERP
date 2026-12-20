@@ -1,6 +1,12 @@
 import { z, type ZodType } from "zod";
 
 import { syncStatusResponseSchema } from "./sync";
+import {
+  healthMetricsResponseSchema,
+  healthOverviewResponseSchema,
+  healthRunResponseSchema,
+  healthRunsResponseSchema,
+} from "./integration-health";
 
 import {
   mfgBomDraftSchema,
@@ -662,6 +668,41 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     summary: "Whether the Shopify and Bosta links work: errors, data freshness, waiting and failed edits and webhooks",
     tag: "Integrations",
     scope: "settings:read",
+  },
+  {
+    method: "get",
+    path: "/v1/integrations/health/overview",
+    summary:
+      "Integration Health Center: each integration's connection and sync state (separately), the active sync by its lock, per-area data freshness, open issues; webhook and dead-letter counts are null without settings:manage",
+    tag: "Integrations",
+    scope: "orders:read",
+    response: healthOverviewResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/v1/integrations/health/runs",
+    summary:
+      "Sync run history, newest first, keyset paged (cursor, limit ≤ 100); filters: from/to (YYYY-MM-DD) with tz, status, trigger (comma lists), provider",
+    tag: "Integrations",
+    scope: "orders:read",
+    response: healthRunsResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/v1/integrations/health/runs/:id",
+    summary: "One sync run with every step's result, summary and error",
+    tag: "Integrations",
+    scope: "orders:read",
+    response: healthRunResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/v1/integrations/health/metrics",
+    summary:
+      "Sync runs per day by result, full-run durations (p50/p95/max) and per-step failures over a date range (from/to YYYY-MM-DD, tz; at most 92 days)",
+    tag: "Integrations",
+    scope: "orders:read",
+    response: healthMetricsResponseSchema,
   },
   {
     method: "get",

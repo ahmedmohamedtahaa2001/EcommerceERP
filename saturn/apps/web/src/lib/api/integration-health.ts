@@ -1,3 +1,10 @@
+import type {
+  HealthMetricsResponse,
+  HealthOverviewResponse,
+  HealthRun,
+  HealthRunsResponse,
+} from "@saturn/contracts/integration-health";
+
 import { apiFetch } from "./client";
 
 export type HealthLevel = "off" | "ok" | "delayed" | "attention";
@@ -70,4 +77,74 @@ export function listStuckWebhooks(signal?: AbortSignal): Promise<{ items: InboxD
 
 export function retryWebhook(id: string): Promise<{ ok: true }> {
   return apiFetch(`/v1/integrations/webhook-inbox/${encodeURIComponent(id)}/retry`, { method: "POST" });
+}
+
+// ---- Integration Health Center ---------------------------------------------
+// Types come from the API contract (`packages/contracts`), the same schemas
+// the API's responses are checked against. Type-only: nothing is bundled.
+
+export type {
+  DomainFreshness,
+  FreshnessLevel,
+  HealthIssue,
+  HealthMetricsResponse,
+  HealthOverviewResponse,
+  HealthProvider,
+  HealthRun,
+  HealthState,
+  ProviderOverview,
+} from "@saturn/contracts/integration-health";
+
+/** The viewer's time zone, so days in charts and filters are their days. */
+export function viewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Cairo";
+  } catch {
+    return "Africa/Cairo";
+  }
+}
+
+/** `GET /v1/integrations/health/overview`. */
+export function getHealthOverview(signal?: AbortSignal): Promise<HealthOverviewResponse> {
+  return apiFetch("/v1/integrations/health/overview", signal ? { signal } : {});
+}
+
+export interface RunListFilter {
+  from?: string | undefined;
+  to?: string | undefined;
+  status?: HealthRun["status"][] | undefined;
+  trigger?: HealthRun["trigger"][] | undefined;
+  provider?: "shopify" | "bosta" | undefined;
+  cursor?: string | undefined;
+  limit?: number | undefined;
+}
+
+/** `GET /v1/integrations/health/runs` (server-side filters and keyset paging). */
+export function listHealthRuns(filter: RunListFilter, signal?: AbortSignal): Promise<HealthRunsResponse> {
+  return apiFetch("/v1/integrations/health/runs", {
+    searchParams: {
+      from: filter.from,
+      to: filter.to,
+      tz: filter.from || filter.to ? viewerTimeZone() : undefined,
+      status: filter.status?.length ? filter.status.join(",") : undefined,
+      trigger: filter.trigger?.length ? filter.trigger.join(",") : undefined,
+      provider: filter.provider,
+      cursor: filter.cursor,
+      limit: filter.limit,
+    },
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/** `GET /v1/integrations/health/runs/:id`. */
+export function getHealthRun(id: string, signal?: AbortSignal): Promise<{ run: HealthRun }> {
+  return apiFetch(`/v1/integrations/health/runs/${encodeURIComponent(id)}`, signal ? { signal } : {});
+}
+
+/** `GET /v1/integrations/health/metrics`. */
+export function getHealthMetrics(range: { from: string; to: string }, signal?: AbortSignal): Promise<HealthMetricsResponse> {
+  return apiFetch("/v1/integrations/health/metrics", {
+    searchParams: { from: range.from, to: range.to, tz: viewerTimeZone() },
+    ...(signal ? { signal } : {}),
+  });
 }
