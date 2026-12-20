@@ -27,18 +27,23 @@ export function syncLockKey(tenantId: string, prefix = "saturn-sync"): string {
  * objsubid 1, classid = the key's high 32 bits, objid = its low 32 bits.
  */
 export async function isSyncLockHeld(pool: Pick<Pool, "query">, tenantId: string, prefix = "saturn-sync"): Promise<boolean> {
-  const r = await pool.query<{ held: boolean }>(
-    `with k as (select hashtext($1)::bigint as v)
-     select exists (
-       select 1 from pg_locks l, k
+  const r = await pool.query<{ held: boolean }>(`select ${lockHeldSql("$1")} as held`, [syncLockKey(tenantId, prefix)]);
+  return r.rows[0]?.held === true;
+}
+
+/**
+ * SQL boolean: is the advisory lock for the key in parameter `param` held
+ * by any session right now? For use inside a larger statement, so a status
+ * read sees the lock and the rows in one round trip.
+ */
+export function lockHeldSql(param: string): string {
+  return `exists (
+       select 1 from pg_locks l, (select hashtext(${param})::bigint as v) k
         where l.locktype = 'advisory' and l.objsubid = 1 and l.granted
           and l.database = (select oid from pg_database where datname = current_database())
           and l.classid::bigint = ((k.v >> 32) & 4294967295)
           and l.objid::bigint = (k.v & 4294967295)
-     ) as held`,
-    [syncLockKey(tenantId, prefix)],
-  );
-  return r.rows[0]?.held === true;
+     )`;
 }
 
 export function tenantSyncLock(pool: Pool, prefix = "saturn-sync"): TenantSyncLock {

@@ -23,8 +23,22 @@ export interface SyncRun {
   error: string | null;
 }
 
+/** A run going on now, with how long it has run (server clock). */
+export interface ActiveSyncRun extends SyncRun {
+  elapsedMs: number;
+}
+
+/** `GET /v1/sync/status` (contract: `syncStatusResponseSchema`). */
 export interface SyncState {
+  /** A sync going on now, on any server (its lock is held). */
+  activeRun: ActiveSyncRun | null;
+  /** The newest finished result: success, partial or failed. */
+  lastCompletedRun: SyncRun | null;
+  /** The newest run a stopped server cut off, when newer than the last result. */
+  lastInterruption: SyncRun | null;
+  /** @deprecated same as `activeRun`; kept for older consoles. */
   running: SyncRun | null;
+  /** @deprecated same as `lastCompletedRun`; kept for older consoles. */
   last: SyncRun | null;
   inProgress: boolean;
   connections: { shopify: boolean; bosta: boolean };

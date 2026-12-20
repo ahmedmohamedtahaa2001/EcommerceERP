@@ -1,5 +1,7 @@
 import { z, type ZodType } from "zod";
 
+import { syncStatusResponseSchema } from "./sync";
+
 import {
   mfgBomDraftSchema,
   mfgCompleteOrderSchema,
@@ -2299,9 +2301,10 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/sync/status",
-    summary: "Running sync, last sync, connected integrations and the next scheduled sync",
+    summary: "The active sync (by its lock, on any server), the last completed result, the last interruption, connected integrations and the next scheduled sync",
     tag: "Sync",
     scope: "orders:read",
+    response: syncStatusResponseSchema,
   },
   {
     method: "get",

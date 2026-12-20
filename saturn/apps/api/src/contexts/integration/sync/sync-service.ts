@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
 import type { AuditWriter } from "../../platform/audit/types";
-import { isSyncLockHeld, tenantSyncLock } from "./tenant-lock";
+import { isSyncLockHeld, lockHeldSql, syncLockKey, tenantSyncLock } from "./tenant-lock";
 
 /** Why a run was closed as interrupted (shown with the run). */
 export const INTERRUPTED_REASON = "Interrupted: the server stopped during this sync (no server holds its lock any more).";
@@ -146,6 +146,46 @@ interface RunRow {
   duration_ms: number | null;
   steps: SyncStep[];
   error: string | null;
+}
+
+/** A run going on right now, with how long it has run (by the database clock). */
+export interface ActiveSyncRun extends SyncRun {
+  elapsedMs: number;
+}
+
+/**
+ * What the sync is doing, as three separate facts:
+ * - `activeRun`: a run going on now (its row says running AND its business's
+ *   sync lock is held, on any server; no time limit);
+ * - `lastCompletedRun`: the newest finished result (success, partial, failed);
+ * - `lastInterruption`: the newest run a stopped server cut off, only when it
+ *   started after `lastCompletedRun` (runs of one business never overlap, so
+ *   start order is the true order: it never hides a newer success).
+ * `lockHeld` is true while any server holds the lock, even in the moment
+ * before the new run has written its row.
+ */
+export interface SyncObservation {
+  activeRun: ActiveSyncRun | null;
+  lastCompletedRun: SyncRun | null;
+  lastInterruption: SyncRun | null;
+  lockHeld: boolean;
+}
+
+/** Rows that mean "interrupted": the status, or its pre-2026-12-22 form. */
+const INTERRUPTED_SQL = `(status = 'interrupted' or (status = 'failed' and error = 'Interrupted (the server restarted).'))`;
+
+/**
+ * Builds the observation from one snapshot (pure, for tests): the lock state
+ * and the newest row of each kind.
+ */
+export function observationFrom(
+  lockHeld: boolean,
+  rows: { running: (SyncRun & { elapsedMs: number }) | null; completed: SyncRun | null; interrupted: SyncRun | null },
+): SyncObservation {
+  const activeRun = lockHeld && rows.running ? rows.running : null;
+  const newer = (a: SyncRun, b: SyncRun | null) => b === null || Date.parse(a.startedAt) > Date.parse(b.startedAt);
+  const lastInterruption = rows.interrupted && newer(rows.interrupted, rows.completed) ? { ...rows.interrupted, status: "interrupted" as const } : null;
+  return { activeRun, lastCompletedRun: rows.completed, lastInterruption, lockHeld };
 }
 
 function toRun(r: RunRow): SyncRun {
@@ -504,22 +544,50 @@ export class SyncService {
     return closed;
   }
 
-  /** The running run (if any) and the last finished one (an interrupted run is not an outcome). */
-  async status(tenantId: string): Promise<{ running: SyncRun | null; last: SyncRun | null }> {
-    const r = await this.deps.pool.query<RunRow>(
-      `(select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
-          from sync_runs where organization_id = $1 and status = 'running'
-           and started_at > now() - interval '30 minutes'
-         order by started_at desc limit 1)
-       union all
-       (select id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error
-          from sync_runs where organization_id = $1 and status not in ('running', 'interrupted')
-         order by started_at desc limit 1)`,
-      [tenantId],
+  /**
+   * The sync's state for one business, read in ONE statement: the lock (any
+   * server's, from `pg_locks`) and the newest running, completed and
+   * interrupted rows. Read-only.
+   */
+  async observe(tenantId: string): Promise<SyncObservation> {
+    const cols = "id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error";
+    const r = await this.deps.pool.query<RunRow & { kind: "running" | "completed" | "interrupted" | null; held: boolean; elapsed_ms: number | null }>(
+      `select h.held, x.*
+         from (select ${lockHeldSql("$2")} as held) h
+         left join (
+           (select 'running' as kind, ${cols}, (extract(epoch from now() - started_at) * 1000)::bigint as elapsed_ms
+              from sync_runs where organization_id = $1 and status = 'running'
+             order by started_at desc limit 1)
+           union all
+           (select 'completed', ${cols}, null
+              from sync_runs where organization_id = $1 and status in ('success', 'partial', 'failed') and not ${INTERRUPTED_SQL}
+             order by started_at desc limit 1)
+           union all
+           (select 'interrupted', ${cols}, null
+              from sync_runs where organization_id = $1 and ${INTERRUPTED_SQL}
+             order by started_at desc limit 1)
+         ) x on true`,
+      [tenantId, syncLockKey(tenantId)],
     );
-    const running = r.rows.find((row) => row.status === "running");
-    const last = r.rows.find((row) => row.status !== "running" && row.status !== "interrupted");
-    return { running: running ? toRun(running) : null, last: last ? toRun(last) : null };
+    const held = r.rows[0]?.held === true;
+    const of = (kind: string) => r.rows.find((row) => row.kind === kind);
+    const running = of("running");
+    const completed = of("completed");
+    const interrupted = of("interrupted");
+    return observationFrom(held, {
+      running: running ? { ...toRun(running), elapsedMs: Number(running.elapsed_ms ?? 0) } : null,
+      completed: completed ? toRun(completed) : null,
+      interrupted: interrupted ? toRun(interrupted) : null,
+    });
+  }
+
+  /**
+   * The active run and the last completed one, in the older shape (`running`,
+   * `last`) that consoles opened before this release still read.
+   */
+  async status(tenantId: string): Promise<{ running: SyncRun | null; last: SyncRun | null }> {
+    const o = await this.observe(tenantId);
+    return { running: o.activeRun, last: o.lastCompletedRun };
   }
 
   /** When this business last finished a full sync, or null (targeted runs do not count). */

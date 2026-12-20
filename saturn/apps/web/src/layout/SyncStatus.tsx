@@ -4,14 +4,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSyncStatus, runSync, type SyncStep } from "../lib/api/sync";
 import { problemMessage } from "../lib/api/problem-message";
 import { useSession } from "../lib/auth/store";
-import { formatRelative } from "../lib/format";
+import { formatNumber, formatRelative } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { Button, useToast } from "../components/ui";
+import { syncHeadline, type SyncTone } from "./sync-headline";
 
-const DOT: Record<string, string> = {
+const DOT: Record<SyncTone, string | null> = {
+  running: null,
   success: "bg-success",
   partial: "bg-warning",
   failed: "bg-alert",
+  interrupted: "bg-ink-400",
+  none: null,
 };
 
 function SyncIcon({ spinning }: { spinning: boolean }) {
@@ -92,19 +96,23 @@ export function SyncStatus() {
   if (!canRead) return null;
   const data = status.data;
   const running = (data?.inProgress ?? false) || run.isPending;
-  const last = data?.last ?? null;
+  // Older servers (during a deploy) answer only `last`.
+  const last = data?.lastCompletedRun ?? data?.last ?? null;
   const nothingConnected = data && !data.connections.shopify && !data.connections.bosta;
-  const label = running
-    ? t("sync.running")
-    : last?.finishedAt
-      ? t("sync.lastSynced", { when: formatRelative(last.finishedAt) })
-      : t("sync.never");
-
-  const short = running
-    ? t("sync.running")
-    : last?.finishedAt
-      ? t("sync.chip", { when: formatRelative(last.finishedAt) })
-      : t("sync.never");
+  const headline = syncHeadline(data && { ...data, lastCompletedRun: last }, {
+    starting: run.isPending,
+    receivedAt: status.dataUpdatedAt,
+    now: Date.now(),
+  });
+  const words = (key: string) =>
+    t(key, {
+      when: headline.when ? formatRelative(headline.when) : "",
+      minutes: formatNumber(Math.max(1, headline.minutes ?? 0)),
+    });
+  const label = words(headline.key);
+  const short = words(headline.chipKey);
+  const dot = DOT[headline.tone];
+  const interruption = data?.lastInterruption ?? null;
 
   return (
     <div ref={panelRef} className="relative print:hidden">
@@ -121,9 +129,7 @@ export function SyncStatus() {
           <SyncIcon spinning={running} />
         </span>
         <span className="hidden whitespace-nowrap xl:inline">{short}</span>
-        {last && !running ? (
-          <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[last.status] ?? "bg-ink-400"}`} aria-hidden="true" />
-        ) : null}
+        {dot ? <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" /> : null}
       </button>
       {open ? (
         <div
@@ -136,10 +142,11 @@ export function SyncStatus() {
               <h2 className="text-body1 font-semibold text-ink-900">{t("sync.title")}</h2>
               <p className="text-caption text-ink-600">{label}</p>
             </div>
-            {last && !running ? (
-              <span className={`mt-1.5 inline-block h-2.5 w-2.5 rounded-full ${DOT[last.status] ?? "bg-ink-400"}`} aria-hidden="true" />
-            ) : null}
+            {dot ? <span className={`mt-1.5 inline-block h-2.5 w-2.5 rounded-full ${dot}`} aria-hidden="true" /> : null}
           </div>
+          {interruption && !running ? (
+            <p className="mt-2 text-caption text-ink-600">{t("sync.interruptedNote")}</p>
+          ) : null}
 
           {nothingConnected ? (
             <p className="mt-3 text-body2 text-ink-700">{t("sync.nothingConnected")}</p>

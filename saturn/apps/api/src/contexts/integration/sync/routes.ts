@@ -11,7 +11,7 @@ import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { EventBus, SystemEvent } from "../../../infrastructure/realtime/event-bus";
 import type { SyncScheduler } from "./scheduler";
-import type { SyncService } from "./sync-service";
+import type { SyncObservation, SyncService } from "./sync-service";
 
 export interface SyncWiring {
   service: SyncService;
@@ -154,18 +154,12 @@ export function registerSyncRoutes(
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const [status, connections, nextScheduledAt] = await Promise.all([
-        service.status(tenantId),
+      const [o, connections, nextScheduledAt] = await Promise.all([
+        service.observe(tenantId),
         service.connections(tenantId),
         scheduler.nextScheduledAt(tenantId),
       ]);
-      return {
-        ...status,
-        running: status.running ?? null,
-        inProgress: scheduler.isRunning(tenantId) || status.running !== null,
-        connections,
-        nextScheduledAt,
-      };
+      return syncStatusBody(o, connections, nextScheduledAt, scheduler.isRunning(tenantId));
     },
   );
 
@@ -212,4 +206,28 @@ export function registerSyncRoutes(
       res.on("error", close);
     },
   );
+}
+
+/**
+ * The `GET /v1/sync/status` body (contract: `syncStatusResponseSchema`).
+ * The lock (any server) is the truth for "in progress"; this server's own
+ * flag only covers the moment before its new run has taken the lock.
+ * `running`/`last` repeat the new fields for consoles opened before them.
+ */
+export function syncStatusBody(
+  o: SyncObservation,
+  connections: unknown,
+  nextScheduledAt: string | null,
+  startingHere: boolean,
+) {
+  return {
+    activeRun: o.activeRun,
+    lastCompletedRun: o.lastCompletedRun,
+    lastInterruption: o.lastInterruption,
+    inProgress: o.lockHeld || o.activeRun !== null || startingHere,
+    connections,
+    nextScheduledAt,
+    running: o.activeRun,
+    last: o.lastCompletedRun,
+  };
 }

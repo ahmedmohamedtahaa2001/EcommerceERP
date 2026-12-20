@@ -5,6 +5,14 @@ and what was not.
 
 ---
 
+## Sync status: active run by its lock, last result and last interruption kept apart (not yet deployed)
+
+API, contract and top bar; no migration, no change to how syncs run.
+
+- `GET /v1/sync/status` now returns three separate facts: `activeRun` (a sync going on now, on any server, by its Postgres sync lock read from `pg_locks`, with elapsed time; no 30-minute limit), `lastCompletedRun` (newest success / partial / failed, real status kept) and `lastInterruption` (only when newer than the last result; pre-release "failed: Interrupted…" rows count as interruptions). One SQL statement reads the lock and the rows. `running`/`last` stay for consoles opened before the release. Response schema in `packages/contracts/src/sync.ts`, wired into `openapi.ts`.
+- Top bar: "Running for 42 min", "Last sync was interrupted", "Synced 5 min ago", "Partly synced …", "Sync failed …", in Arabic and English; the panel adds one line after an interruption. Same refresh as before (4 s while a sync runs, 60 s otherwise).
+- **Checked:** lint; typecheck; unit tests (1,219); console tests (393); every DB test on a fresh local database, 1,652 passed, 0 failed, in parallel and one file at a time; production build. New: `tests/sync-status.integration.test.ts` (11, real locks from separate connections), `src/layout/sync-headline.test.ts` (6).
+
 ## Interrupted syncs closed within 5 minutes, by the sync lock (not yet deployed)
 
 Migration `20261222000200_sync_runs_interrupted.sql` (adds status `interrupted`); must be applied live before this code deploys.
