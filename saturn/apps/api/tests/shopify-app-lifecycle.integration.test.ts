@@ -37,9 +37,13 @@ const sign = (body: string, secret: string) => createHmac("sha256", secret).upda
 function fakeGrant() {
   let release: (() => void) | null = null;
   let hold = false;
-  const fetchImpl = (async () => {
+  const fetchImpl = (async (url: string | URL) => {
     if (hold) await new Promise<void>((resolve) => (release = resolve));
-    return new Response(JSON.stringify({ access_token: "shpat_new_token", scope: "read_products", expires_in: 86399 }), {
+    // The link check after the grant reads the shop's name and currency.
+    const body = String(url).includes("/graphql.json")
+      ? { data: { shop: { name: "Shop A", currencyCode: "EGP" } } }
+      : { access_token: "shpat_new_token", scope: "read_products", expires_in: 86399 };
+    return new Response(JSON.stringify(body), {
       status: 200,
       headers: { "content-type": "application/json" },
     });

@@ -82,17 +82,17 @@ describe("requestClientCredentialsToken", () => {
 });
 
 describe("verifyLegacyToken / fetchShopName", () => {
-  it("probes the GraphQL Admin API and returns the shop name", async () => {
+  it("probes the GraphQL Admin API and returns the shop's name and currency", async () => {
     const { impl, calls } = fetchResponding(200, {
-      data: { shop: { name: "My Store" } },
+      data: { shop: { name: "My Store", currencyCode: "USD" } },
     });
 
-    const name = await verifyLegacyToken(
+    const info = await verifyLegacyToken(
       { shop: SHOP, token: "shpat_x" },
       impl,
     );
 
-    expect(name).toBe("My Store");
+    expect(info).toEqual({ name: "My Store", currency: "USD" });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toContain(`/admin/api/`);
     expect(calls[0]!.url).toContain(`/graphql.json`);
@@ -100,7 +100,7 @@ describe("verifyLegacyToken / fetchShopName", () => {
       "X-Shopify-Access-Token": "shpat_x",
       "content-type": "application/json",
     });
-    expect(String(calls[0]!.init.body)).toContain("shop { name }");
+    expect(String(calls[0]!.init.body)).toContain("shop { name currencyCode }");
   });
 
   it("refuses a token Shopify rejects", async () => {

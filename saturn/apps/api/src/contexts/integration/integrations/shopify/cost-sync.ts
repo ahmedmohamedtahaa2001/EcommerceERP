@@ -3,7 +3,9 @@ import { writableShops } from "./write-guard";
 
 import type { FinanceService } from "../../../finance/finance/service";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
+import { businessCurrencyOf, storeCurrencyOf } from "../../../platform/company/business-currency";
 import { ShopifyAdminAuthError } from "./admin-auth";
+import { moneyPushBlock, MoneyPushBlockedError } from "./currency-guard";
 import type { AdminTokenManager } from "./admin-token";
 
 const API_VERSION = "2026-01";
@@ -13,6 +15,8 @@ export interface CostSyncReport {
   toShopify: number;
   inStep: number;
   failed: number;
+  /** Costs not moved either way because the item's currency isn't the shop's (see `moneyPushBlock`). */
+  blockedByCurrency: number;
 }
 
 /**
@@ -45,19 +49,35 @@ export class ShopifyCostSync {
   ) {}
 
   async run(tenantId: string, shop: string, actorId: string | null): Promise<CostSyncReport> {
-    const report: CostSyncReport = { fromShopify: 0, toShopify: 0, inStep: 0, failed: 0 };
+    const report: CostSyncReport = { fromShopify: 0, toShopify: 0, inStep: 0, failed: 0, blockedByCurrency: 0 };
     const token = await this.tokens.getAccessToken(tenantId);
-    const local = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ variant_id: string; inventory_item_id: string; agreed: string | null; cost: string | null }>(
+    const { rows: local, shopCurrency, businessCurrency } = await withOrg(this.pool, tenantId, async (client) => {
+      // A cost carries no currency in Shopify (it is the shop's). Both ways
+      // need the variant's cost currency to be the shop's: SATURN records a
+      // cost taken from Shopify in the variant's currency.
+      const r = await client.query<{
+        variant_id: string;
+        inventory_item_id: string;
+        agreed: string | null;
+        cost: string | null;
+        cost_currency: string | null;
+        variant_currency: string;
+      }>(
         `select l.variant_id, l.inventory_item_id, l.cost_synced_minor as agreed,
-                (select vc.unit_cost_minor from variant_costs vc
-                  where vc.organization_id = l.organization_id and vc.variant_id = l.variant_id
-                  order by vc.effective_from desc limit 1) as cost
+                c.unit_cost_minor as cost, c.currency as cost_currency, v.currency as variant_currency
            from shopify_variant_links l
+           join variants v on v.id = l.variant_id and v.organization_id = l.organization_id
+           left join lateral (select vc.unit_cost_minor, vc.currency from variant_costs vc
+                               where vc.organization_id = l.organization_id and vc.variant_id = l.variant_id
+                               order by vc.effective_from desc limit 1) c on true
           where l.organization_id = $1 and l.inventory_item_id is not null`,
         [tenantId],
       );
-      return r.rows;
+      return {
+        rows: r.rows,
+        shopCurrency: await storeCurrencyOf(client, tenantId),
+        businessCurrency: await businessCurrencyOf(client, tenantId),
+      };
     });
     const byItem = new Map(local.map((row) => [row.inventory_item_id, row]));
     let cursor: string | null = null;
@@ -77,6 +97,16 @@ export class ShopifyCostSync {
       for (const item of data.inventoryItems.nodes) {
         const row = byItem.get(item.id);
         if (!row) continue;
+        const block = moneyPushBlock({
+          itemCurrencies: [row.variant_currency, ...(row.cost_currency ? [row.cost_currency] : [])],
+          shopCurrency,
+          businessCurrency,
+          subject: "cost",
+        });
+        if (block) {
+          report.blockedByCurrency += 1;
+          continue;
+        }
         const shopifyCost = item.unitCost ? Math.round(Number(item.unitCost.amount) * 100) : null;
         const d = costDecision(
           shopifyCost,
@@ -134,18 +164,32 @@ export class ShopifyCostSync {
    */
   async pushOne(tenantId: string, shop: string, variantId: string): Promise<boolean> {
     const row = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ inventory_item_id: string | null; cost: string | null }>(
-        `select l.inventory_item_id,
-                (select vc.unit_cost_minor from variant_costs vc
-                  where vc.organization_id = l.organization_id and vc.variant_id = l.variant_id
-                  order by vc.effective_from desc limit 1) as cost
+      const r = await client.query<{ inventory_item_id: string | null; cost: string | null; cost_currency: string | null; sku: string }>(
+        `select l.inventory_item_id, c.unit_cost_minor as cost, c.currency as cost_currency, v.sku
            from shopify_variant_links l
+           join variants v on v.id = l.variant_id and v.organization_id = l.organization_id
+           left join lateral (select vc.unit_cost_minor, vc.currency from variant_costs vc
+                               where vc.organization_id = l.organization_id and vc.variant_id = l.variant_id
+                               order by vc.effective_from desc limit 1) c on true
           where l.organization_id = $1 and l.variant_id = $2`,
         [tenantId, variantId],
       );
-      return r.rows[0];
+      const found = r.rows[0];
+      if (!found) return undefined;
+      return {
+        ...found,
+        shopCurrency: await storeCurrencyOf(client, tenantId),
+        businessCurrency: await businessCurrencyOf(client, tenantId),
+      };
     });
     if (!row?.inventory_item_id || row.cost === null) return false;
+    const block = moneyPushBlock({
+      itemCurrencies: row.cost_currency ? [row.cost_currency] : [],
+      shopCurrency: row.shopCurrency,
+      businessCurrency: row.businessCurrency,
+      subject: `The cost of SKU ${row.sku}`,
+    });
+    if (block) throw new MoneyPushBlockedError(block);
     const cost = Number(row.cost);
     const token = await this.tokens.getAccessToken(tenantId);
     const r = await this.graphql<{ inventoryItemUpdate: { userErrors: Array<{ message: string }> } }>(

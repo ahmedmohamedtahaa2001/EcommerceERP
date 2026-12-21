@@ -4,6 +4,7 @@ import { DomainError } from "@saturn/shared";
 import type { Pool, PoolClient } from "pg";
 
 import type { PasswordHasher, SessionStore } from "../auth/types";
+import type { CurrencyChange } from "../company/business-currency";
 import {
   normalizeShopDomain,
   type ShopifyConnectionView,
@@ -73,6 +74,8 @@ export interface StoreDetail {
   members: TeamMember[];
   /** After a link or link change: whether SATURN registered the order webhook in Shopify. */
   webhook?: WebhookRegistration;
+  /** After a link save: the business currency changed to the store's. */
+  currencyChange?: CurrencyChange;
 }
 
 /** Where this API is reachable from Shopify, e.g. https://app.example.com. */
@@ -378,6 +381,7 @@ export class PlatformAdminService {
         [storeId, base, businessName, storeId.slice(0, 6)],
       );
       let ownerUserId: string | null = null;
+      let currencyChange: CurrencyChange | undefined;
       try {
         const owner = await this.deps.users.invite(storeId, {
           email: input.owner.email,
@@ -386,10 +390,12 @@ export class PlatformAdminService {
           password: input.owner.password,
         });
         ownerUserId = owner.userId;
-        await this.deps.shopify.saveConnection(storeId, {
-          ...toConnectionInput(link),
-          active: true,
-        });
+        currencyChange = (
+          await this.deps.shopify.saveConnection(storeId, {
+            ...toConnectionInput(link),
+            active: true,
+          })
+        ).businessCurrencyChange;
       } catch (error) {
         await this.removeUnfinishedStore(storeId, ownerUserId);
         throw error;
@@ -397,7 +403,7 @@ export class PlatformAdminService {
 
       const store = await this.getStore(storeId);
       const webhook = await this.registerWebhook(store, options);
-      return webhook ? { ...store, webhook } : store;
+      return { ...store, ...(webhook ? { webhook } : {}), ...(currencyChange ? { currencyChange } : {}) };
     });
   }
 
@@ -414,10 +420,14 @@ export class PlatformAdminService {
       if (before.connection && before.connection.shopDomain !== normalizedShop(link.shopDomain)) {
         await this.unregisterWebhook(before, options);
       }
-      await this.deps.shopify.saveConnection(storeId, toConnectionInput(link));
+      const saved = await this.deps.shopify.saveConnection(storeId, toConnectionInput(link));
       const after = await this.getStore(storeId);
       const webhook = await this.registerWebhook(after, options);
-      return { before, after: webhook ? { ...after, webhook } : after };
+      const currencyChange = saved.businessCurrencyChange;
+      return {
+        before,
+        after: { ...after, ...(webhook ? { webhook } : {}), ...(currencyChange ? { currencyChange } : {}) },
+      };
     });
   }
 

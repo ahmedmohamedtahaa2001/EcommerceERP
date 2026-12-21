@@ -34,6 +34,31 @@ function maybeObject(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** The store link as it may appear in an audit entry: never a secret. */
+/** Saving the link made the business currency the store's: written to that business's log. */
+async function auditCurrencyChange(
+  request: Parameters<typeof recordAudit>[0],
+  audit: Parameters<typeof recordAudit>[1],
+  store: StoreDetail,
+  context: AuditContext,
+): Promise<void> {
+  const change = store.currencyChange;
+  if (!change) return;
+  await runAsServer(() =>
+    recordAudit(
+      request,
+      audit,
+      {
+        action: "company.currency_followed_store",
+        objectType: "tenant",
+        objectId: store.id,
+        before: { defaultCurrency: change.from },
+        after: { defaultCurrency: change.to, otherCurrencyRecords: change.otherCurrencyRecords },
+      },
+      context,
+    ),
+  );
+}
+
 function linkSummary(store: StoreDetail) {
   const c = store.connection;
   return c
@@ -118,6 +143,7 @@ export function registerPlatformAdminRoutes(
         inStore(request, store.id),
       ),
     );
+    await auditCurrencyChange(request, audit, store, inStore(request, store.id));
     reply.status(201);
     return { store };
   });
@@ -179,6 +205,7 @@ export function registerPlatformAdminRoutes(
         inStore(request, id),
       ),
     );
+    await auditCurrencyChange(request, audit, after, inStore(request, id));
     return { store: after };
   });
 

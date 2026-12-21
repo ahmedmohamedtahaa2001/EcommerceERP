@@ -1,3 +1,5 @@
+import { normalizeBusinessCurrency } from "@saturn/shared";
+
 /**
  * The business currency: the one currency a business sells, buys and reports
  * in. It is `organizations.default_currency`; when a Shopify store is linked,
@@ -33,4 +35,50 @@ export async function businessCurrencyOf(client: Queryable, tenantId: string): P
 export async function storeCurrencyOf(client: Queryable, tenantId: string): Promise<string | null> {
   const r = await client.query<{ currency: string | null }>(`select app_store_currency($1) as currency`, [tenantId]);
   return r.rows[0]?.currency ?? null;
+}
+
+/** The business currency changed to the store's; records still in other currencies, by kind. */
+export interface CurrencyChange {
+  from: string;
+  to: string;
+  otherCurrencyRecords: { variants: number; orders: number; purchaseOrders: number };
+}
+
+/**
+ * Makes the business currency the linked store's, when the store sells in a
+ * currency SATURN can hold (two decimals). Only saving the store link calls
+ * this: a later currency change in Shopify is flagged, never followed by
+ * itself. Existing records are never touched. Returns the change, if any.
+ */
+export async function followStoreCurrency(
+  client: Queryable,
+  tenantId: string,
+  storeCurrency: string,
+): Promise<CurrencyChange | null> {
+  if (normalizeBusinessCurrency(storeCurrency) !== storeCurrency) return null;
+  const r = await client.query<{ default_currency: string }>(
+    `select default_currency from organizations where id = $1 for update`,
+    [tenantId],
+  );
+  const before = r.rows[0]?.default_currency;
+  if (before === undefined || before === storeCurrency) return null;
+  await client.query(`update organizations set default_currency = $2 where id = $1`, [tenantId, storeCurrency]);
+  // Records kept in another currency are left as they are; the count tells
+  // the person what to review (prices to re-enter, totals shown apart).
+  const other = await client.query<{ variants: string; orders: string; purchase_orders: string }>(
+    `select (select count(*) from variants where organization_id = $1 and currency <> $2) as variants,
+            (select count(*) from orders where organization_id = $1 and currency <> $2) as orders,
+            (select count(*) from purchase_orders where organization_id = $1 and currency <> $2) as purchase_orders`,
+    [tenantId, storeCurrency],
+  );
+  const row = other.rows[0];
+  return {
+    from: before,
+    to: storeCurrency,
+    otherCurrencyRecords: {
+      variants: Number(row?.variants ?? 0),
+      orders: Number(row?.orders ?? 0),
+      purchaseOrders: Number(row?.purchase_orders ?? 0),
+    },
+  };
 }

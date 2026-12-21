@@ -1,4 +1,4 @@
-import { DomainError } from "@saturn/shared";
+import { DomainError, normalizeCurrency } from "@saturn/shared";
 
 /**
  * Shopify answered, and the answer means these Admin API credentials or
@@ -90,12 +90,18 @@ export async function requestClientCredentialsToken(
   };
 }
 
-/** `shop { name }` against the GraphQL Admin API with an access token. */
-export async function fetchShopName(
+/** What the link check reads from the shop. `currency` is the shop's own currency (Shopify `shop.currencyCode`). */
+export interface ShopInfo {
+  name: string;
+  currency: string | null;
+}
+
+/** `shop { name currencyCode }` against the GraphQL Admin API with an access token. */
+export async function fetchShopInfo(
   shop: string,
   accessToken: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<string> {
+): Promise<ShopInfo> {
   const response = await callShopify(
     adminUrl(shop),
     {
@@ -104,7 +110,7 @@ export async function fetchShopName(
         "content-type": "application/json",
         "X-Shopify-Access-Token": accessToken,
       },
-      body: JSON.stringify({ query: "{ shop { name } }" }),
+      body: JSON.stringify({ query: "query saturnShopInfo { shop { name currencyCode } }" }),
     },
     fetchImpl,
   );
@@ -114,7 +120,7 @@ export async function fetchShopName(
     );
   }
   const payload = (await response.json().catch(() => null)) as {
-    data?: { shop?: { name?: string } };
+    data?: { shop?: { name?: string; currencyCode?: string } };
   } | null;
   const name = payload?.data?.shop?.name;
   if (!response.ok || !name) {
@@ -122,13 +128,22 @@ export async function fetchShopName(
       `Shopify did not answer the connection check (${response.status}).`,
     );
   }
-  return name;
+  return { name, currency: normalizeCurrency(payload?.data?.shop?.currencyCode) };
 }
 
-/** Verifies a pasted legacy custom-app token by using it to read the shop name. */
+/** The shop's name only (kept for callers that need nothing else). */
+export async function fetchShopName(
+  shop: string,
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  return (await fetchShopInfo(shop, accessToken, fetchImpl)).name;
+}
+
+/** Verifies a pasted legacy custom-app token by using it to read the shop's name and currency. */
 export async function verifyLegacyToken(
   input: { shop: string; token: string },
   fetchImpl: typeof fetch = fetch,
-): Promise<string> {
-  return fetchShopName(input.shop, input.token, fetchImpl);
+): Promise<ShopInfo> {
+  return fetchShopInfo(input.shop, input.token, fetchImpl);
 }

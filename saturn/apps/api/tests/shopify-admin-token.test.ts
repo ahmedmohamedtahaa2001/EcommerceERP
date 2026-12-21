@@ -75,7 +75,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
   };
   const goodProbe = {
     status: 200,
-    body: { data: { shop: { name: "Admin Store" } } },
+    body: { data: { shop: { name: "Admin Store", currencyCode: "USD" } } },
   };
   const refused = {
     status: 400,
@@ -121,7 +121,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
     await client.query("delete from shopify_connections where organization_id = $1", [
       tenantId,
     ]);
-    const app = fetchSequence([goodGrant]);
+    const app = fetchSequence([goodGrant, goodProbe]);
     const saved = await service.saveConnection(
       tenantId,
       {
@@ -190,7 +190,8 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
 
   it("verifies and saves dev dashboard credentials, then never returns secrets", async () => {
     await seedWebhookOnlyConnection();
-    const { impl, calls } = fetchSequence([goodGrant]);
+    await client.query("update organizations set default_currency = 'EGP' where id = $1", [tenantId]);
+    const { impl, calls } = fetchSequence([goodGrant, goodProbe]);
 
     const saved = await service.saveConnection(
       tenantId,
@@ -205,8 +206,18 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
       impl,
     );
 
-    expect(calls).toHaveLength(1);
+    // The grant, then the shop check (name and currency).
+    expect(calls).toHaveLength(2);
+    expect(String(calls[1]!.init.body)).toContain("currencyCode");
     expect(saved.authType).toBe("dev_dashboard");
+    // Saving the link makes the business currency the store's, and says so.
+    expect(saved.shopCurrency).toBe("USD");
+    expect(saved.businessCurrencyChange).toMatchObject({ from: "EGP", to: "USD" });
+    const org = await client.query<{ default_currency: string }>(
+      "select default_currency from organizations where id = $1",
+      [tenantId],
+    );
+    expect(org.rows[0]!.default_currency).toBe("USD");
     expect(saved.hasClientCredentials).toBe(true);
     expect(saved.hasAdminToken).toBe(false);
     expect(saved.scopes).toBe("read_orders read_products");
@@ -272,7 +283,7 @@ describe.skipIf(!runDbTests)("Shopify Admin API connection (DB)", () => {
 
   it("testConnection re-checks a saved dev dashboard link and updates the test fields", async () => {
     await seedWebhookOnlyConnection();
-    const { impl, calls } = fetchSequence([goodGrant, goodGrant, goodProbe]);
+    const { impl, calls } = fetchSequence([goodGrant, goodProbe, goodGrant, goodProbe]);
     await service.saveConnection(
       tenantId,
       {

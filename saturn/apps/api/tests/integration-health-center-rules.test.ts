@@ -272,3 +272,32 @@ describe("run view", () => {
     expect(toHealthRun({ ...base, status: "failed", steps: [], error: "Interrupted (the server restarted)." }).status).toBe("interrupted");
   });
 });
+
+describe("store currency", () => {
+  it("is critical when the store sells in another currency than the business", () => {
+    const issues = issuesOf(facts({ currency: { business: "EGP", shop: "USD", seenAt: ago(HOUR) } }), NOW);
+    const mismatch = issues.find((i) => i.category === "currency-mismatch");
+    expect(mismatch).toMatchObject({
+      severity: "critical",
+      action: "ask-platform-admin",
+      currency: { business: "EGP", shop: "USD" },
+      lastSeenAt: ago(HOUR),
+    });
+    expect(stateOf(facts(), issues, false).state).toBe("attention");
+  });
+
+  it("warns while the store's currency has not been read, and is quiet when they agree", () => {
+    const unknown = issuesOf(facts({ currency: { business: "USD", shop: null, seenAt: null } }), NOW);
+    expect(unknown.map((i) => [i.category, i.severity, i.action])).toEqual([["currency-unknown", "warning", "sync-now"]]);
+    expect(issuesOf(facts({ currency: { business: "USD", shop: "USD", seenAt: ago(HOUR) } }), NOW)).toEqual([]);
+    expect(issuesOf(facts({ currency: null }), NOW)).toEqual([]);
+  });
+
+  it("says nothing about currency for a disconnected store", () => {
+    const issues = issuesOf(
+      facts({ connection: { state: "disconnected", lastError: null, uninstalledAt: null }, currency: { business: "EGP", shop: "USD", seenAt: null } }),
+      NOW,
+    );
+    expect(issues.map((i) => i.category)).toEqual(["disconnected"]);
+  });
+});

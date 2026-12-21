@@ -148,6 +148,8 @@ export const dict = {
     "hc.issue.dead-webhooks": "إشعارات توقفت محاولاتها: {count}",
     "hc.issue.slow-webhooks": "إشعارات تنتظر المعالجة",
     "hc.issue.failed-imports": "طلبات لم تُستورد: {count}",
+    "hc.issue.currency-mismatch": "عملة متجر شوبيفاي ({shop}) غير عملة النشاط ({business})",
+    "hc.issue.currency-unknown": "لم تُقرأ عملة متجر شوبيفاي بعد",
     "hc.issueHelp.disconnected": "الرابط غير فعال (أُزيل التطبيق أو أُوقف). لا تصل بيانات جديدة.",
     "hc.issueHelp.connection-error": "آخر اختبار للاتصال أعاد خطأ. قد تفشل المزامنة حتى يُصلح.",
     "hc.issueHelp.sync-failed": "كل خطوات هذه الخدمة فشلت في آخر مزامنة كاملة.",
@@ -162,6 +164,10 @@ export const dict = {
     "hc.issueHelp.dead-webhooks": "إشعارات من الخدمة فشلت معالجتها عدة مرات وتوقفت.",
     "hc.issueHelp.slow-webhooks": "إشعارات تنتظر أكثر من ١٠ دقائق؛ تُعاد المحاولة تلقائيًا.",
     "hc.issueHelp.failed-imports": "طلبات من Shopify لم تُستورد؛ تُعاد محاولتها تلقائيًا مع المزامنة.",
+    "hc.issueHelp.currency-mismatch":
+      "شوبيفاي يقرأ أي سعر أو تكلفة بعملة المتجر، لذلك أُوقف إرسال الأسعار والتكاليف حتى لا يظهر سعر بعملة خاطئة. اطلب من مدير المنصة حفظ ربط المتجر من جديد لتصبح عملة النشاط {shop}. السجلات القديمة لا تتغير ولا تُحوَّل.",
+    "hc.issueHelp.currency-unknown":
+      "تُقرأ عملة المتجر مع مزامنة المنتجات القادمة. حتى ذلك الحين لا تُرسل الأسعار ولا التكاليف إلى شوبيفاي.",
     "hc.action.open-run": "افتح التشغيل",
     "hc.action.retry-edits": "راجع التعديلات",
     "hc.action.retry-webhooks": "راجع الإشعارات",
@@ -411,6 +417,8 @@ export const dict = {
     "hc.issue.dead-webhooks": "Notifications that stopped retrying: {count}",
     "hc.issue.slow-webhooks": "Notifications are waiting",
     "hc.issue.failed-imports": "Orders not imported: {count}",
+    "hc.issue.currency-mismatch": "The Shopify store's currency ({shop}) is not the business currency ({business})",
+    "hc.issue.currency-unknown": "The Shopify store's currency has not been read yet",
     "hc.issueHelp.disconnected": "The link is inactive (the app was removed or turned off). No new data arrives.",
     "hc.issueHelp.connection-error": "The last connection test returned an error. Syncs may fail until it is fixed.",
     "hc.issueHelp.sync-failed": "Every step for this integration failed in the last full sync.",
@@ -425,6 +433,10 @@ export const dict = {
     "hc.issueHelp.dead-webhooks": "Notifications from the service failed several times and stopped.",
     "hc.issueHelp.slow-webhooks": "Notifications waiting more than 10 minutes; they are retried automatically.",
     "hc.issueHelp.failed-imports": "Orders from Shopify that were not imported; they are retried automatically with the sync.",
+    "hc.issueHelp.currency-mismatch":
+      "Shopify reads every price and cost in the store's currency, so prices and costs are not sent until this is fixed: no price can appear in the wrong currency. Ask the platform admin to save the store link again; the business currency then becomes {shop}. Existing records stay as they are and are never converted.",
+    "hc.issueHelp.currency-unknown":
+      "The store's currency is read with the next product sync. Until then, no price or cost is sent to Shopify.",
     "hc.action.open-run": "Open the run",
     "hc.action.retry-edits": "Review edits",
     "hc.action.retry-webhooks": "Review notifications",

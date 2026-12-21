@@ -4,9 +4,10 @@ import { resolveGovernorate } from "@saturn/domain";
 import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
+import { followStoreCurrency, type CurrencyChange } from "../../../platform/company/business-currency";
 import type { OrderService } from "../../../sales/orders/service";
 import {
-  fetchShopName,
+  fetchShopInfo,
   LEGACY_TOKEN_PATTERN,
   requestClientCredentialsToken,
   verifyLegacyToken,
@@ -56,6 +57,8 @@ export class ShopifyImportNotFoundError extends DomainError {
  * needs it so a saved connection reopens filled in.
  */
 export interface ShopifyConnectionView {
+  /** Only right after a save: the business currency was changed to the store's. */
+  businessCurrencyChange?: CurrencyChange;
   shopDomain: string;
   active: boolean;
   /** When Shopify said SATURN's app was removed from the store (the link is then off); null while installed. */
@@ -70,6 +73,9 @@ export interface ShopifyConnectionView {
   scopes: string | null;
   lastTestAt: string | null;
   lastTestError: string | null;
+  /** The shop's own currency as Shopify last reported it (link check or product sync); null until read. */
+  shopCurrency: string | null;
+  shopCurrencySeenAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -161,6 +167,8 @@ interface AdminAuthFields {
   tokenScopes: string | null;
   lastTestAt: Date;
   lastTestError: string | null;
+  /** The shop's currency read during the check (null if Shopify didn't say). */
+  shopCurrency: string | null;
 }
 
 function validateAdminAuthInput(input: {
@@ -223,12 +231,15 @@ export class ShopifyService {
         last_test_at: Date | null;
         last_test_error: string | null;
         uninstalled_at: Date | null;
+        shop_currency: string | null;
+        shop_currency_seen_at: Date | null;
         created_at: Date;
         updated_at: Date;
       }>(
         `select shop_domain, active, webhook_secret, auth_type, client_id,
                 client_secret, admin_token, token_scopes, last_test_at,
-                last_test_error, uninstalled_at, created_at, updated_at
+                last_test_error, uninstalled_at, shop_currency, shop_currency_seen_at,
+                created_at, updated_at
            from shopify_connections where organization_id = $1`,
         [tenantId],
       );
@@ -247,6 +258,8 @@ export class ShopifyService {
         scopes: row.token_scopes,
         lastTestAt: row.last_test_at?.toISOString() ?? null,
         lastTestError: row.last_test_error,
+        shopCurrency: row.shop_currency,
+        shopCurrencySeenAt: row.shop_currency_seen_at?.toISOString() ?? null,
         createdAt: row.created_at.toISOString(),
         updatedAt: row.updated_at.toISOString(),
       };
@@ -296,6 +309,7 @@ export class ShopifyService {
     });
 
     let adminFields: AdminAuthFields | null = null;
+    let currencyChange: CurrencyChange | null = null;
     if (adminInput) {
       adminFields = await this.verifyAdminAuth(
         shopDomain,
@@ -377,6 +391,17 @@ export class ShopifyService {
             ],
           );
         }
+        if (adminFields.shopCurrency) {
+          await client.query(
+            `update shopify_connections set shop_currency = $2, shop_currency_seen_at = now()
+              where organization_id = $1`,
+            [tenantId, adminFields.shopCurrency],
+          );
+          // Saving the link is the one moment the business currency follows
+          // the store (a person, the platform admin, decided it). It never
+          // rewrites existing records.
+          if (active) currencyChange = await followStoreCurrency(client, tenantId, adminFields.shopCurrency);
+        }
       } else {
         const existing = await client.query(
           `select 1 from shopify_connections where organization_id = $1`,
@@ -406,7 +431,8 @@ export class ShopifyService {
         }
       }
     });
-    return (await this.getConnection(tenantId))!;
+    const view = (await this.getConnection(tenantId))!;
+    return currencyChange ? { ...view, businessCurrencyChange: currencyChange } : view;
   }
 
   /** Verifies the requested Admin API credentials with Shopify, live, before save. */
@@ -438,6 +464,7 @@ export class ShopifyService {
           { shop: shopDomain, clientId, clientSecret },
           fetchImpl,
         );
+        const info = await fetchShopInfo(shopDomain, granted.accessToken, fetchImpl);
         return {
           authType: "dev_dashboard",
           clientId,
@@ -448,6 +475,7 @@ export class ShopifyService {
           tokenScopes: granted.scopes,
           lastTestAt: now,
           lastTestError: null,
+          shopCurrency: info.currency,
         };
       }
       const token =
@@ -459,7 +487,7 @@ export class ShopifyService {
           "A legacy token looks like shpat_ followed by 32 characters.",
         );
       }
-      await verifyLegacyToken({ shop: shopDomain, token }, fetchImpl);
+      const info = await verifyLegacyToken({ shop: shopDomain, token }, fetchImpl);
       return {
         authType: "legacy_token",
         clientId: null,
@@ -470,6 +498,7 @@ export class ShopifyService {
         tokenScopes: null,
         lastTestAt: now,
         lastTestError: null,
+        shopCurrency: info.currency,
       };
     } catch (error) {
       if (error instanceof ShopifySettingsError) throw error;
@@ -526,6 +555,7 @@ export class ShopifyService {
     };
     try {
       let shopName: string;
+      let shopCurrency: string | null;
       let scopes: string | null;
       if (row.auth_type === "legacy_token") {
         if (!row.admin_token) {
@@ -533,10 +563,10 @@ export class ShopifyService {
             "The stored legacy token is missing; reconnect the store.",
           );
         }
-        shopName = await verifyLegacyToken(
+        ({ name: shopName, currency: shopCurrency } = await verifyLegacyToken(
           { shop: row.shop_domain, token: row.admin_token },
           fetchImpl,
-        );
+        ));
         scopes = null;
       } else {
         if (!row.client_id || !row.client_secret) {
@@ -552,11 +582,11 @@ export class ShopifyService {
           },
           fetchImpl,
         );
-        shopName = await fetchShopName(
+        ({ name: shopName, currency: shopCurrency } = await fetchShopInfo(
           row.shop_domain,
           granted.accessToken,
           fetchImpl,
-        );
+        ));
         scopes = granted.scopes;
         await withOrg(this.pool, tenantId, async (client) => {
           await client.query(
@@ -575,10 +605,14 @@ export class ShopifyService {
       }
       await withOrg(this.pool, tenantId, async (client) => {
         await client.query(
+          // The shop's currency is recorded (Health Center compares it); the
+          // business currency follows it only when the link is saved.
           `update shopify_connections
-              set last_test_at = $2, last_test_error = null, updated_at = now()
+              set last_test_at = $2, last_test_error = null, updated_at = now(),
+                  shop_currency = coalesce($3, shop_currency),
+                  shop_currency_seen_at = case when $3::text is null then shop_currency_seen_at else $2 end
             where organization_id = $1`,
-          [tenantId, now],
+          [tenantId, now, shopCurrency],
         );
       });
       return { ok: true, shopName, scopes };

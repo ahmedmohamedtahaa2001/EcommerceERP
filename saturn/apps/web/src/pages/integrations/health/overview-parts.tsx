@@ -406,10 +406,17 @@ export function IssueList({
                   count: i.count === null ? "" : formatNumber(i.count),
                   area: i.domain ? t(`hc.domain.${i.domain}`) : stepList(t, i.steps, 1),
                   steps: stepList(t, i.steps, 3),
+                  business: i.currency?.business ?? "",
+                  shop: i.currency?.shop ?? "",
                 })}
               </h3>
             </div>
-            <p className="mt-1 text-body2 text-ink-600">{t(`hc.issueHelp.${i.category}`)}</p>
+            <p className="mt-1 text-body2 text-ink-600">
+              {t(`hc.issueHelp.${i.category}`, {
+                business: i.currency?.business ?? "",
+                shop: i.currency?.shop ?? "",
+              })}
+            </p>
             <p className="mt-1 flex flex-wrap gap-x-3 text-caption text-ink-500">
               {i.firstSeenAt ? (
                 <span>

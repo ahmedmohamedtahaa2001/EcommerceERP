@@ -80,6 +80,8 @@ export const issueCategorySchema = z.enum([
   "dead-webhooks",
   "slow-webhooks",
   "failed-imports",
+  "currency-mismatch",
+  "currency-unknown",
 ]);
 export type IssueCategory = z.infer<typeof issueCategorySchema>;
 
@@ -111,6 +113,8 @@ export const healthIssueSchema = z.object({
   /** Raw error text from the provider or step, when stored. */
   error: z.string().nullable(),
   action: issueActionSchema,
+  /** currency-mismatch / currency-unknown: the business currency and the store's. */
+  currency: z.object({ business: z.string(), shop: z.string().nullable() }).optional(),
 });
 export type HealthIssue = z.infer<typeof healthIssueSchema>;
 

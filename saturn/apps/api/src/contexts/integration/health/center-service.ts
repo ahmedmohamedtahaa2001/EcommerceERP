@@ -222,6 +222,7 @@ export class IntegrationHealthCenterService {
                 newestFailedImportAt: null,
               }),
           ...queue.webhooks[provider],
+          currency: link.currency,
         };
         const issues = issuesOf(facts, now);
         const hidden = takesPart && !canManage;
@@ -480,6 +481,9 @@ export class IntegrationHealthCenterService {
       s_products_mark: Date | null;
       s_history_done: boolean | null;
       s_history_before: Date | null;
+      s_currency: string | null;
+      s_currency_seen: Date | null;
+      business_currency: string | null;
       b_found: boolean | null;
       b_active: boolean | null;
       b_since: Date | null;
@@ -492,13 +496,16 @@ export class IntegrationHealthCenterService {
               s.uninstalled_at as s_uninstalled, s.orders_pulled_at as s_orders_mark,
               s.products_pulled_at as s_products_mark, s.orders_history_done as s_history_done,
               s.orders_history_before as s_history_before,
+              s.shop_currency as s_currency, s.shop_currency_seen_at as s_currency_seen,
+              (select o.default_currency from organizations o where o.id = $1) as business_currency,
               b.found as b_found, b.active as b_active, b.created_at as b_since, b.last_synced_at as b_pass,
               b.last_sync_error as b_error, b.history_done as b_history_done
          from (select 1) one
          left join lateral (
            select true as found, shop_domain, active, auth_type is not null as ready,
                   coalesce(linked_at, created_at) as since, last_test_at, last_test_error, uninstalled_at,
-                  orders_pulled_at, products_pulled_at, orders_history_done, orders_history_before
+                  orders_pulled_at, products_pulled_at, orders_history_done, orders_history_before,
+                  shop_currency, shop_currency_seen_at
              from shopify_connections where organization_id = $1
             order by active desc, updated_at desc limit 1) s on true
          left join lateral (
@@ -529,6 +536,9 @@ export class IntegrationHealthCenterService {
         productsReadUpTo: iso(row.s_products_mark),
         historyComplete: row.s_found ? row.s_history_done : null,
         historyReadBackTo: iso(row.s_history_before),
+        currency: row.business_currency
+          ? { business: row.business_currency, shop: row.s_currency, seenAt: iso(row.s_currency_seen) }
+          : null,
         passAt: null as string | null,
         passError: null as string | null,
       },
@@ -544,6 +554,7 @@ export class IntegrationHealthCenterService {
         productsReadUpTo: null,
         historyComplete: row.b_found ? row.b_history_done : null,
         historyReadBackTo: null,
+        currency: null,
         passAt: iso(row.b_pass),
         passError: row.b_error,
       },

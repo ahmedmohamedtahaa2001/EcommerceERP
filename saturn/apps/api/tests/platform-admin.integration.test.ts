@@ -43,7 +43,7 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
       );
     }
     if (String(url).includes("/graphql.json")) {
-      return new Response(JSON.stringify({ data: { shop: { name: "Platform Store" } } }), { status: 200 });
+      return new Response(JSON.stringify({ data: { shop: { name: "Platform Store", currencyCode: "USD" } } }), { status: 200 });
     }
     return new Response(
       JSON.stringify({ access_token: "at_platform", scope: "read_orders", expires_in: 86399 }),
@@ -153,6 +153,19 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
       [store.id],
     );
     expect(audit.rows).toContainEqual(expect.objectContaining({ action: "platform.store_created", actor_id: adminId }));
+
+    // The new business sells in its store's currency (USD here), and the log says why it changed.
+    const org = await client.query<{ default_currency: string }>("select default_currency from organizations where id = $1", [store.id]);
+    expect(org.rows[0]!.default_currency).toBe("USD");
+    const followed = await client.query<{ before: unknown; after: unknown }>(
+      `select before, after from audit_log where organization_id = $1 and action = 'company.currency_followed_store'`,
+      [store.id],
+    );
+    expect(followed.rows).toHaveLength(1);
+    expect(followed.rows[0]).toMatchObject({
+      before: { defaultCurrency: "EGP" },
+      after: { defaultCurrency: "USD", otherCurrencyRecords: { variants: 0, orders: 0, purchaseOrders: 0 } },
+    });
   });
 
   it("turns instant updates on for a store the administrator is not a member of", async () => {

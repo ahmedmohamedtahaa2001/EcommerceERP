@@ -2,7 +2,9 @@ import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { writableShops } from "./write-guard";
 import { createHash, randomUUID } from "node:crypto";
 
-import { DomainError } from "@saturn/shared";
+import { DomainError, normalizeCurrency } from "@saturn/shared";
+import { businessCurrencyOf, storeCurrencyOf } from "../../../platform/company/business-currency";
+import { moneyPushBlock } from "./currency-guard";
 
 import type { Pool, PoolClient } from "pg";
 
@@ -507,6 +509,23 @@ export class ShopifyProductSync {
   ) {}
 
   /**
+   * Records the shop's currency as Shopify reports it, and when. It is never
+   * copied to the business currency here: a change made in Shopify shows in
+   * the Health Center and stops price pushes until the link is saved again.
+   */
+  private async recordShopCurrency(tenantId: string, reported: string): Promise<void> {
+    const currency = normalizeCurrency(reported);
+    if (currency === null) return;
+    await withOrg(this.pool, tenantId, async (client) => {
+      await client.query(
+        `update shopify_connections set shop_currency = $2, shop_currency_seen_at = now()
+          where organization_id = $1`,
+        [tenantId, currency],
+      );
+    });
+  }
+
+  /**
    * Reconcile with Shopify, then push pending ERP changes.
    *
    * Pulls only products Shopify changed since the last pull, plus a complete
@@ -526,7 +545,6 @@ export class ShopifyProductSync {
         options.full === true,
         ctx.marks.failed_product_ids ?? [],
       );
-      let currency = "EGP";
       let cursor: string | null = null;
       let failed = 0;
       const seen = new Set<string>();
@@ -539,7 +557,9 @@ export class ShopifyProductSync {
             nodes: ShopifyProductNode[];
           };
         } = await graphql(shop, token, PRODUCTS_QUERY, { cursor, q: plan.query }, this.fetchImpl);
-        currency = data.shop.currencyCode;
+        // Shopify prices are in the shop's own currency; pulled prices keep it.
+        const currency = data.shop.currencyCode;
+        if (cursor === null) await this.recordShopCurrency(tenantId, currency);
         ctx.report.fetched += data.products.nodes.length;
         for (const node of data.products.nodes) {
           seen.add(node.id);
@@ -1491,8 +1511,54 @@ export class ShopifyProductSync {
     );
   }
 
+  /**
+   * Whether a product's prices may not go to Shopify because of currency
+   * (see `moneyPushBlock`). A refusal is listed with how to fix it; nothing
+   * is sent, so Shopify never sells at a price read in the wrong currency.
+   */
+  private async blockedByCurrency(ctx: RunContext, productId: string): Promise<boolean> {
+    const facts = await withOrg(this.pool, ctx.tenantId, async (client) => {
+      const r = await client.query<{ name_en: string; kind: string; currencies: string[] | null; shopify_product_id: string | null }>(
+        `select p.name_en, p.kind,
+                (select array_agg(distinct v.currency) from variants v
+                  where v.product_id = p.id and v.organization_id = p.organization_id
+                    and v.price_minor is not null) as currencies,
+                (select l.shopify_product_id from shopify_product_links l
+                  where l.product_id = p.id and l.organization_id = p.organization_id) as shopify_product_id
+           from products p where p.id = $1 and p.organization_id = $2`,
+        [productId, ctx.tenantId],
+      );
+      const row = r.rows[0];
+      if (!row) return null;
+      return {
+        ...row,
+        shopCurrency: await storeCurrencyOf(client, ctx.tenantId),
+        businessCurrency: await businessCurrencyOf(client, ctx.tenantId),
+      };
+    });
+    // Missing products and factory materials are handled (skipped) by the push itself.
+    if (!facts || !mayPushProductKind(facts.kind)) return false;
+    const block = moneyPushBlock({
+      itemCurrencies: facts.currencies ?? [],
+      shopCurrency: facts.shopCurrency,
+      businessCurrency: facts.businessCurrency,
+      subject: `"${facts.name_en}"`,
+    });
+    if (!block) return false;
+    this.addProblem(ctx.report.problems, {
+      code: block.code,
+      ...(facts.shopify_product_id ? { shopifyProductId: facts.shopify_product_id } : {}),
+      detail: block.detail,
+    });
+    return true;
+  }
+
   /** ERP → Shopify: create or update one product (productSet), then store the returned IDs. */
   private async pushOne(ctx: RunContext, productId: string): Promise<void> {
+    // Currency first: the price merge below writes Shopify's amounts (in the
+    // shop's currency) into the variants, which is only right when they are
+    // in that currency already.
+    if (await this.blockedByCurrency(ctx, productId)) return;
     await this.mergeRemotePricesBeforePush(ctx, productId);
     const snapshot = await withOrg(this.pool, ctx.tenantId, async (client) => {
       const product = await client.query<ErpProductRow>(

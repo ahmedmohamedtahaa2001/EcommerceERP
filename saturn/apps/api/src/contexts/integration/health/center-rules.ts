@@ -184,6 +184,8 @@ export interface ProviderFacts {
   failedImports: number | null;
   oldestFailedImportAt: string | null;
   newestFailedImportAt: string | null;
+  /** Shopify: the business currency and the shop's (null until read). Prices and costs go to Shopify only when they agree. */
+  currency?: { business: string; shop: string | null; seenAt: string | null } | null;
 }
 
 function olderThan(at: string | null, ms: number, now: Date): boolean {
@@ -213,6 +215,7 @@ function issue(
     runId: fields.runId ?? null,
     error: fields.error ?? null,
     action,
+    ...(fields.currency ? { currency: fields.currency } : {}),
   };
 }
 
@@ -235,6 +238,15 @@ export function issuesOf(f: ProviderFacts, now: Date): HealthIssue[] {
         error: f.connection.lastError,
       }),
     );
+  }
+  if (f.currency) {
+    const { business, shop, seenAt } = f.currency;
+    if (shop === null) {
+      // Read by the next product sync; until then no price or cost is sent.
+      out.push(issue(p, "currency-unknown", "warning", f.running ? "wait-next-sync" : "sync-now", { currency: { business, shop } }));
+    } else if (shop !== business) {
+      out.push(issue(p, "currency-mismatch", "critical", "ask-platform-admin", { lastSeenAt: seenAt, currency: { business, shop } }));
+    }
   }
   const last = f.lastResult;
   if (last === null && !f.running && f.freshness.every((d) => d.lastSuccessAt === null)) {

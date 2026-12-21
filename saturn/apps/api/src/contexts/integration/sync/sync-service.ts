@@ -352,7 +352,7 @@ export class SyncService {
       const r = await costSync!.run(tenantId, connections.shopDomain!, requestedBy);
       return {
         ok: r.failed === 0,
-        summary: `${r.fromShopify} from Shopify · ${r.toShopify} sent to Shopify · ${r.inStep} in step`,
+        summary: `${r.fromShopify} from Shopify · ${r.toShopify} sent to Shopify · ${r.inStep} in step${r.blockedByCurrency ? ` · ${r.blockedByCurrency} held: not in the store's currency` : ""}`,
         error: r.failed ? `${r.failed} costs could not be synced` : null,
       };
     });

@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
+import { isMoneyPushBlockCode, MoneyPushBlockedError } from "./currency-guard";
 import type { ShopifyCustomerSync } from "./customer-sync";
 import type { ShopifyOrderEdits } from "./order-edits";
 import type { ShopifyOrderSync } from "./order-sync";
@@ -142,6 +143,13 @@ export class ShopifyPendingWrites {
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
+        if (error instanceof MoneyPushBlockedError) {
+          // Not a failure to retry: sending it would put a price in the wrong
+          // currency on the store. The reason says how to put it right.
+          await this.finish(tenantId, row.id, error.message.slice(0, 500), "skipped");
+          report.skipped += 1;
+          continue;
+        }
         const message = error instanceof Error ? error.message : String(error);
         report.failed += 1;
         if (report.errors.length < 5) report.errors.push(message);
@@ -178,6 +186,10 @@ export class ShopifyPendingWrites {
         if (!this.parts.products) return false;
         const r = await this.parts.products.pushProduct(tenantId, row.entity_id);
         if (r?.status === "failed") throw new Error(r.error ?? "Shopify refused the product.");
+        const blocked = r?.problems.find((p) => isMoneyPushBlockCode(p.code));
+        if (blocked && isMoneyPushBlockCode(blocked.code)) {
+          throw new MoneyPushBlockedError({ code: blocked.code, detail: blocked.detail ?? "Not sent: currency." });
+        }
         return r !== null;
       }
       case "order_address":
