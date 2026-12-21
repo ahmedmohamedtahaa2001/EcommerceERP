@@ -59,7 +59,7 @@ export function toAbandonedCheckout(c: GqlCheckout): AbandonedCheckout {
       null,
     optedOut: OPTED_OUT_STATES.has(c.customer?.defaultPhoneNumber?.marketingState ?? ""),
     total: Number(c.totalPriceSet?.shopMoney.amount ?? 0),
-    currency: c.totalPriceSet?.shopMoney.currencyCode ?? "EGP",
+    currency: c.totalPriceSet?.shopMoney.currencyCode ?? null,
     items: c.lineItems.nodes.map((li) => ({
       title: li.title,
       quantity: li.quantity,

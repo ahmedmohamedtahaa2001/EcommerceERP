@@ -177,7 +177,9 @@ async function insertMaterialItem(c: PoolClient, org: string, i: MfgMaterialInpu
   );
   const productId = product.rows[0]!.id;
   const variant = await c.query<{ id: string }>(
-    `insert into variants (organization_id, product_id, sku, attributes) values ($1, $2, $3, '{}'::jsonb) returning id`,
+    // No price; a cost or price set later is in the business currency.
+    `insert into variants (organization_id, product_id, sku, attributes, currency)
+     values ($1, $2, $3, '{}'::jsonb, (select default_currency from organizations where id = $1)) returning id`,
     [org, productId, materialSku(i.code)],
   );
   return { productId, variantId: variant.rows[0]!.id };

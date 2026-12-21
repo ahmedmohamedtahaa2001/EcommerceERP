@@ -11,6 +11,7 @@ import {
 } from "../src/contexts/catalog/catalog/errors";
 import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 import { CatalogService } from "../src/contexts/catalog/catalog/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -25,6 +26,7 @@ const tenantB = "00000000-0000-4000-8000-000000000302";
 const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CatalogService({
+  businessCurrency: businessCurrencyReader(pool),
   products: new PgProductStore(pool),
   variants: new PgVariantStore(pool),
   clock: systemClock,

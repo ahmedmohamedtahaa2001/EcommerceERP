@@ -64,3 +64,20 @@ export function normalizeBusinessCurrency(value: unknown): string | null {
   const code = normalizeCurrency(value);
   return code !== null && hasHundredths(code) ? code : null;
 }
+
+/**
+ * An amount for a customer message, in the amount's own currency: Western
+ * digits, two decimals, and the currency's name in the message language
+ * (e.g. "275.00 EGP", "275.00 جنيه مصري").
+ */
+export function messageAmount(minor: number, currency: string, lang: "ar" | "en"): string {
+  const amount = (minor / 100).toFixed(2);
+  if (lang === "en") return `${amount} ${currency}`;
+  let name = currency;
+  try {
+    name = new Intl.DisplayNames(["ar"], { type: "currency" }).of(currency) ?? currency;
+  } catch {
+    // An unknown code keeps its letters.
+  }
+  return `${amount} ${name}`;
+}

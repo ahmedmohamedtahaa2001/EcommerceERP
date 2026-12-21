@@ -122,6 +122,7 @@ import { ProductionService } from "./contexts/manufacturing/production/service";
 import { ExportService } from "./contexts/analytics/exports/service";
 import { BulkService } from "./contexts/catalog/bulk/service";
 import { UserAdminService } from "./contexts/platform/users/service";
+import { businessCurrencyReader } from "./contexts/platform/company/business-currency";
 import { CompanyService } from "./contexts/platform/company/service";
 import { ShopifyService } from "./contexts/integration/integrations/shopify/service";
 import { AdminTokenManager } from "./contexts/integration/integrations/shopify/admin-token";
@@ -211,10 +212,12 @@ export function buildFullApp(
 
   const productStore = new PgProductStore(pool);
   const variantStore = new PgVariantStore(pool);
+  const businessCurrency = businessCurrencyReader(pool);
   const catalog = new CatalogService({
     products: productStore,
     variants: variantStore,
     clock: systemClock,
+    businessCurrency,
   });
   const catalogImport = new CatalogImportService(pool);
   const customers = new CustomerService({

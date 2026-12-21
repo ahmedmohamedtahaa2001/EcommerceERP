@@ -16,6 +16,7 @@ import { PlatformAdminService } from "../src/contexts/platform/platform-admin/se
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { UserAdminService } from "../src/contexts/platform/users/service";
 import { FakeClock, FakeHasher, FakeSessions, SESSION_TTL_SECONDS } from "./fakes";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
@@ -76,6 +77,7 @@ describe.skipIf(!runDbTests)("stores, team and catalog CRUD (DB)", () => {
       userAdmin: users,
       platformAdmin: new PlatformAdminService({ pool, shopify, users, hasher }),
       catalog: new CatalogService({
+        businessCurrency: businessCurrencyReader(pool),
         products: new PgProductStore(pool),
         variants: new PgVariantStore(pool),
         clock: { now: () => new Date() },

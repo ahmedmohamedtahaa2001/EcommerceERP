@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { businessCurrencyOf } from "../../platform/company/business-currency";
 import * as XLSX from "xlsx";
 
 import type { ApprovalService } from "../../automation/approvals/service";
@@ -113,8 +114,8 @@ export class QuoteService {
     return withOrg(this.deps.pool, tenantId, async (c) => {
       const number = await this.nextNumber(c, tenantId);
       const { rows } = await c.query<{ id: string }>(
-        `insert into quotes (organization_id, quote_number, customer_id, lead_id, valid_until, notes, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+        `insert into quotes (organization_id, quote_number, customer_id, lead_id, valid_until, notes, created_by, currency)
+         values ($1, $2, $3, $4, $5, $6, $7, (select default_currency from organizations where id = $1)) returning id`,
         [
           tenantId,
           number,
@@ -343,7 +344,8 @@ export class QuoteService {
     if (lines.length > 200) throw new QuoteError("A quote can have at most 200 items.");
     await c.query("delete from quote_lines where organization_id = $1 and quote_id = $2", [tenantId, quoteId]);
     let subtotal = 0;
-    let currency: string | undefined;
+    // A quote is in the business currency; a product priced in another one is refused.
+    const currency = await businessCurrencyOf(c, tenantId);
     for (const line of lines) {
       const sku = typeof line.sku === "string" ? line.sku.trim() : "";
       const quantity = Number(line.quantity);
@@ -360,10 +362,10 @@ export class QuoteService {
         )
       ).rows[0];
       if (!variant) throw new QuoteError(`No product with SKU ${sku}.`);
-      // A quote is in one currency: its products'.
-      currency ??= variant.currency;
       if (variant.currency !== currency) {
-        throw new QuoteError(`${sku} is priced in ${variant.currency}, but this quote is in ${currency}.`);
+        throw new QuoteError(
+          `${sku} is priced in ${variant.currency}, but quotes are in the business currency, ${currency}. Set its price in ${currency} first.`,
+        );
       }
       const price =
         line.unitPriceMinor === undefined || line.unitPriceMinor === null || line.unitPriceMinor === ""
@@ -384,9 +386,9 @@ export class QuoteService {
     if (d > subtotal) throw new QuoteError("The discount can't be more than the subtotal.");
     await c.query(
       `update quotes set subtotal_minor = $3, discount_minor = $4, total_minor = $5,
-              currency = coalesce($6, currency), updated_at = now()
+              currency = $6, updated_at = now()
         where organization_id = $1 and id = $2`,
-      [tenantId, quoteId, subtotal, d, subtotal - d, currency ?? null],
+      [tenantId, quoteId, subtotal, d, subtotal - d, currency],
     );
   }
 

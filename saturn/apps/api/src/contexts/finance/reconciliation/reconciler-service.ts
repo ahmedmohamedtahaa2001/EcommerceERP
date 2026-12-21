@@ -46,8 +46,9 @@ export class ReconcilerService {
           // Missing on our side: re-import a minimal order.
           await client.query(
             `insert into orders
-               (organization_id, order_number, customer_id, status, channel, external_order_id)
-             select $1,$2,c.id,$3,'connector',$4
+               (organization_id, order_number, customer_id, status, channel, external_order_id, currency)
+             select $1,$2,c.id,$3,'connector',$4,
+                    (select default_currency from organizations where id = $1)
                from customers c
               where c.organization_id=$1
               limit 1`,
@@ -104,8 +105,9 @@ export class ReconcilerService {
       const id = randomUUID();
       await client.query(
         `insert into orders
-           (id, organization_id, order_number, customer_id, status, channel, external_order_id)
-         values ($1,$2,$3,$4,$5,'connector',$6)`,
+           (id, organization_id, order_number, customer_id, status, channel, external_order_id, currency)
+         values ($1,$2,$3,$4,$5,'connector',$6,
+                 (select default_currency from organizations where id = $2))`,
         [
           id,
           tenantId,

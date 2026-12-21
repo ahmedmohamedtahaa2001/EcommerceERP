@@ -1,4 +1,5 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { businessCurrencyOf } from "../../platform/company/business-currency";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
@@ -228,8 +229,8 @@ export class CatalogImportService {
       };
     }
 
-    await withOrg(this.pool, tenantId, (client) =>
-      bulkInsert(client, tenantId, toInsert, options.now),
+    await withOrg(this.pool, tenantId, async (client) =>
+      bulkInsert(client, tenantId, toInsert, options.now, await businessCurrencyOf(client, tenantId)),
     );
 
     return {
@@ -246,6 +247,8 @@ async function bulkInsert(
   tenantId: string,
   rows: ValidRow[],
   now: Date,
+  /** Imported variants have no price yet; any price set later is in this currency. */
+  currency: string,
 ): Promise<void> {
   const productValues: unknown[] = [];
   const productPlaceholders: string[] = [];
@@ -271,10 +274,10 @@ async function bulkInsert(
       now,
     );
 
-    const vBase = index * 8;
+    const vBase = index * 9;
     const variantId = randomUUID();
     variantPlaceholders.push(
-      `($${vBase + 1}, $${vBase + 2}, $${vBase + 3}, $${vBase + 4}, $${vBase + 5}::jsonb, $${vBase + 6}::jsonb, $${vBase + 7}, $${vBase + 8})`,
+      `($${vBase + 1}, $${vBase + 2}, $${vBase + 3}, $${vBase + 4}, $${vBase + 5}::jsonb, $${vBase + 6}::jsonb, $${vBase + 7}, $${vBase + 8}, $${vBase + 9})`,
     );
     variantValues.push(
       variantId,
@@ -285,6 +288,7 @@ async function bulkInsert(
       JSON.stringify(row.variantImages),
       now,
       now,
+      currency,
     );
   });
 
@@ -297,7 +301,7 @@ async function bulkInsert(
   );
   await client.query(
     `insert into variants
-       (id, organization_id, product_id, sku, attributes, images, created_at, updated_at)
+       (id, organization_id, product_id, sku, attributes, images, created_at, updated_at, currency)
      values ${variantPlaceholders.join(", ")}`,
     variantValues,
   );

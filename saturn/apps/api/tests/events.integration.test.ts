@@ -13,6 +13,7 @@ import { PgBossQueueSender } from "../src/infrastructure/events/pg-boss-queue";
 import { PgOutboxStore } from "../src/infrastructure/events/pg-outbox-store";
 import { PgProcessedEventStore } from "../src/infrastructure/events/pg-processed-event-store";
 import { DOMAIN_EVENTS_QUEUE, type DomainEventJob } from "../src/infrastructure/events/worker";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -73,6 +74,7 @@ describe.skipIf(!runDbTests)(
 
     it("writes the outbox row in the same transaction as the domain change", async () => {
       const catalog = new CatalogService({
+        businessCurrency: businessCurrencyReader(pool),
         products: new PgProductStore(pool),
         variants: new PgVariantStore(pool),
         clock: { now: () => new Date() },
@@ -129,6 +131,7 @@ describe.skipIf(!runDbTests)(
 
       try {
         const catalog = new CatalogService({
+          businessCurrency: businessCurrencyReader(pool),
           products: new PgProductStore(pool),
           variants: new PgVariantStore(pool),
           clock: { now: () => new Date() },

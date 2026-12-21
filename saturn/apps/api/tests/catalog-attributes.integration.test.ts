@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DuplicateBarcodeError } from "../src/contexts/catalog/catalog/errors";
 import { PgProductStore, PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
 import { CatalogService } from "../src/contexts/catalog/catalog/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -17,6 +18,7 @@ const tenantId = "00000000-0000-4000-8000-00000000a002";
 const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new CatalogService({
+  businessCurrency: businessCurrencyReader(pool),
   products: new PgProductStore(pool),
   variants: new PgVariantStore(pool),
   clock: systemClock,
@@ -95,10 +97,9 @@ describe.skipIf(!runDbTests)("Catalog attributes against Postgres", () => {
 
     const repriced = await service.updateVariant(tenantId, variant.id, {
       priceMinor: 7900,
-      currency: "USD",
     });
     expect(repriced.priceMinor).toBe(7900);
-    expect(repriced.currency).toBe("USD");
+    expect(repriced.currency).toBe("EGP");
   });
 
   it("enforces barcode uniqueness per tenant in the database", async () => {

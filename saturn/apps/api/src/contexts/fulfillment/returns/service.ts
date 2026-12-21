@@ -661,9 +661,12 @@ export class ReturnsService {
     const id = randomUUID();
     await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
+        // A refund is in its order's currency (never the column default).
         `insert into refunds
-           (id, organization_id, order_id, return_id, amount_minor, status, requested_by)
-         values ($1,$2,$3,$4,$5,$6,$7)`,
+           (id, organization_id, order_id, return_id, amount_minor, status, requested_by, currency)
+         values ($1,$2,$3,$4,$5,$6,$7,
+                 coalesce((select o.currency from orders o where o.organization_id = $2 and o.id = $3),
+                          (select default_currency from organizations where id = $2)))`,
         [
           id,
           tenantId,

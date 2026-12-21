@@ -15,7 +15,20 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const ORG = "00000000-0000-4000-8000-0000000c1a01";
 
 describe("Salla payload mapping", () => {
-  it("maps a documented order.created payload", () => {
+  it("labels amounts with the business currency when the payload names none", () => {
+    const mapped = mapSallaOrder({
+      event: "order.created",
+      data: {
+        id: 9912, payment_method: "cod",
+        customer: { first_name: "Mona", mobile: "1012345678", mobile_code: "+20" },
+        shipping: { address: { shipping_address: "12 Tahrir Street", city: "Cairo" } },
+        items: [{ name: "Tee", sku: "TEE-1", quantity: 1, amounts: { price_without_tax: { amount: 125 } } }],
+      },
+    }, "USD")!;
+    expect(mapped.request.lines[0]!.currency).toBe("USD");
+  });
+
+  it("maps a documented order.created payload (its own currency wins)", () => {
     const mapped = mapSallaOrder({
       event: "order.created",
       data: {
@@ -25,7 +38,7 @@ describe("Salla payload mapping", () => {
         amounts: { total: { amount: 250, currency: "EGP" } },
         items: [{ name: "Tee", sku: "TEE-1", quantity: 2, amounts: { price_without_tax: { amount: 125 } } }],
       },
-    })!;
+    }, "USD")!;
     expect(mapped.externalId).toBe("9911");
     expect(mapped.request).toMatchObject({
       customer: { phone: "+201012345678", fullName: "Mona Adel" },
@@ -34,7 +47,7 @@ describe("Salla payload mapping", () => {
       payment: { method: "cod" },
       channel: "salla",
     });
-    expect(mapSallaOrder({ event: "order.updated", data: { id: 1 } })).toBeNull();
+    expect(mapSallaOrder({ event: "order.updated", data: { id: 1 } }, "EGP")).toBeNull();
   });
 });
 

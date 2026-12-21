@@ -12,7 +12,7 @@ import type { FinanceService } from "../src/contexts/finance/finance/service";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
-const tenantId = "00000000-0000-4000-8000-00000000c901";
+const tenantId = "00000000-0000-4000-8000-00000000c9e1";
 const SHOP = "currency.myshopify.com";
 
 /** A fake Shopify that records every call; a productSet or a cost update is a price sent. */

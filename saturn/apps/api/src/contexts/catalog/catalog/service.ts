@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { isMaterialSku, MATERIAL_SKU_PREFIX } from "@saturn/domain";
 
 import {
@@ -36,7 +37,6 @@ const MAX_TAGS = 30;
 const MAX_TAG_LENGTH = 50;
 const BARCODE_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
-const DEFAULT_CURRENCY = "EGP";
 const BARCODE_CONSTRAINT = "variants_tenant_barcode_key";
 
 function optionalText(
@@ -112,13 +112,18 @@ function optionalNonNegativeInt(value: unknown, field: string): number | null {
   return value;
 }
 
-function requireCurrency(value: unknown): string {
-  if (typeof value !== "string" || !CURRENCY_PATTERN.test(value)) {
-    throw new CatalogValidationError(
-      "currency must be a three-letter uppercase code, such as EGP.",
-    );
+/**
+ * A price is always in the business currency. A currency may be sent (older
+ * clients do), but only that one: an amount is never relabelled or converted.
+ */
+function requireBusinessCurrency(value: unknown, business: string): string {
+  if (value === undefined) return business;
+  const given = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!CURRENCY_PATTERN.test(given)) {
+    throw new CatalogValidationError("currency must be a three-letter code, such as USD.");
   }
-  return value;
+  if (given !== business) throw new NotBusinessCurrencyError(given, business, "Prices");
+  return business;
 }
 
 function requireDimensions(value: unknown): VariantDimensions {
@@ -455,10 +460,7 @@ export class CatalogService {
         request.compareAtPriceMinor !== undefined
           ? optionalNonNegativeInt(request.compareAtPriceMinor, "compareAtPriceMinor")
           : null,
-      currency:
-        request.currency !== undefined
-          ? requireCurrency(request.currency)
-          : DEFAULT_CURRENCY,
+      currency: requireBusinessCurrency(request.currency, await this.deps.businessCurrency(tenantId)),
       attributes,
       images,
       createdAt: now,
@@ -539,8 +541,38 @@ export class CatalogService {
         "priceMinor",
       );
     }
-    if (request.currency !== undefined) {
-      fields.currency = requireCurrency(request.currency);
+    // A variant whose prices are in another currency than the business's
+    // (kept from before, never converted) moves to the business currency only
+    // when its prices are entered again WITH that currency named: an amount
+    // is never relabelled by accident (E£275 must not become $275).
+    const business = await this.deps.businessCurrency(tenantId);
+    if (request.currency !== undefined) requireBusinessCurrency(request.currency, business);
+    if (existing.currency !== business) {
+      const sameAsBefore =
+        (fields.priceMinor === undefined || fields.priceMinor === existing.priceMinor) &&
+        (fields.compareAtPriceMinor === undefined ||
+          fields.compareAtPriceMinor === existing.compareAtPriceMinor);
+      const touchesPrices = fields.priceMinor !== undefined || fields.compareAtPriceMinor !== undefined;
+      if (request.currency === undefined) {
+        if (touchesPrices && !sameAsBefore) {
+          throw new CatalogValidationError(
+            `This variant's prices are in ${existing.currency}, but the business sells in ${business}. Enter its prices again in ${business} (with currency ${business}).`,
+          );
+        }
+        // Unchanged prices sent back by a form: nothing to change.
+        delete fields.priceMinor;
+        delete fields.compareAtPriceMinor;
+      } else {
+        if (
+          fields.priceMinor === undefined ||
+          (existing.compareAtPriceMinor !== null && fields.compareAtPriceMinor === undefined)
+        ) {
+          throw new CatalogValidationError(
+            `To move this variant from ${existing.currency} to ${business}, enter its price${existing.compareAtPriceMinor !== null ? " and compare-at price" : ""} in ${business}.`,
+          );
+        }
+        fields.currency = business;
+      }
     }
     if (request.attributes !== undefined) {
       fields.attributes = requireStringRecord(request.attributes, "attributes");

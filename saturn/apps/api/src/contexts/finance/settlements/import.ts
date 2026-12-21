@@ -1,8 +1,11 @@
+import { normalizeCurrency } from "@saturn/shared";
+
 export interface SettlementLine {
   trackingNumber: string;
   orderRef?: string;
   amountMinor: number;
-  currency: string;
+  /** As the file says; null when it names none. */
+  currency: string | null;
   deductionType?:
     "delivery_fee" | "return_fee" | "cod_commission" | "storage" | "other";
 }
@@ -30,7 +33,7 @@ export function parseSettlementCsv(text: string): SettlementLine[] {
     out.push({
       trackingNumber: (cols[ti] ?? "").trim(),
       amountMinor: parseInt((cols[ai] ?? "").trim() || "0", 10) || 0,
-      currency: (cols[ci] ?? "").trim() || "EGP",
+      currency: normalizeCurrency(cols[ci]),
     });
   }
   return out;

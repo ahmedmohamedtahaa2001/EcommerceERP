@@ -239,4 +239,6 @@ export interface CatalogServiceDeps {
   products: ProductStore;
   variants: VariantStore;
   clock: { now(): Date };
+  /** The business currency: every new price is in it (see platform/company/business-currency). */
+  businessCurrency: (tenantId: string) => Promise<string>;
 }

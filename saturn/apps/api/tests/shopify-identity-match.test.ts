@@ -8,6 +8,7 @@ const order = {
   name: "#1002",
   created_at: "2026-12-01T10:00:00Z",
   financial_status: "pending",
+  currency: "EGP",
   phone: "+201001234567",
   shipping_address: { address1: "12 Tahrir St", city: "Cairo", province: "Cairo", phone: "+201001234567" },
   line_items: [{ sku: "8031-82-2", quantity: 1, price: "100.00", title: "Shirt" }],

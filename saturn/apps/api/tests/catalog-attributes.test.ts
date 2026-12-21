@@ -1,3 +1,4 @@
+import { NotBusinessCurrencyError } from "../src/contexts/platform/company/business-currency";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -92,12 +93,14 @@ class FakeVariants implements VariantStore {
 function setup() {
   const products = new FakeProducts();
   const variants = new FakeVariants();
+  const currency = { business: "EGP" };
   const service = new CatalogService({
+    businessCurrency: async () => currency.business,
     products,
     variants,
     clock: { now: () => new Date("2026-11-12T10:00:00Z") },
   });
-  return { service, products, variants };
+  return { service, products, variants, currency };
 }
 
 async function productWithVariant(service: CatalogService) {
@@ -240,7 +243,6 @@ describe("variant attributes", () => {
   it.each([
     ["negative price", { priceMinor: -1 }],
     ["fractional price", { priceMinor: 10.5 }],
-    ["lowercase currency", { currency: "egp" }],
     ["two-letter currency", { currency: "EG" }],
     ["negative weight", { weightGrams: -5 }],
     ["barcode with spaces", { barcode: "12 34" }],
@@ -272,7 +274,7 @@ describe("variant attributes", () => {
     ).rejects.toBeInstanceOf(DuplicateBarcodeError);
   });
 
-  it("updates price (including clearing it) and currency, but never the SKU", async () => {
+  it("updates price (including clearing it), but never the SKU", async () => {
     const { service } = setup();
     const product = await productWithVariant(service);
     const variant = await service.createVariant(
@@ -281,15 +283,58 @@ describe("variant attributes", () => {
     );
     const repriced = await service.updateVariant(tenantId, variant.id, {
       priceMinor: 6000,
-      currency: "USD",
     });
     expect(repriced.priceMinor).toBe(6000);
-    expect(repriced.currency).toBe("USD");
+    expect(repriced.currency).toBe("EGP");
 
     const cleared = await service.updateVariant(tenantId, variant.id, {
       priceMinor: null,
     });
     expect(cleared.priceMinor).toBeNull();
     expect(cleared.sku).toBe("P-1");
+  });
+
+  it("keeps every price in the business currency and never relabels an amount", async () => {
+    const { service, currency } = setup();
+    const product = await productWithVariant(service);
+    // New prices take the business currency; the same code may be sent, in any case.
+    const variant = await service.createVariant(
+      { productId: product.id, sku: "C-1", priceMinor: 27500, compareAtPriceMinor: 30000, currency: "egp" },
+      tenantId,
+    );
+    expect(variant.currency).toBe("EGP");
+    // Another currency is refused, on create and on update: nothing is converted.
+    await expect(
+      service.createVariant({ productId: product.id, sku: "C-2", priceMinor: 100, currency: "USD" }, tenantId),
+    ).rejects.toBeInstanceOf(NotBusinessCurrencyError);
+    await expect(
+      service.updateVariant(tenantId, variant.id, { priceMinor: 100, currency: "USD" }),
+    ).rejects.toBeInstanceOf(NotBusinessCurrencyError);
+
+    // The business now sells in USD (its Shopify store's currency).
+    currency.business = "USD";
+    // A non-price edit keeps the EGP amounts as they are, even when a form
+    // sends the unchanged prices back: E£275 never becomes $275 by accident.
+    const renamed = await service.updateVariant(tenantId, variant.id, {
+      barcode: "BC-C1",
+      priceMinor: 27500,
+      compareAtPriceMinor: 30000,
+    });
+    expect(renamed).toMatchObject({ priceMinor: 27500, compareAtPriceMinor: 30000, currency: "EGP" });
+    // A new price without naming the currency is refused: which currency is it in?
+    await expect(
+      service.updateVariant(tenantId, variant.id, { priceMinor: 1500, compareAtPriceMinor: 1800 }),
+    ).rejects.toBeInstanceOf(CatalogValidationError);
+    // Half a re-pricing would leave one amount under the wrong label: refused.
+    await expect(
+      service.updateVariant(tenantId, variant.id, { priceMinor: 1500, currency: "USD" }),
+    ).rejects.toBeInstanceOf(CatalogValidationError);
+    // Entering both prices again in USD moves the variant to USD.
+    const fixed = await service.updateVariant(tenantId, variant.id, {
+      priceMinor: 1500,
+      compareAtPriceMinor: 1800,
+      currency: "USD",
+    });
+    expect(fixed).toMatchObject({ priceMinor: 1500, compareAtPriceMinor: 1800, currency: "USD" });
   });
 });

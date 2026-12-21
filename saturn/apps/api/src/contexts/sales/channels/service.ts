@@ -1,11 +1,12 @@
 import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
+import { businessCurrencyOf } from "../../platform/company/business-currency";
 import type { OrderService } from "../orders/service";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { ChannelMappingError, mapEasyOrdersOrder, mapSallaOrder, type MappedOrder } from "./mappers";
 
-export const CHANNEL_MAPPERS: Record<string, (body: unknown) => MappedOrder | null> = {
+export const CHANNEL_MAPPERS: Record<string, (body: unknown, businessCurrency: string) => MappedOrder | null> = {
   salla: mapSallaOrder,
   easyorders: mapEasyOrdersOrder,
 };
@@ -62,8 +63,9 @@ export class ChannelImportService {
     const mapper = CHANNEL_MAPPERS[provider];
     if (!mapper) return null;
     let mapped: MappedOrder | null;
+    const currency = await this.businessCurrency(tenantId);
     try {
-      mapped = mapper(body);
+      mapped = mapper(body, currency);
     } catch (error) {
       if (!(error instanceof ChannelMappingError)) throw error;
       const b = (body ?? {}) as Record<string, unknown>;
@@ -99,13 +101,17 @@ export class ChannelImportService {
     if (row.status === "imported") return toImport(row);
     const mapper = CHANNEL_MAPPERS[row.provider as string];
     try {
-      const mapped = mapper?.(row.payload);
+      const mapped = mapper?.(row.payload, await this.businessCurrency(tenantId));
       if (!mapped) throw new ChannelMappingError("channel-not-an-order", "This event isn't a new order.");
       return await this.attempt(tenantId, id, row.provider as string, mapped, true);
     } catch (error) {
       if (!(error instanceof ChannelMappingError)) throw error;
       return this.finish(tenantId, id, { status: "failed", orderId: null, code: error.code, detail: error.message }, true);
     }
+  }
+
+  private businessCurrency(tenantId: string): Promise<string> {
+    return withOrg(this.pool, tenantId, (c) => businessCurrencyOf(c, tenantId));
   }
 
   private async attempt(tenantId: string, importId: string, provider: string, mapped: MappedOrder, retry: boolean) {

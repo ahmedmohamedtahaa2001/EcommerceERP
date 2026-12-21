@@ -6,6 +6,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { createVariant, updateVariant, type Variant } from "../../lib/api/products";
 import { useT } from "../../lib/i18n";
 import { formatMinorAsMajor, parseMajorToMinor } from "../../lib/money";
+import { useBusinessCurrency } from "../../lib/money/business-currency";
 import { parseImageUrls } from "./product-attributes";
 
 const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -23,7 +24,6 @@ function initialValues(variant: Variant | null) {
     compareAt:
       variant?.compareAtPriceMinor != null ? formatMinorAsMajor(variant.compareAtPriceMinor) : "",
     weight: variant?.weightGrams != null ? String(variant.weightGrams) : "",
-    currency: variant?.currency ?? "EGP",
     images: (variant?.images ?? []).join("\n"),
     pairs:
       variant && Object.keys(variant.attributes).length > 0
@@ -52,6 +52,11 @@ export function VariantFormModal({
   const toast = useToast();
   const queryClient = useQueryClient();
   const [values, setValues] = useState(() => initialValues(variant));
+  // Prices are in the business currency. A variant still priced in another
+  // one (from before) keeps it until its prices are entered again here.
+  const business = useBusinessCurrency();
+  const priceCurrency = variant?.currency ?? business;
+  const otherCurrency = variant !== null && business !== null && variant.currency !== business;
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -98,12 +103,16 @@ export function VariantFormModal({
         const key = pair.key.trim();
         if (key !== "") attributes[key] = pair.value.trim();
       }
+      const initial = initialValues(variant);
+      const repriced = values.price !== initial.price || values.compareAt !== initial.compareAt;
       const body = {
         barcode: values.barcode.trim() === "" ? null : values.barcode.trim(),
         weightGrams: values.weight.trim() === "" ? null : Number(values.weight),
         priceMinor: price.minor,
         compareAtPriceMinor: compareAt.minor,
-        currency: values.currency,
+        // Only when the person entered new prices for a variant in another
+        // currency: they are in the business currency (the server checks it).
+        ...(otherCurrency && repriced && business ? { currency: business } : {}),
         attributes,
         images: parseImageUrls(values.images),
       };
@@ -185,20 +194,17 @@ export function VariantFormModal({
             inputMode="numeric"
             dir="ltr"
           />
-          <label className="flex flex-col gap-1 text-body2 text-ink-800">
-            {t("variantForm.currency")}
-            <select
-              value={values.currency}
-              onChange={(event) => setValues((current) => ({ ...current, currency: event.target.value }))}
-              className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1 text-ink-900 focus:border-primary"
-            >
-              {["EGP", "USD", "EUR", "SAR", "AED"].map((code) => (
-                <option key={code} value={code}>
-                  {code}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1 text-body2 text-ink-800">
+            <span>{t("variantForm.currency")}</span>
+            <span className="flex h-11 items-center rounded-sm border border-ink-200 bg-ink-100 px-3 text-body1 text-ink-700" dir="ltr">
+              {priceCurrency ?? "…"}
+            </span>
+          </div>
+          {otherCurrency ? (
+            <p role="note" className="sm:col-span-2 rounded-md border border-warning/40 bg-warning-light/40 px-3 py-2 text-body2 text-warning-dark">
+              {t("variantForm.otherCurrency", { currency: variant.currency, business: business ?? "" })}
+            </p>
+          ) : null}
         </div>
         <fieldset className="flex flex-col gap-2">
           <legend className="text-body2 font-semibold text-ink-800">{t("variantForm.attributes")}</legend>

@@ -34,7 +34,8 @@ export interface AbandonedCheckout {
   /** True when the customer unsubscribed from marketing in Shopify. */
   optedOut: boolean;
   total: number;
-  currency: string;
+  /** The checkout's currency (the shop's); null when Shopify gave none: the business currency is stored. */
+  currency: string | null;
   items: { title: string; quantity: number; sku: string | null }[];
 }
 
@@ -206,7 +207,9 @@ export class CartRecoveryService {
         `insert into cart_recoveries
            (organization_id, shopify_checkout_id, customer_name, phone, items,
             total_amount, currency, recovery_url, abandoned_at, status, skip_reason, recovered_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         values ($1,$2,$3,$4,$5,$6,
+                 coalesce($7, (select default_currency from organizations where id = $1)),
+                 $8,$9,$10,$11,$12)
          on conflict (organization_id, shopify_checkout_id) do update set
            customer_name = excluded.customer_name,
            phone         = excluded.phone,
@@ -225,7 +228,8 @@ export class CartRecoveryService {
           phoneOrNull(c.phone),
           JSON.stringify(c.items),
           c.total,
-          c.currency || "EGP",
+          // Shopify's checkout total is in the shop's currency; when it says none, the business's.
+          c.currency || null,
           c.recoveryUrl,
           c.createdAt,
           status,

@@ -90,6 +90,8 @@ interface Due {
   name: string | null;
   phone: string;
   amountMinor: number;
+  /** The order's currency: amounts in messages are shown in it. */
+  currency: string;
   tracking: string | null;
   reason: string | null;
 }
@@ -174,7 +176,7 @@ export class RecipeService {
     return runAsServer(async () => {
       const client = await this.deps.pool.connect();
       try {
-        const common = `o.id as order_id, o.order_number, cu.full_name as name, cu.phone,
+        const common = `o.id as order_id, o.order_number, o.currency, cu.full_name as name, cu.phone,
             coalesce((select p.amount_minor from payments p where p.order_id = o.id and p.method = 'cod'), 0) as amount,
             (select s.tracking_number from shipments s where s.order_id = o.id and s.tracking_number is not null
               order by s.created_at desc limit 1) as tracking`;
@@ -195,7 +197,7 @@ export class RecipeService {
         const { rows } = await client.query(sql, params);
         return rows.map((r) => ({
           sourceId: r.source_id, orderId: r.order_id, orderNumber: r.order_number, name: r.name, phone: r.phone,
-          amountMinor: Number(r.amount), tracking: r.tracking, reason: r.reason,
+          amountMinor: Number(r.amount), currency: r.currency, tracking: r.tracking, reason: r.reason,
         }));
       } finally {
         client.release();
@@ -204,7 +206,8 @@ export class RecipeService {
   }
 
   private async execute(tenantId: string, key: RecipeKey, template: string, lang: "ar" | "en", due: Due): Promise<number> {
-    const amount = new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-EG", { style: "currency", currency: "EGP", maximumFractionDigits: 0 })
+    // In the order's own currency.
+    const amount = new Intl.NumberFormat(lang === "ar" ? "ar-EG" : "en-EG", { style: "currency", currency: due.currency, maximumFractionDigits: 0 })
       .format(due.amountMinor / 100);
     const text = fill(template, {
       name: due.name ?? "",

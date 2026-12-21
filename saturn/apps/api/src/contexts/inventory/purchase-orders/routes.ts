@@ -109,6 +109,7 @@ export function registerPurchasingRoutes(
       const po = await sourcing.createPurchaseOrder(tenantId, {
         supplierId: String(body.supplierId ?? ""),
         createdBy: actor.kind === "user" ? actor.id : null,
+        ...(body.currency !== undefined ? { currency: body.currency } : {}),
         lines: (body.lines ?? []) as {
           variantId: string;
           quantity: number;

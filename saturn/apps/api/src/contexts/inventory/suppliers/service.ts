@@ -1,4 +1,5 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { keysetClause, type KeysetFilter } from "../../platform/platform/service";
 import { randomUUID } from "node:crypto";
 
@@ -458,6 +459,8 @@ export class SourcingService {
       lines: { variantId: string; quantity: number; unitCostMinor: number }[];
       expectedAt?: Date | null;
       createdBy?: string | null;
+      /** Optional: if sent, it must be the business currency (a PO is always in it). */
+      currency?: unknown;
     },
   ): Promise<PurchaseOrderRecord> {
     if (input.lines.length === 0) {
@@ -482,10 +485,16 @@ export class SourcingService {
     const number = `PO-${Date.now().toString().slice(-6)}`;
 
     return withOrg(this.deps.pool, tenantId, async (client) => {
+      // A purchase order and its line costs are in the business currency.
+      const currency = await businessCurrencyOf(client, tenantId);
+      if (input.currency !== undefined && input.currency !== null) {
+        const asked = typeof input.currency === "string" ? input.currency.trim().toUpperCase() : String(input.currency);
+        if (asked !== currency) throw new NotBusinessCurrencyError(asked, currency, "Purchase orders");
+      }
       const r = await client.query<Record<string, unknown>>(
         `insert into purchase_orders
            (id, organization_id, supplier_id, number, status, currency, total_minor, expected_at, created_by)
-         values ($1,$2,$3,$4,$5,'EGP',$6,$7,$8) returning *`,
+         values ($1,$2,$3,$4,$5,$9,$6,$7,$8) returning *`,
         [
           id,
           tenantId,
@@ -495,6 +504,7 @@ export class SourcingService {
           totalMinor,
           input.expectedAt ?? null,
           input.createdBy ?? null,
+          currency,
         ],
       );
       for (const line of input.lines) {

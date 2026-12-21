@@ -51,7 +51,11 @@ function requirePhone(phone: string | null): string {
   return phone;
 }
 
-export function mapSallaOrder(body: unknown): MappedOrder | null {
+/**
+ * `businessCurrency` labels amounts when the payload names no currency: the
+ * store's prices are the business's, never an assumed one.
+ */
+export function mapSallaOrder(body: unknown, businessCurrency: string): MappedOrder | null {
   const b = obj(body);
   const event = str(b.event);
   if (event && event !== "order.created") return null; // other events are acknowledged, not imported
@@ -73,7 +77,7 @@ export function mapSallaOrder(body: unknown): MappedOrder | null {
   }
   const items = Array.isArray(d.items) ? (d.items as unknown[]) : [];
   if (items.length === 0) throw new ChannelMappingError("channel-no-items", "The order has no items.");
-  const currency = (str(obj(obj(d.amounts).total).currency) ?? str(d.currency) ?? "SAR").toUpperCase();
+  const currency = (str(obj(obj(d.amounts).total).currency) ?? str(d.currency) ?? businessCurrency).toUpperCase();
   const lines = items.map((raw) => {
     const item = obj(raw);
     const sku = str(item.sku) ?? str(obj(item.product).sku);
@@ -102,7 +106,7 @@ export function mapSallaOrder(body: unknown): MappedOrder | null {
   };
 }
 
-export function mapEasyOrdersOrder(body: unknown): MappedOrder | null {
+export function mapEasyOrdersOrder(body: unknown, businessCurrency: string): MappedOrder | null {
   const d = obj(obj(body).data ?? body);
   const id = str(d.id) ?? str(d._id) ?? str(d.order_id);
   if (!id) throw new ChannelMappingError("channel-missing-id", "The order has no id.");
@@ -113,6 +117,7 @@ export function mapEasyOrdersOrder(body: unknown): MappedOrder | null {
     throw new ChannelMappingError("channel-missing-address", "The order has no complete shipping address.");
   }
   const items = (Array.isArray(d.cart_items) ? d.cart_items : Array.isArray(d.items) ? d.items : []) as unknown[];
+  const currency = (str(d.currency) ?? businessCurrency).toUpperCase();
   if (items.length === 0) throw new ChannelMappingError("channel-no-items", "The order has no items.");
   const lines = items.map((raw) => {
     const item = obj(raw);
@@ -124,7 +129,7 @@ export function mapEasyOrdersOrder(body: unknown): MappedOrder | null {
       sku,
       quantity: Math.max(1, Math.round(num(item.quantity) ?? 1)),
       unitPriceMinor: toMinor(item.price ?? obj(item.product).price),
-      currency: "EGP",
+      currency,
     };
   });
   const method = (str(d.payment_method) ?? "cod").toLowerCase();

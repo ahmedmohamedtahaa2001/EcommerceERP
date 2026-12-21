@@ -76,7 +76,9 @@ export const dict = {
     "variantForm.barcode": "الباركود",
     "variantForm.weight": "الوزن (جرام)",
     "variantForm.price": "السعر",
-    "variantForm.currency": "العملة",
+    "variantForm.currency": "عملة الأسعار",
+    "variantForm.otherCurrency":
+      "أسعار هذا المنتج محفوظة بعملة {currency}، بينما يبيع النشاط بعملة {business}. لن تُرسل أسعاره إلى شوبيفاي حتى تُدخل السعر (وسعر المقارنة إن وُجد) من جديد بعملة {business}. لا يتم أي تحويل تلقائي.",
     "variantForm.priceInvalid": "أدخل سعرًا صحيحًا بحد أقصى رقمين عشريين",
     "variantForm.weightInvalid": "أدخل وزنًا صحيحًا بالجرام",
     "productForm.kindHint":
@@ -333,7 +335,9 @@ export const dict = {
     "variantForm.barcode": "Barcode",
     "variantForm.weight": "Weight (grams)",
     "variantForm.price": "Price",
-    "variantForm.currency": "Currency",
+    "variantForm.currency": "Price currency",
+    "variantForm.otherCurrency":
+      "This variant's prices are saved in {currency}, but the business sells in {business}. Its prices are not sent to Shopify until you enter the price (and compare-at price, if any) again in {business}. Nothing is converted automatically.",
     "variantForm.priceInvalid": "Enter a valid price with at most two decimals",
     "variantForm.weightInvalid": "Enter a whole number of grams",
     "productForm.kindHint":

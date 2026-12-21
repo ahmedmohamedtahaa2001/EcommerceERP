@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 import type { CreateOrderRequest } from "@saturn/contracts";
-import { DomainError, normalizePhone } from "@saturn/shared";
+import { DomainError, normalizeCurrency, normalizePhone } from "@saturn/shared";
 
 interface ShopifyAddress {
   name?: string | null;
@@ -204,6 +204,18 @@ export function lineSku(item: ShopifyLineItem): string {
 }
 
 /**
+ * The order's currency, as Shopify sends it with every order (the shop's).
+ * Never assumed: an order without one is refused and listed, not guessed.
+ */
+export function orderCurrency(payload: ShopifyOrderPayload): string {
+  const currency = normalizeCurrency(payload.currency);
+  if (currency === null) {
+    throw new ShopifyMappingError("shopify-no-currency", "The order has no currency.");
+  }
+  return currency;
+}
+
+/**
  * The distinct items of an order with what a placeholder product needs:
  * SKU, a name and a price. Used when an order names a SKU SATURN does not
  * have (a product since deleted or re-coded in Shopify).
@@ -211,7 +223,7 @@ export function lineSku(item: ShopifyLineItem): string {
 export function orderLineItems(
   payload: ShopifyOrderPayload,
 ): Array<{ sku: string; title: string; priceMinor: number; currency: string }> {
-  const currency = clean(payload.currency)?.toUpperCase() ?? "EGP";
+  const currency = orderCurrency(payload);
   const seen = new Map<string, { sku: string; title: string; priceMinor: number; currency: string }>();
   for (const item of payload.line_items ?? []) {
     const sku = lineSku(item);
@@ -287,7 +299,7 @@ export function mapShopifyOrder(
       "The order has no items.",
     );
   }
-  const currency = clean(payload.currency)?.toUpperCase() ?? "EGP";
+  const currency = orderCurrency(payload);
   const lines = items.map((item) => {
     const sku = lineSku(item);
     return {

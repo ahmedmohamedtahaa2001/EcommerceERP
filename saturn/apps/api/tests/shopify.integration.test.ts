@@ -106,6 +106,8 @@ describe("Shopify order mapping", () => {
       ],
       [{ shipping_address: null }, "shopify-missing-phone"],
       [{ line_items: [] }, "shopify-no-items"],
+      // Never assumed: an order without a currency is refused and listed.
+      [{ currency: null }, "shopify-no-currency"],
     ];
     for (const [overrides, code] of cases) {
       try {
@@ -124,7 +126,7 @@ describe("Shopify order mapping", () => {
     expect(a).toMatch(/^NOSKU-[0-9a-f]{10}$/);
     expect(mapShopifyOrder(order(noSku)).lines[0]!.sku).toBe(a);
     expect(orderLineItems(order(noSku) as ShopifyOrderPayload)).toEqual([
-      { sku: a, title: "Gift card", priceMinor: 1000, currency: expect.any(String) },
+      { sku: a, title: "Gift card", priceMinor: 1000, currency: "EGP" },
     ]);
   });
 

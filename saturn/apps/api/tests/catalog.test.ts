@@ -136,6 +136,7 @@ beforeEach(() => {
     sessionTtlSeconds: SESSION_TTL_SECONDS,
   });
   const catalog = new CatalogService({
+    businessCurrency: async () => "EGP",
     products: new InMemoryProductStore(),
     variants: new InMemoryVariantStore(),
     clock,

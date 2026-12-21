@@ -77,7 +77,8 @@ const FACTS_SQL = `
   ), f as (
     select c.id, c.full_name, c.phone, c.email, c.created_at,
            count(d.customer_id) as delivered,
-           coalesce(sum(d.total_minor) filter (where d.currency = (select currency from orders where organization_id = $1 group by currency order by count(*) desc limit 1)), 0) as spent,
+           -- Spend in the business currency only: never added across currencies.
+           coalesce(sum(d.total_minor) filter (where d.currency = (select default_currency from organizations where id = $1)), 0) as spent,
            max(d.created_at) as last_at,
            bool_or(d.prev_at is not null and d.created_at - d.prev_at > make_interval(days => $3)
                    and d.created_at = (select max(d2.created_at) from d d2 where d2.customer_id = c.id)) as came_back,
@@ -87,7 +88,7 @@ const FACTS_SQL = `
      where c.organization_id = $1
      group by c.id
   )
-  select f.*, coalesce((select currency from orders where organization_id = $1 group by currency order by count(*) desc limit 1), 'EGP') as currency,
+  select f.*, (select default_currency from organizations where id = $1) as currency,
          case when last_at is null then null else floor(extract(epoch from now() - last_at) / 86400) end as days_since,
          case
            when delivered = 0 then 'new'

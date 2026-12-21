@@ -1,4 +1,7 @@
-import { normalizeBusinessCurrency } from "@saturn/shared";
+import { DomainError, normalizeBusinessCurrency } from "@saturn/shared";
+import type { Pool } from "pg";
+
+import { withOrg } from "../../../infrastructure/supabase/with-org";
 
 /**
  * The business currency: the one currency a business sells, buys and reports
@@ -81,4 +84,22 @@ export async function followStoreCurrency(
       purchaseOrders: Number(row?.purchase_orders ?? 0),
     },
   };
+}
+
+/** Reads the business currency for a tenant (its own transaction, RLS applied). */
+export type BusinessCurrencyReader = (tenantId: string) => Promise<string>;
+
+export function businessCurrencyReader(pool: Pool): BusinessCurrencyReader {
+  return (tenantId) => withOrg(pool, tenantId, (client) => businessCurrencyOf(client, tenantId));
+}
+
+/** A new amount must be in the business currency; another one is refused, never converted. */
+export class NotBusinessCurrencyError extends DomainError {
+  readonly statusCode = 422;
+  constructor(given: string, business: string, what = "Amounts") {
+    super(
+      "currency-not-business",
+      `${what} are in the business currency, ${business}; ${given} was given. SATURN never converts between currencies.`,
+    );
+  }
 }

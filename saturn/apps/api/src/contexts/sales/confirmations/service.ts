@@ -1,3 +1,4 @@
+import { messageAmount } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import { digitsOnly, type Channel, type OrgMessenger } from "../../integration/connections/messaging";
@@ -115,7 +116,7 @@ export class ConfirmationService {
         customerName: r.full_name,
         phone: r.phone,
         amountMinor: Number(r.amount_minor),
-        currency: r.currency ?? "EGP",
+        currency: r.currency,
         status: r.status,
         outcome: r.outcome,
         source: r.source,
@@ -137,19 +138,21 @@ export class ConfirmationService {
   ): Promise<{ taskId: string; sends: number; channel: Channel }> {
     const task = await this.taskWithOrder(tenantId, taskId);
     if (task.status === "resolved") throw new CodError("This order is already answered.");
-    const amount = (task.amount_minor / 100).toFixed(2);
+    // The order's own currency, in each language (never an assumed one).
+    const amountEn = messageAmount(task.amount_minor, task.currency, "en");
+    const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
     const name = task.full_name ? ` ${task.full_name}` : "";
     const sent = await this.deps.messenger.send(tenantId, {
       to: task.phone,
-      templateParams: [task.full_name ?? "", task.order_number, `${amount} EGP`],
+      templateParams: [task.full_name ?? "", task.order_number, amountEn],
       buttons: [
         { id: "cod_confirm", title: "✅ تأكيد الطلب" },
         { id: "cod_cancel", title: "❌ إلغاء الطلب" },
       ],
       body:
-        `أهلاً${name}، طلبك ${task.order_number} بقيمة ${amount} جنيه جاهز للشحن. ` +
+        `أهلاً${name}، طلبك ${task.order_number} بقيمة ${amountAr} جاهز للشحن. ` +
         `ابعت 1 للتأكيد أو 2 للإلغاء.\n` +
-        `Hi${name}, your order ${task.order_number} (${amount} EGP) is ready to ship. ` +
+        `Hi${name}, your order ${task.order_number} (${amountEn}) is ready to ship. ` +
         `Reply 1 to confirm or 2 to cancel.`,
     });
     const sends = await withOrg(this.deps.pool, tenantId, async (c) =>
@@ -392,10 +395,10 @@ export class ConfirmationService {
       (
         await c.query<{
           status: string; order_id: string; order_number: string; order_status: string;
-          phone: string; full_name: string | null; amount_minor: number;
+          phone: string; full_name: string | null; amount_minor: number; currency: string;
         }>(
           `select t.status, t.order_id, o.order_number, o.status as order_status, cu.phone,
-                  cu.full_name, coalesce(p.amount_minor, o.total_minor) as amount_minor
+                  cu.full_name, coalesce(p.amount_minor, o.total_minor) as amount_minor, o.currency
              from cod_tasks t
              join orders o on o.id = t.order_id
              join customers cu on cu.id = o.customer_id

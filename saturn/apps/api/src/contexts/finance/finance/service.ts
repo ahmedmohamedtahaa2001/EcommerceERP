@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
+import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { loadOrderProfits, type FeeEstimates, type OrderProfit } from "./order-profit";
 
@@ -151,23 +152,30 @@ export class FinanceService {
   }
 
   /** Orders placed → delivered → collected → fees → due → costs → real profit. */
-  /** Currencies the business has orders in, most used first. Money is never added across currencies. */
+  /**
+   * The business currency first, then any other currency the business has
+   * orders in (most used first). Money is never added across currencies:
+   * each figure is for one of them.
+   */
   async currencies(tenantId: string): Promise<string[]> {
-    return this.run(tenantId, async (c) =>
-      (
+    return this.run(tenantId, async (c) => {
+      const business = await businessCurrencyOf(c, tenantId);
+      const others = (
         await c.query<{ currency: string }>(
           `select currency from orders where organization_id = $1 group by currency order by count(*) desc`,
           [tenantId],
         )
-      ).rows.map((r) => r.currency),
-    );
+      ).rows.map((r) => r.currency);
+      return [business, ...others.filter((x) => x !== business)];
+    });
   }
 
+  /** The currency asked for when the business has money in it, else the business currency. */
   private async pickCurrency(tenantId: string, wanted: unknown): Promise<{ currency: string; currencies: string[] }> {
     const currencies = await this.currencies(tenantId);
-    const currency =
-      typeof wanted === "string" && currencies.includes(wanted.toUpperCase()) ? wanted.toUpperCase() : (currencies[0] ?? "EGP");
-    return { currency, currencies: currencies.length ? currencies : [currency] };
+    const asked = typeof wanted === "string" ? wanted.toUpperCase() : null;
+    const currency = asked !== null && currencies.includes(asked) ? asked : currencies[0]!;
+    return { currency, currencies };
   }
 
   async moneyChain(tenantId: string, range: { from: string; to: string }, wantedCurrency?: unknown): Promise<MoneyChain> {
@@ -526,8 +534,12 @@ export class FinanceService {
       throw new FinanceValidationError("amountMinor must be a whole number of piastres, 0 or more.");
     }
     const note = typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null;
-    // Costs are recorded in the business's main currency (the one it sells in most).
-    const { currency } = await this.pickCurrency(tenantId, (input as { currency?: unknown }).currency);
+    // A business cost is in the business currency; another one is refused, never converted.
+    const [currency] = await this.currencies(tenantId);
+    const asked = (input as { currency?: unknown }).currency;
+    if (asked !== undefined && (typeof asked !== "string" || asked.trim().toUpperCase() !== currency)) {
+      throw new NotBusinessCurrencyError(typeof asked === "string" ? asked.trim().toUpperCase() : String(asked), currency!, "Business costs");
+    }
     return this.run(tenantId, async (c) => {
       const { rows } = await c.query(
         `insert into business_costs (organization_id, period_month, category, amount_minor, note, created_by, currency)
@@ -623,7 +635,7 @@ export class FinanceService {
         productName: r.name_ar || r.name_en,
         priceMinor: r.price_minor,
         unitCostMinor: r.unit_cost === null ? null : num(r.unit_cost),
-        currency: r.currency ?? "EGP",
+        currency: r.currency as string,
       }));
     });
   }

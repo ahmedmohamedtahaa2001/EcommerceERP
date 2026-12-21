@@ -208,7 +208,7 @@ export class BostaService {
         governorateCode: r.governorate_code,
         city: r.city,
         codMinor: Number(r.cod),
-        currency: r.currency ?? "EGP",
+        currency: r.currency as string,
         items: Number(r.items),
         trackingNumber: r.tracking,
         createdAt: r.created_at,

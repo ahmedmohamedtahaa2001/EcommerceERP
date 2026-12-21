@@ -1,4 +1,5 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { normalizeCurrency } from "@saturn/shared";
 import { createHash } from "node:crypto";
 
 import type { Pool } from "pg";
@@ -17,7 +18,8 @@ export const DEDUCTION_TYPES: DeductionType[] = [
 export interface SettlementLine {
   trackingNumber: string;
   amountMinor: number;
-  currency: string;
+  /** As the statement says; null when it names none (the matched order's, else the business currency). */
+  currency: string | null;
   deductionType?: DeductionType;
   deductionMinor?: number;
   /** Order number or store reference, when the statement has one. */
@@ -105,7 +107,7 @@ export function csvSettlementParser(carrier: string): SettlementParser {
           out.push({
             trackingNumber,
             amountMinor: Number.isFinite(amount) ? amount : 0,
-            currency: (currencyIndex === -1 ? "" : cols[currencyIndex]) || "EGP",
+            currency: normalizeCurrency(currencyIndex === -1 ? "" : cols[currencyIndex]),
             ...(DEDUCTION_TYPES.includes(deduction as DeductionType)
               ? { deductionType: deduction as DeductionType, deductionMinor: parseInt(cols[deductionAmountIndex] || "0", 10) || 0 }
               : {}),
@@ -128,7 +130,8 @@ export function csvSettlementParser(carrier: string): SettlementParser {
         const trackingNumber = cols[tracking] ?? "";
         if (!trackingNumber) continue;
         const ref = orderRef === -1 ? "" : (cols[orderRef] ?? "");
-        const base = { trackingNumber, currency: "EGP", ...(ref ? { orderRef: ref } : {}) };
+        // The courier export names no currency: the order's (or the business's) is used.
+        const base = { trackingNumber, currency: null, ...(ref ? { orderRef: ref } : {}) };
         out.push({ ...base, amountMinor: poundsToMinor(cols[cod]) ?? 0 });
         for (const [index, type] of fees) {
           if (index === -1) continue;
@@ -247,7 +250,10 @@ export class SettlementService {
           await client.query(
             `insert into settlement_lines
              (organization_id, file_id, tracking_number, order_id, amount_minor, currency, deduction_type, deduction_minor)
-           values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+           values ($1,$2,$3,$4,$5,
+                   coalesce($6, (select o.currency from orders o where o.organization_id = $1 and o.id = $4),
+                            (select default_currency from organizations where id = $1)),
+                   $7,$8)`,
             [
               tenantId,
               id,
