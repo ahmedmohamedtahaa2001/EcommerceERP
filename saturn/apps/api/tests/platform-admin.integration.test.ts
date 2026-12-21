@@ -10,6 +10,8 @@ import { AuthService } from "../src/contexts/platform/auth/service";
 import { ShopifyService } from "../src/contexts/integration/integrations/shopify/service";
 import type { OrderService } from "../src/contexts/sales/orders/service";
 import { PlatformAdminService } from "../src/contexts/platform/platform-admin/service";
+import { AdminTokenManager } from "../src/contexts/integration/integrations/shopify/admin-token";
+import { CHANGE_TOPICS, ShopifyWebhookRegistrar } from "../src/contexts/integration/integrations/shopify/webhook-registration";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { withOrg } from "../src/infrastructure/supabase/with-org";
@@ -151,6 +153,37 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
       [store.id],
     );
     expect(audit.rows).toContainEqual(expect.objectContaining({ action: "platform.store_created", actor_id: adminId }));
+  });
+
+  it("turns instant updates on for a store the administrator is not a member of", async () => {
+    // The administrator is signed in but belongs to no business: the store's
+    // credentials must still be read (in the server context), not hidden by RLS.
+    const storeId = createdStores[0]!;
+    const subscribed: Array<{ id: string; topic: string; uri: string }> = [];
+    const shopifyFetch = (async (url: string | URL, init?: RequestInit) => {
+      if (!String(url).includes("/graphql.json")) {
+        return new Response(JSON.stringify({ access_token: "at_changes", scope: "read_products", expires_in: 86399 }), { status: 200 });
+      }
+      const body = JSON.parse(String(init?.body)) as { query: string; variables: { topic?: string; url?: string } };
+      if (body.query.includes("webhookSubscriptionCreate")) {
+        subscribed.push({ id: `gid://shopify/WebhookSubscription/${subscribed.length + 1}`, topic: body.variables.topic!, uri: body.variables.url! });
+        return new Response(JSON.stringify({ data: { webhookSubscriptionCreate: { webhookSubscription: { id: "x" }, userErrors: [] } } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ data: { webhookSubscriptions: { nodes: subscribed } } }), { status: 200 });
+    }) as typeof fetch;
+    const service = new PlatformAdminService({
+      pool,
+      shopify: new ShopifyService(pool, {} as OrderService, fetchImpl),
+      users: new UserAdminService(pool, new FakeHasher(), new FakeClock()),
+      hasher: new FakeHasher(),
+      webhooks: new ShopifyWebhookRegistrar(new AdminTokenManager(pool, shopifyFetch), shopifyFetch),
+    });
+    const { after } = await runWithUser(adminId, () =>
+      service.setInstantUpdates(storeId, true, { publicBaseUrl: "https://saturn.test" }),
+    );
+    expect(after.errors).toEqual([]);
+    expect(after.enabled).toBe(true);
+    expect([...after.topics].sort()).toEqual([...CHANGE_TOPICS].sort());
   });
 
   it("lets the store's owner see the link but never change or remove it", async () => {

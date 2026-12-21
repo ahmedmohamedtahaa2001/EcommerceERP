@@ -5,6 +5,13 @@ and what was not.
 
 ---
 
+## Fix: "Turn on instant updates" said the Shopify Admin API is not configured (not yet deployed)
+
+- On the platform store page, turning instant updates on (or just viewing their state) failed with "The Shopify Admin API is not configured for this store." The super admin is signed in but is not a member of the store, so the database (RLS) hid the store's Shopify credentials from that request. Saving or removing the link already read them in the server context; instant updates now do the same (`platform-admin/service.ts`).
+- **Checked:** a new DB test turns instant updates on as the signed-in super admin against a fake Shopify; it fails on the old code and passes now. Typecheck, lint and unit tests pass. **Not checked:** against the live store (needs a deploy; then press the button once).
+
+---
+
 ## Demo screenshots: phone numbers removed, demo data made obviously fake, screenshot check (not yet deployed)
 
 Repo hygiene; no app code, database or production change.

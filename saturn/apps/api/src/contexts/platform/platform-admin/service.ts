@@ -442,13 +442,17 @@ export class PlatformAdminService {
   }
 
   /** Optional instant updates: whether the store sends its changes to SATURN. */
-  async instantUpdates(storeId: string, options: LinkOptions): Promise<InstantUpdates> {
-    const store = await this.getStore(storeId);
-    const webhooks = this.deps.webhooks;
-    if (!webhooks?.instantUpdates || !store.connection?.active || !options.publicBaseUrl) {
-      return { enabled: false, topics: [], errors: [] };
-    }
-    return webhooks.instantUpdates(store.id, store.connection.shopDomain, changesWebhookUrl(options.publicBaseUrl, store.id));
+  instantUpdates(storeId: string, options: LinkOptions): Promise<InstantUpdates> {
+    // Server context: the super admin is not a member of the store, so the
+    // store's Shopify credentials are invisible to them under RLS.
+    return runAsServer(async () => {
+      const store = await this.getStore(storeId);
+      const webhooks = this.deps.webhooks;
+      if (!webhooks?.instantUpdates || !store.connection?.active || !options.publicBaseUrl) {
+        return { enabled: false, topics: [], errors: [] };
+      }
+      return webhooks.instantUpdates(store.id, store.connection.shopDomain, changesWebhookUrl(options.publicBaseUrl, store.id));
+    });
   }
 
   /** Turns optional instant updates on or off for a linked store. */
@@ -458,15 +462,17 @@ export class PlatformAdminService {
     options: LinkOptions,
   ): Promise<{ before: InstantUpdates; after: InstantUpdates }> {
     if (typeof enabled !== "boolean") throw new UserValidationError("enabled must be true or false.");
-    const store = await this.getStore(storeId);
-    const webhooks = this.deps.webhooks;
-    if (!webhooks?.setInstantUpdates || !store.connection?.active || !options.publicBaseUrl) {
-      throw new UserValidationError("Link an active Shopify store first.");
-    }
-    const url = changesWebhookUrl(options.publicBaseUrl, store.id);
-    const before = await this.instantUpdates(storeId, options);
-    const after = await webhooks.setInstantUpdates(store.id, store.connection.shopDomain, url, enabled);
-    return { before, after };
+    return runAsServer(async () => {
+      const store = await this.getStore(storeId);
+      const webhooks = this.deps.webhooks;
+      if (!webhooks?.setInstantUpdates || !store.connection?.active || !options.publicBaseUrl) {
+        throw new UserValidationError("Link an active Shopify store first.");
+      }
+      const url = changesWebhookUrl(options.publicBaseUrl, store.id);
+      const before = await this.instantUpdates(storeId, options);
+      const after = await webhooks.setInstantUpdates(store.id, store.connection.shopDomain, url, enabled);
+      return { before, after };
+    });
   }
 
   private async unregisterWebhook(store: StoreDetail, options: LinkOptions): Promise<void> {
