@@ -12,6 +12,8 @@
 
 import { performance } from "node:perf_hooks";
 
+import { demoPhone } from "../demo-data/phones.mjs";
+
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, cur, i, all) => {
     if (cur.startsWith("--")) acc.push([cur.slice(2), all[i + 1]]);
@@ -92,8 +94,8 @@ function every(rps, fn) {
 }
 
 let orderSeq = 0;
-const randomPhone = () =>
-  `+2010${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+// Demo numbers only (`010 0000 NNNN`), never ones that could be a real person's.
+const randomPhone = () => demoPhone(Math.floor(Math.random() * 10_000));
 const timers = [
   every(LIST_RPS, () => call("list orders", "GET", "/v1/orders?limit=50")),
   every(LIST_RPS, () =>

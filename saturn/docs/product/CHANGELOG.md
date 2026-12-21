@@ -5,6 +5,16 @@ and what was not.
 
 ---
 
+## Demo screenshots: phone numbers removed, demo data made obviously fake, screenshot check (not yet deployed)
+
+Repo hygiene; no app code, database or production change.
+
+- 15 screenshots in `docs/uiux/screenshots` showed demo customers with phone numbers in real formats. The data was made up by a local seed script (no number exists in the live data, checked read-only), but it looked real in a public repo. They are removed; the 10 without customer details stay. Earlier copies remain in Git history (not rewritten).
+- Demo numbers are now `010 0000 NNNN` (`scripts/demo-data/phones.mjs`), used by `scripts/perf/load.mjs` and `scripts/seed-ux.mjs` (the demo seed, now kept in the repo). The seed accepts only a plain `http://localhost`/`127.0.0.1` API, refuses redirects, and stops before writing when the organization already has orders or products (a local API can point at any database).
+- The pre-commit hook refuses staged images that show any other Egyptian mobile number (`scripts/screenshot-pii`). It checks the exact content in the Git index (not the file on disk), finds images by name or by their first bytes, copies them under plain names (odd file names are safe), reads text on the machine (Apple Vision, else `tesseract`) and masks numbers in its message. It fails closed: an unreadable or corrupt image, a reader error or no reader at all blocks the commit. `SCREENSHOT_PII_REVIEWED=1` lets images through after checking by eye, and says so.
+- **Limits:** names, emails and addresses without a phone number are not detected; `git commit --no-verify`, uploads on the GitHub website and CI skip the hook; `tesseract` reads English digits only.
+- **Checked:** the check on all 53 distinct images in the public history: flags exactly the 7 screenshots with phone numbers, passes the other 46, none unreadable. In a scratch repo: staged image changed or deleted on disk, corrupt and truncated images, tab and new line in a name, a screenshot renamed `.bin` all blocked; a clean screenshot passes; the override and a missing reader behave as described. 25 unit tests (detection, fail-closed decision, staged copies).
+
 ## Integration Health Center (not yet deployed)
 
 API, contract and console; no migration, no change to how syncs run. Rules: `docs/architecture/integration-health-center.md`.
