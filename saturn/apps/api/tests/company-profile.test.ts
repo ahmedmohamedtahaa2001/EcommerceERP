@@ -33,9 +33,11 @@ describe("requireCompanyPatch", () => {
 
   it("refuses a currency or country outside the supported lists", () => {
     expect(SUPPORTED_CURRENCIES).toContain("EGP");
-    expect(() => requireCompanyPatch({ defaultCurrency: "egp" })).toThrow(
-      CompanyValidationError,
-    );
+    expect(requireCompanyPatch({ defaultCurrency: " egp " })).toEqual({ defaultCurrency: "EGP" });
+    expect(requireCompanyPatch({ defaultCurrency: "GBP" })).toEqual({ defaultCurrency: "GBP" });
+    // Money is kept in hundredths: three-decimal and no-decimal currencies are refused.
+    expect(() => requireCompanyPatch({ defaultCurrency: "KWD" })).toThrow(CompanyValidationError);
+    expect(() => requireCompanyPatch({ defaultCurrency: "JPY" })).toThrow(CompanyValidationError);
     expect(() => requireCompanyPatch({ defaultCurrency: "XYZ" })).toThrow(
       CompanyValidationError,
     );

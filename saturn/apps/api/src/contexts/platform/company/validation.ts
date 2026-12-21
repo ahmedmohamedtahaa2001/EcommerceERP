@@ -1,12 +1,8 @@
+import { COMMON_CURRENCIES, normalizeBusinessCurrency } from "@saturn/shared";
 import { CompanyValidationError } from "./errors";
 
-export const SUPPORTED_CURRENCIES = [
-  "EGP",
-  "USD",
-  "EUR",
-  "SAR",
-  "AED",
-] as const;
+/** Offered first in the settings form; any ISO 4217 code is accepted. */
+export const SUPPORTED_CURRENCIES = COMMON_CURRENCIES;
 export const SUPPORTED_COUNTRIES = [
   "EG",
   "SA",
@@ -79,17 +75,13 @@ export function requireCompanyPatch(
     patch.timezone = input.timezone;
   }
   if (input.defaultCurrency !== undefined) {
-    if (
-      typeof input.defaultCurrency !== "string" ||
-      !(SUPPORTED_CURRENCIES as readonly string[]).includes(
-        input.defaultCurrency,
-      )
-    ) {
+    const currency = normalizeBusinessCurrency(input.defaultCurrency);
+    if (currency === null) {
       throw new CompanyValidationError(
-        `defaultCurrency must be one of: ${SUPPORTED_CURRENCIES.join(", ")}.`,
+        "defaultCurrency must be a currency code (ISO 4217) with two decimals, such as EGP or USD.",
       );
     }
-    patch.defaultCurrency = input.defaultCurrency;
+    patch.defaultCurrency = currency;
   }
   if (input.countryCode !== undefined) {
     if (

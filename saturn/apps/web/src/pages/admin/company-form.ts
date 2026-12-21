@@ -18,7 +18,8 @@ export const TIMEZONES = [
   "UTC",
 ] as const;
 
-export const CURRENCIES = ["EGP", "USD", "EUR", "SAR", "AED"] as const;
+/** Offered first; the server accepts any ISO 4217 code (same list as `COMMON_CURRENCIES` in @saturn/shared). */
+export const CURRENCIES = ["EGP", "USD", "EUR", "SAR", "AED", "QAR", "GBP"] as const;
 export const COUNTRIES = [
   "EG",
   "SA",

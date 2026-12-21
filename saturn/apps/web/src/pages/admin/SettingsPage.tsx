@@ -33,7 +33,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (query.data && draft === null) {
-      const { slug: _slug, ...profile } = query.data;
+      const { slug: _slug, storeCurrency: _store, ...profile } = query.data;
       setDraft(profile);
     }
   }, [query.data, draft]);
@@ -41,7 +41,7 @@ export function SettingsPage() {
   const mutation = useMutation({
     mutationFn: (patch: Partial<CompanyProfile>) => updateCompany(patch),
     onSuccess: async (saved) => {
-      const { slug: _slug, ...profile } = saved;
+      const { slug: _slug, storeCurrency: _store, ...profile } = saved;
       setDraft(profile);
       toast.showToast("success", t("company.saved"));
       await queryClient.invalidateQueries({ queryKey: ["company"] });
@@ -115,6 +115,7 @@ export function SettingsPage() {
               {t("company.defaultCurrency")}
               <select
                 value={draft.defaultCurrency}
+                disabled={saved.storeCurrency !== null}
                 onChange={(event) =>
                   setDraft({ ...draft, defaultCurrency: event.target.value })
                 }
@@ -124,12 +125,22 @@ export function SettingsPage() {
                 <option value="" disabled>
                   {t("company.selectCurrency")}
                 </option>
-                {CURRENCIES.map((currency) => (
+                {[...new Set([...CURRENCIES, draft.defaultCurrency])].map((currency) => (
                   <option key={currency} value={currency}>
                     {currency}
                   </option>
                 ))}
               </select>
+              {saved.storeCurrency !== null ? (
+                <span className="text-caption font-normal text-ink-600">
+                  {saved.storeCurrency === saved.defaultCurrency
+                    ? t("company.currencyFollowsStore", { currency: saved.storeCurrency })
+                    : t("company.currencyStoreMismatch", {
+                        currency: saved.defaultCurrency,
+                        store: saved.storeCurrency,
+                      })}
+                </span>
+              ) : null}
             </label>
 
             <label className="flex flex-col gap-1 text-body2 font-semibold text-ink-800">

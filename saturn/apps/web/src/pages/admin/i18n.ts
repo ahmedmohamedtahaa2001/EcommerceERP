@@ -10,6 +10,10 @@ export const dict = {
     "company.defaultCurrency": "العملة الافتراضية",
     "company.currencyAria": "العملة الافتراضية للنشاط",
     "company.selectCurrency": "اختر العملة",
+    "company.currencyFollowsStore":
+      "العملة تتبع متجر شوبيفاي المربوط ({currency}). لتغييرها غيّر عملة المتجر في شوبيفاي ثم اطلب من مدير المنصة حفظ ربط المتجر من جديد.",
+    "company.currencyStoreMismatch":
+      "عملة النشاط {currency} لكن متجر شوبيفاي المربوط يبيع بـ {store}. إرسال الأسعار والتكاليف إلى شوبيفاي متوقف حتى يحفظ مدير المنصة ربط المتجر من جديد.",
     "company.countryAria": "دولة النشاط",
     "company.selectCountry": "اختر الدولة",
     "company.allowNegativeStock": "السماح بالبيع بدون رصيد كافٍ",
@@ -192,6 +196,10 @@ export const dict = {
     "company.defaultCurrency": "Default currency",
     "company.currencyAria": "Business default currency",
     "company.selectCurrency": "Choose a currency",
+    "company.currencyFollowsStore":
+      "The currency follows the linked Shopify store ({currency}). To change it, change the store's currency in Shopify, then ask the platform admin to save the store link again.",
+    "company.currencyStoreMismatch":
+      "The business currency is {currency}, but the linked Shopify store sells in {store}. Prices and costs are not sent to Shopify until the platform admin saves the store link again.",
     "company.countryAria": "Business country",
     "company.selectCountry": "Choose a country",
     "company.allowNegativeStock": "Allow selling without enough stock",

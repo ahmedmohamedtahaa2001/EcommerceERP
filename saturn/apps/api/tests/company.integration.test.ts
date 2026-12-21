@@ -27,6 +27,7 @@ describe.skipIf(!runDbTests)("Business profile against Postgres", () => {
   });
 
   afterAll(async () => {
+    await client.query("delete from shopify_connections where organization_id = $1", [tenantId]);
     await client.query("delete from organizations where id = $1", [tenantId]);
     await client.end();
     await pool.end();
@@ -65,5 +66,24 @@ describe.skipIf(!runDbTests)("Business profile against Postgres", () => {
     await company.update(tenantId, { allowNegativeStock: true });
     expect(await policy.allowsNegativeStock(tenantId)).toBe(true);
     await company.update(tenantId, { allowNegativeStock: false });
+  });
+
+  it("follows the linked store's currency and refuses another one", async () => {
+    await client.query(
+      `insert into shopify_connections (organization_id, shop_domain, webhook_secret, active, shop_currency)
+       values ($1, 'company-test.myshopify.com', 's', true, 'USD')`,
+      [tenantId],
+    );
+    expect((await company.get(tenantId))?.storeCurrency).toBe("USD");
+    await expect(company.update(tenantId, { defaultCurrency: "EGP" })).rejects.toMatchObject({
+      code: "currency-follows-store",
+      statusCode: 422,
+    });
+    const followed = await company.update(tenantId, { defaultCurrency: "USD" });
+    expect(followed?.defaultCurrency).toBe("USD");
+    // Other fields still change while linked.
+    expect((await company.update(tenantId, { name: "Linked Goods" }))?.name).toBe("Linked Goods");
+    await client.query("update shopify_connections set active = false where organization_id = $1", [tenantId]);
+    expect((await company.get(tenantId))?.storeCurrency).toBeNull();
   });
 });
