@@ -1,3 +1,4 @@
+import { problemMessage } from "../../lib/api/problem-message";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ export function NewCustomerPage() {
     if (!touched) return null;
     const code = errors[field];
     if (code === "required") return t("customers.form.required");
-    if (code === "invalid") return t("customers.form.invalidEmail");
+    if (code === "invalid") return t(field === "phone" ? "customers.form.invalidPhone" : "customers.form.invalidEmail");
     return null;
   };
 
@@ -45,7 +46,7 @@ export function NewCustomerPage() {
         ? t("customers.new.duplicatePhone")
         : type.endsWith("duplicate-email")
           ? t("customers.new.duplicateEmail")
-          : t("customers.new.createFailed");
+          : problemMessage(error, t("customers.new.createFailed"));
       setServerError(message);
       toast.showToast("error", message);
     },

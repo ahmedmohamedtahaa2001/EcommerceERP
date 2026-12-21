@@ -270,7 +270,7 @@ export function OrderDetailPage() {
             <OrderDetailsCard detail={detail} />
             {canSeeProfit ? <OrderProfitCard orderId={id} /> : null}
             <OrderWarehouseCard orderId={id} />
-            <OrderShippingCard orderId={id} />
+            <OrderShippingCard orderId={id} cancelled={detail.order.status === "cancelled"} />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-semibold text-ink-900">

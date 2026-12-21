@@ -7,6 +7,7 @@ import {
   DuplicateLocationCodeError,
   InventoryValidationError,
   LocationHasStockError,
+  ShopifyLocationError,
   LocationNotFoundError,
 } from "./errors";
 import {
@@ -172,6 +173,9 @@ export class InventoryService {
     const existing = await this.deps.locations.getById(tenantId, id);
     if (!existing) {
       throw new LocationNotFoundError();
+    }
+    if (existing.code?.startsWith("SHOPIFY-")) {
+      throw new ShopifyLocationError();
     }
 
     try {

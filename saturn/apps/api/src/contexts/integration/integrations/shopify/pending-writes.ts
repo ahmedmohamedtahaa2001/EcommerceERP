@@ -17,11 +17,30 @@ const BATCH = 200;
 const ADJUST_STOCK = `
   mutation saturnStockAdjust($input: InventoryAdjustQuantitiesInput!, $key: String!) {
     inventoryAdjustQuantities(input: $input) @idempotent(key: $key) {
-      userErrors { field message }
+      userErrors { field message code }
       inventoryAdjustmentGroup { id }
     }
   }
 `;
+
+/** Lets a location stock the item (2026-01 refuses quantities at a location that doesn't). */
+const ACTIVATE_STOCK = `
+  mutation saturnStockActivate($inventoryItemId: ID!, $locationId: ID!) {
+    inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) {
+      inventoryLevel { id }
+      userErrors { field message }
+    }
+  }
+`;
+
+/**
+ * Whether Shopify refused a stock change because the location doesn't stock
+ * the item yet (e.g. the first transfer into a second Shopify location). Pure.
+ */
+export function isNotStockedAtLocation(error: { code?: string | null; message?: string } | undefined): boolean {
+  if (!error) return false;
+  return error.code === "ITEM_NOT_STOCKED_AT_LOCATION" || /not stocked at the location/i.test(error.message ?? "");
+}
 
 interface PendingRow {
   id: string;
@@ -184,32 +203,44 @@ export class ShopifyPendingWrites {
     const locationId = shopifyLocationGid(target?.code ?? null);
     if (!target?.inventory_item_id || !locationId) return false;
     const token = await this.tokens.getAccessToken(tenantId);
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
-      body: JSON.stringify({
-        query: ADJUST_STOCK,
-        variables: {
-          // The same movement never applies twice, even if a retry repeats it.
-          key: `saturn-stock-${row.detail.movement_id ?? row.id}`,
-          input: {
-            name: "available",
-            reason: "correction",
-            referenceDocumentUri: `gid://saturn/StockMovement/${row.detail.movement_id ?? row.id}`,
-            changes: [{ delta, inventoryItemId: target.inventory_item_id, locationId }],
-          },
+    const graphql = async <T>(query: string, variables: Record<string, unknown>): Promise<T> => {
+      const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const payload = (await response.json().catch(() => null)) as { data?: T; errors?: Array<{ message?: string }> } | null;
+      if (!response.ok || !payload?.data) {
+        throw new Error(payload?.errors?.[0]?.message ?? `Shopify answered ${response.status}.`);
+      }
+      return payload.data;
+    };
+    const movement = row.detail.movement_id ?? row.id;
+    const inventoryItemId = target.inventory_item_id;
+    const adjust = (key: string) =>
+      graphql<{ inventoryAdjustQuantities?: { userErrors: Array<{ message: string; code?: string | null }> } }>(ADJUST_STOCK, {
+        // The same movement never applies twice, even if a retry repeats it.
+        key,
+        input: {
+          name: "available",
+          reason: "correction",
+          referenceDocumentUri: `gid://saturn/StockMovement/${movement}`,
+          changes: [{ delta, inventoryItemId, locationId }],
         },
-      }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const payload = (await response.json().catch(() => null)) as {
-      data?: { inventoryAdjustQuantities?: { userErrors: Array<{ message: string }> } };
-      errors?: Array<{ message?: string }>;
-    } | null;
-    if (!response.ok || !payload?.data) {
-      throw new Error(payload?.errors?.[0]?.message ?? `Shopify answered ${response.status}.`);
+      });
+    let err = (await adjust(`saturn-stock-${movement}`)).inventoryAdjustQuantities?.userErrors[0];
+    if (isNotStockedAtLocation(err)) {
+      // First stock at this Shopify location: let it stock the item, then
+      // apply the change. The refused call changed nothing, so a new key is safe.
+      const activated = await graphql<{ inventoryActivate?: { userErrors: Array<{ message: string }> } }>(ACTIVATE_STOCK, {
+        inventoryItemId,
+        locationId,
+      });
+      const activateError = activated.inventoryActivate?.userErrors[0];
+      if (activateError) throw new Error(activateError.message);
+      err = (await adjust(`saturn-stock-${movement}-activated`)).inventoryAdjustQuantities?.userErrors[0];
     }
-    const err = payload.data.inventoryAdjustQuantities?.userErrors[0];
     if (err) throw new Error(err.message);
     return true;
   }

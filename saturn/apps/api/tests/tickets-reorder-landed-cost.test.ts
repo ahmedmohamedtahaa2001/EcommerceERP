@@ -225,6 +225,11 @@ describe.skipIf(!runDbTests)("Phase 3 services against Postgres", () => {
       ],
     });
     expect(po.status).toBe("draft");
+    // No goods arrive on a PO the supplier hasn't been sent.
+    const draftLine = (await service.getPurchaseOrder(tenantId, po.id)).lines[0]!;
+    await expect(
+      service.receiveLine(tenantId, { poId: po.id, poLineId: draftLine.id, quantity: 1 }),
+    ).rejects.toMatchObject({ statusCode: 409 });
 
     await expect(
       service.transition(tenantId, po.id, "received", { id: randomUUID() }),

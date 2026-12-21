@@ -88,6 +88,7 @@ export const dict = {
     "customers.form.email": "البريد الإلكتروني",
     "customers.form.required": "هذا الحقل مطلوب",
     "customers.form.invalidEmail": "أدخل بريدًا إلكترونيًا صحيحًا",
+    "customers.form.invalidPhone": "أدخل رقم موبايل مصري صحيح، مثل 01012345678",
 
     "customers.detail.profile": "البيانات",
     "customers.detail.edit": "تعديل البيانات",
@@ -200,6 +201,7 @@ export const dict = {
     "customers.form.email": "Email",
     "customers.form.required": "This field is required",
     "customers.form.invalidEmail": "Enter a valid email address",
+    "customers.form.invalidPhone": "Enter an Egyptian mobile number, like 01012345678",
 
     "customers.detail.profile": "Details",
     "customers.detail.edit": "Edit details",

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import {
   actorAndTenant,
+  requireMember,
   requirePermission,
   requirePrincipal,
   type RequestAuthenticator,
@@ -182,7 +183,8 @@ export function registerSyncRoutes(
    */
   app.get(
     "/v1/events/stream",
-    { preHandler: requirePermission(requestAuth, "orders:read") },
+    // Only area names ("orders changed"), no records: every member's screens refresh.
+    { preHandler: requireMember(requestAuth) },
     async (request: FastifyRequest, reply) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       reply.hijack();

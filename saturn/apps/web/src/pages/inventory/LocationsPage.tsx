@@ -179,13 +179,16 @@ export function LocationsPage() {
                       })}
                     </p>
                   </div>
-                  <Button
-                    variant="danger-text"
-                    size="sm"
-                    onClick={() => setDeleteTarget(selected)}
-                  >
-                    {t("locations.delete")}
-                  </Button>
+                  {/* Shopify's own locations are removed in Shopify, not here. */}
+                  {selected.code?.startsWith("SHOPIFY-") ? null : (
+                    <Button
+                      variant="danger-text"
+                      size="sm"
+                      onClick={() => setDeleteTarget(selected)}
+                    >
+                      {t("locations.delete")}
+                    </Button>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-3 text-body2 sm:grid-cols-3">
                   <div>

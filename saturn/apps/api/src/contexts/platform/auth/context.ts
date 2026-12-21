@@ -65,6 +65,21 @@ export function requirePermission(
   };
 }
 
+/**
+ * Fastify `preHandler` for data every member of the business may see whatever
+ * their role (fixed reference lists, the live "something changed" signal):
+ * the caller must sign in and belong to a business, nothing more.
+ */
+export function requireMember(authenticator: RequestAuthenticator) {
+  return async (request: FastifyRequest): Promise<void> => {
+    const principal = await authenticator.authenticate(request);
+    request.principal = principal;
+    actorAndTenant(principal);
+    if (principal.kind === "user") request.currentUser = principal.user;
+    else request.currentApiKey = principal.apiKey;
+  };
+}
+
 /** Whether the caller (staff user or API key) itself holds `permission`. */
 export function principalCan(principal: Principal, permission: Permission): boolean {
   return principal.kind === "user"

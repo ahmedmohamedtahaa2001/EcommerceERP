@@ -199,6 +199,7 @@ export const en: Record<string, string> = {
   "productPicker.placeholder": "Type part of the name, SKU or barcode",
   "productPicker.searching": "Searching…",
   "productPicker.none": "No matching products",
+  "productPicker.noneActive": "No active product matches. Draft and archived products can't be ordered: activate the product first.",
   "productPicker.change": "Change",
   "state.empty": "Nothing here yet",
   "state.emptyHint": "Results will appear here once available.",

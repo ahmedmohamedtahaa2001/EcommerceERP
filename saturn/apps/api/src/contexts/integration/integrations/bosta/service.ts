@@ -48,6 +48,13 @@ export class BostaOrderNotFoundError extends DomainError {
   }
 }
 
+export class BostaOrderCancelledError extends DomainError {
+  readonly statusCode = 409;
+  constructor() {
+    super("order-cancelled", "This order is cancelled, so no delivery can be attached to it.");
+  }
+}
+
 export class BostaTrackingTakenError extends DomainError {
   readonly statusCode = 409;
   constructor() {
@@ -674,18 +681,19 @@ export class BostaService {
     }
     const row = await this.connection(tenantId);
     if (!row || !row.active) throw new BostaNotConnectedError();
-    const exists = await withOrg(
+    const order = await withOrg(
       this.pool,
       tenantId,
       async (client) =>
         (
-          await client.query(
-            `select 1 from orders where organization_id = $1 and id = $2`,
+          await client.query<{ status: string }>(
+            `select status from orders where organization_id = $1 and id = $2`,
             [tenantId, orderId],
           )
-        ).rowCount,
+        ).rows[0],
     );
-    if (!exists) throw new BostaOrderNotFoundError();
+    if (!order) throw new BostaOrderNotFoundError();
+    if (order.status === "cancelled") throw new BostaOrderCancelledError();
 
     const delivery = await this.clientFor(row.api_key).getDelivery(
       trackingNumber.trim(),

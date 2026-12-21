@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DuplicateBinCodeError,
   LocationHasStockError,
+  ShopifyLocationError,
   LocationNotFoundError,
 } from "../src/contexts/inventory/inventory/errors";
 import { PgBinStore, PgLocationStore } from "../src/contexts/inventory/inventory/pg-store";
@@ -173,6 +174,15 @@ describe.skipIf(!runDbTests)("Inventory service against Postgres", () => {
     ).resolves.toMatchObject({
       id: location.id,
     });
+  });
+
+  it("refuses to delete a location that mirrors Shopify, even when empty", async () => {
+    const location = await service.createLocation(
+      { type: "warehouse", name: "Shopify Shop", code: "SHOPIFY-123" },
+      tenantA,
+    );
+    await expect(service.deleteLocation(tenantA, location.id)).rejects.toThrow(ShopifyLocationError);
+    await expect(service.getLocation(tenantA, location.id)).resolves.toMatchObject({ code: "SHOPIFY-123" });
   });
 
   it("rejects an unknown location id on delete with 404 semantics", async () => {

@@ -56,3 +56,14 @@ export class LocationHasStockError extends InventoryError {
     );
   }
 }
+
+/** Shopify owns its locations: SATURN mirrors them and can't remove one. */
+export class ShopifyLocationError extends InventoryError {
+  constructor() {
+    super(
+      "shopify-location",
+      "This location comes from Shopify. Remove it in Shopify; SATURN follows.",
+      409,
+    );
+  }
+}

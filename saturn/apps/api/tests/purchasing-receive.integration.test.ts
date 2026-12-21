@@ -86,6 +86,14 @@ describe.skipIf(!runDbTests)("purchasing receives into stock", () => {
     const lineId = detail.json<{ lines: { id: string; sku: string }[] }>().lines[0]!.id;
     expect(detail.json<{ lines: { sku: string }[] }>().lines[0]!.sku).toBe(sku);
 
+    // Awaiting approval: nothing can arrive yet.
+    const early = await app.inject({ method: "POST", url: `/v1/purchase-orders/${poId}/lines/${lineId}/receive`,
+      headers: as(), payload: { quantity: 20, locationId: ids.location } });
+    expect(early.statusCode, early.body).toBe(409);
+    const sent = await app.inject({ method: "POST", url: `/v1/purchase-orders/${poId}/transition`, headers: as(),
+      payload: { status: "sent" } });
+    expect(sent.statusCode, sent.body).toBe(200);
+
     const noLocation = await app.inject({ method: "POST", url: `/v1/purchase-orders/${poId}/lines/${lineId}/receive`,
       headers: as(), payload: { quantity: 20 } });
     expect(noLocation.statusCode).toBe(422);
@@ -108,6 +116,7 @@ describe.skipIf(!runDbTests)("purchasing receives into stock", () => {
 
     const over = await app.inject({ method: "POST", url: `/v1/purchase-orders/${poId}/lines/${lineId}/receive`,
       headers: as(), payload: { quantity: 1, locationId: ids.location } });
-    expect(over.statusCode).toBe(422); // more than ordered
+    // Everything ordered has arrived: the PO is received and takes no more.
+    expect(over.statusCode, over.body).toBe(409);
   });
 });

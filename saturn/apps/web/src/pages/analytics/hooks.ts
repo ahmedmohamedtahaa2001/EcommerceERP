@@ -12,9 +12,10 @@ import { getCatalogSummary, type CatalogSummary } from "../../lib/api/products";
  */
 
 /** Open exceptions only; `dueAt` drives the overdue count. */
-export function useOpenExceptionsQuery() {
+export function useOpenExceptionsQuery(enabled = true) {
   return useQuery({
     queryKey: ["exceptions", "open"],
+    enabled,
     queryFn: () => listExceptions({ status: "open" }),
     select: (data) => data.exceptions,
     staleTime: 30_000,
@@ -22,17 +23,19 @@ export function useOpenExceptionsQuery() {
 }
 
 /** Status counts only (the catalog summary), not every product. */
-export function useProductsQuery() {
+export function useProductsQuery(enabled = true) {
   return useQuery({
     queryKey: ["products", "summary"],
+    enabled,
     queryFn: ({ signal }) => getCatalogSummary(signal),
     staleTime: 60_000,
   });
 }
 
-export function useLocationsQuery() {
+export function useLocationsQuery(enabled = true) {
   return useQuery({
     queryKey: ["locations"],
+    enabled,
     queryFn: listLocations,
     select: (data) => data.locations,
     staleTime: 60_000,
@@ -90,7 +93,9 @@ export interface ProductStats {
 const PRODUCT_STATUS_ORDER = ["active", "draft", "archived"] as const;
 
 /** Pure: product counts per known status (real data only). */
-export function summarizeProducts(summary: Pick<CatalogSummary, "counts">): ProductStats {
+export function summarizeProducts(
+  summary: Pick<CatalogSummary, "counts">,
+): ProductStats {
   const statuses = PRODUCT_STATUS_ORDER.map((status) => ({
     status,
     count: summary.counts[status],
@@ -115,7 +120,8 @@ export function isKnownReasonCode(code: string): boolean {
 
 /** Load state of one KPI source, for skeleton/error rendering. */
 export interface KpiLoadState {
-  state: "loading" | "error" | "ready";
+  /** "hidden": the person's role can't read this source, so nothing is shown. */
+  state: "loading" | "error" | "ready" | "hidden";
   onRetry: () => void;
 }
 

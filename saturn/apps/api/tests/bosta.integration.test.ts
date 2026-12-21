@@ -14,6 +14,7 @@ import {
 } from "../src/contexts/integration/integrations/bosta/client";
 import {
   BostaInvalidTrackingError,
+  BostaOrderCancelledError,
   BostaService,
   BostaSettingsError,
   BostaTrackingTakenError,
@@ -500,6 +501,13 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     await expect(
       service.trackOrder(tenantId, other.id, "abc"),
     ).rejects.toBeInstanceOf(BostaInvalidTrackingError);
+
+    // A cancelled order never gets a delivery.
+    const cancelled = await newValidatedOrder("01046666666");
+    await client.query("update orders set status = 'cancelled' where id = $1", [cancelled.id]);
+    await expect(
+      service.trackOrder(tenantId, cancelled.id, "5000000099"),
+    ).rejects.toBeInstanceOf(BostaOrderCancelledError);
   });
 
   it("accepts a webhook only with the business's secret and applies it", async () => {

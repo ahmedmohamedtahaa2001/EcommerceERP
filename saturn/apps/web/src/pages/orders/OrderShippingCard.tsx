@@ -88,7 +88,14 @@ function ShipmentHistory({ shipment }: { shipment: Shipment }) {
 }
 
 /** Deliveries for this order, and a way to attach a Bosta tracking number. */
-export function OrderShippingCard({ orderId }: { orderId: string }) {
+export function OrderShippingCard({
+  orderId,
+  cancelled = false,
+}: {
+  orderId: string;
+  /** A cancelled order can't get a delivery, so the form is left out. */
+  cancelled?: boolean;
+}) {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -131,7 +138,7 @@ export function OrderShippingCard({ orderId }: { orderId: string }) {
           <ShipmentHistory key={shipment.id} shipment={shipment} />
         ))
       )}
-      {canWrite ? (
+      {canWrite && !cancelled ? (
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(event) => {

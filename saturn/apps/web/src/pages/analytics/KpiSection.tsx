@@ -10,12 +10,38 @@ import type { KpiSources, ProductStats } from "./hooks";
  * state with retry.
  */
 
-export function KpiSection({ sources }: { sources: KpiSources }) {
+/** Wide-screen columns by how many cards show, so the row ends full. */
+const XL_COLUMNS: Record<number, string> = {
+  1: "xl:grid-cols-1",
+  2: "xl:grid-cols-2",
+  3: "xl:grid-cols-3",
+  4: "xl:grid-cols-4",
+};
+
+/** How many cards show: exceptions take two, the others one each. */
+export function visibleKpiCards(sources: KpiSources): number {
   return (
-    <div className="kpi-strip grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-      <ExceptionsKpi exceptions={sources.exceptions} />
-      <ProductsKpi products={sources.products} />
-      <LocationsKpi locations={sources.locations} />
+    (sources.exceptions.state === "hidden" ? 0 : 2) +
+    (sources.products.state === "hidden" ? 0 : 1) +
+    (sources.locations.state === "hidden" ? 0 : 1)
+  );
+}
+
+export function KpiSection({ sources }: { sources: KpiSources }) {
+  const cards = visibleKpiCards(sources);
+  if (cards === 0) return null;
+  const sm = cards === 1 ? "" : "sm:grid-cols-2";
+  return (
+    <div className={`kpi-strip grid grid-cols-1 ${sm} ${XL_COLUMNS[cards]}`}>
+      {sources.exceptions.state !== "hidden" && (
+        <ExceptionsKpi exceptions={sources.exceptions} />
+      )}
+      {sources.products.state !== "hidden" && (
+        <ProductsKpi products={sources.products} />
+      )}
+      {sources.locations.state !== "hidden" && (
+        <LocationsKpi locations={sources.locations} />
+      )}
     </div>
   );
 }

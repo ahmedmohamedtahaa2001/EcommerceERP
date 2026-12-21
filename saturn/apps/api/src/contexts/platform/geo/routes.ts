@@ -1,7 +1,7 @@
 import { DISTRICTS, GOVERNORATES } from "@saturn/domain";
 import type { FastifyInstance } from "fastify";
 
-import { requirePermission, type RequestAuthenticator } from "../auth/context";
+import { requireMember, type RequestAuthenticator } from "../auth/context";
 
 /**
  * Read-only reference data: every governorate and district, with their
@@ -16,13 +16,13 @@ export function registerGeoRoutes(
 
   app.get(
     "/v1/geo/governorates",
-    { preHandler: requirePermission(requestAuth, "orders:read") },
+    { preHandler: requireMember(requestAuth) },
     async () => ({ governorates: GOVERNORATES }),
   );
 
   app.get(
     "/v1/geo/districts",
-    { preHandler: requirePermission(requestAuth, "orders:read") },
+    { preHandler: requireMember(requestAuth) },
     async (request) => {
       const { governorateCode } = request.query as {
         governorateCode?: string;

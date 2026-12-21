@@ -89,7 +89,7 @@ describe("OpenAPI spec coverage", () => {
 
   it("declares every non-public route with a required scope", () => {
     // Platform-administrator routes take no API-key scope: keys are refused there.
-    const unscoped = ROUTE_REGISTRY.filter((r) => !r.public && !r.scope && !r.platformAdmin).map(
+    const unscoped = ROUTE_REGISTRY.filter((r) => !r.public && !r.scope && !r.member && !r.platformAdmin).map(
       (r) => `${r.method.toUpperCase()} ${r.path}`,
     );
     expect(unscoped).toEqual([]);

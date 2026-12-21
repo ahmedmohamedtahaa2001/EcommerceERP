@@ -104,10 +104,11 @@ export function registerPurchasingRoutes(
     "/v1/purchase-orders",
     { preHandler: requirePermission(requestAuth, "inventory:write") },
     async (request, reply) => {
-      const tenantId = tenantOf(request);
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
       const body = (request.body ?? {}) as Record<string, unknown>;
       const po = await sourcing.createPurchaseOrder(tenantId, {
         supplierId: String(body.supplierId ?? ""),
+        createdBy: actor.kind === "user" ? actor.id : null,
         lines: (body.lines ?? []) as {
           variantId: string;
           quantity: number;

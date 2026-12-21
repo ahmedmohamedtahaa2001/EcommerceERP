@@ -18,7 +18,17 @@ function useOrderSaved(id: string, onDone: () => void) {
   const queryClient = useQueryClient();
   return {
     onSuccess: (detail: OrderDetail) => {
-      queryClient.setQueryData(["order", id], detail);
+      // The edit reply has no next steps; an edit never changes the status,
+      // so keep the ones on screen (the action buttons don't blink away).
+      queryClient.setQueryData<OrderDetail>(["order", id], (previous) => {
+        const nextStatuses = detail.nextStatuses ?? previous?.nextStatuses;
+        const canStartReturn = detail.canStartReturn ?? previous?.canStartReturn;
+        return {
+          ...detail,
+          ...(nextStatuses ? { nextStatuses } : {}),
+          ...(canStartReturn !== undefined ? { canStartReturn } : {}),
+        };
+      });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       toast.showToast("success", t(detail.order.sourceOrderName ? "orders.edit.savedShopify" : "orders.edit.saved"));
       onDone();

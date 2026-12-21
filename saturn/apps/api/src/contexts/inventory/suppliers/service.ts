@@ -29,6 +29,15 @@ export class SourcingError extends Error {
   }
 }
 
+/** A PO takes goods only once sent to the supplier and until fully received. */
+const NOT_RECEIVABLE: ReadonlySet<PoStatus> = new Set<PoStatus>([
+  "draft",
+  "pending_approval",
+  "received",
+  "closed",
+  "cancelled",
+]);
+
 const PO_TRANSITIONS: Record<PoStatus, PoStatus[]> = {
   draft: ["pending_approval", "cancelled"],
   pending_approval: ["sent", "cancelled"],
@@ -123,6 +132,13 @@ export class SourcingService {
       documentsChecklist?: Record<string, boolean>;
     },
   ): Promise<SupplierRecord> {
+    if (input.name.trim() === "") throw new SourcingError("Enter the supplier's name.");
+    for (const [field, value] of [["leadTimeDays", input.leadTimeDays], ["moq", input.moq], ["paymentTermsDays", input.paymentTermsDays]] as const) {
+      if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
+        throw new SourcingError(`${field} must be a whole number, zero or more.`);
+      }
+    }
+    input = { ...input, name: input.name.trim() };
     const id = randomUUID();
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
@@ -447,6 +463,14 @@ export class SourcingService {
     if (input.lines.length === 0) {
       throw new SourcingError("A purchase order needs at least one line.");
     }
+    for (const line of input.lines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+        throw new SourcingError("Each line needs a quantity of at least 1.");
+      }
+      if (!Number.isInteger(line.unitCostMinor) || line.unitCostMinor < 0) {
+        throw new SourcingError("A unit cost can't be negative.");
+      }
+    }
     const totalMinor = input.lines.reduce(
       (sum, l) => sum + l.quantity * l.unitCostMinor,
       0,
@@ -584,13 +608,27 @@ export class SourcingService {
     tenantId: string,
     input: { poId: string; poLineId: string; quantity: number },
   ): Promise<PurchaseOrderRecord> {
+    if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+      throw new SourcingError("Enter how many arrived: a whole number of at least 1.");
+    }
     return withOrg(this.deps.pool, tenantId, async (client) => {
+      const po = await client.query<{ status: PoStatus }>(
+        `select status from purchase_orders where organization_id=$1 and id=$2 for update`,
+        [tenantId, input.poId],
+      );
+      if (!po.rows[0]) throw new SourcingError("Purchase order not found.", 404);
+      if (NOT_RECEIVABLE.has(po.rows[0].status)) {
+        throw new SourcingError(
+          `Goods can't be received on a purchase order that is ${po.rows[0].status.replace("_", " ")}.`,
+          409,
+        );
+      }
       const line = await client.query<{
         quantity: number;
         received_qty: number;
       }>(
-        `select quantity, received_qty from po_lines where organization_id=$1 and id=$2`,
-        [tenantId, input.poLineId],
+        `select quantity, received_qty from po_lines where organization_id=$1 and id=$2 and po_id=$3`,
+        [tenantId, input.poLineId, input.poId],
       );
       const row = line.rows[0];
       if (!row) throw new SourcingError("PO line not found.", 404);

@@ -108,10 +108,10 @@ export function SetupChecklist() {
       {/* The open steps share the remaining width, so the bar has no empty tail. */}
       <ul role="list" className="flex min-w-0 flex-1 flex-wrap gap-2">
         {open.map((item) => (
-          <li key={item.key} className="flex flex-1 basis-40">
+          <li key={item.key} className="flex min-w-0 flex-1 basis-40">
             <Link
               to={item.href}
-              className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-ink-200 px-3 py-1.5 text-small font-medium text-ink-800 transition-colors hover:border-ink-300 hover:bg-ink-100"
+              className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-center sm:whitespace-nowrap rounded-md border border-ink-200 px-3 py-1.5 text-small font-medium text-ink-800 transition-colors hover:border-ink-300 hover:bg-ink-100"
             >
               <span aria-hidden="true" className="h-3.5 w-3.5 rounded-full border border-ink-400" />
               {t(`setup.item.${item.key}`)}

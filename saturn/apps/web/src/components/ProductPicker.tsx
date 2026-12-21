@@ -63,7 +63,7 @@ export function ProductPicker({
       {matches.isFetching && items.length === 0 ? (
         <p className="text-caption text-ink-600">{t("productPicker.searching")}</p>
       ) : items.length === 0 ? (
-        <p className="text-caption text-ink-600">{t("productPicker.none")}</p>
+        <p className="text-caption text-ink-600">{t(status === "active" ? "productPicker.noneActive" : "productPicker.none")}</p>
       ) : (
         <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-sm border border-ink-200 bg-surface p-1">
           {items.map((product) => (

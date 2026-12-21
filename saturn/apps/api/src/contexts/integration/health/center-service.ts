@@ -461,7 +461,7 @@ export class IntegrationHealthCenterService {
 
   /** Webhooks are readable with settings:manage only; background work sees all. */
   private async canManage(client: PoolClient, tenantId: string): Promise<boolean> {
-    const r = await client.query<{ ok: boolean }>(`select (auth.uid() is null or app_has_perm($1, 'settings:manage')) as ok`, [tenantId]);
+    const r = await client.query<{ ok: boolean }>(`select (app_session_user() is null or app_has_perm($1, 'settings:manage')) as ok`, [tenantId]);
     return r.rows[0]?.ok === true;
   }
 

@@ -67,6 +67,8 @@ export interface RouteDefinition {
   public?: boolean;
   /** Required API-key scope, when the route is scope-guarded. */
   scope?: string;
+  /** Any signed-in member of the business, whatever their role or key scopes. */
+  member?: true;
   /**
    * Platform-administrator (super admin) session only. No API-key scope
    * applies: keys belong to one business and are always refused here.
@@ -125,14 +127,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/auth/logout",
     summary: "Log out",
     tag: "Auth",
-    scope: "users:read",
+    member: true,
   },
   {
     method: "get",
     path: "/v1/auth/me",
     summary: "Current session",
     tag: "Auth",
-    scope: "users:read",
+    member: true,
   },
   {
     method: "post",
@@ -181,14 +183,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/geo/governorates",
     summary: "List governorates",
     tag: "Geo",
-    scope: "orders:read",
+    member: true,
   },
   {
     method: "get",
     path: "/v1/geo/districts",
     summary: "List districts",
     tag: "Geo",
-    scope: "orders:read",
+    member: true,
   },
 
   // Meta
@@ -197,7 +199,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/meta/enums",
     summary: "Machine-readable enums",
     tag: "Meta",
-    scope: "orders:read",
+    scope: "inventory:read",
   },
 
   // Catalog
@@ -2359,7 +2361,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     path: "/v1/events/stream",
     summary: "Live server-sent events for the console (data changed, sync progress)",
     tag: "Sync",
-    scope: "orders:read",
+    member: true,
   },
   {
     method: "get",
@@ -3085,6 +3087,9 @@ export function buildOpenApiDocument(): OpenApiDocument {
       operation.security = [];
     } else {
       operation.security = [{ bearerAuth: [] }, { apiKey: [] }];
+      if (route.member) {
+        operation["x-signed-in-member"] = true;
+      }
       if (route.scope) {
         operation["x-required-scope"] = route.scope;
       }

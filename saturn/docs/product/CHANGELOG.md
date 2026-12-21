@@ -5,6 +5,23 @@ and what was not.
 
 ---
 
+## v2.0: fixes from the full production test
+
+API, contract and console; no migration. Found by testing every role (10 accounts), every screen and full create/edit/delete on the connected test store with Playwright.
+
+- **Integration Health failed for the owner** ("Your role or location assignment does not allow this"): one query named `auth.uid()`, which the live database doesn't let the app use. It now uses `app_session_user()`; a new test (`no-auth-schema-in-sql.test.ts`) fails if app SQL names the `auth` schema again.
+- **Stock moved into a Shopify location that didn't stock the item never reached Shopify** ("The specified inventory item is not stocked at the location"). The change is now sent again after `inventoryActivate` lets that location stock the item (`pending-writes.ts`, checked against Admin API 2026-01). Still a person's edit through the waiting list.
+- **Purchasing:** a supplier with no name, PO lines with quantity 0 or a negative cost, and receiving on a draft, awaiting-approval, received, closed or cancelled PO were accepted; all are refused now. A receive must name a line of that PO and a quantity of at least 1. A new PO records who created it.
+- **Who sees what:** live screen updates now reach every signed-in member (they say only which area changed, e.g. "orders", never the records), so factory operators' screens refresh too. The governorate and district lists are open to every member (Locations failed for production roles). Analytics shows only the cards and charts the role may read (finance saw "Could not load"). The contract marks these routes `member`; `/v1/meta/enums` now names the scope the server checks (`inventory:read`).
+- **Orders:** a cancelled order can't get a delivery attached (API 409, form hidden). The status buttons no longer vanish for a few seconds after editing the address or items.
+- **Locations:** a location that mirrors Shopify (`SHOPIFY-…`) can't be deleted in SATURN (API 409, button hidden); remove it in Shopify.
+- **Customers:** a wrong phone number now says "Enter an Egyptian mobile number, like 01012345678" (it used to say only "Could not add the customer"); other server reasons are shown as sent.
+- **Small things:** new-order product search explains that draft and archived products can't be ordered; the stock adjustment form starts fresh after a save; the Shopify sync summary says "sent during this sync"; Client ID/secret labels in Arabic; on phones, the dashboard's "record this month's costs" button and long Shopify scope names no longer run off the screen.
+- **Checked:** lint; typecheck; unit tests (1,281); every DB test on a fresh local database passes except the two that need the local secrets key (they fail the same without these changes); `purchasing-receive` was updated because it received goods on a PO still awaiting approval. New tests: supplier/PO/receive input, Shopify activate-then-retry, cancelled order delivery, Shopify location delete, draft PO receive, customer phone check. Production build.
+- **Not checked:** the console changes on the live site before this deploy; real Bosta shipping (no Bosta account is linked).
+
+---
+
 ## Fix: "Turn on instant updates" said the Shopify Admin API is not configured (not yet deployed)
 
 - On the platform store page, turning instant updates on (or just viewing their state) failed with "The Shopify Admin API is not configured for this store." The super admin is signed in but is not a member of the store, so the database (RLS) hid the store's Shopify credentials from that request. Saving or removing the link already read them in the server context; instant updates now do the same (`platform-admin/service.ts`).

@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 
+import { useSession } from "../../lib/auth/store";
+
 import { AnalyticsView } from "./AnalyticsView";
 import {
   summarizeExceptions,
@@ -19,13 +21,21 @@ import {
  */
 export function AnalyticsPage() {
   const queryClient = useQueryClient();
-  const openExceptions = useOpenExceptionsQuery();
-  const products = useProductsQuery();
-  const locations = useLocationsQuery();
+  const { session } = useSession();
+  const permissions = session?.user.permissions ?? [];
+  // Each source is read only by roles allowed to: no error cards for the rest.
+  const can = {
+    exceptions: permissions.includes("orders:read"),
+    products: permissions.includes("products:read"),
+    locations: permissions.includes("inventory:read"),
+  };
+  const openExceptions = useOpenExceptionsQuery(can.exceptions);
+  const products = useProductsQuery(can.products);
+  const locations = useLocationsQuery(can.locations);
 
   const sources: KpiSources = {
     exceptions: {
-      state: toLoadState(openExceptions.status),
+      state: can.exceptions ? toLoadState(openExceptions.status) : "hidden",
       onRetry: () =>
         void queryClient.refetchQueries({ queryKey: ["exceptions"] }),
       stats:
@@ -34,7 +44,7 @@ export function AnalyticsPage() {
           : summarizeExceptions(openExceptions.data),
     },
     products: {
-      state: toLoadState(products.status),
+      state: can.products ? toLoadState(products.status) : "hidden",
       onRetry: () =>
         void queryClient.refetchQueries({ queryKey: ["products"] }),
       stats:
@@ -43,7 +53,7 @@ export function AnalyticsPage() {
           : summarizeProducts(products.data),
     },
     locations: {
-      state: toLoadState(locations.status),
+      state: can.locations ? toLoadState(locations.status) : "hidden",
       onRetry: () =>
         void queryClient.refetchQueries({ queryKey: ["locations"] }),
       count: locations.data?.length ?? 0,

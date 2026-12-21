@@ -18,13 +18,15 @@ export function ChartsSection({
   exceptionStats,
   productStats,
 }: {
-  exceptionStats: ExceptionStats | undefined;
-  productStats: ProductStats | undefined;
+  exceptionStats: ExceptionStats | undefined | null;
+  productStats: ProductStats | undefined | null;
 }) {
+  // null: the person's role can't read that source, so its chart is left out.
+  const both = exceptionStats !== null && productStats !== null;
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <ExceptionsChart stats={exceptionStats} />
-      <ProductsChart stats={productStats} />
+    <div className={`grid grid-cols-1 gap-4 ${both ? "lg:grid-cols-2" : ""}`}>
+      {exceptionStats !== null && <ExceptionsChart stats={exceptionStats} />}
+      {productStats !== null && <ProductsChart stats={productStats} />}
     </div>
   );
 }

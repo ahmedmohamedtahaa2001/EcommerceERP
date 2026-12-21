@@ -167,6 +167,38 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     expect((await writes.run(tenantId, SHOP)).sent).toBe(0);
   });
 
+  it("first stock at a Shopify location that doesn't stock the item: activates it there, then applies the change", async () => {
+    await asUser(() =>
+      client.query(
+        `insert into stock_movements (organization_id, variant_id, location_id, delta, reason, actor_type, actor_id)
+         values ($1, $2, $3, 5, 'FOUND', 'user', $4)`,
+        [tenantId, ids.variant, ids.shopLocation, userId],
+      ),
+    );
+    const sent: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    let adjusts = 0;
+    const shopify = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+      sent.push(body);
+      if (body.query.includes("inventoryActivate")) {
+        return new Response(JSON.stringify({ data: { inventoryActivate: { userErrors: [], inventoryLevel: { id: "l" } } } }));
+      }
+      adjusts += 1;
+      const userErrors = adjusts === 1
+        ? [{ field: ["input"], message: "The specified inventory item is not stocked at the location.", code: "ITEM_NOT_STOCKED_AT_LOCATION" }]
+        : [];
+      return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors, inventoryAdjustmentGroup: null } } }));
+    }) as unknown as typeof fetch;
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {}, guardShopifyWrites(shopify, mayWrite({} as NodeJS.ProcessEnv)));
+    expect(await writes.run(tenantId, SHOP)).toMatchObject({ sent: 1, failed: 0 });
+    expect(sent.map((b) => (b.query.includes("inventoryActivate") ? "activate" : "adjust"))).toEqual(["adjust", "activate", "adjust"]);
+    expect(sent[1]!.variables).toEqual({ inventoryItemId: "gid://shopify/InventoryItem/55", locationId: "gid://shopify/Location/9" });
+    // the retried change carries its own idempotency key and the same delta
+    expect(sent[2]!.variables.key).not.toBe(sent[0]!.variables.key);
+    expect(sent[2]!.variables).toMatchObject({ input: { changes: [{ delta: 5 }] } });
+    expect(await queued()).toEqual([]);
+  });
+
   it("a failing edit waits longer each time, shows as failed after 5 tries, and comes back on retry or a new edit", async () => {
     await asUser(() => client.query(`update customers set full_name = 'Edit That Fails' where id = $1`, [ids.customer]));
     let tries = 0;

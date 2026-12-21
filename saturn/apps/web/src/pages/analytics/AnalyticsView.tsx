@@ -1,6 +1,6 @@
 import { useT } from "../../lib/i18n";
 import { ChartsSection } from "./ChartsSection";
-import { KpiSection } from "./KpiSection";
+import { KpiSection, visibleKpiCards } from "./KpiSection";
 import { ProductPerformanceSection } from "./ProductPerformanceSection";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../../components/ui";
@@ -14,40 +14,59 @@ import type { KpiSources } from "./hooks";
 
 export function AnalyticsView({ sources }: { sources: KpiSources }) {
   const t = useT();
+  const showKpis = visibleKpiCards(sources) > 0;
+  const showCharts =
+    sources.exceptions.state !== "hidden" ||
+    sources.products.state !== "hidden";
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={t("analytics.title")} description={t("analytics.description")} />
-      <section
-        aria-labelledby="analytics-real-kpis"
-        className="flex flex-col gap-3"
-      >
-        <h2
-          id="analytics-real-kpis"
-          className="text-subtitle1 font-semibold text-ink-900"
+      <PageHeader
+        title={t("analytics.title")}
+        description={t("analytics.description")}
+      />
+      {showKpis && (
+        <section
+          aria-labelledby="analytics-real-kpis"
+          className="flex flex-col gap-3"
         >
-          {t("analytics.section.realKpis")}
-        </h2>
-        <KpiSection sources={sources} />
-      </section>
+          <h2
+            id="analytics-real-kpis"
+            className="text-subtitle1 font-semibold text-ink-900"
+          >
+            {t("analytics.section.realKpis")}
+          </h2>
+          <KpiSection sources={sources} />
+        </section>
+      )}
 
       <ProductPerformanceSection />
 
-      <section
-        aria-labelledby="analytics-charts"
-        className="flex flex-col gap-3"
-      >
-        <h2
-          id="analytics-charts"
-          className="text-subtitle1 font-semibold text-ink-900"
+      {showCharts && (
+        <section
+          aria-labelledby="analytics-charts"
+          className="flex flex-col gap-3"
         >
-          {t("analytics.section.charts")}
-        </h2>
-        <ChartsSection
-          exceptionStats={sources.exceptions.stats}
-          productStats={sources.products.stats}
-        />
-      </section>
+          <h2
+            id="analytics-charts"
+            className="text-subtitle1 font-semibold text-ink-900"
+          >
+            {t("analytics.section.charts")}
+          </h2>
+          <ChartsSection
+            exceptionStats={
+              sources.exceptions.state === "hidden"
+                ? null
+                : sources.exceptions.stats
+            }
+            productStats={
+              sources.products.state === "hidden"
+                ? null
+                : sources.products.stats
+            }
+          />
+        </section>
+      )}
 
       <section
         aria-labelledby="analytics-more"

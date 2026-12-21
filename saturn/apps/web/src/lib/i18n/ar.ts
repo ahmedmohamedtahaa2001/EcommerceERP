@@ -200,6 +200,7 @@ export const ar: Record<string, string> = {
   "productPicker.placeholder": "اكتب جزءًا من الاسم أو الـ SKU أو الباركود",
   "productPicker.searching": "جارٍ البحث…",
   "productPicker.none": "لا توجد منتجات مطابقة",
+  "productPicker.noneActive": "لا يوجد منتج نشط مطابق. لا يمكن طلب المنتجات المسودة أو المؤرشفة: فعّل المنتج أولًا.",
   "productPicker.change": "تغيير",
   "state.empty": "لا توجد بيانات بعد",
   "state.emptyHint": "ستظهر النتائج هنا بمجرد توفرها.",

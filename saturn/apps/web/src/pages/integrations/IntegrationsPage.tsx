@@ -264,7 +264,7 @@ function ShopifyConnectionCard() {
                 </summary>
                 <ul dir="ltr" className="mt-2 flex flex-wrap gap-1">
                   {connection.scopes.split(",").filter(Boolean).map((scope) => (
-                    <li key={scope} className="rounded-sm bg-ink-100 px-1.5 py-0.5 font-code text-caption text-ink-700">
+                    <li key={scope} className="max-w-full break-all rounded-sm bg-ink-100 px-1.5 py-0.5 font-code text-caption text-ink-700">
                       {scope.trim()}
                     </li>
                   ))}

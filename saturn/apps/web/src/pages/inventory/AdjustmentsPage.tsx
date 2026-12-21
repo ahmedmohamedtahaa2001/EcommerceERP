@@ -130,6 +130,10 @@ export function AdjustmentsPage() {
       await queryClient.invalidateQueries({ queryKey: ["balances"] });
       await queryClient.invalidateQueries({ queryKey: ["movements"] });
       setConfirmOpen(false);
+      // Start the next adjustment fresh so a second save can't repeat this one
+      // by accident; the item and location stay for the next count.
+      setQuantity(1);
+      setReason("");
     },
     onError: (error) => {
       const message = problemMessage(error, t("adjustments.failed"));
