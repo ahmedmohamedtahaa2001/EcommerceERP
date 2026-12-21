@@ -254,7 +254,8 @@ export class QuoteService {
       payment: { method },
       channel: "quote",
       externalOrderId: quote.quoteNumber,
-    });
+      // The quote's negotiated prices (in the business currency) are kept.
+    }, { pricing: "source" });
     const orderId = created.result.order.id;
     return withOrg(this.deps.pool, tenantId, async (c) => {
       await c.query(

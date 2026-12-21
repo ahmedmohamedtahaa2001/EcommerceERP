@@ -21,6 +21,8 @@ import type { CreateOrderRequest } from "../../lib/api/orders";
 import { listVariants } from "../../lib/api/products";
 import { ProductPicker, type PickedProduct } from "../../components/ProductPicker";
 import { formatMoney } from "../../lib/format";
+import { parseMajorToMinor } from "../../lib/money";
+import { useBusinessCurrency } from "../../lib/money/business-currency";
 import { useLocale, useT } from "../../lib/i18n";
 import {
   addLine,
@@ -45,7 +47,8 @@ export function NewOrderPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const keyRef = useRef<{ body: string; key: string } | null>(null);
 
-  const errors = useMemo(() => validateOrderDraft(draft), [draft]);
+  const businessCurrency = useBusinessCurrency();
+  const errors = useMemo(() => validateOrderDraft(draft, businessCurrency), [draft, businessCurrency]);
   const hasErrors = useMemo(
     () =>
       Boolean(
@@ -53,7 +56,7 @@ export function NewOrderPage() {
         errors.line1 ||
         errors.governorate ||
         errors.lines === "empty" ||
-        lineErrorsOf(errors).some((line) => line.quantity || line.unitPrice),
+        lineErrorsOf(errors).some((line) => line.quantity || line.unitPrice || line.currency),
       ),
     [errors],
   );
@@ -142,10 +145,7 @@ export function NewOrderPage() {
         <div className="flex items-center justify-between gap-3">
           <p className="text-body1 font-semibold text-ink-900">
             {t("newOrder.subtotal")}:{" "}
-            {formatMoney(
-              subtotalMinor(draft),
-              draft.lines[0]?.currency ?? "EGP",
-            )}
+            {businessCurrency ? formatMoney(subtotalMinor(draft), businessCurrency) : "—"}
           </p>
           <Button type="submit" loading={mutation.isPending}>
             {t("newOrder.submit")}
@@ -309,6 +309,7 @@ function LinesSection({
 }) {
   const t = useT();
   const { locale } = useLocale();
+  const businessCurrency = useBusinessCurrency();
   const nameOf = (product: { nameAr: string; nameEn: string }) =>
     locale === "ar" ? product.nameAr : product.nameEn;
   const [product, setProduct] = useState<PickedProduct | null>(null);
@@ -431,26 +432,26 @@ function LinesSection({
                           dir="ltr"
                         />
                       </TD>
-                      <TD>
-                        <Input
-                          label={t("newOrder.col.unitPrice")}
-                          hideLabel
-                          value={line.unitPrice}
-                          onChange={(event) =>
-                            setLine(index, { unitPrice: event.target.value })
-                          }
-                          error={
-                            touched && lineErrors?.unitPrice
-                              ? t(
-                                  lineErrors.unitPrice === "required"
-                                    ? "newOrder.priceRequired"
-                                    : "variantForm.priceInvalid",
-                                )
-                              : null
-                          }
-                          inputMode="decimal"
-                          dir="ltr"
-                        />
+                      <TD dir="ltr">
+                        {/* The catalog price, read-only: the server prices
+                            every line; a reduction is the order's discount. */}
+                        {lineErrors?.unitPrice === "unpriced" ? (
+                          <span role="alert" className="text-body2 text-danger" dir="auto">
+                            {t("newOrder.unpriced")}
+                          </span>
+                        ) : (
+                          <span className="tabular-nums">
+                            {formatMoney(parseMajorToMinor(line.unitPrice) ?? 0, line.currency)}
+                          </span>
+                        )}
+                        {lineErrors?.currency === "other" ? (
+                          <span role="alert" className="mt-1 block text-body2 text-danger" dir="auto">
+                            {t("newOrder.otherCurrency", {
+                              currency: line.currency,
+                              business: businessCurrency ?? draft.lines[0]?.currency ?? "",
+                            })}
+                          </span>
+                        ) : null}
                       </TD>
                       <TD dir="ltr">
                         {(() => {
@@ -458,7 +459,7 @@ function LinesSection({
                             ...draft,
                             lines: [line],
                           });
-                          return total === 0
+                          return total === 0 || lineErrors?.currency
                             ? "—"
                             : formatMoney(total, line.currency);
                         })()}

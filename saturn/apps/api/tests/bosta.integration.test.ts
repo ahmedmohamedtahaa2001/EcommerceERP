@@ -38,6 +38,7 @@ import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
 import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
 import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
 import { StockService } from "../src/contexts/inventory/stock/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 describe("Bosta status mapping", () => {
   it("maps Bosta's real state codes", () => {
@@ -298,7 +299,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       [productId, tenantId],
     );
     await client.query(
-      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, 1000, 'EGP')`,
       [variantId, tenantId, productId, sku],
     );
     await client.query(
@@ -324,7 +325,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     });
     orders = new OrderService({
       store: orderStore,
-      variants: new PgVariantStore(pool),
+      variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
     });
     validation = new OrderValidationService({
       store: orderStore,

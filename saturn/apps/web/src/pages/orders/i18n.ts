@@ -60,7 +60,8 @@ export const dict = {
     "newOrder.col.sku": "الـ SKU",
     "newOrder.col.quantity": "الكمية",
     "newOrder.col.unitPrice": "سعر الوحدة",
-    "newOrder.priceRequired": "أدخل سعر الوحدة؛ هذا المنتج ليس له سعر محفوظ",
+    "newOrder.unpriced": "هذا المنتج ليس له سعر في الكتالوج؛ حدّد سعره أولًا",
+    "newOrder.otherCurrency": "سعر هذا المنتج بعملة {currency}، والطلب بعملة {business}. الطلب يكون بعملة واحدة ولا يتم أي تحويل.",
     "newOrder.col.total": "الإجمالي",
     "newOrder.quantityInvalid": "أدخل كمية صحيحة أكبر من صفر",
     "newOrder.remove": "إزالة",
@@ -334,8 +335,9 @@ export const dict = {
     "newOrder.col.sku": "SKU",
     "newOrder.col.quantity": "Quantity",
     "newOrder.col.unitPrice": "Unit price",
-    "newOrder.priceRequired":
-      "Enter a unit price; this item has no saved price",
+    "newOrder.unpriced": "This product has no price in the catalog; set its price first",
+    "newOrder.otherCurrency":
+      "This product is priced in {currency}, and the order is in {business}. An order is in one currency; nothing is converted.",
     "newOrder.col.total": "Total",
     "newOrder.quantityInvalid": "Enter a whole number greater than zero",
     "newOrder.remove": "Remove",

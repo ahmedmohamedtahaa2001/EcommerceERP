@@ -5,8 +5,10 @@ export interface DraftLine {
   sku: string;
   productName: string;
   quantity: string;
-  /** Major units as typed, e.g. "149.50". Converted to minor units on submit. */
+  /** The catalog price in major units ("149.50"), "" when the product has
+   * none. Shown only: the server takes the price from the catalog. */
   unitPrice: string;
+  /** The catalog price's currency. */
   currency: string;
 }
 
@@ -25,7 +27,11 @@ export interface OrderDraft {
 
 export type LineErrors = {
   quantity?: "invalid";
-  unitPrice?: "required" | "invalid";
+  /** "unpriced": the product has no price in the catalog. */
+  unitPrice?: "unpriced";
+  /** The product is priced in another currency than the business's (or the
+   * order's other lines): an order is in one currency, never converted. */
+  currency?: "other";
 };
 
 export interface DraftErrors {
@@ -67,8 +73,11 @@ function parsePrice(input: string): number | null {
   }
 }
 
-/** Field-level checks shown in the form. The API stays authoritative. */
-export function validateOrderDraft(draft: OrderDraft): DraftErrors {
+/**
+ * Field-level checks shown in the form. The API stays authoritative.
+ * `businessCurrency`: the currency the business sells in (null while loading).
+ */
+export function validateOrderDraft(draft: OrderDraft, businessCurrency: string | null = null): DraftErrors {
   const errors: DraftErrors = {};
   if (draft.phone.trim() === "") errors.phone = "required";
   if (draft.line1.trim() === "") errors.line1 = "required";
@@ -76,15 +85,13 @@ export function validateOrderDraft(draft: OrderDraft): DraftErrors {
   if (draft.lines.length === 0) {
     errors.lines = "empty";
   } else {
+    const orderCurrency = businessCurrency ?? draft.lines[0]!.currency;
     errors.lines = draft.lines.map((line) => {
       const lineErrors: LineErrors = {};
       if (parseQuantity(line.quantity) === null)
         lineErrors.quantity = "invalid";
-      if (line.unitPrice.trim() === "") {
-        lineErrors.unitPrice = "required";
-      } else if (parsePrice(line.unitPrice) === null) {
-        lineErrors.unitPrice = "invalid";
-      }
+      if (parsePrice(line.unitPrice) === null) lineErrors.unitPrice = "unpriced";
+      if (line.currency !== orderCurrency) lineErrors.currency = "other";
       return lineErrors;
     });
   }
@@ -137,7 +144,10 @@ function optional(value: string): string | undefined {
   return trimmed === "" ? undefined : trimmed;
 }
 
-/** Call only after `validateOrderDraft` reports no errors. */
+/**
+ * Call only after `validateOrderDraft` reports no errors. Sends no price or
+ * currency: the server prices every line from the catalog.
+ */
 export function buildCreateOrderPayload(draft: OrderDraft): CreateOrderRequest {
   const fullName = optional(draft.fullName);
   const line2 = optional(draft.line2);
@@ -155,8 +165,6 @@ export function buildCreateOrderPayload(draft: OrderDraft): CreateOrderRequest {
     lines: draft.lines.map((line) => ({
       sku: line.sku,
       quantity: parseQuantity(line.quantity) ?? 0,
-      unitPriceMinor: parsePrice(line.unitPrice) ?? 0,
-      currency: line.currency,
     })),
     payment: { method: draft.paymentMethod },
     channel,

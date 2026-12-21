@@ -193,7 +193,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       payload: { nameAr: "كوب", nameEn: "Mug" } });
     const productId = product.json<{ id: string }>().id;
     await app.inject({ method: "PATCH", url: `/v1/products/${productId}`, headers: as("owner"), payload: { status: "active" } });
-    const variant = await app.inject({ method: "POST", url: "/v1/variants", headers: as("owner"), payload: { productId, sku } });
+    const variant = await app.inject({ method: "POST", url: "/v1/variants", headers: as("owner"), payload: { productId, sku, priceMinor: 12000 } });
     await app.inject({ method: "POST", url: "/v1/inventory/adjustments", headers: as("owner"),
       payload: { variantId: variant.json<{ id: string }>().id, locationId, bucket: "on_hand", delta: 5, reason: "FOUND" } });
     const order = await app.inject({ method: "POST", url: "/v1/orders",

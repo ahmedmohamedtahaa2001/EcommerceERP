@@ -4,7 +4,7 @@ import { resolveGovernorate } from "@saturn/domain";
 import { DomainError } from "@saturn/shared";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
-import { OrderNotFoundError, OrderValidationError } from "./errors";
+import { OrderError, OrderNotFoundError, OrderValidationError } from "./errors";
 
 /** Order states whose items may still change: nothing is reserved or packed yet. */
 export const ITEMS_EDITABLE = ["pending", "on_hold"] as const;
@@ -131,20 +131,36 @@ export class OrderEditService {
         `select sku, quantity, unit_price_minor from order_lines where organization_id = $1 and order_id = $2`,
         [tenantId, orderId],
       );
-      const variants = await client.query<{ id: string; sku: string; price_minor: number | null }>(
-        `select id, sku, price_minor from variants where organization_id = $1 and sku = any($2::text[])`,
+      const variants = await client.query<{ id: string; sku: string; price_minor: number | null; currency: string }>(
+        `select id, sku, price_minor, currency from variants where organization_id = $1 and sku = any($2::text[])`,
         [tenantId, edit.lines.map((l) => l.sku)],
       );
       const bySku = new Map(variants.rows.map((v) => [v.sku, v]));
       const unknown = edit.lines.filter((l) => !bySku.has(l.sku)).map((l) => l.sku);
       if (unknown.length > 0) throw new OrderValidationError(`Unknown SKU: ${unknown.join(", ")}.`);
-      // A kept item keeps the price it was sold at; a new one takes today's price.
+      // A kept item keeps the price it was sold at; a new one takes today's
+      // price, which must exist and be in the order's currency (never
+      // relabelled, never 0 for a missing price).
       const soldAt = new Map(before.rows.map((l) => [l.sku, l.unit_price_minor]));
+      for (const line of edit.lines) {
+        if (soldAt.has(line.sku)) continue;
+        const variant = bySku.get(line.sku)!;
+        if (variant.price_minor === null) {
+          throw new OrderError("variant-unpriced", `${line.sku} has no price in the catalog; set one first.`, 422);
+        }
+        if (variant.currency !== row.currency) {
+          throw new OrderError(
+            "mixed-currency",
+            `This order is in ${row.currency}; ${line.sku} is priced in ${variant.currency}. An order is in one currency, and SATURN never converts.`,
+            422,
+          );
+        }
+      }
       await client.query(`delete from order_lines where organization_id = $1 and order_id = $2`, [tenantId, orderId]);
       let subtotal = 0;
       for (const line of edit.lines) {
         const variant = bySku.get(line.sku)!;
-        const price = soldAt.get(line.sku) ?? variant.price_minor ?? 0;
+        const price = soldAt.get(line.sku) ?? variant.price_minor!;
         subtotal += price * line.quantity;
         await client.query(
           `insert into order_lines (organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)

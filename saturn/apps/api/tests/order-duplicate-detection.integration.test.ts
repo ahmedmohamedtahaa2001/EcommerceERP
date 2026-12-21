@@ -14,6 +14,7 @@ import {
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -68,7 +69,7 @@ describe.skipIf(!runDbTests)(
       sku = "DUP-A-" + Date.now();
       sku2 = "DUP-B-" + Date.now();
       await client.query(
-        `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4), ($5, $2, $3, $6)`,
+        `insert into variants (id, organization_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, 1000, 'EGP'), ($5, $2, $3, $6, 1000, 'EGP')`,
         [randomUUID(), tenantA, productId, sku, randomUUID(), sku2],
       );
 
@@ -81,7 +82,7 @@ describe.skipIf(!runDbTests)(
       );
       orderServiceWithDetection = new OrderService({
         store: orderStore,
-        variants: new PgVariantStore(pool),
+        variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
         duplicateDetection,
       });
     });

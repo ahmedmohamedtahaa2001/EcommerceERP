@@ -12,6 +12,7 @@ import {
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
 import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -26,7 +27,7 @@ const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const service = new OrderService({
   store: new PgOrderStore(pool),
-  variants: new PgVariantStore(pool),
+  variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
 });
 
 let sku: string;
@@ -71,7 +72,7 @@ describe.skipIf(!runDbTests)("Order intake against Postgres", () => {
     );
     sku = "ORDER-TEST-" + Date.now();
     await client.query(
-      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, 15000, 'EGP')`,
       [randomUUID(), tenantA, productId, sku],
     );
   });

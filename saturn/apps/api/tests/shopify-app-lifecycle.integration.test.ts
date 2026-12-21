@@ -15,6 +15,7 @@ import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-s
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
 import { FakeAuditWriter } from "./fakes";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 /**
  * `app/uninstalled` against Postgres: the link goes off, tokens are dropped,
@@ -63,7 +64,12 @@ describe.skipIf(!runDbTests)("Shopify app uninstall and reinstall against Postgr
   const client = new Client({ connectionString: databaseUrl });
   const service = new ShopifyService(
     pool,
-    new OrderService({ store: new PgOrderStore(pool), variants: new PgVariantStore(pool), events: new PgOrderEventStore(pool) }),
+    new OrderService({
+      store: new PgOrderStore(pool),
+      variants: new PgVariantStore(pool),
+      businessCurrency: businessCurrencyReader(pool),
+      events: new PgOrderEventStore(pool),
+    }),
   );
   const lifecycle = new ShopifyAppLifecycle(pool);
   const sync = new SyncService({ pool } as unknown as ConstructorParameters<typeof SyncService>[0]);

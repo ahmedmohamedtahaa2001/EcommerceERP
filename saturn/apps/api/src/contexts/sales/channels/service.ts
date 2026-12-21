@@ -116,7 +116,10 @@ export class ChannelImportService {
 
   private async attempt(tenantId: string, importId: string, provider: string, mapped: MappedOrder, retry: boolean) {
     try {
-      const created = await this.orders.createOrder(tenantId, `${provider}-${mapped.externalId}`, mapped.request);
+      // Sold on the channel: its prices are kept as they were.
+      const created = await this.orders.createOrder(tenantId, `${provider}-${mapped.externalId}`, mapped.request, {
+        pricing: "source",
+      });
       return this.finish(tenantId, importId, { status: "imported", orderId: created.result.order.id, code: null, detail: null }, retry);
     } catch (error) {
       if (!(error instanceof DomainError)) throw error;

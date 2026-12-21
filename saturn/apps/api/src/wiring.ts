@@ -267,6 +267,7 @@ export function buildFullApp(
     variants: variantStore,
     duplicateDetection,
     events: eventStore,
+    businessCurrency,
   });
   const shopifyService = new ShopifyService(pool, orders);
   // Bound once the confirmation service exists (it needs the lifecycle and COD services below).

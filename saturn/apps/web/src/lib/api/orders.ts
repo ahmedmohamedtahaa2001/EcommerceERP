@@ -167,10 +167,12 @@ export interface OrderException {
   orderNumber?: string | null;
 }
 
+/** A line of a new order. The server prices it from the catalog; a price or
+ * currency, if sent, must equal the catalog's (otherwise 422). */
 export interface OrderLineInput {
   sku: string;
   quantity: number;
-  unitPriceMinor: number;
+  unitPriceMinor?: number;
   currency?: string;
 }
 

@@ -805,6 +805,8 @@ export class ShopifyService {
         tenantId,
         `shopify-${shopifyOrderId}`,
         request,
+        // Sold in Shopify: its prices and currency are kept as they were.
+        { pricing: "source" },
       );
       if (placeholders.length > 0 && created.created) {
         // Staff see on the order which items need linking to a current product.

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-import type { CreateOrderRequest } from "@saturn/contracts";
+import type { PricedOrderRequest } from "../../../sales/orders/pricing";
 import { DomainError, normalizeCurrency, normalizePhone } from "@saturn/shared";
 
 interface ShopifyAddress {
@@ -259,7 +259,7 @@ export function sameLines(a: readonly LineFact[], b: readonly LineFact[]): boole
 /** Turns a Shopify order into an SATURN order request, or explains why it can't. */
 export function mapShopifyOrder(
   payload: ShopifyOrderPayload,
-): CreateOrderRequest {
+): PricedOrderRequest {
   // The first address with a street: shipping, then billing, then the
   // customer's default (pickup and some draft orders have no shipping one).
   const usable = (a: ShopifyAddress | null | undefined) => (a && clean(a.address1) ? a : null);

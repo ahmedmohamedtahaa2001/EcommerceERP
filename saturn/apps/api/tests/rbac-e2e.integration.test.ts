@@ -114,7 +114,7 @@ describe.skipIf(!runDbTests)("RBAC end to end on the Operix schema", () => {
       method: "POST",
       url: "/v1/variants",
       headers: as("owner"),
-      payload: { productId: ids.product, sku },
+      payload: { productId: ids.product, sku, priceMinor: 25000 },
     });
     expect(variant.statusCode, variant.body).toBe(201);
     ids.variant = variant.json<{ id: string }>().id;

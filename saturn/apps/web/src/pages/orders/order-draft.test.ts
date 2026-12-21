@@ -55,16 +55,22 @@ describe("validateOrderDraft", () => {
     );
   });
 
-  it("rejects a missing or malformed unit price", () => {
+  it("flags a product with no catalog price (the price is never typed)", () => {
     const draft = validDraft();
     draft.lines[0]!.unitPrice = "";
-    expect(lineErrorsOf(validateOrderDraft(draft))[0]?.unitPrice).toBe(
-      "required",
-    );
-    draft.lines[0]!.unitPrice = "12.345";
-    expect(lineErrorsOf(validateOrderDraft(draft))[0]?.unitPrice).toBe(
-      "invalid",
-    );
+    expect(lineErrorsOf(validateOrderDraft(draft))[0]?.unitPrice).toBe("unpriced");
+  });
+
+  it("keeps an order in one currency: the business's, never mixed", () => {
+    const draft = validDraft();
+    expect(lineErrorsOf(validateOrderDraft(draft, "EGP"))[0]).toEqual({});
+    // Priced in EGP while the business sells in USD.
+    expect(lineErrorsOf(validateOrderDraft(draft, "USD"))[0]?.currency).toBe("other");
+    // Before the business currency is known, lines must still agree.
+    draft.lines.push({ sku: "CAP", productName: "Cap", quantity: "1", unitPrice: "10.00", currency: "USD" });
+    const errors = lineErrorsOf(validateOrderDraft(draft));
+    expect(errors[0]?.currency).toBeUndefined();
+    expect(errors[1]?.currency).toBe("other");
   });
 });
 
@@ -124,7 +130,7 @@ describe("addLine", () => {
 });
 
 describe("buildCreateOrderPayload", () => {
-  it("maps the draft to the API shape and drops blank optional fields", () => {
+  it("maps the draft to the API shape, sends no price (the server prices from the catalog) and drops blank optional fields", () => {
     const payload = buildCreateOrderPayload({
       ...validDraft(),
       fullName: "",
@@ -137,7 +143,7 @@ describe("buildCreateOrderPayload", () => {
       customer: { phone: "01012345678" },
       address: { line1: "12 Tahrir St", governorate: "Cairo" },
       lines: [
-        { sku: "SHIRT-M", quantity: 2, unitPriceMinor: 14950, currency: "EGP" },
+        { sku: "SHIRT-M", quantity: 2 },
       ],
       payment: { method: "cod" },
       channel: "manual",

@@ -2,7 +2,7 @@ import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { randomUUID } from "node:crypto";
 import { VALIDATION_REASON_CODES } from "./validation-service";
 
-import type { CreateOrderRequest } from "@saturn/contracts";
+import type { PricedOrderRequest } from "./pricing";
 import type { Pool, PoolClient } from "pg";
 
 import { allocateOrderNumber } from "./order-number";
@@ -484,7 +484,7 @@ export class PgOrderStore implements OrderStore {
 
   async createOrder(
     tenantId: string,
-    request: CreateOrderRequest,
+    request: PricedOrderRequest,
     idempotencyKey: string,
     idempotencyBodyHash: string,
     resolvedVariants: ReadonlyMap<string, { variantId: string }>,

@@ -26,6 +26,7 @@ import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-s
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
 import { FakeAuditWriter } from "./fakes";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -200,7 +201,7 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
   const client = new Client({ connectionString: databaseUrl });
   const orders = new OrderService({
     store: new PgOrderStore(pool),
-    variants: new PgVariantStore(pool),
+    variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
     events: new PgOrderEventStore(pool),
   });
   const service = new ShopifyService(pool, orders);

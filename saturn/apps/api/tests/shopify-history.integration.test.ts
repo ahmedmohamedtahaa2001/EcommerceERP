@@ -13,6 +13,7 @@ import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-s
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
@@ -91,7 +92,7 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
   const client = new Client({ connectionString: databaseUrl });
   const orders = new OrderService({
     store: new PgOrderStore(pool),
-    variants: new PgVariantStore(pool),
+    variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
     events: new PgOrderEventStore(pool),
   });
   const shopify = new ShopifyService(pool, orders);

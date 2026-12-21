@@ -1,4 +1,4 @@
-import type { CreateOrderRequest } from "@saturn/contracts";
+import type { PricedOrderRequest } from "./pricing";
 
 export interface CustomerRecord {
   id: string;
@@ -170,7 +170,7 @@ export interface OrderStore {
    * insert, order number allocation, order + lines + payment insert. */
   createOrder(
     tenantId: string,
-    request: CreateOrderRequest,
+    request: PricedOrderRequest,
     idempotencyKey: string,
     idempotencyBodyHash: string,
     resolvedVariants: ReadonlyMap<string, { variantId: string }>,
@@ -266,7 +266,7 @@ export interface VariantLookup {
   getBySku(
     tenantId: string,
     sku: string,
-  ): Promise<{ id: string; productId: string } | null>;
+  ): Promise<{ id: string; productId: string; priceMinor: number | null; currency: string } | null>;
 }
 
 /** Whether a product may be sold: only `active` products can be ordered. */
@@ -288,6 +288,8 @@ export interface DuplicateChecker {
 export interface OrderServiceDeps {
   store: OrderStore;
   variants: VariantLookup;
+  /** The business currency; orders made in SATURN must be in it (see pricing.ts). */
+  businessCurrency: (tenantId: string) => Promise<string>;
   duplicateDetection?: DuplicateChecker;
   events?: OrderEventStore;
 }

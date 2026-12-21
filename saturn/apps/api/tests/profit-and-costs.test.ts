@@ -73,10 +73,12 @@ describe("courier statement parser", () => {
     const { csvSettlementParser } = await import("../src/contexts/finance/settlements/service");
     const csv = 'Tracking Number,Business Reference,COD,Shipping Fees,COD Fees\n5141234567,OP-10004,"1,200.50",65,12';
     const lines = csvSettlementParser("bosta").parse(csv)!;
+    // The export names no currency: none is assumed here; saving the line
+    // takes the matched order's currency (else the business's).
     expect(lines).toEqual([
-      { trackingNumber: "5141234567", currency: "EGP", orderRef: "OP-10004", amountMinor: 120050 },
-      { trackingNumber: "5141234567", currency: "EGP", orderRef: "OP-10004", amountMinor: 0, deductionType: "delivery_fee", deductionMinor: 6500 },
-      { trackingNumber: "5141234567", currency: "EGP", orderRef: "OP-10004", amountMinor: 0, deductionType: "cod_commission", deductionMinor: 1200 },
+      { trackingNumber: "5141234567", currency: null, orderRef: "OP-10004", amountMinor: 120050 },
+      { trackingNumber: "5141234567", currency: null, orderRef: "OP-10004", amountMinor: 0, deductionType: "delivery_fee", deductionMinor: 6500 },
+      { trackingNumber: "5141234567", currency: null, orderRef: "OP-10004", amountMinor: 0, deductionType: "cod_commission", deductionMinor: 1200 },
     ]);
   });
   it("reads Arabic headers", async () => {

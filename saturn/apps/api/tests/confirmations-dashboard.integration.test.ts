@@ -87,7 +87,7 @@ describe.skipIf(!runDbTests)("COD confirmations and dashboard", () => {
     ids.product = product.json<{ id: string }>().id;
     await app.inject({ method: "PATCH", url: `/v1/products/${ids.product}`, headers: as("owner"), payload: { status: "active" } });
     const variant = await app.inject({ method: "POST", url: "/v1/variants", headers: as("owner"),
-      payload: { productId: ids.product, sku } });
+      payload: { productId: ids.product, sku, priceMinor: 25000 } });
     ids.variant = variant.json<{ id: string }>().id;
     await app.inject({ method: "POST", url: "/v1/inventory/adjustments", headers: as("owner"),
       payload: { variantId: ids.variant, locationId: ids.wh, bucket: "on_hand", delta: 10, reason: "FOUND" } });

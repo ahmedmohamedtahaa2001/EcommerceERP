@@ -9,6 +9,7 @@ import { PgCustomerStore } from "../src/contexts/customers/customers/pg-store";
 import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
@@ -20,7 +21,7 @@ const pool = new OperixPool({ connectionString: databaseUrl });
 const client = new Client({ connectionString: databaseUrl });
 const store = new PgOrderStore(pool);
 const events = new PgOrderEventStore(pool);
-const service = new OrderService({ store, variants: new PgVariantStore(pool) });
+const service = new OrderService({ store, variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool) });
 
 async function cleanup() {
   for (const table of [

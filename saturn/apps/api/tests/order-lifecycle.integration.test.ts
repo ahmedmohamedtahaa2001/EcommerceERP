@@ -26,6 +26,7 @@ import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
 import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
 import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
 import { StockService } from "../src/contexts/inventory/stock/service";
+import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -89,7 +90,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
     );
     sku = "VALIDATE-" + Date.now();
     await client.query(
-      `insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, $4)`,
+      `insert into variants (id, organization_id, product_id, sku, price_minor, currency) values ($1, $2, $3, $4, 1000, 'EGP')`,
       [randomUUID(), tenantA, productId, sku],
     );
     locationId = randomUUID();
@@ -115,7 +116,7 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
     const orderStore = new PgOrderStore(pool);
     orderService = new OrderService({
       store: orderStore,
-      variants: new PgVariantStore(pool),
+      variants: new PgVariantStore(pool), businessCurrency: businessCurrencyReader(pool),
     });
     validationService = new OrderValidationService({
       store: orderStore,

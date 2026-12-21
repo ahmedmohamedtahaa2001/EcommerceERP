@@ -3,11 +3,12 @@ import { z } from "zod";
 export const orderLineInputSchema = z.object({
   sku: z.string().min(1),
   quantity: z.number().int().positive(),
-  /** Price at the moment of the order, independent of the catalog's
-   * current price — the catalog doesn't model price yet, and even once it
-   * does, an order must keep the price it was actually placed at. */
-  unitPriceMinor: z.number().int().nonnegative(),
-  currency: z.string().length(3).default("EGP"),
+  /** Optional for orders made in SATURN (`POST /v1/orders`): the server takes
+   * the price and currency from the catalog, and refuses (422) a value that
+   * differs. Orders imported from a sales channel keep the price they were
+   * sold at. An order is always in one currency; nothing is converted. */
+  unitPriceMinor: z.number().int().nonnegative().optional(),
+  currency: z.string().length(3).optional(),
 });
 
 export const createOrderAddressSchema = z.object({
@@ -42,15 +43,18 @@ export const createOrderRequestSchema = z.object({
   /** When the customer placed the order on its channel (ISO 8601); the
    * order is dated then instead of when SATURN received it. */
   placedAt: z.string().datetime({ offset: true }).optional(),
-  /** The order's money as its channel computed it (discounts, shipping,
-   * tax, refunds). Without it the total is the sum of the lines. */
+  /** The order's money. Imported orders: as the channel computed it
+   * (discounts, shipping, tax, refunds). Orders made in SATURN: only
+   * `discountMinor` and `shippingMinor` are given; the server computes the
+   * subtotal and total from the catalog (a different one is refused).
+   * Without it the total is the sum of the lines. */
   amounts: z
     .object({
-      subtotalMinor: z.number().int().nonnegative(),
-      discountMinor: z.number().int().nonnegative(),
-      shippingMinor: z.number().int().nonnegative(),
-      taxMinor: z.number().int().nonnegative(),
-      totalMinor: z.number().int().nonnegative(),
+      subtotalMinor: z.number().int().nonnegative().optional(),
+      discountMinor: z.number().int().nonnegative().optional(),
+      shippingMinor: z.number().int().nonnegative().optional(),
+      taxMinor: z.number().int().nonnegative().optional(),
+      totalMinor: z.number().int().nonnegative().optional(),
     })
     .optional(),
 });

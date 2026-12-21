@@ -1,4 +1,5 @@
 import { resolveGovernorate } from "@saturn/domain";
+import { priceFromCatalog, priceFromSource, type OrderPricing, type PricedOrderRequest, type PricedVariant } from "./pricing";
 import {
   createOrderRequestSchema,
   type CreateOrderRequest,
@@ -45,6 +46,8 @@ export class OrderService {
     tenantId: string,
     idempotencyKey: string | undefined,
     rawBody: unknown,
+    /** `catalog` (default, and always over HTTP) or `source` for orders sold elsewhere; see pricing.ts. */
+    options: { pricing?: OrderPricing } = {},
   ): Promise<{
     result: OrderWithDetails;
     created: boolean;
@@ -96,6 +99,7 @@ export class OrderService {
     }
 
     const resolvedVariants = new Map<string, { variantId: string }>();
+    const catalogPrices = new Map<string, PricedVariant>();
     for (const line of request.lines) {
       if (resolvedVariants.has(line.sku)) {
         continue;
@@ -105,13 +109,24 @@ export class OrderService {
         throw new UnknownSkuError(line.sku);
       }
       resolvedVariants.set(line.sku, { variantId: variant.id });
+      catalogPrices.set(line.sku, { priceMinor: variant.priceMinor, currency: variant.currency });
+    }
+
+    // Prices and currency: the catalog's for orders made here (the browser's
+    // are never trusted), the channel's for orders sold elsewhere. One
+    // currency per order either way.
+    let priced: PricedOrderRequest;
+    if ((options.pricing ?? "catalog") === "catalog") {
+      priced = priceFromCatalog(request, catalogPrices, await this.deps.businessCurrency(tenantId));
+    } else {
+      priced = priceFromSource(request);
     }
 
     const governorateCode = resolveGovernorate(request.address.governorate);
 
     const created = await this.deps.store.createOrder(
       tenantId,
-      { ...request, customer: { ...request.customer, phone: normalizedPhone } },
+      { ...priced, customer: { ...priced.customer, phone: normalizedPhone } },
       idempotencyKey,
       bodyHash,
       resolvedVariants,
