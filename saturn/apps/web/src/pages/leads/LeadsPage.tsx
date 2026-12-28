@@ -81,7 +81,7 @@ export function LeadsPage() {
       moveLead(args.id, {
         to: args.to,
         ...(args.to === "won" && orderFor[args.id] ? { orderId: orderFor[args.id] } : {}),
-        ...(args.to === "lost" && reasonFor[args.id] ? { lostReason: reasonFor[args.id] } : {}),
+        ...(args.to === "lost" ? { lostReason: reasonFor[args.id] ?? LOST_REASONS[0] } : {}),
       }),
     onSuccess: () => {
       toast.showToast("success", t("leads.moved"));
@@ -200,7 +200,7 @@ export function LeadsPage() {
                                   hideLabel
                                   value={reasonFor[lead.id] ?? LOST_REASONS[0]}
                                   onChange={(e) => setReasonFor((s) => ({ ...s, [lead.id]: e.target.value }))}
-                                  options={LOST_REASONS.map((r) => ({ value: r, label: r }))}
+                                  options={LOST_REASONS.map((r) => ({ value: r, label: t(`leads.lost.${r}`) }))}
                                 />
                               ) : null}
                               <Button size="sm" variant="outlined" loading={move.isPending} onClick={() => chosen && move.mutate({ id: lead.id, to: chosen })}>

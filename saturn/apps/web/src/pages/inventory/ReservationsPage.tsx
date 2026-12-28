@@ -84,7 +84,6 @@ export function ReservationsPage() {
   // Release form state
   const [releaseId, setReleaseId] = useState("");
   const [releaseTarget, setReleaseTarget] = useState<string | null>(null);
-  const [releaseQuantity, setReleaseQuantity] = useState<number | null>(null);
 
   const releaseMutation = useMutation({
     mutationFn: (id: string) => releaseReservation(id),
@@ -92,7 +91,6 @@ export function ReservationsPage() {
       toast.showToast("success", t("reservations.released"));
       setReleaseId("");
       setReleaseTarget(null);
-      setReleaseQuantity(null);
       if (created !== null && releaseTarget === created.id) {
         setCreated(null);
       }
@@ -125,11 +123,6 @@ export function ReservationsPage() {
       toast.showToast("error", t("reservations.releaseIdRequired"));
       return;
     }
-    setReleaseQuantity(
-      created !== null && created.id === releaseId.trim()
-        ? created.quantity
-        : null,
-    );
     setReleaseTarget(releaseId.trim());
   };
 
@@ -273,7 +266,6 @@ export function ReservationsPage() {
         title={t("reservations.releaseConfirmTitle")}
         body={t("reservations.releaseConfirmBody", {
           id: releaseTarget ?? "",
-          quantity: releaseQuantity ?? 0,
         })}
         confirmLabel={t("reservations.release")}
         loading={releaseMutation.isPending}

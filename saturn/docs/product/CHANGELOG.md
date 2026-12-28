@@ -15,6 +15,7 @@ API, console and **one migration** (`20261228000400`; apply before the code). Fo
 - **The same items could be returned twice**, and a return could name another order's item. Both are refused, also when two people save at once.
 - **Reservations made by hand now expire** on time, as the screen promised (checked every minute). Order reservations are left alone.
 - **Confirmations** no longer lists orders that are already confirmed, allocated or cancelled.
+- **Marking a lead lost** works with the reason already shown, and the reasons are translated. Releasing a reservation no longer says its quantity is 0.
 - **Returns** shows the order number and translated reasons and statuses, and fits a phone. Buttons for adding leads, tickets, quotations and locations, and for editing an order, are hidden from people who can't use them.
 - **Checked:** lint; typecheck; unit and DB tests on a throwaway database. **Not checked:** these fixes in a browser or on the live app.
 
