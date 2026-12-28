@@ -36,6 +36,7 @@ import {
 import { AvailabilityBuckets, InfoIcon } from "./AvailabilityBuckets";
 import { parseImageUrls, parseTags } from "./product-attributes";
 import { ProductSalesPanel } from "./ProductSalesPanel";
+import { ShopifyEditNotice, useSavedToast } from "./ShopifyEditNotice";
 import { VariantFormModal } from "./VariantFormModal";
 
 /** On-demand availability panel for one variant SKU. */
@@ -225,6 +226,7 @@ function EditProductModal({
 }) {
   const t = useT();
   const toast = useToast();
+  const showSaved = useSavedToast(product.id);
   const queryClient = useQueryClient();
   const [nameAr, setNameAr] = useState(product.nameAr);
   const [nameEn, setNameEn] = useState(product.nameEn);
@@ -270,7 +272,7 @@ function EditProductModal({
         status,
       }),
     onSuccess: async () => {
-      toast.showToast("success", t("products.updated"));
+      await showSaved(t("products.updated"));
       await queryClient.invalidateQueries({
         queryKey: ["product", product.id],
       });
@@ -379,6 +381,7 @@ export function ProductDetailPage() {
   const canWrite = permissions.includes("products:write");
   const canSeeSales = permissions.includes("orders:read");
   const { productId = "" } = useParams();
+  const showSaved = useSavedToast(productId);
   const [editOpen, setEditOpen] = useState(false);
   const [variantForm, setVariantForm] = useState<{ variant: Variant | null } | null>(null);
   const [deletingVariant, setDeletingVariant] = useState<Variant | null>(null);
@@ -408,7 +411,7 @@ export function ProductDetailPage() {
     onSuccess: async (_, status) => {
       setDeletingProduct(false);
       setBlockedByHistory(false);
-      toast.showToast("success", t(`detail.statusChanged.${status}`));
+      await showSaved(t(`detail.statusChanged.${status}`));
       await refreshProduct();
     },
     onError: (error) => toast.showToast("error", problemMessage(error, t("products.updateFailed"))),
@@ -436,7 +439,7 @@ export function ProductDetailPage() {
     mutationFn: (variant: Variant) => deleteVariant(variant.id),
     onSuccess: async () => {
       setDeletingVariant(null);
-      toast.showToast("success", t("detail.variantDeleted"));
+      await showSaved(t("detail.variantDeleted"));
       await queryClient.invalidateQueries({ queryKey: ["variants", productId] });
     },
     onError: (error) => {
@@ -523,6 +526,7 @@ export function ProductDetailPage() {
           ) : null
         }
       />
+      <ShopifyEditNotice productId={product.id} canWrite={canWrite} />
       <p className="text-caption text-ink-600">{t("products.syncNote")}</p>
       {product.kind === "bundle" ? (
         <div
@@ -620,6 +624,7 @@ export function ProductDetailPage() {
 function ImagesCard({ product, canWrite }: { product: Product; canWrite: boolean }) {
   const t = useT();
   const toast = useToast();
+  const showSaved = useSavedToast(product.id);
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState("");
   const [selected, setSelected] = useState(0);
@@ -628,7 +633,7 @@ function ImagesCard({ product, canWrite }: { product: Product; canWrite: boolean
     mutationFn: (next: string[]) => updateProduct(product.id, { images: next }),
     onSuccess: async () => {
       setAdding("");
-      toast.showToast("success", t("images.saved"));
+      await showSaved(t("images.saved"));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["product", product.id] }),
         queryClient.invalidateQueries({ queryKey: ["products"] }),

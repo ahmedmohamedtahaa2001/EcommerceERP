@@ -24,6 +24,7 @@ import {
   type UpdateProductRequest,
   type UpdateVariantRequest,
   type VariantDimensions,
+  type DeletedVariant,
   type VariantRecord,
 } from "./types";
 
@@ -335,7 +336,7 @@ export class CatalogService {
   }
 
   /** Deletes a variant without history; a product keeps at least one. */
-  async deleteVariant(tenantId: string, id: string): Promise<VariantRecord> {
+  async deleteVariant(tenantId: string, id: string): Promise<DeletedVariant> {
     const deleted = await this.deps.variants.delete(tenantId, id);
     if (!deleted) throw new VariantNotFoundError();
     return deleted;

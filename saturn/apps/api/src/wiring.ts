@@ -457,7 +457,7 @@ export function buildFullApp(
   // Looks up the global fetch on every call, so it always goes through the
   // Shopify write guard installed on it (`installShopifyWriteGuard`).
   const shopifyFetch = countingFetch((input, init) => globalThis.fetch(input, init), SHOPIFY_ADMIN_URL);
-  const productSync = new ShopifyProductSync(pool, shopifyTokens, shopifyFetch);
+  const productSync = new ShopifyProductSync(pool, shopifyTokens, shopifyFetch, controlPool);
   const shopifyOrderSync = new ShopifyOrderSync(pool, shopifyTokens, orderStore, reservations, shopifyFetch);
   const orderBackfill = new ShopifyOrderBackfill(pool, shopifyTokens, shopifyService, shopifyFetch, shopifyOrderSync);
   const stockSync = new ShopifyStockSync(pool, shopifyTokens, inventory, adjustments, shopifyFetch);

@@ -66,6 +66,9 @@ export interface VariantRecord {
   updatedAt: Date;
 }
 
+/** A deleted variant, with the Shopify variant it was linked to (its link goes with it). */
+export type DeletedVariant = VariantRecord & { shopifyVariantId?: string | null };
+
 export interface CreateProductRequest {
   kind?: ProductKind;
   nameAr: string;
@@ -185,7 +188,7 @@ export interface VariantStore {
     updatedAt: Date,
   ): Promise<VariantRecord | null>;
   /** Deletes a variant that has no orders or stock history; marks its product changed. */
-  delete(tenantId: string, id: string): Promise<VariantRecord | null>;
+  delete(tenantId: string, id: string): Promise<DeletedVariant | null>;
 }
 
 /** Server-side orders for the catalog (the sales ones need order data). */

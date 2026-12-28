@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
@@ -7,6 +8,7 @@ import type { ShopifyCustomerSync } from "./customer-sync";
 import type { ShopifyOrderEdits } from "./order-edits";
 import type { ShopifyOrderSync } from "./order-sync";
 import type { ShopifyProductSync } from "./product-sync";
+import { ProductNotSentError, type NotSentCode } from "./product-variants";
 import { asPersonEdit } from "./write-guard";
 
 const API_VERSION = "2026-01";
@@ -49,9 +51,20 @@ interface PendingRow {
   detail: { delta?: number; location_id?: string; movement_id?: string };
   requested_by: string | null;
   attempts: number;
+  /** Changes whenever the row does: tells a newer save made while this one was being sent. */
+  version: string;
 }
 
 export type PendingWriteStatus = "pending" | "succeeded" | "skipped" | "failed";
+
+/** A product edit that hasn't reached Shopify yet, as the product page shows it. */
+export interface OpenProductEdit {
+  status: "pending" | "failed";
+  /** Why (`NotSentCode`), when known: the page explains it in the user's language. */
+  code: string | null;
+  reason: string | null;
+  since: string;
+}
 
 /** One queued edit as the console shows it. */
 export interface PendingWriteView {
@@ -125,7 +138,7 @@ export class ShopifyPendingWrites {
     const report: PendingWritesReport = { sent: 0, skipped: 0, failed: 0, errors: [] };
     const rows = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<PendingRow>(
-        `select id, kind, entity_id, detail, requested_by, attempts
+        `select id, kind, entity_id, detail, requested_by, attempts, xmin::text as version
            from shopify_pending_writes
           where organization_id = $1 and done_at is null and status = 'pending'
             and attempts < $2 and (next_attempt_at is null or next_attempt_at <= now())
@@ -138,7 +151,7 @@ export class ShopifyPendingWrites {
     for (const row of rows) {
       try {
         const sent = await asPersonEdit(row.requested_by, () => this.send(tenantId, shop, row));
-        await this.finish(tenantId, row.id, sent ? null : "Nothing to send: not in Shopify or already the same there.", sent ? "succeeded" : "skipped");
+        await this.finish(tenantId, row, sent ? null : "Nothing to send: not in Shopify or already the same there.", sent ? "succeeded" : "skipped");
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
@@ -146,13 +159,15 @@ export class ShopifyPendingWrites {
         report.failed += 1;
         if (report.errors.length < 5) report.errors.push(message);
         const attempts = row.attempts + 1;
+        const code = error instanceof ProductNotSentError ? error.code : null;
         await withOrg(this.pool, tenantId, (client) =>
           client.query(
             `update shopify_pending_writes
                 set attempts = $4, last_error = $3, last_attempt_at = now(), status = $5,
-                    next_attempt_at = now() + ($6::double precision * interval '1 millisecond')
-              where organization_id = $1 and id = $2`,
-            [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts)],
+                    next_attempt_at = now() + ($6::double precision * interval '1 millisecond'),
+                    detail = case when kind = 'product' then detail || jsonb_build_object('code', $7::text) else detail end
+              where organization_id = $1 and id = $2 and (kind <> 'product' or xmin::text = $8)`,
+            [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts), code, row.version],
           ),
         );
       }
@@ -177,8 +192,12 @@ export class ShopifyPendingWrites {
       case "product": {
         if (!this.parts.products) return false;
         const r = await this.parts.products.pushProduct(tenantId, row.entity_id);
-        if (r?.status === "failed") throw new Error(r.error ?? "Shopify refused the product.");
-        return r !== null;
+        if (r?.status === "failed") {
+          const message = r.error ?? "Shopify refused the product.";
+          throw r.errorCode ? new ProductNotSentError(r.errorCode as NotSentCode, message) : new Error(message);
+        }
+        // Sent only when Shopify confirmed it (`pushProduct` then closed the edit itself).
+        return r !== null && r.pushed > 0;
       }
       case "order_address":
         return this.parts.orderEdits ? this.parts.orderEdits.sendAddress(tenantId, shop, row.entity_id) : false;
@@ -245,13 +264,34 @@ export class ShopifyPendingWrites {
     return true;
   }
 
-  private finish(tenantId: string, id: string, note: string | null, status: "succeeded" | "skipped"): Promise<unknown> {
+  /** A product saved again while it was being sent keeps its place: that newer save still has to go. */
+  private finish(tenantId: string, row: PendingRow, note: string | null, status: "succeeded" | "skipped"): Promise<unknown> {
     return withOrg(this.pool, tenantId, (client) =>
       client.query(
         `update shopify_pending_writes set done_at = now(), last_error = $3, status = $4, last_attempt_at = now()
-          where organization_id = $1 and id = $2`,
-        [tenantId, id, note, status],
+          where organization_id = $1 and id = $2 and (kind <> 'product' or (done_at is null and xmin::text = $5))`,
+        [tenantId, row.id, note, status, row.version],
       ),
+    );
+  }
+
+  /**
+   * The product's edit that hasn't reached Shopify, with the reason; null
+   * when everything was sent. Read by the server: who may see the product
+   * may see this, and the queue's own read right is about orders.
+   */
+  async openProductEdit(tenantId: string, productId: string): Promise<OpenProductEdit | null> {
+    return runAsServer(() =>
+      withOrg(this.pool, tenantId, async (client) => {
+        const r = await client.query<{ status: "pending" | "failed"; code: string | null; last_error: string | null; created_at: Date }>(
+          `select status, detail ->> 'code' as code, last_error, created_at
+             from shopify_pending_writes
+            where organization_id = $1 and kind = 'product' and entity_id = $2 and done_at is null`,
+          [tenantId, productId],
+        );
+        const row = r.rows[0];
+        return row ? { status: row.status, code: row.code, reason: row.last_error, since: row.created_at.toISOString() } : null;
+      }),
     );
   }
 

@@ -404,7 +404,10 @@ export function registerShopifyRoutes(
       const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
       // A person asked for this product to be sent: their edit goes to Shopify.
       const report = await asPersonEdit(actor.kind === "user" ? actor.id : null, () =>
-        productSync.pushProduct(tenantId, id),
+        // A person's edit stays waiting, with the reason, until Shopify confirms it.
+        actor.kind === "user"
+          ? productSync.pushOrQueue(tenantId, id, actor.id)
+          : productSync.pushProduct(tenantId, id),
       );
       await recordAudit(request, audit, {
         action: "shopify.product_pushed",
@@ -417,6 +420,21 @@ export function registerShopifyRoutes(
         return { error: "the Shopify store is not connected" };
       }
       return report;
+    },
+  );
+
+  /** Whether this product's latest edit reached Shopify; when not, why. */
+  app.get(
+    "/v1/integrations/shopify/products/:id/pending-edit",
+    { preHandler: requirePermission(requestAuth, "products:read") },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_PATTERN.test(id)) {
+        reply.status(404);
+        return { error: "unknown product" };
+      }
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return { edit: (await options.pendingWrites?.openProductEdit(tenantId, id)) ?? null };
     },
   );
 

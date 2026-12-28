@@ -269,6 +269,23 @@ export function deleteVariant(id: string): Promise<void> {
   return apiFetch<void>(`/v1/variants/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/** A product change that hasn't reached Shopify yet; `code` says why when known. */
+export interface ProductShopifyEdit {
+  status: "pending" | "failed";
+  code: string | null;
+  reason: string | null;
+  since: string;
+}
+
+export function getProductShopifyEdit(id: string): Promise<{ edit: ProductShopifyEdit | null }> {
+  return apiFetch(`/v1/integrations/shopify/products/${encodeURIComponent(id)}/pending-edit`);
+}
+
+/** Sends the product to Shopify now. `status` is "failed" when Shopify didn't confirm it. */
+export function sendProductToShopify(id: string): Promise<{ status: "success" | "failed"; error: string | null }> {
+  return apiFetch(`/v1/integrations/shopify/products/${encodeURIComponent(id)}/push`, { method: "POST" });
+}
+
 /** All-time sales of one product (cancelled and returned orders excluded). */
 export interface ProductSalesSummary {
   productId: string;
