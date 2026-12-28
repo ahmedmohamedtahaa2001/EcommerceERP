@@ -127,6 +127,11 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "A location that still holds stock can't be deactivated.",
   ],
   ["location-not-found", "المخزن غير موجود.", "Location not found."],
+  [
+    "negative-stock",
+    "الكمية المطلوب خصمها أكبر من الموجود في هذا المخزن. لم يتغير شيء.",
+    "You can't remove more than is recorded at this location. Nothing was changed.",
+  ],
   ["member-not-found", "العضو غير موجود.", "Team member not found."],
   [
     "missing-scope",

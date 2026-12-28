@@ -291,6 +291,7 @@ export class ShopifyStockSync {
                   },
                   tenantId,
                   actor,
+                  { mirror: true },
                 );
                 report.adjusted += 1;
               } catch {

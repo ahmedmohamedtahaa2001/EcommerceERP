@@ -56,7 +56,7 @@ export function registerStockRoutes(
         movementRequest.reference = body.reference as string;
       }
 
-      const { movement, balance } = await service.recordMovement(
+      const { movement, balance } = await service.recordRequested(
         movementRequest,
         tenantId,
         toMovementActor(actor),

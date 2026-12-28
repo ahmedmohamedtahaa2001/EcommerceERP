@@ -388,7 +388,7 @@ export function buildFullApp(
   const routing = new RoutingService(pool);
   const approvals = new ApprovalService(pool);
   const quotes = new QuoteService({ pool, approvals, orders, settings });
-  const leads = new LeadService(pool, settings);
+  const leads = new LeadService(pool);
   const riskGate = new RiskGateService({ pool, cod });
   const exchanges = new ExchangeService({ pool, clock: systemClock });
   const reconciler = new ReconcilerService({ pool, clock: systemClock });

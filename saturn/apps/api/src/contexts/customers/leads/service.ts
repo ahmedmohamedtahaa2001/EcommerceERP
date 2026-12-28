@@ -107,83 +107,38 @@ function cleanDetails(input: LeadDetails): Required<{ [K in keyof LeadDetails]: 
   };
 }
 
-/** Routing settings (MR-06), stored under `leads.routing`. */
-export interface LeadRoutingConfig {
-  /** Membership role whose members take leads. */
-  agentRole: string;
-  /** Agents who are off shift and must not be given new leads. */
-  offShiftUserIds: string[];
-}
-
-export const DEFAULT_LEAD_ROUTING: LeadRoutingConfig = {
-  agentRole: "sales_agent",
-  offShiftUserIds: [],
-};
-export const LEAD_ROUTING_KEY = "leads.routing";
-export const LEAD_ROUTING_CURSOR_KEY = "leads.routing.last";
-
-/** Fills missing routing fields with the defaults. */
-export function resolveRoutingConfig(
-  stored: Partial<LeadRoutingConfig>,
-): LeadRoutingConfig {
-  return {
-    agentRole:
-      typeof stored.agentRole === "string" && stored.agentRole !== ""
-        ? stored.agentRole
-        : DEFAULT_LEAD_ROUTING.agentRole,
-    offShiftUserIds: Array.isArray(stored.offShiftUserIds)
-      ? stored.offShiftUserIds.map(String)
-      : DEFAULT_LEAD_ROUTING.offShiftUserIds,
-  };
-}
-
-/**
- * The next agent in a fixed order after `last`, skipping agents not in
- * `agents`. Returns null when there is no one to take the lead (MR-06).
- */
-export function nextRoundRobin(
-  agents: string[],
-  last: string | null,
-): string | null {
-  if (agents.length === 0) return null;
-  const sorted = [...agents].sort();
-  const index = last === null ? -1 : sorted.indexOf(last);
-  return sorted[(index + 1) % sorted.length] ?? null;
-}
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class LeadService {
-  constructor(
-    private readonly pool: Pool,
-    private readonly settings?: {
-      get<T>(tenantId: string, key: string, fallback: T): Promise<T>;
-      set<T>(tenantId: string, key: string, value: T): Promise<T>;
-    },
-  ) {}
+  constructor(private readonly pool: Pool) {}
 
-  /** The next agent for a new lead, round-robin over the on-shift agents. */
+  /**
+   * The agent whose turn it is, round-robin over the on-shift agents (MR-06).
+   * The database decides and moves the turn in one locked step
+   * (`app_next_lead_agent`): whoever may add leads can call it, without the
+   * right to change the business's settings, and leads saved at the same
+   * moment go to different agents. Null when nobody takes leads.
+   */
   async pickAgent(tenantId: string): Promise<string | null> {
-    const stored = this.settings
-      ? await this.settings.get<Partial<LeadRoutingConfig>>(tenantId, LEAD_ROUTING_KEY, {})
-      : {};
-    const config = resolveRoutingConfig(stored);
-    const agents = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ user_id: string }>(
-        `select user_id from memberships
-          where organization_id=$1 and role=$2 and active = true`,
-        [tenantId, config.agentRole],
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ agent: string | null }>(
+        `select app_next_lead_agent($1) as agent`,
+        [tenantId],
       );
-      return r.rows
-        .map((row) => row.user_id)
-        .filter((id) => !config.offShiftUserIds.includes(id));
+      return r.rows[0]?.agent ?? null;
     });
-    const last = this.settings
-      ? await this.settings.get<string | null>(tenantId, LEAD_ROUTING_CURSOR_KEY, null)
-      : null;
-    const chosen = nextRoundRobin(agents, last);
-    if (chosen !== null && this.settings) {
-      await this.settings.set(tenantId, LEAD_ROUTING_CURSOR_KEY, chosen);
-    }
-    return chosen;
+  }
+
+  /** A lead may only be given to an active member of the same business. */
+  private async requireMember(tenantId: string, userId: string): Promise<void> {
+    if (!UUID_PATTERN.test(userId)) throw new LeadError("The assignee is not a member of this business.");
+    const found = await withOrg(this.pool, tenantId, (client) =>
+      client.query(
+        `select 1 from memberships where organization_id = $1 and user_id = $2 and active`,
+        [tenantId, userId],
+      ),
+    );
+    if ((found.rowCount ?? 0) === 0) throw new LeadError("The assignee is not a member of this business.");
   }
 
   async create(
@@ -203,6 +158,7 @@ export class LeadService {
     const history = input.customerId ? await this.customerHistory(tenantId, input.customerId) : null;
     // Routing rules (Botopia): a returning customer goes back to the same
     // owner while that person is still active; otherwise round-robin.
+    if (input.assigneeId) await this.requireMember(tenantId, input.assigneeId);
     const assigneeId =
       input.assigneeId ?? history?.previousOwner ?? (await this.pickAgent(tenantId));
     const stage: LeadStage = assigneeId ? "assigned" : "new";
@@ -397,6 +353,7 @@ export class LeadService {
     if (current.stage === "won" || current.stage === "lost") {
       throw new LeadError(`A ${current.stage} lead cannot be reassigned.`);
     }
+    await this.requireMember(tenantId, assigneeId);
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<Row>(
         `update leads set assignee_id=$3, assigned_at=now(), updated_at=now()
@@ -501,6 +458,7 @@ export class LeadService {
     if (to === "assigned" && !options.assigneeId) {
       throw new LeadError("Assigning a lead needs an assignee.");
     }
+    if (options.assigneeId) await this.requireMember(tenantId, options.assigneeId);
     if (to === "lost") {
       if (!(LOST_REASONS as readonly string[]).includes(options.lostReason ?? "")) {
         throw new LeadError("A lost lead needs a reason from the list.");

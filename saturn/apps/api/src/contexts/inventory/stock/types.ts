@@ -101,15 +101,26 @@ export interface StockOverviewQuery {
   offset: number;
 }
 
+/** Thrown inside the store's transaction, so the movement is rolled back. */
+export class NegativeBalance extends Error {
+  constructor(readonly before: number) {
+    super("the movement would leave the balance below zero");
+  }
+}
+
 export interface StockStore {
   /** Lowest available first, then SKU. Optional so in-memory fakes need not implement it. */
   stockOverview?(tenantId: string, query: StockOverviewQuery): Promise<StockOverviewRow[]>;
   /**
    * Appends the movement and upserts the derived balance in one
    * transaction. Throws on an FK violation when the variant or location
-   * does not exist in this tenant.
+   * does not exist in this tenant. With `refuseNegative`, a removal that
+   * leaves the balance below zero throws `NegativeBalance` and writes nothing.
    */
-  recordMovement(record: StockMovementRecord): Promise<MovementWithBalance>;
+  recordMovement(
+    record: StockMovementRecord,
+    options?: { refuseNegative?: boolean },
+  ): Promise<MovementWithBalance>;
   /**
    * Moves `quantity` on-hand from one location to another in a single
    * transaction. Locks the source balance and refuses the move when

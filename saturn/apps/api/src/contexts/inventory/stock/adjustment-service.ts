@@ -27,6 +27,11 @@ export class AdjustmentService {
     request: AdjustmentRequest,
     tenantId: string,
     actor: MovementActor | null,
+    /**
+     * `mirror`: Shopify's own number is copied as it is, below zero included
+     * (an oversold item). Only the stock sync passes it; never a request.
+     */
+    options: { mirror?: boolean } = {},
   ): Promise<StockMovementRecord> {
     if (
       typeof request.reason !== "string" ||
@@ -37,20 +42,19 @@ export class AdjustmentService {
       );
     }
 
-    const { movement } = await this.stock.recordMovement(
-      {
-        variantId: request.variantId,
-        locationId: request.locationId,
-        bucket: request.bucket,
-        delta: request.delta,
-        reason: request.reason as AdjustmentReason,
-        ...(request.reference !== undefined
-          ? { reference: request.reference }
-          : {}),
-      },
-      tenantId,
-      actor,
-    );
+    const change = {
+      variantId: request.variantId,
+      locationId: request.locationId,
+      bucket: request.bucket,
+      delta: request.delta,
+      reason: request.reason as AdjustmentReason,
+      ...(request.reference !== undefined
+        ? { reference: request.reference }
+        : {}),
+    };
+    const { movement } = options.mirror
+      ? await this.stock.recordMovement(change, tenantId, actor)
+      : await this.stock.recordRequested(change, tenantId, actor);
     return movement;
   }
 }

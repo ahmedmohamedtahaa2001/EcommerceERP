@@ -26,6 +26,17 @@ export class StockReferenceNotFoundError extends StockError {
   }
 }
 
+/** A person's removal would leave less than nothing in a stock bucket. */
+export class NegativeStockError extends StockError {
+  constructor(current: number, requested: number) {
+    super(
+      "negative-stock",
+      `Only ${Math.max(0, current)} recorded at this location, so ${requested} cannot be removed. Nothing was changed.`,
+      409,
+    );
+  }
+}
+
 export class InsufficientStockError extends StockError {
   constructor(available: number, requested: number) {
     super(

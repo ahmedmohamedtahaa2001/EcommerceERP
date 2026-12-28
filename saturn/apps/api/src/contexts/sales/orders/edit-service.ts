@@ -168,10 +168,14 @@ export class OrderEditService {
           [tenantId, orderId, variant.id, line.sku, line.quantity, price, row.currency],
         );
       }
+      // The saved subtotal is after the discount, as Shopify's is: total =
+      // subtotal + shipping + tax. A discount never exceeds the items.
       await client.query(
         `update orders
-            set subtotal_minor = $3,
-                total_minor = greatest(0, $3 - coalesce(discount_minor, 0) + coalesce(shipping_fee_minor, 0) + coalesce(tax_minor, 0)),
+            set subtotal_minor = $3::int - least(coalesce(discount_minor, 0), $3::int),
+                discount_minor = least(coalesce(discount_minor, 0), $3::int),
+                total_minor = $3::int - least(coalesce(discount_minor, 0), $3::int)
+                              + coalesce(shipping_fee_minor, 0) + coalesce(tax_minor, 0),
                 updated_at = now()
           where organization_id = $1 and id = $2`,
         [tenantId, orderId, subtotal],
