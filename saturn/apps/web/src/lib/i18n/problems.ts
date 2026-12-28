@@ -132,6 +132,31 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "الكمية المطلوب خصمها أكبر من الموجود في هذا المخزن. لم يتغير شيء.",
     "You can't remove more than is recorded at this location. Nothing was changed.",
   ],
+  [
+    "price-mismatch",
+    "السعر تغيّر في الكتالوج. حدّث الصفحة وحاول مرة أخرى.",
+    "The price changed in the catalog. Refresh and try again.",
+  ],
+  [
+    "variant-unpriced",
+    "أحد المنتجات ليس له سعر في الكتالوج. حدّد سعره أولًا.",
+    "One of the products has no price in the catalog. Set its price first.",
+  ],
+  [
+    "currency-not-business",
+    "أحد المنتجات مسعّر بعملة غير عملة النشاط. أدخل سعره بعملة النشاط أولًا.",
+    "One of the products is priced in another currency than the business's. Enter its price in the business currency first.",
+  ],
+  [
+    "mixed-currency",
+    "الطلب يكون بعملة واحدة، وأحد المنتجات مسعّر بعملة أخرى.",
+    "An order is in one currency, and one of the products is priced in another.",
+  ],
+  [
+    "amounts-not-allowed",
+    "إجمالي الطلب أو الخصم غير صحيح. راجعه وحاول مرة أخرى.",
+    "The order's total or discount isn't right. Check it and try again.",
+  ],
   ["member-not-found", "العضو غير موجود.", "Team member not found."],
   [
     "missing-scope",

@@ -112,7 +112,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("tampering with an order's mon
               (select sum(l.unit_price_minor * l.quantity)::int from order_lines l where l.order_id = o.id) as lines_minor,
               (select p.amount_minor from payments p where p.order_id = o.id) as payment_minor
          from orders o where o.id = $1`, [id])).rows[0];
-    expect(row).toMatchObject({ currency: "EGP", subtotal_minor: 480_000, discount_minor: 33_333, shipping_fee_minor: 5_001, tax_minor: 0, total_minor: 451_668, lines_minor: 480_000, payment_minor: 451_668 });
+    expect(row).toMatchObject({ currency: "EGP", subtotal_minor: 446_667, discount_minor: 33_333, shipping_fee_minor: 5_001, tax_minor: 0, total_minor: 451_668, lines_minor: 480_000, payment_minor: 451_668 });
   });
 
   it("the same Idempotency-Key with a changed price is a conflict, not a second order", async () => {

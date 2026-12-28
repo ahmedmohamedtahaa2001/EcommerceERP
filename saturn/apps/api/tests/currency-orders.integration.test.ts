@@ -91,14 +91,15 @@ describe.skipIf(!runDbTests)("orders are priced from the catalog, in one currenc
     expect(r.statusCode, r.body).toBe(201);
     const body = r.json<{ order: { id: string; currency: string }; lines: { unitPriceMinor: number; currency: string }[] }>();
     expect(body.order.currency).toBe("USD");
-    expect(body.lines.map((l) => [l.unitPriceMinor, l.currency])).toEqual([[2500, "USD"], [1000, "USD"]]);
+    // Lines come back in id order, which is random.
+    expect(body.lines.map((l) => `${l.unitPriceMinor} ${l.currency}`).sort()).toEqual(["1000 USD", "2500 USD"]);
     const saved = await client.query(
       `select o.subtotal_minor, o.discount_minor, o.shipping_fee_minor, o.total_minor, p.currency as payment_currency
          from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id
         where o.organization_id = $1 and o.id = $2`,
       [ORG, body.order.id],
     );
-    expect(saved.rows[0]).toEqual({ subtotal_minor: 6000, discount_minor: 500, shipping_fee_minor: 300, total_minor: 5800, payment_currency: "USD" });
+    expect(saved.rows[0]).toEqual({ subtotal_minor: 5500, discount_minor: 500, shipping_fee_minor: 300, total_minor: 5800, payment_currency: "USD" });
   });
 
   it("refuses a price or currency the catalog doesn't have, and totals from the client", async () => {

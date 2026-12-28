@@ -97,7 +97,14 @@ export function priceFromCatalog(
   if (amounts === undefined) return { ...request, lines };
   // Totals are the server's: only what the person decides may be given.
   const given = amounts as Partial<NonNullable<CreateOrderRequest["amounts"]>>;
-  const subtotal = lines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
+  const items = lines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
+  const discount = given.discountMinor ?? 0;
+  const shipping = given.shippingMinor ?? 0;
+  if (discount > items) {
+    throw new OrderPricingError("amounts-not-allowed", "The discount can't be more than the items.");
+  }
+  // After the discount, as Shopify's subtotal is and the order page reads it.
+  const subtotal = items - discount;
   if (
     (given.subtotalMinor !== undefined && given.subtotalMinor !== subtotal) ||
     (given.taxMinor !== undefined && given.taxMinor !== 0)
@@ -107,16 +114,11 @@ export function priceFromCatalog(
       "The subtotal, tax and total are computed from the catalog; only discountMinor and shippingMinor may be given.",
     );
   }
-  const discount = given.discountMinor ?? 0;
-  const shipping = given.shippingMinor ?? 0;
-  if (discount > subtotal) {
-    throw new OrderPricingError("amounts-not-allowed", "The discount can't be more than the subtotal.");
-  }
-  const total = subtotal - discount + shipping;
+  const total = subtotal + shipping;
   if (given.totalMinor !== undefined && given.totalMinor !== total) {
     throw new OrderPricingError(
       "amounts-not-allowed",
-      `The total is ${total} (subtotal ${subtotal} − discount ${discount} + shipping ${shipping}); ${given.totalMinor} was sent.`,
+      `The total is ${total} (items ${items} − discount ${discount} + shipping ${shipping}); ${given.totalMinor} was sent.`,
     );
   }
   return {

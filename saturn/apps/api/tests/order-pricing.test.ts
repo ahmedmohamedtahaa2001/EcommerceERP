@@ -54,7 +54,7 @@ describe("orders made in SATURN are priced from the catalog", () => {
       catalog,
       "USD",
     );
-    expect(priced.amounts).toEqual({ subtotalMinor: 5000, discountMinor: 500, shippingMinor: 300, taxMinor: 0, totalMinor: 4800 });
+    expect(priced.amounts).toEqual({ subtotalMinor: 4500, discountMinor: 500, shippingMinor: 300, taxMinor: 0, totalMinor: 4800 });
     const lines = [{ sku: "TEE", quantity: 2 }];
     expect(code(() => priceFromCatalog({ ...base, lines, amounts: { subtotalMinor: 1 } }, catalog, "USD"))).toBe("amounts-not-allowed");
     expect(code(() => priceFromCatalog({ ...base, lines, amounts: { totalMinor: 1 } }, catalog, "USD"))).toBe("amounts-not-allowed");
