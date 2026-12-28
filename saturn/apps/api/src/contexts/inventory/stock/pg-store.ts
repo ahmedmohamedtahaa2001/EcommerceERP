@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
 import { InsufficientStockError } from "./errors";
+import { NegativeBalance } from "./types";
 import type {
   MovementWithBalance,
   StockBalanceRecord,
@@ -150,10 +151,17 @@ export class PgStockStore implements StockStore, StockTransactionStore {
 
   async recordMovement(
     record: StockMovementRecord,
+    options: { refuseNegative?: boolean } = {},
   ): Promise<MovementWithBalance> {
-    return withOrg(this.pool, record.tenantId, (client) =>
-      writeMovement(client, record),
-    );
+    return withOrg(this.pool, record.tenantId, async (client) => {
+      const written = await writeMovement(client, record);
+      // The upsert holds the balance row's lock until commit, so this is the
+      // real result even when several removals arrive together.
+      if (options.refuseNegative && record.delta < 0 && written.balance.quantity < 0) {
+        throw new NegativeBalance(written.balance.quantity - record.delta);
+      }
+      return written;
+    });
   }
 
   async transfer(input: StockTransferInput): Promise<StockTransferResult> {

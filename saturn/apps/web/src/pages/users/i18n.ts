@@ -36,6 +36,7 @@ export const dict = {
     "users.form.email": "البريد الإلكتروني",
     "users.form.emailInvalid": "أدخل بريدًا صحيحًا",
     "users.form.required": "هذا الحقل مطلوب",
+    "users.form.chooseRole": "اختر الدور",
     "users.form.name": "الاسم",
     "users.form.password": "كلمة مرور مبدئية",
     "users.form.passwordHint":
@@ -95,6 +96,7 @@ export const dict = {
     "users.form.email": "Email",
     "users.form.emailInvalid": "Enter a valid email address",
     "users.form.required": "This field is required",
+    "users.form.chooseRole": "Choose a role",
     "users.form.name": "Name",
     "users.form.password": "Initial password",
     "users.form.passwordHint":

@@ -607,7 +607,7 @@ function AddAccountModal({
   const t = useT();
   const toast = useToast();
   const refresh = useRefreshStore(storeId);
-  const empty = { email: "", fullName: "", role: "manager", password: "" };
+  const empty = { email: "", fullName: "", role: "", password: "" };
   const [values, setValues] = useState(empty);
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -678,14 +678,23 @@ function AddAccountModal({
           <select
             value={values.role}
             onChange={(e) => setValues((v) => ({ ...v, role: e.target.value }))}
+            aria-invalid={touched && errors.role ? true : undefined}
             className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
           >
+            <option value="" disabled>
+              {t("platform.store.chooseRole")}
+            </option>
             {ROLES.map((role) => (
               <option key={role} value={role}>
                 {t(`role.${role}`)}
               </option>
             ))}
           </select>
+          {touched && errors.role ? (
+            <span role="alert" className="text-caption text-alert">
+              {t("platform.form.required")}
+            </span>
+          ) : null}
         </label>
         <Input
           label={t("platform.form.password")}

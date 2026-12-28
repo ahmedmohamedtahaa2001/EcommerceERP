@@ -625,7 +625,8 @@ export class PgOrderStore implements OrderStore {
           tenantId,
           orderId,
           request.payment.method,
-          totalMinor,
+          // What the customer pays: after the discount, with shipping and tax.
+          request.amounts?.totalMinor ?? totalMinor,
           request.lines[0]!.currency,
         ],
       );

@@ -4,7 +4,6 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LeadService } from "../src/contexts/customers/leads/service";
-import { TenantSettingsService } from "../src/contexts/platform/settings/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 /** Botopia's routing rules on leads: same owner for returning customers, SLA reassignment. */
@@ -15,7 +14,7 @@ const ORG = "00000000-0000-4000-8000-0000000d1e01";
 describe.skipIf(!runDbTests)("lead routing rules", () => {
   const pool = new OperixPool({ connectionString: databaseUrl });
   const client = new Client({ connectionString: databaseUrl });
-  const leads = new LeadService(pool, new TenantSettingsService(pool));
+  const leads = new LeadService(pool);
   const agents: string[] = [];
   let customer = "";
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -403,18 +403,12 @@ function AddMemberModal({
   const [values, setValues] = useState({
     email: "",
     fullName: "",
-    role: "manager",
+    role: "",
     password: "",
   });
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const errors = validateInvite(values);
-  // Start from a role the caller may actually assign.
-  useEffect(() => {
-    if (roles.length > 0 && !roles.includes(values.role as MemberRole)) {
-      setValues((current) => ({ ...current, role: roles.includes("manager") ? "manager" : roles[0]! }));
-    }
-  }, [roles, values.role]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -427,7 +421,7 @@ function AddMemberModal({
     onSuccess: async () => {
       toast.showToast("success", t("users.added"));
       await queryClient.invalidateQueries({ queryKey: ["users"] });
-      setValues({ email: "", fullName: "", role: "manager", password: "" });
+      setValues({ email: "", fullName: "", role: "", password: "" });
       setTouched(false);
       setServerError(null);
       onClose();
@@ -499,14 +493,23 @@ function AddMemberModal({
             onChange={(event) =>
               setValues((current) => ({ ...current, role: event.target.value }))
             }
+            aria-invalid={touched && errors.role ? true : undefined}
             className="h-11 rounded-sm border border-ink-300 bg-surface px-3 text-body1"
           >
+            <option value="" disabled>
+              {t("users.form.chooseRole")}
+            </option>
             {roles.map((role) => (
               <option key={role} value={role}>
                 {t(`role.${role}`)}
               </option>
             ))}
           </select>
+          {touched && errors.role ? (
+            <span role="alert" className="text-caption text-alert">
+              {t("users.form.required")}
+            </span>
+          ) : null}
         </label>
         <Input
           label={t("users.form.password")}

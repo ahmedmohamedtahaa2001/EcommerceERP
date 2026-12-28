@@ -5,6 +5,19 @@ and what was not.
 
 ---
 
+## Fixes from the live store check: stock, leads, amount to collect (not yet deployed)
+
+API, console and **three migrations** (`20261228000100` to `20261228000300`; apply before the code). Found by reading the real store and testing the fake one on 2026-12-28.
+
+- **Stock could be removed below zero.** Removing 100,000 from a stock of 8 was accepted and sent to Shopify. A person's or API key's adjustment that leaves less than zero is now refused (409 `negative-stock`) on both `/v1/inventory/adjustments` and `/v1/inventory/movements`, and nothing is saved or queued for Shopify. Two removals at the same moment can't both take the last units. A count may still leave less than what is reserved. Unchanged: the business setting that allows negative stock, shipping, returns, receiving, factory, transfers, and the sync copying Shopify's own number.
+- **Sales, support and managers could not add leads.** Saving a lead also saved whose turn is next, in a settings table they may not write. A narrow database function now moves only the turn. Leads added at the same moment are shared out evenly. A lead can only be given to an active member of the same business.
+- **The amount to collect ignored the discount and shipping.** A payment was saved as the sum of the items. It is now the order's total and follows it when the total changes; collected payments are never touched. The third migration corrects the amounts already saved.
+- **Editing the items of a discounted order** saved the subtotal before the discount, so the order page showed the items too high. It is saved after the discount now, as Shopify's is.
+- **Adding an account** no longer starts on "Manager": the role must be chosen (Platform and Team pages). A person with a skipped choice used to become a manager.
+- **Checked:** lint; typecheck; every unit and DB test on a throwaway database; the new tests fail on the old code. **Not checked:** against a real Shopify store.
+
+---
+
 ## v2.0: fixes from the full production test
 
 API, contract and console; no migration. Found by testing every role (10 accounts), every screen and full create/edit/delete on the connected test store with Playwright.

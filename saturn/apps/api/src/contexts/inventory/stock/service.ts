@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import type { PoolClient } from "pg";
 
-import { InsufficientStockError, StockReferenceNotFoundError, StockValidationError } from "./errors";
+import { InsufficientStockError, NegativeStockError, StockReferenceNotFoundError, StockValidationError } from "./errors";
 import {
+  NegativeBalance,
   STOCK_BUCKETS,
   type CreateMovementRequest,
   type MovementActor,
@@ -18,6 +19,17 @@ import {
 
 const MAX_REASON_LENGTH = 200;
 const MAX_REFERENCE_LENGTH = 200;
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+/** Quantities are stored as 32-bit integers. */
+const MAX_QUANTITY = 2_147_483_647;
+
+function isOutOfRange(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "22003";
+}
 
 function isForeignKeyViolation(error: unknown): boolean {
   return (
@@ -48,6 +60,39 @@ export class StockService {
       if (isForeignKeyViolation(error)) {
         throw new StockReferenceNotFoundError();
       }
+      throw error;
+    }
+  }
+
+  /**
+   * A change a person or an API key asks for (adjustments, raw movements).
+   * Same ledger write, plus the rule that a removal never leaves a bucket
+   * below zero unless the business allows negative stock. The store checks it
+   * against the balance the write itself produced, under that row's lock, so
+   * two removals at the same moment cannot both pass; a refusal rolls the
+   * movement back together with the Shopify edit its trigger queued.
+   *
+   * On-hand is what is physically there, so it may drop below what is
+   * reserved (a count found fewer): only going below zero is refused.
+   */
+  async recordRequested(
+    request: CreateMovementRequest,
+    tenantId: string,
+    actor: MovementActor | null,
+  ): Promise<{ movement: StockMovementRecord; balance: StockBalanceRecord }> {
+    const record = this.toRecord(request, tenantId, actor);
+    // A malformed id is refused by the database (22P02) and answered as bad input.
+    if (!isText(record.variantId) || !isText(record.locationId)) {
+      throw new StockValidationError("variantId and locationId are required.");
+    }
+    const allowNegative =
+      record.delta > 0 || ((await this.deps.policy?.allowsNegativeStock(tenantId)) ?? false);
+    try {
+      return await this.deps.store.recordMovement(record, { refuseNegative: !allowNegative });
+    } catch (error) {
+      if (isForeignKeyViolation(error)) throw new StockReferenceNotFoundError();
+      if (error instanceof NegativeBalance) throw new NegativeStockError(error.before, -record.delta);
+      if (isOutOfRange(error)) throw new StockValidationError("delta makes the quantity larger than can be stored.");
       throw error;
     }
   }
@@ -93,7 +138,10 @@ export class StockService {
     if (!Number.isInteger(request.delta) || request.delta === 0) {
       throw new StockValidationError("delta must be a non-zero integer.");
     }
-    const reason = request.reason?.trim() ?? "";
+    if (Math.abs(request.delta) > MAX_QUANTITY) {
+      throw new StockValidationError(`delta must be between -${MAX_QUANTITY} and ${MAX_QUANTITY}.`);
+    }
+    const reason = typeof request.reason === "string" ? request.reason.trim() : "";
     if (reason === "" || reason.length > MAX_REASON_LENGTH) {
       throw new StockValidationError(
         `reason is required and must be at most ${MAX_REASON_LENGTH} characters.`,
@@ -102,10 +150,10 @@ export class StockService {
     if (
       request.reference !== undefined &&
       request.reference !== null &&
-      request.reference.length > MAX_REFERENCE_LENGTH
+      (typeof request.reference !== "string" || request.reference.length > MAX_REFERENCE_LENGTH)
     ) {
       throw new StockValidationError(
-        `reference must be at most ${MAX_REFERENCE_LENGTH} characters.`,
+        `reference must be text of at most ${MAX_REFERENCE_LENGTH} characters.`,
       );
     }
 
