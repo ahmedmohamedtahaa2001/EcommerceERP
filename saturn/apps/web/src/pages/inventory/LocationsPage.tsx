@@ -15,6 +15,7 @@ import { listGovernorates } from "../../lib/api/meta";
 import type { Bin, Location, LocationType } from "../../lib/api/inventory";
 import type { Governorate } from "../../lib/api/meta";
 import { useLocale, useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { ApiError } from "../../lib/api/client";
 import {
   Button,
@@ -58,6 +59,7 @@ export function LocationsPage() {
   const selected =
     locations.find((location) => location.id === selectedId) ?? null;
 
+  const canWrite = useCan("inventory:write");
   const binsQuery = useQuery({
     queryKey: ["bins", selectedId],
     queryFn: () => listBins(selectedId as string),
@@ -102,9 +104,11 @@ export function LocationsPage() {
         title={t("locations.title")}
         description={t("locations.description")}
         actions={
-          <Button onClick={() => setCreateLocationOpen(true)}>
-            {t("locations.add")}
-          </Button>
+          canWrite ? (
+            <Button onClick={() => setCreateLocationOpen(true)}>
+              {t("locations.add")}
+            </Button>
+          ) : undefined
         }
       />
 

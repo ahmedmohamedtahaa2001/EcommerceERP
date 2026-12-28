@@ -192,7 +192,7 @@ export class BostaService {
                   order by s.created_at desc limit 1) as tracking,
                 o.created_at
            from orders o
-           join customers cu on cu.id = o.customer_id
+           left join customers cu on cu.id = o.customer_id
            left join addresses a on a.id = o.address_id
           where o.organization_id = $1 and o.status in ('confirmed','allocated','label_created')
           order by o.created_at asc
@@ -204,7 +204,8 @@ export class BostaService {
         orderNumber: r.order_number,
         status: r.status,
         customerName: r.full_name,
-        phone: r.phone,
+        // Empty for warehouse roles, which may not read customers.
+        phone: r.phone ?? "",
         governorateCode: r.governorate_code,
         city: r.city,
         codMinor: Number(r.cod),

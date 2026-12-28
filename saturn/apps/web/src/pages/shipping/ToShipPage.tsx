@@ -139,7 +139,7 @@ export function ToShipPage() {
                   </TD>
                   <TD>
                     <div>{r.customerName ?? "—"}</div>
-                    <span dir="ltr" className="font-mono text-caption text-ink-600">{formatPhone(r.phone)}</span>
+                    <span dir="ltr" className="font-mono text-caption text-ink-600">{r.phone ? formatPhone(r.phone) : null}</span>
                   </TD>
                   <TD>{govName(r)}</TD>
                   <TD>{formatMoney(r.codMinor, r.currency)}</TD>

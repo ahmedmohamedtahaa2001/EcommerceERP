@@ -13,15 +13,10 @@ import {
   type MoStatus,
   type Priority,
 } from "../../lib/api/manufacturing";
-import { useSession } from "../../lib/auth/store";
 import { formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 
-/** Whether the signed-in person holds a permission (the API checks again). */
-export function useCan(permission: string): boolean {
-  const { session } = useSession();
-  return session?.user.permissions?.includes(permission) ?? false;
-}
+export { useCan } from "../../lib/auth/use-can";
 
 const MO_TONES: Record<MoStatus, TagTone> = {
   draft: "neutral",

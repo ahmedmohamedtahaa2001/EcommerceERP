@@ -23,6 +23,7 @@ import {
   setTicketStatus,
 } from "../../lib/api/support";
 import { useLocale, useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { formatNumber, formatRelative } from "../../lib/format";
 import { WorkLockBadge, WorkLockControl } from "../../components/work-lock/WorkLockControl";
 import { useWorkLocks, type WorkLocks } from "../../lib/work-locks/useWorkLocks";
@@ -38,6 +39,7 @@ const mins = (m: number | null, t: (k: string, p?: Record<string, string | numbe
  * manager numbers (first response, resolution, first-contact resolution).
  */
 export function SupportPage() {
+  const canWrite = useCan("orders:write");
   const t = useT();
   const [filter, setFilter] = useState<"active" | "mine" | "resolved" | "all">("active");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function SupportPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("cs.title")} description={t("cs.description")} actions={<Button onClick={() => setCreating(true)}>{t("cs.new")}</Button>} />
+      <PageHeader title={t("cs.title")} description={t("cs.description")} actions={canWrite ? <Button onClick={() => setCreating(true)}>{t("cs.new")}</Button> : undefined} />
       <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-label={t("cs.metrics")}>
         <StatCard loading={metrics.isLoading} label={t("cs.backlog")} value={m ? formatNumber(m.backlog) : "—"} />
         <StatCard loading={metrics.isLoading} label={t("cs.breached")} value={m ? formatNumber(m.slaBreached) : "—"}

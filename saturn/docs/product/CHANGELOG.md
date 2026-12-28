@@ -5,6 +5,21 @@ and what was not.
 
 ---
 
+## Fixes from the full browser test on the fake store (not yet deployed)
+
+API, console and **one migration** (`20261228000400`; apply before the code). Found by operating the whole system in the browser on 2026-12-28.
+
+- **Warehouse staff, warehouse supervisors and production managers could not open orders.** The Orders and To ship lists were empty and opening an order failed, because those roles may not read customers. They now see the orders, without the customer's name, phone or address.
+- **Cancelling an order could leave its stock reserved** when the person cancelling had no assigned location. A narrow database function now releases that one order's stock and records it.
+- **Shelving received goods with another location's shelf code** moved stock into that other location. The shelf must now be in the location that received the goods.
+- **The same items could be returned twice**, and a return could name another order's item. Both are refused, also when two people save at once.
+- **Reservations made by hand now expire** on time, as the screen promised (checked every minute). Order reservations are left alone.
+- **Confirmations** no longer lists orders that are already confirmed, allocated or cancelled.
+- **Returns** shows the order number and translated reasons and statuses, and fits a phone. Buttons for adding leads, tickets, quotations and locations, and for editing an order, are hidden from people who can't use them.
+- **Checked:** lint; typecheck; unit and DB tests on a throwaway database. **Not checked:** these fixes in a browser or on the live app.
+
+---
+
 ## Fixes from the live store check: stock, leads, amount to collect (not yet deployed)
 
 API, console and **three migrations** (`20261228000100` to `20261228000300`; apply before the code). Found by reading the real store and testing the fake one on 2026-12-28.

@@ -182,9 +182,14 @@ export function OrderDetailPage() {
                 )}
               </span>
               <span aria-hidden="true">·</span>
-              <Link to={`/customers/${detail.customer.id}`} className="font-semibold text-primary hover:underline">
-                {detail.customer.fullName ?? detail.customer.phone}
-              </Link>
+              {detail.customer.phone ? (
+                <Link to={`/customers/${detail.customer.id}`} className="font-semibold text-primary hover:underline">
+                  {detail.customer.fullName ?? detail.customer.phone}
+                </Link>
+              ) : (
+                // Phone is empty only when this person may not see customers.
+                <span>{t("orders.detail.customerHidden")}</span>
+              )}
             </>
           ) : undefined
         }

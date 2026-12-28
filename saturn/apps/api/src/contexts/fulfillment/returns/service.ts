@@ -171,8 +171,8 @@ export class ReturnsService {
       }>(
         `select ol.id, ol.id as order_line_id, ol.quantity, ol.unit_price_minor as amount_minor, ol.currency, ol.sku
            from order_lines ol
-          where ol.organization_id=$1 and ol.id = any($2::uuid[])`,
-        [tenantId, input.lines.map((l) => l.orderLineId)],
+          where ol.organization_id=$1 and ol.id = any($2::uuid[]) and ol.order_id=$3`,
+        [tenantId, input.lines.map((l) => l.orderLineId), input.orderId],
       );
       return r.rows;
     });
@@ -204,6 +204,30 @@ export class ReturnsService {
     }, 0);
 
     await withOrg(this.deps.pool, tenantId, async (client) => {
+      // One return at a time per order, so two people can't return the same unit.
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`return:${input.orderId}`]);
+      const earlier = await client.query<{ order_line_id: string; quantity: number }>(
+        `select rl.order_line_id, sum(rl.quantity)::int as quantity
+           from return_lines rl
+           join returns r on r.organization_id = rl.organization_id and r.id = rl.return_id
+          where rl.organization_id=$1 and r.order_id=$2
+          group by rl.order_line_id`,
+        [tenantId, input.orderId],
+      );
+      const returned = new Map(earlier.rows.map((r) => [r.order_line_id, r.quantity]));
+      for (const requested of input.lines) {
+        const line = byId.get(requested.orderLineId)!;
+        const before = returned.get(line.id) ?? 0;
+        const left = line.quantity - before;
+        if (requested.quantity > left) {
+          throw new ReturnsError(
+            left <= 0
+              ? `${line.sku} was already returned in full.`
+              : `Only ${left} unit(s) of ${line.sku} are left to return.`,
+          );
+        }
+        returned.set(line.id, before + requested.quantity);
+      }
       await client.query(
         `insert into returns
            (id, organization_id, order_id, status, reason_code,
@@ -337,6 +361,7 @@ export class ReturnsService {
       orderId: string;
       status: ReturnStatus;
       reasonCode: string;
+      orderNumber: string | null;
       disposition: Disposition | null;
       createdAt: Date;
     }[]
@@ -362,8 +387,11 @@ export class ReturnsService {
         reason_code: string;
         disposition: string | null;
         created_at: Date;
+        order_number: string | null;
       }>(
-        `select id, order_id, status, reason_code, disposition, created_at
+        `select id, order_id, status, reason_code, disposition, created_at,
+                (select o.order_number from orders o
+                  where o.organization_id = returns.organization_id and o.id = returns.order_id) as order_number
            from returns where ${conditions.join(" and ")}
           order by created_at desc, id desc
           limit $${params.length}`,
@@ -372,6 +400,7 @@ export class ReturnsService {
       return r.rows.map((row) => ({
         id: row.id,
         orderId: row.order_id,
+        orderNumber: row.order_number,
         status: row.status as ReturnStatus,
         reasonCode: row.reason_code,
         disposition: (row.disposition as Disposition | null) ?? null,

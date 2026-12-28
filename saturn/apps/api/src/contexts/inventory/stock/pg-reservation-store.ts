@@ -1,3 +1,4 @@
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
 
@@ -76,6 +77,20 @@ export class PgReservationStore implements ReservationStore {
     });
   }
 
+  async releaseByOrder(
+    tenantId: string,
+    orderId: string,
+    actor: { type: "user" | "api_key"; id: string } | null,
+  ): Promise<number> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const result = await client.query<{ released: number }>(
+        `select app_release_order_reservations($1, $2, $3, $4) as released`,
+        [tenantId, orderId, actor?.type ?? null, actor?.id ?? null],
+      );
+      return result.rows[0]!.released;
+    });
+  }
+
   async getById(
     tenantId: string,
     id: string,
@@ -107,6 +122,18 @@ export class PgReservationStore implements ReservationStore {
     });
   }
 
+  /** Businesses that have a hand-made reservation past its time. */
+  async businessesWithExpired(asOf: Date): Promise<string[]> {
+    return runAsServer(async () => {
+      const result = await this.pool.query<{ organization_id: string }>(
+        `select distinct organization_id from stock_reservations
+          where status = 'active' and order_id is null and expires_at <= $1`,
+        [asOf],
+      );
+      return result.rows.map((row) => row.organization_id);
+    });
+  }
+
   async listExpiredActive(
     tenantId: string,
     asOf: Date,
@@ -114,7 +141,8 @@ export class PgReservationStore implements ReservationStore {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ReservationRow>(
         `select * from stock_reservations
-          where organization_id = $1 and status = 'active' and expires_at <= $2
+          where organization_id = $1 and status = 'active' and order_id is null
+            and expires_at <= $2
           order by expires_at asc`,
         [tenantId, asOf],
       );

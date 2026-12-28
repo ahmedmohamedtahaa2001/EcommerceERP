@@ -37,7 +37,20 @@ export interface ReservationStore {
     tenantId: string,
     orderId: string,
   ): Promise<StockReservationRecord[]>;
-  /** All active reservations whose `expiresAt` is at or before `asOf`. */
+  /**
+   * Releases every active reservation of an order in one transaction, also at
+   * locations the person is not assigned to; returns how many were released.
+   */
+  releaseByOrder(
+    tenantId: string,
+    orderId: string,
+    actor: { type: "user" | "api_key"; id: string } | null,
+  ): Promise<number>;
+  /**
+   * Active reservations made by hand whose `expiresAt` is at or before `asOf`.
+   * An order's reservation stays until the order ships or is cancelled.
+   */
+  businessesWithExpired(asOf: Date): Promise<string[]>;
   listExpiredActive(
     tenantId: string,
     asOf: Date,
