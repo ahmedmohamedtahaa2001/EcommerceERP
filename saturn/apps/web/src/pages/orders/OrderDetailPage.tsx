@@ -175,7 +175,9 @@ export function OrderDetailPage() {
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-ink-900" dir="ltr">
                 {formatMoney(
-                  detail.lines.reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0),
+                  // What the customer pays; the items alone leave out the discount and shipping.
+                  detail.order.amounts?.totalMinor ??
+                    detail.lines.reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0),
                   detail.order.currency,
                 )}
               </span>
