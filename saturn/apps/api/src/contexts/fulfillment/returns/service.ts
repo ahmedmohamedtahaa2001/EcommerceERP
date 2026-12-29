@@ -16,8 +16,20 @@ export type ReturnStatus =
   | "inspected"
   | "dispositioned"
   | "closed";
+/** Kept for returns decided before 2026-12-29; new ones have `return_inspections`. */
 export type Disposition =
   "restock" | "refurbish" | "outlet" | "liquidate" | "discard";
+
+/** What a person can find when a returned unit is opened. Only sellable adds stock. */
+export const INSPECTION_OUTCOMES = ["sellable", "damaged", "needs_repair", "rejected"] as const;
+export interface InspectionResult {
+  orderLineId: string;
+  outcome: (typeof INSPECTION_OUTCOMES)[number];
+  quantity: number;
+  /** Where the sellable units go. */
+  locationId?: string | null;
+  note?: string | null;
+}
 
 export class ReturnsError extends Error {
   readonly statusCode: number;
@@ -273,7 +285,8 @@ export class ReturnsService {
     reasonCode: string;
     disposition: Disposition | null;
     amountMinor: number;
-    lines: { orderLineId: string; quantity: number; amountMinor: number }[];
+    lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
+    inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: Date }[];
   }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
@@ -286,9 +299,17 @@ export class ReturnsService {
         order_line_id: string;
         quantity: number;
         amount_minor: number;
+        sku: string | null;
+        name_ar: string | null;
+        name_en: string | null;
       }>(
-        `select order_line_id, quantity, amount_minor from return_lines
-          where organization_id=$1 and return_id=$2`,
+        `select rl.order_line_id, rl.quantity, rl.amount_minor, ol.sku,
+                coalesce(nullif(p.name_ar, ''), p.name_en) as name_ar, coalesce(nullif(p.name_en, ''), p.name_ar) as name_en
+           from return_lines rl
+           left join order_lines ol on ol.organization_id = rl.organization_id and ol.id = rl.order_line_id
+           left join variants v on v.id = ol.variant_id
+           left join products p on p.id = v.product_id
+          where rl.organization_id=$1 and rl.return_id=$2 order by ol.sku`,
         [tenantId, returnId],
       );
       return {
@@ -302,6 +323,14 @@ export class ReturnsService {
           orderLineId: l.order_line_id,
           quantity: l.quantity,
           amountMinor: l.amount_minor,
+          sku: l.sku,
+          nameAr: l.name_ar,
+          nameEn: l.name_en,
+        })),
+        inspections: (await client.query<{ order_line_id: string; outcome: string; quantity: number; after_repair: boolean; note: string | null; created_at: Date }>(
+          `select order_line_id, outcome, quantity, after_repair, note, created_at from return_inspections
+            where organization_id=$1 and return_id=$2 order by created_at`, [tenantId, returnId])).rows.map((i) => ({
+          orderLineId: i.order_line_id, outcome: i.outcome, quantity: i.quantity, afterRepair: i.after_repair, note: i.note, createdAt: i.created_at,
         })),
       };
     });
@@ -493,7 +522,8 @@ export class ReturnsService {
       label_issued: ["in_transit_back"],
       in_transit_back: ["received"],
       received: ["inspected"],
-      inspected: ["dispositioned"],
+      // Only an inspection with quantities finishes it (`inspect`).
+      inspected: [],
       dispositioned: ["closed"],
       closed: [],
     };
@@ -504,7 +534,7 @@ export class ReturnsService {
         exchange_quantity: number;
       }>(
         `select status, exchange_variant_id, exchange_quantity
-           from returns where organization_id=$1 and id=$2`,
+           from returns where organization_id=$1 and id=$2 for update`,
         [tenantId, returnId],
       );
       const row = current.rows[0];
@@ -623,55 +653,135 @@ export class ReturnsService {
     });
   }
 
-  /** Receiving a return applies the disposition as a stock movement. */
-  async applyDisposition(
+  /**
+   * Records what was found when the parcel was opened, unit by unit, and puts
+   * only the sellable units back on the shelf. Everything happens in one
+   * transaction under a lock on the return, so sending it twice changes
+   * nothing the second time. The other outcomes are recorded and add no
+   * stock: those units left on-hand when the parcel was shipped.
+   *
+   * Units marked "needs repair" keep the return open; they are decided later
+   * by calling this again.
+   */
+  async inspect(
     tenantId: string,
     returnId: string,
-    input: {
-      disposition: Disposition;
-      locationId: string;
-      variantIdByLine: Record<string, string>;
-    },
+    results: InspectionResult[],
     actor: MovementActor | null,
-  ): Promise<{ disposition: Disposition; movements: number }> {
-    const ret = await this.getReturn(tenantId, returnId);
-    if (ret.status !== "inspected") {
-      throw new ReturnsError("Only an inspected return can be dispositioned.");
+  ): Promise<{ id: string; status: ReturnStatus; restocked: number; awaitingRepair: number }> {
+    if (results.length === 0) throw new ReturnsError("Decide what happens to each unit.");
+    for (const r of results) {
+      if (!(INSPECTION_OUTCOMES as readonly string[]).includes(r.outcome)) {
+        throw new ReturnsError(`outcome must be one of: ${INSPECTION_OUTCOMES.join(", ")}.`);
+      }
+      if (!Number.isInteger(r.quantity) || r.quantity <= 0) throw new ReturnsError("Each quantity must be a whole number above 0.");
+      if (r.outcome === "sellable" && !r.locationId) throw new ReturnsError("Choose a location for the sellable units.");
     }
-    let movements = 0;
-    for (const line of ret.lines) {
-      const variantId = input.variantIdByLine[line.orderLineId];
-      if (!variantId) continue;
-      const bucket =
-        input.disposition === "restock"
-          ? "on_hand"
-          : input.disposition === "discard"
-            ? "damaged"
-            : "on_hand";
-      const delta =
-        input.disposition === "discard" ? line.quantity : line.quantity;
-      await this.deps.stock.recordMovement(
-        {
-          variantId,
-          locationId: input.locationId,
-          bucket,
-          delta,
-          reason: `RETURN_${input.disposition.toUpperCase()}`,
-          reference: returnId,
-        },
-        tenantId,
-        actor,
-      );
-      movements++;
-    }
-    await withOrg(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const ret = (await client.query<{ status: ReturnStatus }>(
+        `select status from returns where organization_id=$1 and id=$2 for update`,
+        [tenantId, returnId],
+      )).rows[0];
+      if (!ret) throw new ReturnsError("Return not found.", 404);
+      if (ret.status !== "received" && ret.status !== "inspected") {
+        throw new ReturnsError(
+          ret.status === "dispositioned" || ret.status === "closed"
+            ? "This return was already inspected."
+            : "Receive the parcel before inspecting it.",
+          409,
+        );
+      }
+      const lines = (await client.query<{
+        order_line_id: string; quantity: number; variant_id: string | null; sku: string | null; decided: number; repair: number;
+      }>(
+        `select rl.order_line_id, sum(rl.quantity)::int as quantity, ol.variant_id, ol.sku,
+                coalesce((select sum(i.quantity) from return_inspections i
+                           where i.organization_id = $1 and i.return_id = $2 and i.order_line_id = rl.order_line_id
+                             and not i.after_repair), 0)::int as decided,
+                coalesce((select sum(case when i.after_repair then -i.quantity when i.outcome = 'needs_repair' then i.quantity else 0 end)
+                            from return_inspections i
+                           where i.organization_id = $1 and i.return_id = $2 and i.order_line_id = rl.order_line_id), 0)::int as repair
+           from return_lines rl
+           left join order_lines ol on ol.organization_id = rl.organization_id and ol.id = rl.order_line_id
+          where rl.organization_id = $1 and rl.return_id = $2
+          group by rl.order_line_id, ol.variant_id, ol.sku`,
+        [tenantId, returnId],
+      )).rows;
+      const afterRepair = lines.some((l) => l.decided > 0);
+      const byLine = new Map(lines.map((l) => [l.order_line_id, l]));
+      const given = new Map<string, number>();
+      for (const r of results) {
+        if (!byLine.has(r.orderLineId)) throw new ReturnsError("One of the lines is not part of this return.");
+        if (afterRepair && r.outcome === "needs_repair") throw new ReturnsError("These units already went for repair: decide what they are now.");
+        given.set(r.orderLineId, (given.get(r.orderLineId) ?? 0) + r.quantity);
+      }
+      for (const line of lines) {
+        const open = afterRepair ? line.repair : line.quantity;
+        const got = given.get(line.order_line_id) ?? 0;
+        if (got !== open) throw new ReturnsError(`${line.sku ?? "A line"}: ${open} unit(s) to decide, ${got} given.`);
+      }
+
+      let restocked = 0;
+      let awaitingRepair = 0;
+      for (const r of results) {
+        await client.query(
+          `insert into return_inspections
+             (organization_id, return_id, order_line_id, outcome, quantity, after_repair, location_id, note, inspected_by)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [tenantId, returnId, r.orderLineId, r.outcome, r.quantity, afterRepair,
+            r.outcome === "sellable" ? r.locationId : null, r.note?.trim().slice(0, 500) || null,
+            actor?.type === "user" ? actor.id : null],
+        );
+        if (r.outcome === "needs_repair") awaitingRepair += r.quantity;
+        if (r.outcome !== "sellable") continue;
+        const variantId = byLine.get(r.orderLineId)!.variant_id;
+        if (!variantId) throw new ReturnsError("This order line has no product in stock to add to.");
+        await this.deps.stock.recordInTransaction(
+          client,
+          { variantId, locationId: r.locationId!, bucket: "on_hand", delta: r.quantity, reason: "RETURN_RESTOCK", reference: returnId },
+          tenantId,
+          actor,
+        );
+        restocked += r.quantity;
+      }
+      const status: ReturnStatus = awaitingRepair > 0 ? "inspected" : "dispositioned";
       await client.query(
-        `update returns set status='dispositioned', disposition=$3, updated_at=now()
-          where organization_id=$1 and id=$2`,
-        [tenantId, returnId, input.disposition],
+        `update returns set status=$3, updated_at=now() where organization_id=$1 and id=$2`,
+        [tenantId, returnId, status],
       );
+      return { id: returnId, status, restocked, awaitingRepair };
     });
-    return { disposition: input.disposition, movements };
+  }
+
+  /**
+   * A refused parcel is back in the warehouse: opens its return, already
+   * received, with every unit of the order. No refund: the customer never
+   * paid for it. One per order.
+   */
+  async receiveRefused(tenantId: string, orderId: string): Promise<{ id: string; status: ReturnStatus }> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`return:${orderId}`]);
+      const order = (await client.query<{ status: string }>(
+        `select status from orders where organization_id=$1 and id=$2`, [tenantId, orderId])).rows[0];
+      if (!order) throw new ReturnsError("Order not found.", 404);
+      if (order.status !== "returned_to_sender") {
+        throw new ReturnsError("Only an order whose delivery was refused can be received this way.");
+      }
+      const earlier = await client.query(`select 1 from returns where organization_id=$1 and order_id=$2 limit 1`, [tenantId, orderId]);
+      if (earlier.rows.length > 0) throw new ReturnsError("This order already has a return.", 409);
+      const id = randomUUID();
+      await client.query(
+        `insert into returns (id, organization_id, order_id, status, reason_code, kind) values ($1,$2,$3,'received','refused','refused')`,
+        [id, tenantId, orderId],
+      );
+      const lines = await client.query(
+        `insert into return_lines (organization_id, return_id, order_line_id, quantity, amount_minor, currency)
+         select organization_id, $2, id, quantity, 0, currency from order_lines where organization_id=$1 and order_id=$3`,
+        [tenantId, id, orderId],
+      );
+      if (!lines.rowCount) throw new ReturnsError("This order has no items to receive.");
+      return { id, status: "received" as ReturnStatus };
+    });
   }
 
   /** Requests a refund. Above the threshold it needs a second approver. */

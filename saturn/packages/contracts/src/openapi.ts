@@ -1138,8 +1138,15 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "post",
-    path: "/v1/returns/:id/disposition",
-    summary: "Disposition a received return",
+    path: "/v1/returns/refused",
+    summary: "Receive a refused parcel that came back",
+    tag: "Returns",
+    scope: "inventory:write",
+  },
+  {
+    method: "post",
+    path: "/v1/returns/:id/inspection",
+    summary: "Record what was found in a returned parcel; sellable units go back to stock",
     tag: "Returns",
     scope: "inventory:write",
   },

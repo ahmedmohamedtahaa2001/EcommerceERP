@@ -1,12 +1,13 @@
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
-import { requirePermission } from "../../platform/auth/context";
+import { principalCan, requirePermission, requirePrincipal } from "../../platform/auth/context";
+import { ForbiddenError } from "../../platform/auth/errors";
 import { recordAudit } from "../../platform/audit/record";
 import { routeActor as actor, routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
 import { ExchangeService } from "./exchange-service";
 import type { FastifyInstance } from "fastify";
 import type { RequestAuthenticator } from "../../platform/auth/context";
-import { ReturnsService } from "./service";
+import { ReturnsService, type InspectionResult } from "./service";
 import { ScorecardService } from "../../analytics/scorecards/service";
 
 export interface ReturnsRouteDeps {
@@ -109,11 +110,16 @@ export function registerReturnsRoutes(
 
   app.post(
     "/v1/returns/:id/transition",
-    { preHandler: requirePermission(requestAuth, "orders:write") },
+    { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {
       const { id } = request.params as { id: string };
       const { tenantId, actor: who } = actor(request);
       const body = (request.body ?? {}) as Record<string, unknown>;
+      // Receiving the parcel is warehouse work; every other step is the office's.
+      const principal = requirePrincipal(request);
+      if (!principalCan(principal, "orders:write") && !(body.status === "received" && principalCan(principal, "inventory:write"))) {
+        throw new ForbiddenError("orders:write");
+      }
       const result = await returns.transition(
         tenantId,
         id,
@@ -133,32 +139,47 @@ export function registerReturnsRoutes(
     },
   );
 
+  /** What was found in the parcel, per line and quantity; sellable units go back to stock. */
   app.post(
-    "/v1/returns/:id/disposition",
+    "/v1/returns/:id/inspection",
     { preHandler: requirePermission(requestAuth, "inventory:write") },
     async (request) => {
       const { id } = request.params as { id: string };
       const { tenantId, actor: who } = actor(request);
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const result = await returns.applyDisposition(
-        tenantId,
-        id,
-        {
-          disposition: String(body.disposition ?? "") as "restock",
-          locationId: String(body.locationId ?? ""),
-          variantIdByLine: (body.variantIdByLine ?? {}) as Record<
-            string,
-            string
-          >,
-        },
-        who,
-      );
+      const body = (request.body ?? {}) as { results?: unknown };
+      const results = (Array.isArray(body.results) ? body.results : []).map((r: Record<string, unknown>) => ({
+        orderLineId: String(r?.orderLineId ?? ""),
+        outcome: String(r?.outcome ?? "") as InspectionResult["outcome"],
+        quantity: Number(r?.quantity),
+        locationId: typeof r?.locationId === "string" && r.locationId !== "" ? r.locationId : null,
+        note: typeof r?.note === "string" ? r.note : null,
+      }));
+      const result = await returns.inspect(tenantId, id, results, who);
       await recordAudit(request, audit, {
-        action: "return.dispositioned",
+        action: "return.inspected",
         objectType: "return",
         objectId: id,
-        after: result,
+        after: { ...result, results },
       });
+      return result;
+    },
+  );
+
+  /** A refused parcel arrived back: opens its return, ready to inspect. */
+  app.post(
+    "/v1/returns/refused",
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
+    async (request, reply) => {
+      const { tenantId } = actor(request);
+      const body = (request.body ?? {}) as { orderId?: unknown };
+      const result = await returns.receiveRefused(tenantId, String(body.orderId ?? ""));
+      await recordAudit(request, audit, {
+        action: "return.refused_received",
+        objectType: "return",
+        objectId: result.id,
+        after: { ...result, orderId: body.orderId },
+      });
+      reply.status(201);
       return result;
     },
   );
