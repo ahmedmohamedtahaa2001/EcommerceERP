@@ -30,7 +30,7 @@ Planned calls fall between 10:00 and 21:00 Cairo time. The rules are pure functi
 - While a colleague has the customer open, nobody else can save a result.
 - Every cancellation in the console needs a reason from one fixed list; "Other" needs a note.
 - Automatic WhatsApp requests go only to validated orders that nobody has taken and that have no planned call.
-- When a person leaves the team, their open customers go back to everyone.
+- When a person leaves the team, or gets a role that may not change orders, their open customers go back to everyone.
 - Calls are never changed or deleted by the app.
 - Each call is on the order's timeline with who, when, how it ended and when the next one is.
 
@@ -57,5 +57,6 @@ Migration `20270102000100_call_queue.sql`: new columns only, one trigger on `ord
 - The problem opened by "wants a change" is closed by a person, also when the order is confirmed or cancelled later.
 - A customer's WhatsApp reply has no request id, and applies to their oldest open task.
 - An order that needs a change cannot have its items edited while its stock is reserved.
+- The same "wants a change" sent several times in the same instant can open the problem twice.
 - "Over a day old" is fixed at 24 hours; there is no setting for it.
 - The table scrolls sideways on a phone; "Next customer" is the way to work there.

@@ -271,8 +271,14 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Call queue", () => {
     } finally {
       await db.query("update memberships set active = true where user_id = $1", [ids.omar]);
     }
-    const right = await db.query("select has_table_privilege('ops_app', 'cod_attempts', 'update') u, has_table_privilege('ops_app', 'cod_attempts', 'delete') d, has_table_privilege('ops_app', 'cod_attempts', 'insert') i");
-    expect(right.rows[0]).toEqual({ u: false, d: false, i: true });
+    // Another role that may call keeps them; one that may not gives them back.
+    for (const [role, owner] of [["support", ids.sara], ["warehouse", null]] as const) {
+      await db.query("update memberships set role = $2 where user_id = $1", [ids.sara, role]);
+      expect(await task(o.taskId), role).toMatchObject({ assigned_to: owner });
+    }
+    await db.query("update memberships set role = 'sales_agent' where user_id = $1", [ids.sara]);
+    const right = await db.query("select has_table_privilege('ops_app', 'cod_tasks', 'delete') t,  has_table_privilege('ops_app', 'cod_attempts', 'update') u, has_table_privilege('ops_app', 'cod_attempts', 'delete') d, has_table_privilege('ops_app', 'cod_attempts', 'insert') i");
+    expect(right.rows[0]).toEqual({ t: false, u: false, d: false, i: true });
   });
 
   it("a request id used for another customer or answer is refused before anything moves", async () => {
