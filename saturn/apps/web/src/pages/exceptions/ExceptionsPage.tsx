@@ -8,6 +8,7 @@ import {
   assignException,
   resolveException,
   type OrderException,
+  type ParcelOutcome,
 } from "../../lib/api/orders";
 import { useToast } from "../../components/ui/Toast";
 import {
@@ -32,6 +33,10 @@ import { AssignDialog } from "./AssignDialog";
 import { ResolveDialog } from "./ResolveDialog";
 
 const SKELETON_ROWS = 6;
+/** Problems about where a parcel is; the server asks for an outcome. */
+const PARCEL_REASONS = new Set([
+  "SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN",
+]);
 
 function isOverdue(dueAt: string): boolean {
   return new Date(dueAt).getTime() < Date.now();
@@ -180,8 +185,8 @@ export function ExceptionsPage() {
   });
 
   const resolveMutation = useMutation({
-    mutationFn: ({ id, resolution }: { id: string; resolution: string }) =>
-      resolveException(id, resolution),
+    mutationFn: ({ id, resolution, outcome }: { id: string; resolution: string; outcome?: ParcelOutcome | undefined }) =>
+      resolveException(id, resolution, outcome),
     onSuccess: () => {
       invalidate();
       setResolveTarget(null);
@@ -294,9 +299,10 @@ export function ExceptionsPage() {
       <ResolveDialog
         open={resolveTarget !== null}
         onClose={() => setResolveTarget(null)}
-        onResolve={(resolution) =>
+        parcel={resolveTarget !== null && PARCEL_REASONS.has(resolveTarget.reasonCode)}
+        onResolve={(resolution, outcome) =>
           resolveTarget !== null &&
-          resolveMutation.mutate({ id: resolveTarget.id, resolution })
+          resolveMutation.mutate({ id: resolveTarget.id, resolution, outcome })
         }
         resolving={resolveMutation.isPending}
       />

@@ -1,5 +1,8 @@
 export const dict = {
   ar: {
+    "bosta.syncBusy": "فيه مزامنة لبوسطة شغالة دلوقتي.",
+    "bosta.syncPartial": "فيه شحنات أقدم ما اتقرتش.",
+    "bosta.syncSomeFailed": "{n} شحنة ما اتحفظتش وهنجربها تاني.",
     "bosta.intro":
       "اربط حساب Bosta ليتابع النظام شحناتك: تُربط كل شحنة بطلبها تلقائيًا، وتتغير حالة الطلب مع حالة الشحنة.",
     "bosta.apiKey": "مفتاح Bosta API",
@@ -65,6 +68,9 @@ export const dict = {
     "shipmentStatus.cancelled": "ملغاة",
   },
   en: {
+    "bosta.syncBusy": "A Bosta sync is already running.",
+    "bosta.syncPartial": "Some older deliveries weren't read.",
+    "bosta.syncSomeFailed": "{n} deliveries couldn't be saved and will be tried again.",
     "bosta.intro":
       "Link your Bosta account so the system follows your deliveries: each one is matched to its order and the order moves with it.",
     "bosta.apiKey": "Bosta API key",

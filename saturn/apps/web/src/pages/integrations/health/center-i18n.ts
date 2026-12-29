@@ -1,6 +1,8 @@
 /** Integration Health Center words (ar + en). Older `health.*` keys live in ./i18n.ts. */
 export const dict = {
   ar: {
+    "hc.history.partial": "ناقص: الأقدم ما اتقراش",
+    "hc.history.failed": "فشل. هنجرّب تاني في المزامنة الجاية",
     "hc.title": "مركز صحة الربط",
     "hc.description": "هل Shopify و Bosta مربوطان ويعملان؟ هل تعمل مزامنة الآن؟ ما عمر البيانات، وما الذي فشل وماذا تفعل؟",
     "hc.tabs": "أقسام مركز صحة الربط",
@@ -270,6 +272,8 @@ export const dict = {
     "hc.recovery.confirmHook": "سيُعالج إشعار «{what}» الآن، وقد يحدّث طلبًا أو شحنة.",
   },
   en: {
+    "hc.history.partial": "Partial: older ones not read",
+    "hc.history.failed": "Failed. The next sync tries again",
     "hc.title": "Integration Health Center",
     "hc.description": "Are Shopify and Bosta connected and working? Is a sync running? How old is the data, what failed, and what to do.",
     "hc.tabs": "Health Center sections",

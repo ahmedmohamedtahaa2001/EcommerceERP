@@ -31,6 +31,8 @@ import { Link } from "react-router-dom";
 import { OrderProgress, reachedSteps } from "./OrderProgress";
 import { timelineEntries } from "./order-timeline";
 import { OrderDetailsCard } from "./OrderDetailsCard";
+import { receiveRefused } from "../../lib/api/returns";
+import { useCan } from "../../lib/auth/use-can";
 import { OrderShippingCard } from "./OrderShippingCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
 import { OrderProfitCard } from "../finance/ProfitWidgets";
@@ -120,6 +122,17 @@ export function OrderDetailPage() {
     },
   });
 
+  const canStock = useCan("inventory:write");
+  const refused = useMutation({
+    mutationFn: () => receiveRefused(id),
+    onSuccess: () => {
+      toast.showToast("success", t("returns.refusedDone"));
+      void queryClient.invalidateQueries({ queryKey: ["returns"] });
+      void navigate("/returns");
+    },
+    onError: (error) => toast.showToast("error", problemMessage(error, t("returns.actionFailed"))),
+  });
+
   const isNotFound =
     orderQuery.error instanceof ApiError && orderQuery.error.status === 404;
 
@@ -196,6 +209,11 @@ export function OrderDetailPage() {
         actions={
           detail ? (
             <div className="flex flex-wrap items-center gap-2">
+              {canStock && detail.order.status === "returned_to_sender" ? (
+                <Button variant="outlined" loading={refused.isPending} onClick={() => refused.mutate()}>
+                  {t("returns.refusedAction")}
+                </Button>
+              ) : null}
               {canWrite && detail.canStartReturn ? (
                 <Button variant="outlined" onClick={() => setReturnOpen(true)}>
                   {t("returns.startAction")}
@@ -277,7 +295,11 @@ export function OrderDetailPage() {
             <OrderDetailsCard detail={detail} />
             {canSeeProfit ? <OrderProfitCard orderId={id} /> : null}
             <OrderWarehouseCard orderId={id} />
-            <OrderShippingCard orderId={id} cancelled={detail.order.status === "cancelled"} />
+            <OrderShippingCard
+              orderId={id}
+              cancelled={detail.order.status === "cancelled"}
+              sent={["label_created", "shipped", "out_for_delivery"].includes(detail.order.status)}
+            />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-semibold text-ink-900">

@@ -94,6 +94,7 @@ export function MoneyPage() {
         </div>
         <section aria-label={t("money.cash.title")} className="col-span-12 flex min-w-0 flex-col gap-4 xl:col-span-5 [&>:not(h2)]:flex-1">
           <h2 className="eyebrow pt-1">{t("money.cash.title")}</h2>
+          {cash.isError ? <ErrorState error={cash.error} onRetry={() => void cash.refetch()} /> : null}
           <StatCard
             loading={cash.isLoading}
             label={t("money.cash.owes")}
@@ -112,6 +113,23 @@ export function MoneyPage() {
             value={cash.data ? formatMoney(cash.data.withCourierMinor, cash.data.currency) : "—"}
             hint={cash.data ? t("money.cash.orders", { n: formatNumber(cash.data.withCourierOrders) }) : undefined}
           />
+          {cash.data && cash.data.unconfirmedOrders > 0 ? (
+            <StatCard
+              tone="warning"
+              to="/shipping?tab=matching"
+              label={t("money.cash.unconfirmed")}
+              value={formatMoney(cash.data.unconfirmedMinor, cash.data.currency)}
+              hint={t("money.cash.unconfirmedHint", { n: formatNumber(cash.data.unconfirmedOrders) })}
+            />
+          ) : null}
+          {cash.data && cash.data.deliveredUnconfirmedOrders > 0 ? (
+            <StatCard
+              tone="warning"
+              label={t("money.cash.deliveredUnconfirmed")}
+              value={formatMoney(cash.data.deliveredUnconfirmedMinor, cash.data.currency)}
+              hint={t("money.cash.deliveredUnconfirmedHint", { n: formatNumber(cash.data.deliveredUnconfirmedOrders) })}
+            />
+          ) : null}
         </section>
       </div>
 

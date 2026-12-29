@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getBoard } from "../../lib/api/fulfillment";
 import { useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, formatRelative } from "../../lib/format";
-import { Button, PageHeader, Skeleton } from "../../components/ui";
+import { Button, ErrorState, PageHeader, Skeleton } from "../../components/ui";
 
 const PROBLEM_LANES = new Set(["item_problem", "address_problem", "other_problem"]);
 
@@ -23,7 +23,9 @@ export function OrdersBoardPage() {
         description={t("board.description")}
         actions={<Link to="/orders"><Button variant="outlined">{t("board.listView")}</Button></Link>}
       />
-      {q.isLoading || !q.data ? (
+      {q.isError && !q.data ? (
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      ) : q.isLoading || !q.data ? (
         <Skeleton className="h-96" />
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-2">

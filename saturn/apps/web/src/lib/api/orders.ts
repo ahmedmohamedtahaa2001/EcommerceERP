@@ -386,14 +386,22 @@ export function assignException(
   );
 }
 
+/** What a person found out about a parcel; must match the server's list. */
+export const PARCEL_OUTCOMES = [
+  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+] as const;
+export type ParcelOutcome = (typeof PARCEL_OUTCOMES)[number];
+
 /** `POST /v1/exceptions/:id/resolve` → 200 (fails if not open). */
 export function resolveException(
   id: string,
   resolution: string,
+  /** Needed for problems about where a parcel is; recorded only. */
+  outcome?: ParcelOutcome,
 ): Promise<OrderException> {
   return apiFetch<OrderException>(
     `/v1/exceptions/${encodeURIComponent(id)}/resolve`,
-    { method: "POST", body: { resolution } },
+    { method: "POST", body: { resolution, ...(outcome ? { outcome } : {}) } },
   );
 }
 

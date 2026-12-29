@@ -113,6 +113,8 @@ export function ProviderHealthPage() {
                     ? "—"
                     : p.history.complete
                       ? t("hc.history.complete")
+                      : p.history.status === "partial" || p.history.status === "failed"
+                      ? t(`hc.history.${p.history.status}`)
                       : p.history.readBackTo
                         ? t("hc.history.backTo", { date: formatDate(p.history.readBackTo, undefined, { year: "numeric", month: "short", day: "numeric" }) })
                         : t("hc.history.reading")}

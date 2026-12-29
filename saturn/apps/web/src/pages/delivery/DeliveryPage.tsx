@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getDeliveryKpis } from "../../lib/api/delivery";
 import { useT } from "../../lib/i18n";
 import { formatMoney, formatNumber } from "../../lib/format";
-import { Card, PageHeader, Skeleton, StatCard } from "../../components/ui";
+import { Card, ErrorState, PageHeader, Skeleton, StatCard } from "../../components/ui";
 
 function percent(value: number | null): string {
   return value === null ? "—" : `${formatNumber(Math.round(value * 1000) / 10)}%`;
@@ -51,7 +51,9 @@ export function DeliveryPage() {
         }
       />
 
-      {query.isLoading || !k ? (
+      {query.isError && !k ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : query.isLoading || !k ? (
         <Skeleton className="h-48" />
       ) : (
         <>

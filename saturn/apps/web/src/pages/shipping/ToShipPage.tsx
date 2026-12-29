@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { bulkCreateBosta, downloadBostaLabels, listToShip, type ToShipRow } from "../../lib/api/shipping";
@@ -26,7 +26,8 @@ export function ToShipPage() {
   const qc = useQueryClient();
   const { showToast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [tab, setTab] = useState<"queue" | "matching">("queue");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "matching" ? "matching" : "queue";
   const list = useQuery({ queryKey: ["to-ship"], queryFn: listToShip });
   const govs = useQuery({ queryKey: ["governorates"], queryFn: listGovernorates, staleTime: Infinity });
   const rows = list.data?.orders ?? [];
@@ -85,7 +86,7 @@ export function ToShipPage() {
       />
       <Tabs
         value={tab}
-        onChange={(v) => setTab(v as "queue" | "matching")}
+        onChange={(v) => setParams(v === "matching" ? { tab: v } : {}, { replace: true })}
         items={[
           { id: "queue", label: t("ship.tab.queue") },
           { id: "matching", label: t("ship.tab.matching") },

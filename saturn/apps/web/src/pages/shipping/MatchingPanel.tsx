@@ -5,8 +5,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { attachBostaTracking, listBostaDeliveries, listUnmatchedOrders } from "../../lib/api/shipping";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
-import { formatRelative } from "../../lib/format";
-import { Button, Card, EmptyState, Table, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { formatDate } from "../../lib/format";
+import { useCan } from "../../lib/auth/use-can";
+import { resolveException, type ParcelOutcome } from "../../lib/api/orders";
+import { Button, Card, EmptyState, ErrorState, Skeleton, Table, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
+import { ResolveDialog } from "../exceptions/ResolveDialog";
+import { BostaCheck } from "./BostaCheck";
 
 /**
  * Matching (Bosla comparison): both sides of the courier link — Bosta
@@ -26,6 +30,8 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   });
+  const canShip = useCan("shipments:write");
+  const [deciding, setDeciding] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const attach = useMutation({
     mutationFn: ({ orderId, tn }: { orderId: string; tn: string }) => attachBostaTracking(orderId, tn),
@@ -36,39 +42,70 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
     },
     onError: (e) => showToast("error", problemMessage(e, t("ship.error"))),
   });
+  const record = useMutation({
+    mutationFn: (v: { id: string; resolution: string; outcome?: ParcelOutcome | undefined }) => resolveException(v.id, v.resolution, v.outcome),
+    onSuccess: () => {
+      setDeciding(null);
+      void qc.invalidateQueries({ queryKey: ["unmatched-orders"] });
+      void qc.invalidateQueries({ queryKey: ["exceptions"] });
+      showToast("success", t("outcome.saved"));
+    },
+    onError: (e) => showToast("error", problemMessage(e, t("inspect.error"))),
+  });
+  const orders = unmatched.data?.orders ?? [];
   const notLinked = (deliveries.data?.deliveries ?? []).filter((d) => !d.linked);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 items-start xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Card className="p-4">
         <h2 className="mb-1 font-semibold">{t("match.ordersTitle")}</h2>
         <p className="mb-3 text-caption text-ink-600">{t("match.ordersHint")}</p>
-        {(unmatched.data?.orders.length ?? 0) === 0 ? (
-          <EmptyState title={t("match.allGood")} />
+        {unmatched.isError && !unmatched.data ? (
+          <ErrorState error={unmatched.error} onRetry={() => void unmatched.refetch()} />
+        ) : unmatched.isLoading ? (
+          <Skeleton className="h-40" />
+        ) : orders.length === 0 ? (
+          <EmptyState title={t("match.empty")} />
         ) : (
           <Table ariaLabel={t("match.ordersTitle")}>
-            <THead><TR><TH>{t("ship.col.order")}</TH><TH>{t("match.since")}</TH><TH>{t("ship.col.tracking")}</TH></TR></THead>
+            <THead><TR><TH>{t("ship.col.order")}</TH><TH>{t("match.col.placed")}</TH><TH>{t("match.col.number")}</TH><TH>{t("match.col.result")}</TH></TR></THead>
             <tbody>
-              {unmatched.data!.orders.map((o) => (
-                <TR key={o.orderId}>
-                  <TD><Link className="font-mono text-primary" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
-                  <TD>{formatRelative(o.since)}</TD>
-                  <TD>
-                    {canWrite ? (
-                      <form className="flex gap-1" onSubmit={(e) => {
-                        e.preventDefault();
-                        const tn = (typed[o.orderId] ?? "").trim();
-                        if (tn) attach.mutate({ orderId: o.orderId, tn });
-                      }}>
-                        <input dir="ltr" aria-label={t("match.trackingFor", { order: o.orderNumber })}
-                          value={typed[o.orderId] ?? ""} onChange={(e) => setTyped((s) => ({ ...s, [o.orderId]: e.target.value }))}
-                          className="h-8 w-32 rounded border border-ink-300 px-2 font-mono" />
-                        <Button size="sm" type="submit" disabled={attach.isPending}>{t("match.link")}</Button>
-                      </form>
-                    ) : "—"}
-                  </TD>
-                </TR>
-              ))}
+              {orders.map((o) => {
+                const other = (typed[o.orderId] ?? "").trim();
+                return (
+                  <TR key={o.orderId}>
+                    <TD className="align-top"><Link className="font-mono text-primary" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
+                    <TD className="whitespace-nowrap align-top">{formatDate(o.placedAt, undefined, { year: "numeric", month: "short", day: "numeric" })}</TD>
+                    <TD className="align-top">
+                      {o.savedTrackingNumber ? (
+                        <span className="block font-mono" dir="ltr">{o.savedTrackingNumber}</span>
+                      ) : (
+                        <span className="block text-ink-500">{t("match.noNumber")}</span>
+                      )}
+                      {o.savedCarrier ? <span className="block text-caption text-ink-600">{o.savedCarrier}</span> : null}
+                      <input dir="ltr" inputMode="numeric" placeholder={t("match.other")} aria-label={t("match.trackingFor", { order: o.orderNumber })}
+                        value={typed[o.orderId] ?? ""} onChange={(e) => setTyped((s) => ({ ...s, [o.orderId]: e.target.value }))}
+                        className="mt-1.5 h-8 w-36 rounded border border-ink-300 bg-surface px-2 font-mono text-caption" />
+                    </TD>
+                    <TD className="align-top">
+                      <div className="flex flex-col items-start gap-2">
+                        <BostaCheck
+                          key={other}
+                          orderId={o.orderId}
+                          trackingNumber={other || undefined}
+                          linking={attach.isPending && attach.variables?.orderId === o.orderId}
+                          onLink={canWrite ? (tn) => attach.mutate({ orderId: o.orderId, tn }) : undefined}
+                        />
+                        {o.recordedOutcome ? (
+                          <Tag tone="neutral">{t("match.recorded", { outcome: t(`outcome.${o.recordedOutcome}`) })}</Tag>
+                        ) : canWrite && canShip && o.exceptionId ? (
+                          <Button size="sm" variant="ghost" onClick={() => setDeciding(o.exceptionId)}>{t("outcome.open")}</Button>
+                        ) : null}
+                      </div>
+                    </TD>
+                  </TR>
+                );
+              })}
             </tbody>
           </Table>
         )}
@@ -83,8 +120,10 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
         <p className="mb-3 text-caption text-ink-600">{t("match.deliveriesHint")}</p>
         {deliveries.isError ? (
           <p className="text-body2 text-ink-600">{problemMessage(deliveries.error, t("match.noBosta"))}</p>
+        ) : deliveries.isLoading ? (
+          <Skeleton className="h-40" />
         ) : notLinked.length === 0 ? (
-          <EmptyState title={t("match.allGood")} />
+          <EmptyState title={t("match.deliveriesEmpty")} />
         ) : (
           <Table ariaLabel={t("match.deliveriesTitle")}>
             <THead><TR><TH>{t("ship.col.tracking")}</TH><TH>{t("match.reference")}</TH><TH>{t("match.state")}</TH><TH /></TR></THead>
@@ -108,6 +147,13 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
           </Table>
         )}
       </Card>
+      <ResolveDialog
+        parcel
+        open={deciding !== null}
+        onClose={() => setDeciding(null)}
+        resolving={record.isPending}
+        onResolve={(resolution, outcome) => deciding && record.mutate({ id: deciding, resolution, outcome })}
+      />
     </div>
   );
 }

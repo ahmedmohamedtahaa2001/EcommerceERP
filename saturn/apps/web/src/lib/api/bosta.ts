@@ -14,6 +14,10 @@ export interface BostaSyncSummary {
   linked: number;
   updated: number;
   unmatched: number;
+  failed: number;
+  historyStatus: "not_started" | "running" | "partial" | "complete" | "failed";
+  /** Another sync was already running, so this one did nothing. */
+  busy?: boolean;
 }
 
 export interface Shipment {

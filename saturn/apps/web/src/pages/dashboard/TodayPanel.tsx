@@ -4,14 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../../lib/api/client";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { Card, Skeleton } from "../../components/ui";
+import { Card, ErrorState, Skeleton } from "../../components/ui";
 
 interface TodayDigest {
   lateOrders: { count: number; valueMinor: number; examples: Array<{ id: string; number: string; days: number }> };
   lowStock: { count: number; examples: Array<{ sku: string; available: number }> };
   failedDeliveries: { count: number };
   unansweredTickets: { count: number; overdue: number };
-  codUnpaid: { count: number; valueMinor: number };
+  /** Null for people who may not read finance. */
+  codUnpaid: { count: number; valueMinor: number } | null;
+  shippedNotConfirmed: { count: number; valueMinor: number | null };
   syncProblem: boolean;
 }
 
@@ -28,7 +30,7 @@ export function TodayPanel() {
   });
   if (q.isLoading) return <Skeleton className="h-24" />;
   const d = q.data;
-  if (!d) return null;
+  if (!d) return q.isError ? <Card><ErrorState error={q.error} onRetry={() => void q.refetch()} /></Card> : null;
   const items = [
     d.lateOrders.count > 0 && {
       key: "late",
@@ -58,12 +60,19 @@ export function TodayPanel() {
       title: t("today.tickets", { n: formatNumber(d.unansweredTickets.count) }),
       detail: d.unansweredTickets.overdue > 0 ? t("today.ticketsOverdue", { n: d.unansweredTickets.overdue }) : t("today.ticketsHint"),
     },
-    d.codUnpaid.count > 0 && {
+    d.codUnpaid !== null && d.codUnpaid.count > 0 && {
       key: "cod",
       tone: "warning",
       to: "/finance/cod",
       title: t("today.cod", { n: formatNumber(d.codUnpaid.count) }),
       detail: formatMoney(d.codUnpaid.valueMinor),
+    },
+    d.shippedNotConfirmed.count > 0 && {
+      key: "unconfirmed",
+      tone: "warning",
+      to: "/shipping?tab=matching",
+      title: `${t("dashboard.att.unlinked")}: ${formatNumber(d.shippedNotConfirmed.count)}`,
+      detail: d.shippedNotConfirmed.valueMinor === null ? "" : t("dashboard.att.unlinkedDetail", { amount: formatMoney(d.shippedNotConfirmed.valueMinor) }),
     },
     d.syncProblem && {
       key: "sync",

@@ -17,6 +17,8 @@ import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast, ErrorState } from "../../components/ui";
 
+import { InspectReturnDialog } from "./InspectReturnDialog";
+
 type Tab = "returns" | "refunds" | "summary";
 
 /**
@@ -30,6 +32,8 @@ export function ReturnsPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("returns");
   const canWrite = useCan("orders:write");
+  const canStock = useCan("inventory:write");
+  const [inspecting, setInspecting] = useState<{ id: string; orderNumber: string } | null>(null);
   const [status, setStatus] = useState("");
 
   const returnsQuery = useQuery({
@@ -169,7 +173,11 @@ export function ReturnsPage() {
                       <td className="p-3">{t(`returns.reason.${row.reasonCode}`)}</td>
                       <td className="p-3">{t(`returns.state.${row.status}`)}</td>
                       <td className="p-3">
-                        {next && canWrite ? (
+                        {canStock && (row.status === "received" || row.status === "inspected") ? (
+                          <Button size="sm" onClick={() => setInspecting({ id: row.id, orderNumber: row.orderNumber ?? row.orderId.slice(0, 8) })}>
+                            {t("inspect.open")}
+                          </Button>
+                        ) : next && (canWrite || (canStock && next === "received")) ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -233,6 +241,9 @@ export function ReturnsPage() {
           )}
         </Card>
       )}
+      {inspecting ? (
+        <InspectReturnDialog returnId={inspecting.id} orderNumber={inspecting.orderNumber} onClose={() => setInspecting(null)} />
+      ) : null}
     </div>
   );
 }

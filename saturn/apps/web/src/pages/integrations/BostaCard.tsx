@@ -100,7 +100,13 @@ export function BostaCard() {
   const sync = useMutation({
     mutationFn: syncBosta,
     onSuccess: async (summary) => {
-      toast.showToast("success", t("bosta.syncDone", { ...summary }));
+      const counts = t("bosta.syncDone", {
+        checked: summary.checked, linked: summary.linked, updated: summary.updated, unmatched: summary.unmatched,
+      });
+      if (summary.busy) toast.showToast("info", t("bosta.syncBusy"));
+      else if (summary.failed > 0) toast.showToast("warning", `${counts} ${t("bosta.syncSomeFailed", { n: summary.failed })}`);
+      else if (summary.historyStatus === "partial" || summary.historyStatus === "failed") toast.showToast("warning", `${counts} ${t("bosta.syncPartial")}`);
+      else toast.showToast("success", counts);
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
       await queryClient.invalidateQueries({ queryKey: ["bosta-deliveries"] });

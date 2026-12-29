@@ -27,6 +27,12 @@ export interface CashPosition {
   outForDeliveryOrders: number;
   withCourierMinor: number;
   withCourierOrders: number;
+  /** Marked as sent, but no linked shipment has the parcel. */
+  unconfirmedMinor: number;
+  unconfirmedOrders: number;
+  /** Marked as delivered, but no linked shipment says so. */
+  deliveredUnconfirmedMinor: number;
+  deliveredUnconfirmedOrders: number;
 }
 export interface ProductProfitRow {
   productId: string;

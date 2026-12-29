@@ -20,6 +20,7 @@ import {
   Timeline,
   useToast,
 } from "../../components/ui";
+import { BostaCheck } from "../shipping/BostaCheck";
 
 const DONE = new Set(["delivered"]);
 const BAD = new Set([
@@ -91,10 +92,13 @@ function ShipmentHistory({ shipment }: { shipment: Shipment }) {
 export function OrderShippingCard({
   orderId,
   cancelled = false,
+  sent = false,
 }: {
   orderId: string;
   /** A cancelled order can't get a delivery, so the form is left out. */
   cancelled?: boolean;
+  /** The order says it was shipped; a shipment must confirm it. */
+  sent?: boolean;
 }) {
   const t = useT();
   const toast = useToast();
@@ -107,7 +111,7 @@ export function OrderShippingCard({
     queryFn: () => listOrderShipments(orderId),
   });
   const attach = useMutation({
-    mutationFn: () => attachBostaTracking(orderId, trackingNumber.trim()),
+    mutationFn: (number?: string) => attachBostaTracking(orderId, number ?? trackingNumber.trim()),
     onSuccess: async () => {
       setTrackingNumber("");
       toast.showToast("success", t("bosta.attached"));
@@ -131,6 +135,17 @@ export function OrderShippingCard({
       </h2>
       {shipments.isLoading ? (
         <Skeleton className="h-16 w-full" />
+      ) : shipments.isError && !shipments.data ? (
+        <div role="alert" className="flex items-center justify-between gap-2 text-body2 text-alert">
+          {t("link.loadFailed")}
+          <Button size="sm" variant="outlined" onClick={() => void shipments.refetch()}>{t("action.retry")}</Button>
+        </div>
+      ) : list.length === 0 && sent ? (
+        <div className="flex flex-col items-start gap-2 rounded-lg border-s-4 border-warning bg-warning-light/40 p-3">
+          <p className="text-body2 font-semibold text-ink-900">{t("link.title")}</p>
+          <p className="text-body2 text-ink-700">{t("link.body")}</p>
+          <BostaCheck orderId={orderId} linking={attach.isPending} onLink={canWrite ? (number) => attach.mutate(number) : undefined} />
+        </div>
       ) : list.length === 0 ? (
         <p className="text-body2 text-ink-600">{t("bosta.noShipments")}</p>
       ) : (
@@ -143,7 +158,7 @@ export function OrderShippingCard({
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (trackingNumber.trim() !== "") attach.mutate();
+            if (trackingNumber.trim() !== "") attach.mutate(undefined);
           }}
         >
           <Input

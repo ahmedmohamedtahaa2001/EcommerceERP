@@ -5,6 +5,9 @@
  */
 export const dict = {
   ar: {
+    "dashboard.att.unlinked": "طلبات اتشحنت ومفيش شحنة تأكدها",
+    "dashboard.att.unlinkedDetail": "{amount} دفع عند الاستلام مش مؤكد",
+    "dashboard.att.partError": "جزء من القائمة ماتحمّلش.",
     "dashboard.att.eyebrow": "العمليات",
     "dashboard.att.urgentCount": "{n} عاجل",
     "dashboard.att.updated": "آخر تحديث {time}",
@@ -102,6 +105,9 @@ export const dict = {
     "dashboard.stages.aria": "مخطط الطلبات حسب المرحلة: {total} طلب، منها {open} مفتوح",
   },
   en: {
+    "dashboard.att.unlinked": "Shipped orders with no shipment to confirm them",
+    "dashboard.att.unlinkedDetail": "{amount} cash on delivery not confirmed",
+    "dashboard.att.partError": "Part of this list couldn't load.",
     "dashboard.att.eyebrow": "Operations",
     "dashboard.att.urgentCount": "{n} urgent",
     "dashboard.att.updated": "Updated {time}",

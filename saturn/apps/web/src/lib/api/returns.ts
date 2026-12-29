@@ -23,8 +23,7 @@ export const NEXT_RETURN_STATUS: Partial<Record<ReturnStatus, ReturnStatus>> = {
   approved: "label_issued",
   label_issued: "in_transit_back",
   in_transit_back: "received",
-  received: "inspected",
-  inspected: "dispositioned",
+  // received and inspected: the inspection dialog decides each unit.
   dispositioned: "closed",
 };
 
@@ -102,6 +101,31 @@ export async function transitionReturn(
     body: { status },
   });
 }
+
+export const INSPECTION_OUTCOMES = ["sellable", "damaged", "needs_repair", "rejected"] as const;
+export type InspectionOutcome = (typeof INSPECTION_OUTCOMES)[number];
+
+export interface ReturnDetail {
+  id: string;
+  orderId: string;
+  status: ReturnStatus;
+  lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
+  inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: string }[];
+}
+
+export const getReturn = (id: string) => apiFetch<ReturnDetail>(`/v1/returns/${encodeURIComponent(id)}`);
+
+export const inspectReturn = (
+  id: string,
+  results: { orderLineId: string; outcome: InspectionOutcome; quantity: number; locationId: string | null; note: string | null }[],
+) =>
+  apiFetch<{ id: string; status: ReturnStatus; restocked: number; awaitingRepair: number }>(
+    `/v1/returns/${encodeURIComponent(id)}/inspection`,
+    { method: "POST", body: { results } },
+  );
+
+export const receiveRefused = (orderId: string) =>
+  apiFetch<{ id: string; status: ReturnStatus }>("/v1/returns/refused", { method: "POST", body: { orderId } });
 
 export async function approveRefund(refundId: string): Promise<unknown> {
   return apiFetch(`/v1/refunds/${encodeURIComponent(refundId)}/approve`, {

@@ -6,7 +6,7 @@ import { apiFetch } from "../../lib/api/client";
 import { getAttention, type AttentionQueue } from "../../lib/api/finance";
 import { formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { Skeleton } from "../../components/ui";
+import { ErrorState, Skeleton } from "../../components/ui";
 import { CheckCircleIcon, ChevronRightIcon } from "../../layout/icons";
 
 interface TodayDigest {
@@ -14,7 +14,9 @@ interface TodayDigest {
   lowStock: { count: number; examples: Array<{ sku: string; available: number }> };
   failedDeliveries: { count: number };
   unansweredTickets: { count: number; overdue: number };
-  codUnpaid: { count: number; valueMinor: number };
+  /** Null for people who may not read finance. */
+  codUnpaid: { count: number; valueMinor: number } | null;
+  shippedNotConfirmed: { count: number; valueMinor: number | null };
   syncProblem: boolean;
 }
 
@@ -81,6 +83,12 @@ export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport
   const queues = useQuery({ queryKey: ["attention"], queryFn: getAttention, refetchInterval: 60_000 });
 
   const loading = today.isLoading || queues.isLoading;
+  // Never say "all clear" when part of the answer is missing.
+  const failed = (today.isError && !today.data) || (queues.isError && !queues.data);
+  const retry = () => {
+    if (today.isError) void today.refetch();
+    if (queues.isError) void queues.refetch();
+  };
   const d = today.data;
   const a = queues.data;
 
@@ -131,8 +139,18 @@ export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport
         to: "/support",
       });
     }
-    if (d.codUnpaid.count > 0) {
+    if (d.codUnpaid && d.codUnpaid.count > 0) {
       rows.push({ key: "cod", tone: "warning", count: d.codUnpaid.count, label: t("dashboard.att.cod"), detail: formatMoney(d.codUnpaid.valueMinor), to: "/finance/cod" });
+    }
+    if (d.shippedNotConfirmed.count > 0) {
+      rows.push({
+        key: "unconfirmed",
+        tone: "warning",
+        count: d.shippedNotConfirmed.count,
+        label: t("dashboard.att.unlinked"),
+        detail: d.shippedNotConfirmed.valueMinor === null ? "" : t("dashboard.att.unlinkedDetail", { amount: formatMoney(d.shippedNotConfirmed.valueMinor) }),
+        to: "/shipping?tab=matching",
+      });
     }
     if (d.lowStock.count > 0) {
       rows.push({
@@ -174,6 +192,8 @@ export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-2/3" />
         </div>
+      ) : rows.length === 0 && failed ? (
+        <ErrorState error={today.error ?? queues.error} onRetry={retry} />
       ) : rows.length === 0 ? (
         <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 px-5 pb-8 pt-4 text-center">
           <span className="grid h-12 w-12 place-items-center rounded-full bg-success-light text-success [&>svg]:h-6 [&>svg]:w-6">
@@ -190,6 +210,12 @@ export function AttentionList({ canSeeSupport, className = "" }: { canSeeSupport
           ))}
         </ul>
       )}
+      {failed && rows.length > 0 ? (
+        <p role="alert" className="flex items-center justify-between gap-2 border-t border-ink-200 px-5 py-2.5 text-caption text-alert-dark">
+          {t("dashboard.att.partError")}
+          <button type="button" className="font-semibold underline" onClick={retry}>{t("action.retry")}</button>
+        </p>
+      ) : null}
       {updated ? (
         <p className="border-t border-ink-200 bg-ink-100/50 px-5 py-2.5 text-caption text-ink-600">
           {t("dashboard.att.updated", { time: formatRelative(updated.toISOString()) })}

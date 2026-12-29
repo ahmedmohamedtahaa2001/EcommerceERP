@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
 import { useT } from "../../lib/i18n";
-import { Button, Modal } from "../../components/ui";
+import { PARCEL_OUTCOMES, type ParcelOutcome } from "../../lib/api/orders";
+import { Button, Modal, Select } from "../../components/ui";
 
 export interface ResolveDialogProps {
   open: boolean;
   onClose: () => void;
-  onResolve: (resolution: string) => void;
+  onResolve: (resolution: string, outcome?: ParcelOutcome) => void;
+  /** A problem about where a parcel is: ask what the person found. */
+  parcel?: boolean;
   resolving: boolean;
 }
 
@@ -14,25 +17,28 @@ export function ResolveDialog({
   onClose,
   onResolve,
   resolving,
+  parcel = false,
 }: ResolveDialogProps) {
   const t = useT();
   const [resolution, setResolution] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<ParcelOutcome | "">("");
 
   useEffect(() => {
     if (!open) {
       setResolution("");
       setSubmitted(false);
+      setOutcome("");
     }
   }, [open]);
 
-  const canSubmit = resolution.trim() !== "" && !resolving;
+  const canSubmit = resolution.trim() !== "" && !resolving && (!parcel || outcome !== "");
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={t("exceptions.resolve.title")}
+      title={t(parcel ? "outcome.open" : "exceptions.resolve.title")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -44,7 +50,7 @@ export function ResolveDialog({
             onClick={() => {
               setSubmitted(true);
               if (resolution.trim() !== "") {
-                onResolve(resolution.trim());
+                onResolve(resolution.trim(), outcome || undefined);
               }
             }}
           >
@@ -54,6 +60,17 @@ export function ResolveDialog({
       }
     >
       <div className="flex flex-col gap-2">
+        {parcel ? (
+          <>
+            <Select
+              label={t("outcome.what")}
+              value={outcome}
+              onChange={(event) => setOutcome(event.target.value as ParcelOutcome | "")}
+              options={[{ value: "", label: t("outcome.choose") }, ...PARCEL_OUTCOMES.map((o) => ({ value: o, label: t(`outcome.${o}`) }))]}
+            />
+            <p className="text-caption text-ink-600">{t("outcome.info")}</p>
+          </>
+        ) : null}
         <label
           className="text-body2 font-semibold text-ink-800"
           htmlFor="resolution"

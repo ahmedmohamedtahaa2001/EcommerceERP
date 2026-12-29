@@ -4,6 +4,10 @@
  */
 export const dict = {
   ar: {
+    "money.cash.unconfirmed": "متسجل إنه اتشحن، ومش مؤكد",
+    "money.cash.unconfirmedHint": "{n} طلب مفيش شحنة تأكدهم. مش محسوبين ضمن الفلوس اللي مع شركة الشحن.",
+    "money.cash.deliveredUnconfirmed": "متسجل إنه اتسلّم، ومش مؤكد",
+    "money.cash.deliveredUnconfirmedHint": "{n} طلب مفيش شحنة تأكد تسليمهم. مش محسوبين ضمن مديونية شركة الشحن.",
     "nav.cod": "تسوية التحصيل",
     "codr.title": "تسوية التحصيل عند الاستلام",
     "codr.description": "المبلغ المفترض تحصيله من كل طلب تم تسليمه بالدفع عند الاستلام، وما تقول كشوف شركة الشحن إنها حصّلته، ورسومها، وما لم يُحصَّل بعد. الكشف لا يثبت أن شركة الشحن حوّلت المبلغ إليك.",
@@ -276,6 +280,10 @@ export const dict = {
     "setup.item.business_costs": "سجّل مصاريف الشهر",
   },
   en: {
+    "money.cash.unconfirmed": "Marked shipped, not confirmed",
+    "money.cash.unconfirmedHint": "{n} orders with no shipment to confirm them. Not counted as cash with the courier.",
+    "money.cash.deliveredUnconfirmed": "Marked delivered, not confirmed",
+    "money.cash.deliveredUnconfirmedHint": "{n} orders with no shipment to confirm delivery. Not counted in what the courier owes you.",
     "nav.cod": "COD reconciliation",
     "codr.title": "COD reconciliation",
     "codr.description": "What every delivered cash-on-delivery order should bring in, what the courier's statements say was collected, the fees, and what is still outstanding. A statement does not prove the courier transferred the money to you.",

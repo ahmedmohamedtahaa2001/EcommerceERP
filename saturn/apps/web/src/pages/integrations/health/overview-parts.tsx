@@ -198,7 +198,9 @@ export function ProviderCard({ p, compact = false }: { p: ProviderOverview; comp
                 {p.pending.webhooksDead === null ? <Count value={null} hidden /> : <When at={p.pending.lastWebhookAt} empty={t("health.fact.never")} />}
               </Fact>
               <Fact label={t("hc.history.title")}>
-                {p.history.complete === null ? "—" : p.history.complete ? t("hc.history.complete") : t("hc.history.reading")}
+                {p.history.complete === null ? "—" : p.history.complete
+                  ? t("hc.history.complete")
+                  : t(p.history.status === "partial" || p.history.status === "failed" ? `hc.history.${p.history.status}` : "hc.history.reading")}
               </Fact>
             </dl>
           ) : null}
