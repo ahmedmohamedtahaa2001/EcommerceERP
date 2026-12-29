@@ -174,7 +174,7 @@ export const ar: Record<string, string> = {
   "today.tickets": "{n} تذكرة بدون رد",
   "today.ticketsOverdue": "{n} تجاوزت موعد الرد",
   "today.ticketsHint": "رد قبل الموعد",
-  "today.cod": "{n} طلب دفع عند الاستلام مسلَّم لم تدفعه شركة الشحن",
+  "today.cod": "{n} طلب دفع عند الاستلام مسلَّم لم يُحصَّل بالكامل في كشوف شركة الشحن",
   "today.sync": "آخر مزامنة بها مشاكل",
   "today.syncHint": "افتح لوحة المزامنة للتفاصيل",
   "scan.button": "المسح بالكاميرا",

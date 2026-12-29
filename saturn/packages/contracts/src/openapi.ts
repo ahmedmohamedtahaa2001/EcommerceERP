@@ -1155,14 +1155,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "post",
     path: "/v1/settlements/import",
-    summary: "Import a courier settlement file",
+    summary: "Import a courier settlement file. 400 settlement-unreadable: an amount or currency can't be read. 409 settlement-repeats: lines repeat earlier ones, add cash to an order that already has some, or add a fee an earlier file already has for the order (params count, identical, added, fees, tracking); send again with repeats \"skip\" or \"count\". Both save nothing. Skipping when nothing else is left also saves nothing (fileId null)",
     tag: "Settlement",
-    scope: "reports:read",
+    scope: "finance:write",
   },
   {
     method: "get",
     path: "/v1/reconciliation/daily",
-    summary: "Daily COD reconciliation",
+    summary: "Daily COD reconciliation in the business currency (remittedMinor is null: transfers are not recorded)",
     tag: "Settlement",
     scope: "reports:read",
   },
@@ -2373,7 +2373,7 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/settlements/report",
-    summary: "COD reconciliation: expected vs paid per delivered COD order, courier fees, unpaid and unmatched",
+    summary: "COD reconciliation: expected vs reported collected per delivered COD order, outstanding, over-collected, courier fees and unmatched lines",
     tag: "Finance",
     scope: "finance:read",
   },

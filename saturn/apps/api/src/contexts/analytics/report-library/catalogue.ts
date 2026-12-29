@@ -5,6 +5,8 @@
  * Money columns are minor units; the exporter converts them to pounds.
  */
 
+import { codOpen, codOutstanding, orderHandedOver } from "../../finance/payments/collection-sql";
+
 export type ColumnType = "text" | "number" | "money" | "percent" | "date";
 
 export interface ReportColumn {
@@ -459,26 +461,27 @@ export const REPORTS: readonly ReportDefinition[] = [
   {
     id: "courier-owes",
     category: "money",
-    question: { en: "Which delivered orders hasn't the courier paid me for yet?", ar: "إيه الطلبات اللي اتسلمت وشركة الشحن لسه ما دفعتش تمنها؟" },
+    question: { en: "Which delivered orders haven't been reported collected in full by the courier?", ar: "إيه الطلبات اللي اتسلمت وتحصيلها لسه ما ظهرش كامل في كشف شركة الشحن؟" },
     permission: "finance:read",
     columns: [
       c("order_number", "Order", "الطلب"),
       c("tracking", "Tracking", "رقم الشحنة"),
       c("delivered_on", "Delivered on", "اتسلم يوم", "date"),
       c("days_waiting", "Days waiting", "أيام الانتظار", "number"),
-      c("amount", "Amount", "المبلغ", "money"),
+      c("collected", "Collected so far", "اتحصّل لحد دلوقتي", "money"),
+      c("amount", "Still to collect", "المتبقي", "money"),
     ],
     sql: `select o.order_number,
                  (select s.tracking_number from shipments s where s.order_id = o.id order by s.created_at desc limit 1) as tracking,
                  d.at::date as delivered_on, floor(extract(epoch from (now() - d.at)) / 86400) as days_waiting,
-                 p.amount_minor as amount
+                 greatest(p.collected_minor, 0) as collected, ${codOutstanding("p")} as amount
             from orders o
-            join payments p on p.order_id = o.id and p.method = 'cod'
+            join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
             cross join lateral (select coalesce(max(e.created_at), o.updated_at) as at
                                   from order_events e where e.order_id = o.id and e.to_status = 'delivered') d
            where o.organization_id = $1 and $2::date is not null and $3::date is not null
-             and o.status in ${DELIVERED}
-             and not exists (select 1 from settlement_lines sl where sl.organization_id = o.organization_id and sl.order_id = o.id)
+             and ${orderHandedOver("o")}
+             and ${codOpen("p")}
            order by d.at asc limit 2000`,
   },
   {

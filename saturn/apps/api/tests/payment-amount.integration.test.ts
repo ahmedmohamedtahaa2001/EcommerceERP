@@ -75,7 +75,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the amount to collect is the 
     const id = await place();
     await client.query("update orders set total_minor = 100000 where id = $1", [id]);
     expect((await money(id)).amount_minor).toBe(100_000);
-    await client.query("update payments set status = 'collected' where order_id = $1", [id]);
+    await client.query("update payments set collected_minor = amount_minor where order_id = $1", [id]);
     await client.query("update orders set total_minor = 90000 where id = $1", [id]);
     expect((await money(id)).amount_minor).toBe(100_000);
   });
@@ -84,7 +84,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the amount to collect is the 
     const sql = readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261228000300_repair_payment_amounts.sql", import.meta.url)), "utf8");
     const [wrong, collected] = [await place(), await place()];
     await client.query("update payments set amount_minor = 165000 where organization_id = $1", [org]);
-    await client.query("update payments set status = 'collected' where order_id = $1", [collected]);
+    await client.query("update payments set collected_minor = amount_minor where order_id = $1", [collected]);
     await client.query("begin");
     try {
       await client.query(sql);

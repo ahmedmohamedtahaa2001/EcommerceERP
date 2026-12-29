@@ -4,6 +4,7 @@ import { useT } from "../../lib/i18n";
 import { formatMoney } from "../../lib/format";
 import type { OrderDetail } from "../../lib/api/orders";
 import { Button, Card, Table, TD, TH, THead, TR, Tag } from "../../components/ui";
+import { codState } from "./payment-state";
 import { ADDRESS_EDITABLE, EditAddressDialog, EditItemsDialog, ITEMS_EDITABLE } from "./EditOrderDialogs";
 
 export interface OrderDetailsCardProps {
@@ -57,7 +58,8 @@ function PaymentTag({ detail }: { detail: OrderDetail }) {
  */
 export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const t = useT();
-  const { order, customer, address } = detail;
+  const { order, customer, address, payment } = detail;
+  const cod = codState(payment);
   const [editing, setEditing] = useState<"address" | "items" | null>(null);
   const canEditAddress = ADDRESS_EDITABLE.includes(order.status);
   const canEditItems = ITEMS_EDITABLE.includes(order.status);
@@ -130,6 +132,26 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         <Field label={t("orders.detail.payment")}>
           <PaymentTag detail={detail} />
         </Field>
+        {cod ? (
+          <>
+            <Field label={t("orders.detail.collection")}>
+              <Tag tone={cod.tone} title={t("orders.detail.collectionHint")}>
+                {cod.known ? t(`orders.payState.${cod.state}`) : cod.state}
+              </Tag>
+            </Field>
+            <Field label={t("orders.detail.collected")}>
+              {formatMoney(cod.collectedMinor, payment.currency)}
+              {cod.overMinor > 0 ? (
+                <span className="ms-2 text-caption font-semibold text-warning-dark">
+                  {t("orders.detail.over", { amount: formatMoney(cod.overMinor, payment.currency) })}
+                </span>
+              ) : null}
+            </Field>
+            <Field label={t("orders.detail.outstanding")}>
+              {formatMoney(cod.outstandingMinor, payment.currency)}
+            </Field>
+          </>
+        ) : null}
       </dl>
 
       <div className="mt-6 flex items-center justify-between gap-2">

@@ -19,6 +19,7 @@ import {
   type CreateRequestRecord,
   type CreateRequestStatus,
 } from "./create-guard";
+import { codOutstanding } from "../../../finance/payments/collection-sql";
 
 export class BostaSettingsError extends DomainError {
   readonly statusCode = 422;
@@ -178,14 +179,16 @@ export class BostaService {
 
   /**
    * Orders ready to hand to the courier (confirmed or allocated), oldest
-   * first, with their Bosta tracking number once a delivery exists.
+   * first, with their Bosta tracking number once a delivery exists. The COD to
+   * ask for is what is still outstanding, never cash already reported collected.
    */
   async toShip(tenantId: string, limit = 200): Promise<ToShipRow[]> {
     return withOrg(this.pool, tenantId, async (c) => {
       const { rows } = await c.query(
         `select o.id, o.order_number, o.status, o.currency, cu.full_name, cu.phone, a.governorate_code, a.city,
-                coalesce((select sum(p.amount_minor) from payments p
-                           where p.order_id = o.id and p.method = 'cod' and p.status <> 'collected'), 0) as cod,
+                coalesce((select sum(${codOutstanding("p")}) from payments p
+                           where p.organization_id = o.organization_id and p.order_id = o.id
+                             and p.method = 'cod' and p.status <> 'collected'), 0) as cod,
                 coalesce((select sum(ol.quantity) from order_lines ol where ol.order_id = o.id), 0) as items,
                 (select s.tracking_number from shipments s
                   where s.organization_id = o.organization_id and s.order_id = o.id

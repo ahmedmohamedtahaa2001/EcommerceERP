@@ -108,7 +108,7 @@ Use these words in code, UI text and conversation, with these meanings.
 | Reservation | Stock held for a validated order until it ships or is released. |
 | Movement | One change to a stock bucket, with a reason (`RECEIPT`, `COUNT_VARIANCE`, `ORDER_SHIPPED`, …). |
 | Shipment | A parcel handed to a carrier (Bosta), with tracking events. |
-| Settlement | The courier's payout of collected COD, matched against orders. |
+| Settlement | The courier's statement of COD it collected and its fees, matched against orders. Not proof of a transfer. |
 | Governorate | Egypt's first-level region (`packages/domain/src/geo.ts`); the delivery address's main key. |
 | Pending write | A person's SATURN edit queued to be sent to Shopify (`shopify_pending_writes`). |
 | Source of truth | Shopify and Bosta. The sync reads them; only a person's edits are sent back. |

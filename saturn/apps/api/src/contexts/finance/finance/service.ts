@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { loadOrderProfits, type FeeEstimates, type OrderProfit } from "./order-profit";
+import { codOpen, codOutstanding, orderHandedOver } from "../payments/collection-sql";
 
 /**
  * Money views: the orders-to-cash chain, cash still with the courier, real
@@ -40,14 +41,14 @@ export interface MoneyChain {
   lines: MoneyChainLine[];
   /** Delivered order lines with no unit cost recorded: profit is overstated by their cost. */
   linesMissingCost: number;
-  /** Delivered COD orders the courier hasn't settled yet (in "collected" once settled). */
+  /** Delivered COD orders whose cash is not reported collected in full yet. */
   deliveredNotSettled: number;
 }
 
 export interface CashPosition {
   asOf: string;
   currency: string;
-  /** Delivered COD orders with no settlement line yet: the courier holds this cash. */
+  /** Delivered COD orders: the cash no courier statement has reported collected yet. */
   courierOwesMinor: number;
   courierOwesOrders: number;
   /** COD orders out for delivery right now. */
@@ -192,24 +193,24 @@ export class FinanceService {
                 coalesce(sum(o.total_minor) filter (where o.status in ${DELIVERED}), 0) as delivered,
                 coalesce(sum(o.total_minor) filter (
                   where o.status in ${DELIVERED} and p.method = 'prepaid'), 0) as prepaid_delivered,
-                count(*) filter (where o.status in ${DELIVERED} and p.method = 'cod'
-                  and not exists (select 1 from settlement_lines sl
-                                   where sl.organization_id = o.organization_id
-                                     and sl.order_id = o.id)) as delivered_not_settled,
+                count(*) filter (where ${orderHandedOver("o")} and p.method = 'cod'
+                  and ${codOpen("p")}) as delivered_not_settled,
                 max(o.currency) as currency
            from orders o
-           left join payments p on p.order_id = o.id
+           left join payments p on p.organization_id = o.organization_id and p.order_id = o.id
           where ${window}`,
         params,
       );
 
       const { rows: [settled] } = await c.query(
-        `select coalesce(sum(sl.amount_minor), 0) as collected,
-                coalesce(sum(sl.deduction_minor), 0) as fees,
-                count(distinct sl.order_id) as settled_n
-           from settlement_lines sl
-           join orders o on o.id = sl.order_id
-          where ${window} and o.status in ${DELIVERED}`,
+        `select coalesce(sum(s.cash), 0) as collected,
+                coalesce(sum(s.fees), 0) as fees,
+                count(*) filter (where s.cash > 0) as settled_n
+           from (select sl.order_id, sum(sl.amount_minor) as cash, sum(sl.deduction_minor) as fees
+                   from settlement_lines sl
+                   join orders o on o.organization_id = sl.organization_id and o.id = sl.order_id
+                  where ${window} and o.status in ${DELIVERED} and sl.currency = o.currency
+                  group by sl.order_id) s`,
         params,
       );
 
@@ -265,19 +266,17 @@ export class FinanceService {
     return this.run(tenantId, async (c) => {
       const { rows: [r] } = await c.query(
         `select
-            coalesce(sum(p.amount_minor) filter (where o.status in ${DELIVERED}
-              and not exists (select 1 from settlement_lines sl
-                               where sl.organization_id = o.organization_id and sl.order_id = o.id)), 0) as owes,
-            count(*) filter (where o.status in ${DELIVERED}
-              and not exists (select 1 from settlement_lines sl
-                               where sl.organization_id = o.organization_id and sl.order_id = o.id)) as owes_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${orderHandedOver("o")}
+              and ${codOpen("p")}), 0) as owes,
+            count(*) filter (where ${orderHandedOver("o")}
+              and ${codOpen("p")}) as owes_n,
             coalesce(sum(p.amount_minor) filter (where o.status = 'out_for_delivery'), 0) as ofd,
             count(*) filter (where o.status = 'out_for_delivery') as ofd_n,
             coalesce(sum(p.amount_minor) filter (where o.status in ('label_created','shipped')), 0) as courier,
             count(*) filter (where o.status in ('label_created','shipped')) as courier_n,
             max(o.currency) as currency
            from orders o
-           join payments p on p.order_id = o.id and p.method = 'cod'
+           join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
           where o.organization_id = $1 and o.currency = $2`,
         [tenantId, currency],
       );

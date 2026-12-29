@@ -37,9 +37,14 @@ export interface PaymentRecord {
   tenantId: string;
   orderId: string;
   method: string;
+  /** The amount due. */
   amountMinor: number;
+  /** COD: net cash the courier's statements report. Not proof it was transferred to the business. */
+  collectedMinor: number;
   currency: string;
   status: string;
+  /** When SATURN recorded it as collected in full; null otherwise. */
+  collectedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

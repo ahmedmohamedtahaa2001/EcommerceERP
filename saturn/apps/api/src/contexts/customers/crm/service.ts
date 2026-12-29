@@ -57,7 +57,8 @@ export class CrmService {
     lastOrderAt: Date | null;
     openTickets: number;
     openRefunds: number;
-    codOutcomes: { collected: number; failed: number };
+    /** `collected` = in full; `partial` is neither a success nor a refusal. */
+    codOutcomes: { collected: number; partial: number; failed: number };
   }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const profile = await client.query<{
@@ -94,8 +95,9 @@ export class CrmService {
             and status <> 'released'`,
         [tenantId, customerId],
       );
-      const cod = await client.query<{ collected: string; failed: string }>(
+      const cod = await client.query<{ collected: string; partial: string; failed: string }>(
         `select count(*) filter (where p.status='collected')::text as collected,
+                count(*) filter (where p.status='partially_collected')::text as partial,
                 count(*) filter (where p.status='failed')::text as failed
            from payments p join orders o2 on o2.id=p.order_id
           where p.organization_id=$1 and o2.customer_id=$2 and p.method='cod'`,
@@ -113,6 +115,7 @@ export class CrmService {
         openRefunds: Number(refunds.rows[0]?.count ?? 0),
         codOutcomes: {
           collected: Number(cod.rows[0]?.collected ?? 0),
+          partial: Number(cod.rows[0]?.partial ?? 0),
           failed: Number(cod.rows[0]?.failed ?? 0),
         },
       };

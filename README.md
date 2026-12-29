@@ -152,7 +152,7 @@ Add more people from **Administration → Team**. Never put production passwords
 |---|---|
 | **Money & profit** | The money chain, cash position, profit by product and governorate, and **profit per order** (filter to orders losing money). |
 | **Costs** | **Import product costs (CSV)**, **fee estimates** (shipping per parcel, COD %), business costs per month, unit costs per variant. |
-| **COD reconciliation** | Import the courier statement. Expected vs paid per delivered COD order, courier fees, **unpaid** and **short** orders, and statement lines that match no order. |
+| **COD reconciliation** | Import the courier statement. Expected vs reported collected per delivered COD order, courier fees, **not collected** and **partly collected** orders, and statement lines that match no order. |
 
 ### Analytics & data
 **Analytics** · **Automatic messages** (recipes) · **Morning report** (WhatsApp, Telegram, email; preview in the report's language) · **Report library** · **Reports** · **Export data** (CSV).
@@ -217,8 +217,8 @@ Every sync runs these steps in a fixed order. Each step relies on the one before
 **COD reconciliation** reads courier statement CSVs:
 - **Formats:** the courier's own export (tracking, COD, shipping fees, COD fees, return fees; English or Arabic headers; amounts in pounds; quoted thousands such as `"1,250.50"`) and SATURN's simple format.
 - **Matching:** by SATURN shipment tracking → Shopify fulfilment tracking → order number.
-- **Repeat imports:** importing the same file twice changes nothing.
-- **Result:** every delivered COD order is marked **Paid**, **Short**, **Overpaid** or **Not paid (n days)**, with totals for expected, paid, fees and net.
+- **Repeat imports:** importing the same file twice changes nothing. A different file that repeats earlier lines, or adds cash to an order that already has some, is refused until you choose to skip or count those lines.
+- **Result:** every delivered COD order is marked **Collected in full**, **Partly collected**, **Over-collected** or **Not collected (n days)**, with totals for expected, reported collected, outstanding and fees. Statements show what the courier collected, not what it transferred to you.
 
 ## 8. The sync engine & live updates
 
@@ -345,7 +345,7 @@ EcommerceERP/
 **Money**
 1. Import product costs once (**Costs** → CSV, or enter them in Shopify; they sync both ways).
 2. Set the fee estimates.
-3. Each week, import the courier statement on **COD reconciliation** and chase **unpaid** and **short** orders.
+3. Each week, import the courier statement on **COD reconciliation** and chase **not collected** and **partly collected** orders.
 4. Check **Profit per order** for loss-making orders.
 
 **Customer service**

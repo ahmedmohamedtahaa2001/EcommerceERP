@@ -145,10 +145,20 @@ export class ModuleAnalyticsService {
            from exceptions where organization_id=$1`,
       );
 
+      // Pending = still to collect, on orders that can still bring cash (not
+      // cancelled or refused); collected = at most the amount due.
+      // Same rules as finance/payments/collection-sql.ts (this context may not import finance).
       const [cod] = await q<{ pending: string; collected: string }>(
-        `select coalesce(sum(amount_minor) filter (where status='pending_collection'),0)::text as pending,
-                coalesce(sum(amount_minor) filter (where status='collected' and created_at >= now() - interval '30 days'),0)::text as collected
-           from payments where organization_id=$1 and method='cod'`,
+        `select coalesce(sum(greatest(p.amount_minor - greatest(p.collected_minor,0),0))
+                  filter (where p.status in ('pending','pending_collection','partially_collected') and p.amount_minor > 0
+                            and o.status not in ('cancelled','returned_to_sender')
+                            and not (o.status='closed' and exists (
+                              select 1 from order_events re where re.organization_id=o.organization_id
+                                 and re.order_id=o.id and re.to_status='returned_to_sender'))),0)::text as pending,
+                coalesce(sum(least(greatest(p.collected_minor,0),greatest(p.amount_minor,0)))
+                  filter (where p.created_at >= now() - interval '30 days'),0)::text as collected
+           from payments p join orders o on o.organization_id=p.organization_id and o.id=p.order_id
+          where p.organization_id=$1 and p.method='cod'`,
       );
 
       const [wh] = await q<{ open: string; packed: string; handed: string }>(

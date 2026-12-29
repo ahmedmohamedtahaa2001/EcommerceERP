@@ -59,7 +59,12 @@ export interface Payment {
   orderId: string;
   /** "cod" | "prepaid" (server-side allowlist). */
   method: string;
+  /** The amount due. */
   amountMinor: number;
+  /** COD: cash the courier's statements report. Not proof it reached the business. */
+  collectedMinor: number;
+  /** When it was recorded as collected in full; null otherwise. */
+  collectedAt: string | null;
   currency: string;
   status: string;
   createdAt: string;

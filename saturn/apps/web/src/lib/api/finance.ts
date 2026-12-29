@@ -229,27 +229,54 @@ export interface CodOrderRow {
   paidMinor: number;
   feesMinor: number;
   differenceMinor: number;
+  outstandingMinor: number;
+  overMinor: number;
+  /** Statement lines in another currency: not in any amount here. */
+  otherCurrencyLines: number;
   status: "paid" | "short" | "over" | "unpaid";
 }
+export interface CodSummary {
+  currency: string;
+  orders: number;
+  expectedMinor: number;
+  paidMinor: number;
+  feesMinor: number;
+  netMinor: number;
+  unpaidOrders: number;
+  unpaidMinor: number;
+  shortOrders: number;
+  shortMinor: number;
+  overOrders: number;
+  overMinor: number;
+}
 export interface CodReport {
-  summary: {
-    orders: number;
-    expectedMinor: number;
-    paidMinor: number;
-    feesMinor: number;
-    netMinor: number;
-    unpaidOrders: number;
-    unpaidMinor: number;
-    shortOrders: number;
-    shortMinor: number;
-  };
+  summary: CodSummary;
+  otherCurrencies: CodSummary[];
   orders: CodOrderRow[];
-  unmatched: Array<{ trackingNumber: string; amountMinor: number; feeMinor: number; importedAt: string }>;
+  unmatched: Array<{ trackingNumber: string; currency: string; amountMinor: number; feeMinor: number; importedAt: string }>;
 }
 export const getCodReport = (r: { from?: string; to?: string }) =>
   apiFetch<CodReport>(`/v1/settlements/report${range(r)}`);
-export const importSettlement = (carrier: string, content: string) =>
-  apiFetch<{ imported: number; matched: number; unmatched: number; duplicate: boolean; totalDeductionMinor: number }>(
-    "/v1/settlements/import",
-    { method: "POST", body: { carrier, content } },
-  );
+
+export type RepeatChoice = "skip" | "count";
+export interface SettlementImportResult {
+  /** Null when nothing was saved: every line with money was skipped. */
+  fileId: string | null;
+  imported: number;
+  matched: number;
+  unmatched: number;
+  duplicate: boolean;
+  totalDeductionMinor: number;
+  collected: number;
+  partial: number;
+  reopened: number;
+  overCollected: number;
+  otherCurrency: number;
+  noCodPayment: number;
+  skippedRepeats: number;
+  addedToEarlier: number;
+  rowsWithoutTracking: number;
+}
+/** `repeats` answers a 409 `settlement-repeats`. */
+export const importSettlement = (input: { carrier: string; content: string; repeats?: RepeatChoice }) =>
+  apiFetch<SettlementImportResult>("/v1/settlements/import", { method: "POST", body: input });

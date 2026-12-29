@@ -299,6 +299,10 @@ The metrics show first response time, resolution time and open tickets per agent
 
 ### Courier settlements
 Upload the courier's settlement file (e.g. Bosta's). Operix matches each line to an order, records the collected amount and fees, and lists anything that doesn't match.
+- An order is **collected in full** only when the statements report the whole amount. Less than that shows as **partly collected**, with what is outstanding.
+- "Collected" is what the courier says it took from the customer. It does not mean the money reached your bank.
+- If a file repeats earlier lines, or adds cash or a fee to an order that already has it, nothing is saved until you choose: **Skip these lines** (the same statement again, or a corrected figure: the first one stays) or **Count as new** (a second real collection, fee or reversal). A skipped line is left out whole, with any new cash in it. Skipping a real reversal leaves the order showing more collected than it is.
+- If an amount can't be read, the file is refused with the row numbers. Correct them and import it again.
 
 ---
 

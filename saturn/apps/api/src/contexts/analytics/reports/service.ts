@@ -1,5 +1,6 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
+import { codCovered } from "../../finance/payments/collection-sql";
 
 export interface DailyReport {
   date: string;
@@ -54,9 +55,9 @@ export class ReportsService {
       }>(
         `select
            coalesce(sum(p.amount_minor),0)::text as expected,
-           coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
+           coalesce(sum(${codCovered("p")}),0)::text as collected
          from payments p
-          join orders o on o.id = p.order_id
+          join orders o on o.organization_id = p.organization_id and o.id = p.order_id
          where p.organization_id=$1 and p.method='cod'
            and o.created_at >= $2 and o.created_at < $3`,
         [tenantId, dayStart, dayEnd],

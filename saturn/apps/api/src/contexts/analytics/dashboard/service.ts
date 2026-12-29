@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { codOpen, codOutstanding, orderHandedOver } from "../../finance/payments/collection-sql";
 
 /**
  * "Needs you now" and the setup checklist for the dashboard (Bosla
@@ -123,11 +124,11 @@ export class DashboardService {
             and status not in ('resolved', 'closed') and first_response_at is null`,
       );
       const cod = await one<{ n: number; minor: string }>(
-        `select count(*)::int as n, coalesce(sum(p.amount_minor), 0) as minor
-           from orders o join payments p on p.order_id = o.id and p.method = 'cod'
-          where o.organization_id = $1 and o.status in ('delivered', 'closed')
+        `select count(*)::int as n, coalesce(sum(${codOutstanding("p")}), 0) as minor
+           from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
+          where o.organization_id = $1 and ${orderHandedOver("o")}
             and o.updated_at < now() - interval '7 days'
-            and not exists (select 1 from settlement_lines sl where sl.organization_id = $1 and sl.order_id = o.id)`,
+            and ${codOpen("p")}`,
       );
       const sync = await one<{ status: string | null; at: Date | null }>(
         `select status, started_at as at from sync_runs where organization_id = $1

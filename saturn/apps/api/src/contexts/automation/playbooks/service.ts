@@ -59,10 +59,11 @@ export class PlaybookService {
           where organization_id=$1 and status='returned_to_sender'`,
           [tenantId],
         );
+        // Collected = at most the amount due, per order. Same rule as finance/payments/collection-sql.ts (this context may not import finance).
         const cod = await client.query<{ expected: string; collected: string }>(
           `select coalesce(sum(p.amount_minor),0)::text as expected,
-                coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
-           from payments p join orders o on o.id=p.order_id
+                coalesce(sum(least(greatest(p.collected_minor,0),greatest(p.amount_minor,0))),0)::text as collected
+           from payments p join orders o on o.organization_id=p.organization_id and o.id=p.order_id
           where p.organization_id=$1 and p.method='cod'
             and o.created_at >= $2 and o.created_at < $3`,
           [tenantId, dayStart, dayEnd],

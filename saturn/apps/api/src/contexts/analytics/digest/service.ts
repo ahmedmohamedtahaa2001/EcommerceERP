@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 
 import type { OrgMessenger } from "../../integration/connections/messaging";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { codOpen, codOutstanding, orderHandedOver } from "../../finance/payments/collection-sql";
 
 /**
  * The morning report (Botopia comparison: "reports delivered where managers
@@ -122,6 +123,8 @@ export class DigestService {
       const inDay = (col: string) => `${col} >= ${from} and ${col} < ${to}`;
       const moved = (status: string) =>
         `(select count(*) from order_events where organization_id = $1 and to_status = '${status}' and ${inDay("created_at")})`;
+      // Cash is counted on the day its statement was imported, so a part
+      // payment and a reversal each land on their own day.
       const { rows: [y] } = await c.query(
         `select
            (select count(*) from orders where organization_id = $1 and ${inDay("created_at")}) as orders,
@@ -131,7 +134,7 @@ export class DigestService {
            ${moved("delivered")} as delivered,
            ${moved("returned_to_sender")} as refused,
            ${moved("cancelled")} as cancelled,
-           (select coalesce(sum(amount_minor), 0) from payments where organization_id = $1 and ${inDay("collected_at")}) as collected`,
+           (select coalesce(sum(amount_minor), 0) from settlement_lines where organization_id = $1 and order_id is not null and ${inDay("created_at")}) as collected`,
         [tenantId, day],
       );
       const { rows: [n] } = await c.query(
@@ -140,9 +143,9 @@ export class DigestService {
            (select count(*) from orders where organization_id = $1 and status in ('confirmed','allocated')) as to_ship,
            (select count(*) from orders where organization_id = $1 and status = 'on_hold') as on_hold,
            (select count(*) from exceptions where organization_id = $1 and status = 'open' and due_at < now()) as overdue,
-           (select coalesce(sum(p.amount_minor), 0) from orders o join payments p on p.order_id = o.id and p.method = 'cod'
-             where o.organization_id = $1 and o.status in ('delivered','closed')
-               and not exists (select 1 from settlement_lines sl where sl.organization_id = o.organization_id and sl.order_id = o.id)) as owes,
+           (select coalesce(sum(${codOutstanding("p")}), 0) from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
+             where o.organization_id = $1 and ${orderHandedOver("o")}
+               and ${codOpen("p")}) as owes,
            (select count(*) from approval_requests where organization_id = $1 and status = 'pending') as approvals,
            (select count(*) from quotes where organization_id = $1 and status = 'sent' and sent_at < now() - interval '3 days') as quotes,
            (select count(*) from returns where organization_id = $1 and status not in ('closed','dispositioned') and created_at < now() - interval '7 days') as returns,
@@ -164,10 +167,10 @@ export class DigestService {
          )
          select cur.currency,
            (select coalesce(sum(total_minor), 0) from orders where organization_id = $1 and currency = cur.currency and ${inDay("created_at")}) as value,
-           (select coalesce(sum(amount_minor), 0) from payments where organization_id = $1 and currency = cur.currency and ${inDay("collected_at")}) as collected,
-           (select coalesce(sum(p.amount_minor), 0) from orders o join payments p on p.order_id = o.id and p.method = 'cod'
-             where o.organization_id = $1 and o.currency = cur.currency and o.status in ('delivered','closed')
-               and not exists (select 1 from settlement_lines sl where sl.organization_id = o.organization_id and sl.order_id = o.id)) as owes
+           (select coalesce(sum(amount_minor), 0) from settlement_lines where organization_id = $1 and order_id is not null and currency = cur.currency and ${inDay("created_at")}) as collected,
+           (select coalesce(sum(${codOutstanding("p")}), 0) from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
+             where o.organization_id = $1 and o.currency = cur.currency and ${orderHandedOver("o")}
+               and ${codOpen("p")}) as owes
          from cur order by cur.n desc`,
         [tenantId, day],
       );

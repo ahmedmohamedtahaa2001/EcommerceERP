@@ -5,6 +5,25 @@ and what was not.
 
 ---
 
+## COD: part of the cash no longer counts as all of it (not yet deployed)
+
+API, contract, console and **one migration** (`20261229000100`; apply before the code, and after `20261228000200`/`000300`).
+
+- **The bug:** any line of a courier statement that matched an order marked its cash on delivery as collected: 300 of 500, a line with only a fee, or a reversal. The order then left the Money page, dashboard and morning report as if settled.
+- **Now** each COD payment keeps how much cash the statements report (`payments.collected_minor`), added up again from the saved lines on every import. The database decides the status from it: not collected, **partly collected** (new), or collected in full. Nothing can mark a payment collected without enough reported cash, and a reversal reopens it.
+- **Collected does not mean transferred to you.** SATURN does not record the courier's bank transfers. The COD page now says "Reported collected", "Outstanding" and "Expected from courier"; `GET /v1/reconciliation/daily` answers `remittedMinor: null` (it used to repeat the collected figure) and counts the business currency only.
+- **Imports are stricter.** A file with an amount, fee or currency that can't be read is refused with its row numbers (it used to save 0, or 15 for "15,000"). `net` is no longer read as the amount collected. A line that fits several orders is listed as unmatched. Cash in another currency is saved but not counted. The same file twice at the same moment is saved once.
+- **Files with semicolons** are read by their own delimiter only (commas used to shift the cells). A row that ends too early is refused, `جنيه`, `ج.م` and `LE` in a currency column mean EGP, a fee of an unknown type is kept as "other", and rows with money but no tracking number are counted and shown.
+- **Cash that may count twice asks first.** When a file repeats earlier lines, has cash for an order that already has some (in another file or an earlier line of the same one), or has a fee an earlier file already has for the order, nothing is saved until a person chooses: skip those lines, or count them as new. Orders are compared, not the spelling of the tracking number. The choice is final for a file that also had other lines; a file skipped whole is not saved, so it can still be counted later. A corrected amount can't be entered yet: skipping keeps the first figure, and the audit log lists the skipped amounts and fees.
+- **The amount due follows the order.** If the total of a collected order goes up, the difference is outstanding again. A lower total (a refund) changes nothing while it is collected.
+- **Refused orders are not owed.** A closed order that was refused at the door no longer shows as cash the courier holds.
+- **Every figure counts the part collected:** KPIs, reports, playbook, delivery analytics, Analytics, Money, dashboard, morning report, `courier-owes`. A new Bosta delivery asks for the outstanding amount only. The order page shows the state, the amount collected and what is left.
+- **API keys:** importing a statement needs `finance:write` (it was `reports:read`, a read permission). A key that imports statements must be given it.
+- **Courier scorecard:** cost per shipment used the customer's cash; it now uses the courier's fees.
+- **Not checked:** a real Bosta statement (see `NEEDS_FROM_YOU.md`), and the live database.
+
+---
+
 ## Fixes from the live store check: stock, leads, amount to collect (not yet deployed)
 
 API, console and **three migrations** (`20261228000100` to `20261228000300`; apply before the code). Found by reading the real store and testing the fake one on 2026-12-28.

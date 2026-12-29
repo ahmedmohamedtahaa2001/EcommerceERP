@@ -43,7 +43,7 @@ At-least-once delivery. Consumers dedupe on `event_id`.
 | Carrier scans | `POST /v1/webhooks/carriers/:carrier/:tenantId` | HMAC signature (`verifyCarrierSignature`) | durable `processed_events` via `PgProcessedEventStore` (wired in `wiring.ts`) | **no** (known gap) |
 | Orders API | `POST /v1/orders` | RBAC principal (API key or session) | `Idempotency-Key` header | yes |
 | Bulk import | `POST /v1/products/import`, `/v1/bulk/*` | RBAC | dry-run flag | yes |
-| Settlement files | `POST /v1/settlements/import` (phase2 routes) | RBAC | file hash per ROADMAP P1-S5-T05; not re-verified here | per phase2 module |
+| Settlement files | `POST /v1/settlements/import` (phase2 routes) | RBAC (`finance:write`) | unique file hash per business; repeated lines ask first (409) | per phase2 module |
 
 ## 4. Write invariants and current status
 

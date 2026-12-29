@@ -1,5 +1,6 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
+import { codCovered } from "../../finance/payments/collection-sql";
 
 /**
  * Delivery cycle and COD KPIs (MR-09, MR-10), computed from stored shipments,
@@ -86,7 +87,7 @@ export class DeliveryAnalyticsService {
 
       const cod = await client.query<{ expected: string; collected: string }>(
         `select coalesce(sum(p.amount_minor),0)::text as expected,
-                coalesce(sum(p.amount_minor) filter (where p.status='collected'),0)::text as collected
+                coalesce(sum(${codCovered("p")}),0)::text as collected
            from payments p
           where p.organization_id=$1 and p.method='cod'
             and p.order_id in (

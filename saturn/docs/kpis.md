@@ -21,7 +21,7 @@ says otherwise.
 | `scan_gap_open`                | count   | Open exceptions with reason code `SCAN_GAP`                                                          |
 | `wismo_tickets`                | count   | Tickets of type `wismo` created in the day                                                           |
 | `cod_expected_minor`           | minor   | Sum of `payments.amount_minor` for COD payments on orders created in the day                         |
-| `cod_collected_minor`          | minor   | The same sum, restricted to payments whose status is `collected`                                     |
+| `cod_collected_minor`          | minor   | What courier statements report collected on those payments, at most each payment's amount: `Σ least(greatest(collected_minor, 0), greatest(amount_minor, 0))`. A part collection adds only its part |
 | `cod_collection_rate_percent`  | percent | `collected ÷ expected × 100`, 100 when there is nothing expected                                     |
 | `cod_unmatched_lines`          | count   | Settlement lines imported in the day that matched no order                                           |
 | `cod_unmatched_minor`          | minor   | The sum of those unmatched lines' `amount_minor`                                                     |

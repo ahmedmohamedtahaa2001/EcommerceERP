@@ -94,6 +94,8 @@ describe.skipIf(!runDbTests)("finance views", () => {
        values ($1, $2, 'T1', $3, 100000, 'EGP', 'delivery_fee', 5000)`,
       [ORG, file, a],
     );
+    // The import service does this; the line above is inserted without it.
+    await client.query("update payments set collected_minor = 100000 where organization_id = $1 and order_id = $2", [ORG, a]);
     await runWithUser(owner, () =>
       finance.setBusinessCost(ORG, owner, { month: today.slice(0, 7), category: "ads", amountMinor: 20_000 }),
     );

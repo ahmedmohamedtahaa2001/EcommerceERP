@@ -69,6 +69,8 @@ interface PaymentRow {
   order_id: string;
   method: string;
   amount_minor: number;
+  collected_minor: number;
+  collected_at: Date | null;
   currency: string;
   status: string;
   created_at: Date;
@@ -158,8 +160,10 @@ function toPayment(row: PaymentRow): PaymentRecord {
     orderId: row.order_id,
     method: row.method,
     amountMinor: row.amount_minor,
+    collectedMinor: row.collected_minor,
     currency: row.currency,
     status: row.status,
+    collectedAt: row.collected_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -268,6 +268,16 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "رقم تتبع Bosta أرقام فقط، مثل 5141234567.",
     "A Bosta tracking number is digits only, e.g. 5141234567.",
   ],
+  [
+    "settlement-unreadable",
+    "في الكشف مبالغ أو عملات غير مقروءة أو أكبر من المسموح ({count} صف، أرقام الصفوف: {rows}). لم يُحفظ شيء. صحّحها ثم استورد الملف مرة أخرى.",
+    "Some amounts or currencies in the file can't be read or are too large ({count} rows; row numbers: {rows}). Nothing was saved. Correct them and import the file again.",
+  ],
+  [
+    "settlement-repeats",
+    "{count} سطر يحتاج قرارك ({tracking}): {identical} يكرر سطورًا سابقة، و{added} يضيف مبلغًا لطلب له تحصيل بالفعل، و{fees} يضيف رسومًا مسجلة للطلب من كشف سابق. لم يُحفظ شيء.",
+    "{count} lines need your decision ({tracking}): {identical} repeat earlier lines, {added} add cash to an order that already has some, {fees} add a fee the order already has from an earlier statement. Nothing was saved.",
+  ],
   ["variant-not-found", "المنتج غير موجود.", "Product variant not found."],
   [
     "work-locked",

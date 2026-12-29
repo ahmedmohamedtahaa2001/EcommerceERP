@@ -4,7 +4,13 @@ import { routeActor as actor } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { FastifyInstance } from "fastify";
 import type { RequestAuthenticator } from "../../platform/auth/context";
-import { SettlementService } from "./service";
+import { SettlementError, SettlementService, type RepeatChoice } from "./service";
+
+function repeatChoice(value: unknown): RepeatChoice | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "skip" || value === "count") return value;
+  throw new SettlementError('repeats must be "skip" or "count".', 400, "invalid-request");
+}
 
 export interface SettlementsRouteDeps {
   requestAuth: RequestAuthenticator;
@@ -34,19 +40,40 @@ export function registerSettlementRoutes(
 
   app.post(
     "/v1/settlements/import",
-    { preHandler: requirePermission(requestAuth, "reports:read") },
+    { preHandler: requirePermission(requestAuth, "finance:write") },
     async (request, reply) => {
       const { tenantId } = actor(request);
       const body = (request.body ?? {}) as Record<string, unknown>;
-      const result = await settlements.importFile(tenantId, {
+      const repeats = repeatChoice(body.repeats);
+      const { result, changes, skipped } = await settlements.importWithDetails(tenantId, {
         content: String(body.content ?? ""),
         carrier: String(body.carrier ?? ""),
+        ...(repeats ? { repeats } : {}),
       });
       await recordAudit(request, audit, {
         action: "settlement.imported",
         objectType: "settlement_file",
         objectId: result.fileId,
-        after: result,
+        ...(changes.length > 0
+          ? {
+              before: {
+                payments: changes.map((p) => ({ paymentId: p.paymentId, orderId: p.orderId, ...p.before })),
+              },
+            }
+          : {}),
+        after: {
+          ...result,
+          ...(repeats ? { repeats } : {}),
+          ...(changes.length > 0
+            ? {
+                payments: changes.map((p) => ({
+                  paymentId: p.paymentId, orderId: p.orderId, amountMinor: p.amountMinor, currency: p.currency, ...p.after,
+                })),
+                paymentsChanged: changes.length,
+              }
+            : {}),
+          ...(skipped.length > 0 ? { skipped } : {}),
+        },
       });
       reply.status(201);
       return result;

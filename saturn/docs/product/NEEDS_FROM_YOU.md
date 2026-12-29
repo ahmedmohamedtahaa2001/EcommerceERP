@@ -29,6 +29,10 @@ _Updated 2026-11-16 with everything collected during the audit and the manager-r
   `feature/data-architecture`:** `20261221000100_pending_writes_lifecycle.sql`,
   `20261221000200_integration_inbox.sql`, `20261221000300_search_trigram_indexes.sql`
   (say "migrate live" and I will run them and check the result).
+- [ ] **One real Bosta COD statement (CSV) before the first live import.** Two
+  things decide whether orders read as collected: is its "COD" column the cash
+  collected, or the amount to collect? And is it before Bosta's fees? SATURN
+  assumes collected, before fees.
 - [ ] **Later, for Odoo and Meta Ads (design only for now):** an Odoo plan
   that includes the external API plus an API key for a dedicated user; a Meta
   system-user token with `ads_read` for the ad account.

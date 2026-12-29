@@ -332,8 +332,11 @@ business.
 
 ### Courier settlements
 **What it is:** import the courier's settlement file. Each line is matched to
-its order and marked as paid, and any gaps are flagged.
-**How it helps:** you know exactly what you were paid for, and what's missing.
+its order, and the order shows how much was reported collected: none, part or
+all of it, and what is still outstanding. Cash that may be counted twice asks
+before it counts.
+**How it helps:** you know exactly what the courier says it collected, and
+what's missing. It does not track the courier's transfers to your bank.
 
 ### Profit by product and by governorate
 **What it is:** which products really make money, and which governorates

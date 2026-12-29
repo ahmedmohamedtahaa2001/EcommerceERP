@@ -114,8 +114,8 @@ describe.skipIf(!runDbTests)("KPI service against Postgres", () => {
       [orderId, tenantId, `OP-KPI-${orderId.slice(0, 6)}`, customerId],
     );
     await client.query(
-      `insert into payments (organization_id, order_id, method, amount_minor, currency, status)
-       values ($1,$2,'cod',10000,'EGP','collected')`,
+      `insert into payments (organization_id, order_id, method, amount_minor, collected_minor, currency, status)
+       values ($1,$2,'cod',10000,10000,'EGP','collected')`,
       [tenantId, orderId],
     );
 

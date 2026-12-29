@@ -281,9 +281,14 @@ export class ScorecardService {
                 count(*) filter (where sh.status='delivered')::text as on_time,
                 count(*) filter (where sh.status='delivered')::text as first_attempt,
                 count(*) filter (where sh.status in ('delivery_exception','returned_to_sender'))::text as exceptions,
-                coalesce(sum((select sl.amount_minor from settlement_lines sl
-                               where sl.organization_id=sh.organization_id and sl.order_id=sh.order_id
-                               limit 1)),0)::text as cost
+                -- What the courier charged (not the customer's cash), once per order
+                -- and only from this courier's own statements.
+                (select coalesce(sum(sl.deduction_minor),0) from settlement_lines sl
+                   join settlement_files f on f.organization_id=sl.organization_id and f.id=sl.file_id
+                  where sl.organization_id=$1 and f.carrier=$2 and sl.order_id in (
+                    select s2.order_id from shipments s2
+                     where s2.organization_id=$1 and s2.carrier=$2
+                       and s2.created_at >= $3 and s2.created_at < $4))::text as cost
            from shipments sh
           where sh.organization_id=$1 and sh.carrier=$2
             and sh.created_at >= $3 and sh.created_at < $4`,

@@ -15,7 +15,9 @@ Scopes are the permissions in `packages/domain/src/rbac.ts`:
 | `shipments:read` / `shipments:write` | Shipment operations (currently read-only routes)        |
 | `refunds:read` / `refunds:approve`   | Refunds; `refunds:approve` is the four-eyes gate        |
 | `customers:read` / `customers:write` | Customer profiles, consent, segments                    |
-| `reports:read`                       | KPIs, scorecards, settlement, reconciliation, playbooks |
+| `reports:read`                       | KPIs, scorecards, reconciliation, playbooks             |
+| `finance:read`                       | Money pages and the COD reconciliation report           |
+| `finance:write`                      | Costs, and importing courier statements (`POST /v1/settlements/import`) |
 | `audit:read`                         | The audit log                                           |
 | `users:read` / `users:write`         | Staff accounts and memberships                          |
 | `api_keys:read` / `api_keys:write`   | API keys                                                |

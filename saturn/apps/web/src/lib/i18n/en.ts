@@ -173,7 +173,7 @@ export const en: Record<string, string> = {
   "today.tickets": "{n} tickets with no reply yet",
   "today.ticketsOverdue": "{n} past their reply deadline",
   "today.ticketsHint": "Reply before the deadline",
-  "today.cod": "{n} delivered COD orders not paid by the courier",
+  "today.cod": "{n} delivered COD orders not reported collected in full",
   "today.sync": "The last sync had problems",
   "today.syncHint": "Open the sync panel for details",
   "scan.button": "Scan with camera",
