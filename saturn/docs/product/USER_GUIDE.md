@@ -123,6 +123,13 @@ Side exits: `on hold`, `cancelled`, `returned to sender`.
 
 If WhatsApp isn't connected, the page shows that messages are **simulated**. Nothing is sent, and you confirm manually.
 
+**Calling customers** (V2, not released yet):
+1. Press **Next customer**. That customer is now yours; nobody else gets them.
+2. Call, then choose how it ended. Cancelling asks for a reason; "Call back later" asks for a time.
+3. **Save and next** opens the next customer.
+
+A customer who does not answer comes back by themselves later. After six unanswered calls they are under **Needs a decision**. Managers can move a customer to someone else.
+
 ### Alerts
 **Purpose:** team notifications (stock running out, overdue work, failed syncs). Mark them read or open the linked item. Each alert is shown once, never duplicated.
 

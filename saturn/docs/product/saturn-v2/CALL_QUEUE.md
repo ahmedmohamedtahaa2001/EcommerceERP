@@ -14,7 +14,7 @@ It extends the Confirmations module that SATURN already had (`sales/confirmation
 | --- | --- | --- |
 | Confirmed | `confirmed` (only from `validated`) | Closed |
 | Cancelled, with a reason | `cancelled`, stock freed | Closed |
-| Wants a change, with a note | On hold, one open problem | Closed |
+| Wants a change, with a note | Stays, with one open problem on Exceptions | Closed |
 | No answer, busy, switched off | Stays | Next call planned; after 6 unanswered calls "Needs a decision" |
 | Call back later, with a time | Stays | Next call at that time |
 | Wrong number | Stays | "Needs a decision" |
