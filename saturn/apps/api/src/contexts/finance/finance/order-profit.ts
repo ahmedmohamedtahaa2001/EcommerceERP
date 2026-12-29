@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 
+import { orderHandedOver } from "../payments/collection-sql";
 /** One order's real profit, with how each part was obtained. */
 export interface OrderProfit {
   orderId: string;
@@ -42,6 +43,7 @@ interface Row {
   currency: string;
   method: string | null;
   total_minor: string;
+  handed_over: boolean;
   saturn_refunds: string;
   shopify_refunds: string;
   cogs: string;
@@ -115,7 +117,7 @@ export async function loadOrderProfits(
   }
   params.push(filter.limit);
   const { rows } = await c.query<Row>(
-    `select o.id, o.order_number, o.status, o.created_at, o.currency, o.total_minor,
+    `select o.id, o.order_number, o.status, ${orderHandedOver("o")} as handed_over, o.created_at, o.currency, o.total_minor,
             cu.full_name, p.method,
             coalesce((select sum(r.amount_minor) from refunds r
                        where r.organization_id = o.organization_id and r.order_id = o.id
@@ -164,7 +166,8 @@ export async function loadOrderProfits(
         revenueMinor,
         refundsMinor,
         productCostMinor,
-        status: r.status,
+        // Closed after a refusal: the customer never took it.
+        status: r.status === "closed" && !r.handed_over ? "returned_to_sender" : r.status,
         paymentMethod: r.method,
         settled: r.has_settlement ? { shippingMinor: Number(r.shipping_actual), codFeeMinor: Number(r.cod_actual) } : null,
       },

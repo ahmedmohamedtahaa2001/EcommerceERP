@@ -146,7 +146,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "refund",
-    description: "Refund an order. Requires the refunds:approve permission.",
+    description: "Request a refund for an order. Someone else must approve it. Requires the refunds:approve permission.",
     inputSchema: refundInput,
     scope: "refunds:approve",
     requiresApproval: true,

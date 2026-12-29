@@ -47,7 +47,7 @@ export class ExportService {
              a.raw_governorate as governorate, p.method as payment_method,
              (select count(*)::int from order_lines l where l.order_id = o.id) as items_count
         from orders o
-        join customers c on c.id = o.customer_id
+        left join customers c on c.id = o.customer_id
         left join addresses a on a.id = o.address_id
         left join payments p on p.order_id = o.id
        where o.organization_id = $1

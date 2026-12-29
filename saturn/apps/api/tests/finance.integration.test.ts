@@ -59,6 +59,13 @@ describe.skipIf(!runDbTests)("finance views", () => {
        values ($1, $2, 'cod', $3, 'EGP', 'pending')`,
       [ORG, id, totalMinor],
     );
+    // The courier's own record of the parcel: without it no cash is with a courier.
+    if (status === "delivered" || status === "out_for_delivery") {
+      await client.query(
+        "insert into shipments (organization_id, order_id, carrier, tracking_number, status) values ($1, $2, 'bosta', $3, $4)",
+        [ORG, id, `FT-${id}`, status],
+      );
+    }
     return id;
   }
 

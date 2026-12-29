@@ -204,8 +204,9 @@ export class SupabaseAuthService implements AuthProvider {
 
   async logout(token: string): Promise<void> {
     this.cache.delete(tokenKey(token));
-    // Best effort: revoke the refresh tokens of this session at Supabase.
-    await this.fetch(`${this.deps.settings.url}/auth/v1/logout`, {
+    // Best effort: end this session only. Without a scope Supabase signs the
+    // person out on every device.
+    await this.fetch(`${this.deps.settings.url}/auth/v1/logout?scope=local`, {
       method: "POST",
       headers: {
         apikey: this.deps.settings.publishableKey,

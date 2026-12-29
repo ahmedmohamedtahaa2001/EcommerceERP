@@ -672,9 +672,9 @@ export class PgOrderStore implements OrderStore {
     actor?: { type: "user" | "api_key"; id: string } | null,
     note?: string,
     event?: OrderEventContext,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const at = event?.at ?? null;
-    await withOrg(this.pool, tenantId, async (client) => {
+    return withOrg(this.pool, tenantId, async (client) => {
       // Locked: two syncs (or a webhook and a poll) seeing the same change
       // at once write one event, not two.
       const current = await client.query<{ status: string }>(
@@ -683,7 +683,10 @@ export class PgOrderStore implements OrderStore {
       );
       const fromStatus = current.rows[0]?.status ?? null;
       // Already there (a retried webhook, a repeated sync): nothing happened.
-      if (fromStatus === status) return;
+      if (fromStatus === status) return false;
+      // Someone else moved the order since the caller read it: that newer
+      // state stays, and the caller decides again from it.
+      if (event?.expectedFrom !== undefined && fromStatus !== event.expectedFrom) return false;
 
       await client.query(
         `update orders set status = $3, updated_at = now() where organization_id = $1 and id = $2`,
@@ -725,6 +728,7 @@ export class PgOrderStore implements OrderStore {
           JSON.stringify(event?.implied ? { implied: true } : {}),
         ],
       );
+      return true;
     });
   }
 

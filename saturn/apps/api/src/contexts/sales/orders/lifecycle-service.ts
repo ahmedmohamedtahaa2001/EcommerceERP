@@ -103,7 +103,9 @@ export class OrderLifecycleService {
       throw new ShipmentRequiredError();
     }
 
-    await this.deps.store.updateStatus(tenantId, orderId, to, actor, note, event);
+    const moved = await this.deps.store.updateStatus(tenantId, orderId, to, actor, note, { ...event, expectedFrom: from });
+    // Another request changed the order in between: its stock was handled there.
+    if (!moved) throw new InvalidOrderTransitionError(from, to);
     const releasedReservations =
       to === "cancelled"
         ? await this.deps.stock.releaseForOrder(tenantId, orderId, actor)

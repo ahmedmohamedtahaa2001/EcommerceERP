@@ -14,6 +14,8 @@ interface ExceptionRow {
   owner_id: string | null;
   due_at: Date;
   resolution: string | null;
+  outcome?: string | null;
+  resolved_at?: Date | null;
   overdue_notified_at: Date | null;
   created_at: Date;
   /** Present only on list queries, which look it up for display. */
@@ -31,6 +33,8 @@ function toRecord(row: ExceptionRow): ExceptionRecord {
     ownerId: row.owner_id,
     dueAt: row.due_at,
     resolution: row.resolution,
+    outcome: row.outcome ?? null,
+    resolvedAt: row.resolved_at ?? null,
     overdueNotifiedAt: row.overdue_notified_at,
     createdAt: row.created_at,
     ...(row.order_number !== undefined ? { orderNumber: row.order_number } : {}),
@@ -171,12 +175,13 @@ export class PgExceptionStore implements ExceptionStore {
     tenantId: string,
     id: string,
     resolution: string,
+    decision?: { outcome: string; by: string },
   ): Promise<boolean> {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query(
-        `update exceptions set status = 'resolved', resolution = $3
+        `update exceptions set status = 'resolved', resolution = $3, resolved_at = now(), outcome = $4, resolved_by = $5
           where organization_id = $1 and id = $2 and status = 'open'`,
-        [tenantId, id, resolution],
+        [tenantId, id, resolution, decision?.outcome ?? null, decision?.by ?? null],
       );
       return result.rowCount === 1;
     });

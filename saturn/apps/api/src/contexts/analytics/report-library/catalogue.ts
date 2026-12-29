@@ -5,7 +5,7 @@
  * Money columns are minor units; the exporter converts them to pounds.
  */
 
-import { codOpen, codOutstanding, orderHandedOver } from "../../finance/payments/collection-sql";
+import { codOutstanding, courierOwes, orderHandedOver } from "../../finance/payments/collection-sql";
 
 export type ColumnType = "text" | "number" | "money" | "percent" | "date";
 
@@ -33,7 +33,6 @@ const c = (key: string, en: string, ar: string, type: ColumnType = "text"): Repo
 
 const IN_RANGE = (alias: string) =>
   `${alias}.organization_id = $1 and ${alias}.created_at >= $2::date and ${alias}.created_at < ($3::date + 1)`;
-const DELIVERED = "('delivered','closed')";
 
 export const REPORTS: readonly ReportDefinition[] = [
   {
@@ -51,7 +50,7 @@ export const REPORTS: readonly ReportDefinition[] = [
     ],
     sql: `select o.created_at::date as day, count(*) as orders, sum(o.total_minor) as value,
                  count(*) filter (where o.status = 'cancelled') as cancelled,
-                 count(*) filter (where o.status in ${DELIVERED}) as delivered,
+                 count(*) filter (where ${orderHandedOver("o")}) as delivered,
                  count(*) filter (where o.status = 'returned_to_sender') as refused
             from orders o where ${IN_RANGE("o")}
            group by 1 order by 1`,
@@ -72,7 +71,7 @@ export const REPORTS: readonly ReportDefinition[] = [
     sql: `select coalesce(nullif(p.name_ar, ''), p.name_en) as product, ol.sku,
                  count(distinct o.id) as orders, sum(ol.quantity) as units,
                  sum(ol.quantity * ol.unit_price_minor) as sales,
-                 coalesce(sum(ol.quantity) filter (where o.status in ${DELIVERED}), 0) as delivered_units
+                 coalesce(sum(ol.quantity) filter (where ${orderHandedOver("o")}), 0) as delivered_units
             from order_lines ol
             join orders o on o.id = ol.order_id
             left join variants v on v.id = ol.variant_id
@@ -93,9 +92,9 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("refusal_rate", "Refusal rate", "نسبة الرفض", "percent"),
     ],
     sql: `select coalesce(a.governorate_code, '—') as governorate, count(*) as orders,
-                 count(*) filter (where o.status in ${DELIVERED}) as delivered,
-                 count(*) filter (where o.status = 'returned_to_sender') as refused,
-                 round(100.0 * count(*) filter (where o.status = 'returned_to_sender')
+                 count(*) filter (where ${orderHandedOver("o")}) as delivered,
+                 count(*) filter (where o.status in ('closed','returned_to_sender') and not ${orderHandedOver("o")}) as refused,
+                 round(100.0 * count(*) filter (where o.status in ('closed','returned_to_sender') and not ${orderHandedOver("o")})
                    / nullif(count(*) filter (where o.status in ('delivered','closed','returned_to_sender')), 0), 1) as refusal_rate
             from orders o left join addresses a on a.id = o.address_id
            where ${IN_RANGE("o")}
@@ -117,8 +116,8 @@ export const REPORTS: readonly ReportDefinition[] = [
     sql: `select coalesce(cu.full_name, '—') as customer, cu.phone, count(*) as orders,
                  count(*) filter (where o.status = 'returned_to_sender') as refused,
                  count(*) filter (where o.status = 'cancelled') as cancelled,
-                 count(*) filter (where o.status in ${DELIVERED}) as delivered
-            from orders o join customers cu on cu.id = o.customer_id
+                 count(*) filter (where ${orderHandedOver("o")}) as delivered
+            from orders o left join customers cu on cu.id = o.customer_id
            where ${IN_RANGE("o")}
            group by cu.id, cu.full_name, cu.phone
           having count(*) filter (where o.status in ('returned_to_sender','cancelled')) >= 2
@@ -138,8 +137,8 @@ export const REPORTS: readonly ReportDefinition[] = [
     ],
     sql: `select coalesce(cu.full_name, '—') as customer, cu.phone,
                  count(*) as delivered, sum(o.total_minor) as spent, max(o.created_at)::date as last_order
-            from orders o join customers cu on cu.id = o.customer_id
-           where ${IN_RANGE("o")} and o.status in ${DELIVERED}
+            from orders o left join customers cu on cu.id = o.customer_id
+           where ${IN_RANGE("o")} and ${orderHandedOver("o")}
            group by cu.id, cu.full_name, cu.phone
            order by spent desc limit 500`,
   },
@@ -160,7 +159,7 @@ export const REPORTS: readonly ReportDefinition[] = [
                  floor(extract(epoch from (now() - x.since)) / 86400) as days,
                  coalesce(cu.full_name, cu.phone) as customer, o.total_minor as total
             from orders o
-            join customers cu on cu.id = o.customer_id
+            left join customers cu on cu.id = o.customer_id
             cross join lateral (
               select coalesce(max(e.created_at), o.created_at) as since
                 from order_events e where e.order_id = o.id and e.to_status = o.status
@@ -260,7 +259,7 @@ export const REPORTS: readonly ReportDefinition[] = [
     sql: `select coalesce(u.full_name, u.email, 'Customer reply') as agent,
                  count(*) filter (where t.outcome = 'confirmed') as confirmed,
                  count(*) filter (where t.outcome = 'cancelled') as cancelled,
-                 count(*) filter (where t.outcome = 'confirmed' and o.status in ${DELIVERED}) as delivered
+                 count(*) filter (where t.outcome = 'confirmed' and ${orderHandedOver("o")}) as delivered
             from cod_tasks t join orders o on o.id = t.order_id
             left join users u on u.id = t.confirmed_by
            where ${IN_RANGE("t")} and t.status = 'resolved'
@@ -445,9 +444,9 @@ export const REPORTS: readonly ReportDefinition[] = [
           ), ord as (
             select date_trunc('month', o.created_at)::date as m,
                    sum(o.total_minor) filter (where o.status <> 'cancelled') as placed,
-                   sum(o.total_minor) filter (where o.status in ${DELIVERED}) as delivered,
+                   sum(o.total_minor) filter (where ${orderHandedOver("o")}) as delivered,
                    sum(o.total_minor - coalesce((select sum(ol.quantity * coalesce(ol.unit_cost_minor, 0)) from order_lines ol where ol.order_id = o.id), 0))
-                     filter (where o.status in ${DELIVERED}) as gross
+                     filter (where ${orderHandedOver("o")}) as gross
               from orders o where o.organization_id = $1 group by 1
           )
           select to_char(mo.m, 'YYYY-MM') as month, coalesce(a.spend, 0) as ad_spend,
@@ -480,8 +479,7 @@ export const REPORTS: readonly ReportDefinition[] = [
             cross join lateral (select coalesce(max(e.created_at), o.updated_at) as at
                                   from order_events e where e.order_id = o.id and e.to_status = 'delivered') d
            where o.organization_id = $1 and $2::date is not null and $3::date is not null
-             and ${orderHandedOver("o")}
-             and ${codOpen("p")}
+             and ${courierOwes("o", "p")}
            order by d.at asc limit 2000`,
   },
   {
@@ -505,7 +503,7 @@ export const REPORTS: readonly ReportDefinition[] = [
                    / nullif(sum(ol.quantity * ol.unit_price_minor), 0), 1) as margin
             from order_lines ol join orders o on o.id = ol.order_id
             join variants v on v.id = ol.variant_id join products p on p.id = v.product_id
-           where ${IN_RANGE("o")} and o.status in ${DELIVERED}
+           where ${IN_RANGE("o")} and ${orderHandedOver("o")}
            group by p.id, 1 order by profit desc limit 500`,
   },
 ];

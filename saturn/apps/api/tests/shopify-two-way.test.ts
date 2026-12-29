@@ -80,6 +80,8 @@ describe("order status between Shopify and SATURN", () => {
     expect(pullDecision("shipped", "returned")).toEqual({ to: "returned_to_sender", flag: null });
     expect(pullDecision("returned_to_sender", "returned")).toEqual({ to: null, flag: null });
     expect(pullDecision("delivered", "returned")).toEqual({ to: null, flag: null });
+    // One failed attempt is not a refusal while the courier still has the parcel.
+    expect(pullDecision("out_for_delivery", "returned", true)).toEqual({ to: null, flag: null });
   });
 
   it("moves SATURN orders forward only", () => {
@@ -101,6 +103,9 @@ describe("order status between Shopify and SATURN", () => {
     expect(pushTarget("out_for_delivery")).toBe("fulfilled");
     expect(pushTarget("delivered")).toBe("delivered");
     expect(pushTarget("allocated")).toBeNull();
+    expect(pushTarget("closed", true)).toBe("delivered");
+    // Refused, then closed: the store must never say it was delivered.
+    expect(pushTarget("closed", false)).toBe("fulfilled");
   });
 
   it("doesn't echo: a fulfilment SATURN sent comes back as no change", () => {

@@ -10,6 +10,7 @@ import {
 } from "../auth/context";
 import { recordAudit } from "../audit/record";
 import type { AuditWriter } from "../audit/types";
+import { ForbiddenError } from "../auth/errors";
 import { UserValidationError } from "./errors";
 import type { UserAdminService } from "./service";
 
@@ -18,6 +19,14 @@ function asObject(body: unknown): Record<string, unknown> {
     throw new UserValidationError("A JSON object body is required.");
   }
   return body as Record<string, unknown>;
+}
+
+/**
+ * Accounts are managed by people. An API key has no role of its own, so the
+ * "only roles you fully cover" rule could not hold it back.
+ */
+function requirePerson(principal: Principal): void {
+  if (principal.kind !== "user") throw new ForbiddenError("users:write (signed-in person)");
 }
 
 /** API keys are never owners: they cannot mint or change owners. */
@@ -58,6 +67,7 @@ export function registerUserRoutes(
     async (request, reply) => {
       const body = asObject(request.body);
       const principal = requirePrincipal(request);
+      requirePerson(principal);
       const { tenantId } = actorAndTenant(principal);
       const member = await service.invite(
         tenantId,
@@ -87,6 +97,7 @@ export function registerUserRoutes(
       const { id } = request.params as { id: string };
       const body = asObject(request.body);
       const principal = requirePrincipal(request);
+      requirePerson(principal);
       const { actor, tenantId } = actorAndTenant(principal);
       const { before, after } = await service.update(
         tenantId,
@@ -125,6 +136,7 @@ export function registerUserRoutes(
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const principal = requirePrincipal(request);
+      requirePerson(principal);
       const { actor, tenantId } = actorAndTenant(principal);
       const removed = await service.remove(tenantId, actor.id, id, {
         actorIsOwner: isOwner(principal),
@@ -145,6 +157,7 @@ export function registerUserRoutes(
     "/v1/users/:id/locations",
     { preHandler: requirePermission(requestAuth, "users:write") },
     async (request) => {
+      requirePerson(requirePrincipal(request));
       const { id } = request.params as { id: string };
       const body = asObject(request.body);
       const { actor, tenantId } = actorAndTenant(requirePrincipal(request));

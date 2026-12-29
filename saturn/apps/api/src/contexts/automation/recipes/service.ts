@@ -189,7 +189,9 @@ export class RecipeService {
                 order by r.created_at limit 200`
             : `select e.id as source_id, ${common}, null as reason
                  from order_events e join orders o on o.id = e.order_id join customers cu on cu.id = o.customer_id
-                where e.organization_id = $1 and e.to_status = $4 and e.created_at > now() - make_interval(hours => $2)
+                where e.organization_id = $1 and e.to_status = $4
+                  -- Steps passed over on the way (never really happened on their own) send nothing.
+                  and coalesce(e.metadata ->> 'implied', 'false') <> 'true' and e.created_at > now() - make_interval(hours => $2)
                   and not exists (select 1 from recipe_runs x where x.organization_id = $1 and x.recipe = $3 and x.source_id = e.id)
                 order by e.created_at limit 200`;
         const params: unknown[] = [tenantId, LOOKBACK_HOURS, key];

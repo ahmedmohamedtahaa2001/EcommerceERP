@@ -61,7 +61,7 @@ export class KpiService {
 
       const confirmed = await client.query<{ count: string }>(
         `select count(*)::text as count from orders
-          where organization_id=$1 and status in ('validated','confirmed','allocated','shipped','delivered')
+          where organization_id=$1 and status not in ('pending','on_hold','cancelled')
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );
@@ -125,7 +125,7 @@ export class KpiService {
 
       const shipped = await client.query<{ count: string }>(
         `select count(*)::text as count from shipments
-          where organization_id=$1 and status in ('shipped','in_transit','delivered')
+          where organization_id=$1 and status not in ('label_created','cancelled')
             and created_at >= $2 and created_at < $3`,
         [tenantId, dayStart, dayEnd],
       );

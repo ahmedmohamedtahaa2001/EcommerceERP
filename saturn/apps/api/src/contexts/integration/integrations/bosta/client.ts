@@ -257,7 +257,11 @@ export class BostaClient {
     return Buffer.from(base64, "base64");
   }
 
-  /** The business's deliveries, newest first. */
+  /**
+   * The business's deliveries, newest first. Bosta's API file documents no
+   * paging for this call (checked 2026-12-29): `pageNumber`/`pageSize` may be
+   * ignored, so callers must notice a page that repeats.
+   */
   async searchDeliveries(
     pageNumber: number,
     pageSize = 50,
@@ -267,6 +271,11 @@ export class BostaClient {
       "/api/v2/deliveries/search",
       { pageNumber, pageSize },
     );
-    return (data.deliveries ?? []).map(toDelivery);
+    // An answer without the list is not "no deliveries": reading it that way
+    // once ended the history early.
+    if (!Array.isArray(data?.deliveries)) {
+      throw new BostaApiError("bosta-unavailable", "Bosta answered without a list of deliveries.");
+    }
+    return data.deliveries.map(toDelivery);
   }
 }

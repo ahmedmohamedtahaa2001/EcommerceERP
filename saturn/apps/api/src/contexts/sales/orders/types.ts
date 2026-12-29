@@ -183,6 +183,7 @@ export interface OrderStore {
   ): Promise<OrderWithDetails>;
   /** Also appends an `order_events` row (status_changed) in the SAME
    * transaction as the status update. */
+  /** Whether the status changed; false when it was already there or had moved on (`expectedFrom`). */
   updateStatus(
     tenantId: string,
     orderId: string,
@@ -191,7 +192,7 @@ export interface OrderStore {
     note?: string,
     /** Who or what caused it, when, and whether it was only passed through. */
     event?: OrderEventContext,
-  ): Promise<void>;
+  ): Promise<boolean>;
   /** Other non-cancelled orders for this customer, created within the
    * window, excluding `excludeOrderId`, with their SKU sets — candidates
    * for the "same SKU set" duplicate check. */
@@ -219,6 +220,9 @@ export interface ExceptionRecord {
   ownerId: string | null;
   dueAt: Date;
   resolution: string | null;
+  /** What a person found out about the parcel; recorded only, changes nothing. */
+  outcome?: string | null;
+  resolvedAt?: Date | null;
   overdueNotifiedAt: Date | null;
   createdAt: Date;
   /** The order's human number (e.g. "#1148"), filled by list queries for display. */
@@ -261,7 +265,12 @@ export interface ExceptionStore {
     ownerId: string,
   ): Promise<ExceptionRecord | null>;
   /** No-op (returns false) if the exception isn't `open`. */
-  resolve(tenantId: string, id: string, resolution: string): Promise<boolean>;
+  resolve(
+    tenantId: string,
+    id: string,
+    resolution: string,
+    decision?: { outcome: string; by: string },
+  ): Promise<boolean>;
   /** Open exceptions past due and not yet notified; marks them notified in
    * the same call so a re-run of the sweep never double-counts them. */
   claimOverdue(tenantId: string, asOf: Date): Promise<ExceptionRecord[]>;
@@ -334,6 +343,12 @@ export interface OrderEventContext {
    * an order that was only validated). Shown as such, never as an action.
    */
   implied?: boolean;
+  /**
+   * The status the caller based its decision on. If the order has another one
+   * by the time it is written, nothing is written (a late update from Shopify
+   * must not replace a newer state).
+   */
+  expectedFrom?: string;
 }
 
 /** The source an event gets when the caller names none. Pure. */

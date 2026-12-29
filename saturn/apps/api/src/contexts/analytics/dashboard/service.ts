@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
-import { codOpen, codOutstanding, orderHandedOver } from "../../finance/payments/collection-sql";
+import { codOpen, codOutstanding, courierOwes, sentNotConfirmed } from "../../finance/payments/collection-sql";
 
 /**
  * "Needs you now" and the setup checklist for the dashboard (Bosla
@@ -79,7 +79,7 @@ export class DashboardService {
    * about to run out, failed deliveries, unanswered tickets, COD the courier
    * hasn't paid, and a failed sync.
    */
-  async today(tenantId: string): Promise<TodayDigest> {
+  async today(tenantId: string, canSeeMoney = true): Promise<TodayDigest> {
     return withOrg(this.pool, tenantId, async (c) => {
       const one = async <T extends Record<string, unknown>>(sql: string): Promise<T> =>
         (await c.query<T>(sql, [tenantId])).rows[0]!;
@@ -126,9 +126,14 @@ export class DashboardService {
       const cod = await one<{ n: number; minor: string }>(
         `select count(*)::int as n, coalesce(sum(${codOutstanding("p")}), 0) as minor
            from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
-          where o.organization_id = $1 and ${orderHandedOver("o")}
-            and o.updated_at < now() - interval '7 days'
-            and ${codOpen("p")}`,
+          where o.organization_id = $1 and ${courierOwes("o", "p")}
+            and o.updated_at < now() - interval '7 days'`,
+      );
+      const unconfirmed = await one<{ n: number; minor: string }>(
+        `select count(*)::int as n,
+                coalesce(sum(${codOutstanding("p")}) filter (where ${codOpen("p")}), 0) as minor
+           from orders o left join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
+          where o.organization_id = $1 and ${sentNotConfirmed("o")}`,
       );
       const sync = await one<{ status: string | null; at: Date | null }>(
         `select status, started_at as at from sync_runs where organization_id = $1
@@ -139,7 +144,9 @@ export class DashboardService {
         lowStock: { count: low.n, examples: low.examples ?? [] },
         failedDeliveries: { count: failed.n },
         unansweredTickets: { count: tickets.n, overdue: tickets.breached },
-        codUnpaid: { count: cod.n, valueMinor: Number(cod.minor) },
+        // Money totals are for people who may read finance.
+        codUnpaid: canSeeMoney ? { count: cod.n, valueMinor: Number(cod.minor) } : null,
+        shippedNotConfirmed: { count: unconfirmed.n, valueMinor: canSeeMoney ? Number(unconfirmed.minor) : null },
         syncProblem: sync?.status === "failed" || sync?.status === "partial",
       };
     });
@@ -242,6 +249,9 @@ export interface TodayDigest {
   lowStock: { count: number; examples: Array<{ sku: string; available: number }> };
   failedDeliveries: { count: number };
   unansweredTickets: { count: number; overdue: number };
-  codUnpaid: { count: number; valueMinor: number };
+  /** Null for people who may not read finance. */
+  codUnpaid: { count: number; valueMinor: number } | null;
+  /** Marked as sent, but no courier confirms having the parcel. */
+  shippedNotConfirmed: { count: number; valueMinor: number | null };
   syncProblem: boolean;
 }

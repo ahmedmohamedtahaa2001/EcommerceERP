@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from "pg";
 import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { loadOrderProfits, type FeeEstimates, type OrderProfit } from "./order-profit";
-import { codOpen, codOutstanding, orderHandedOver } from "../payments/collection-sql";
+import { codOpen, codOutstanding, courierOwes, deliveredUnconfirmed, orderHandedOver } from "../payments/collection-sql";
+import { sentNotConfirmed, withCourier } from "../../sales/orders/custody-sql";
 
 /**
  * Money views: the orders-to-cash chain, cash still with the courier, real
@@ -48,15 +49,21 @@ export interface MoneyChain {
 export interface CashPosition {
   asOf: string;
   currency: string;
-  /** Delivered COD orders: the cash no courier statement has reported collected yet. */
+  /** COD the courier confirms delivering, with no statement reporting it collected in full yet. */
   courierOwesMinor: number;
   courierOwesOrders: number;
   /** COD orders out for delivery right now. */
   outForDeliveryMinor: number;
   outForDeliveryOrders: number;
-  /** COD orders handed to the courier but not yet out for delivery. */
+  /** COD orders with a linked shipment the courier has, not yet out for delivery. */
   withCourierMinor: number;
   withCourierOrders: number;
+  /** Marked as sent, but no courier confirms having the parcel. */
+  unconfirmedMinor: number;
+  unconfirmedOrders: number;
+  /** Marked delivered (by Shopify or a person), not confirmed by the courier. */
+  deliveredUnconfirmedMinor: number;
+  deliveredUnconfirmedOrders: number;
 }
 
 export interface ProductProfitRow {
@@ -124,7 +131,6 @@ export class FinanceValidationError extends Error {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
-const DELIVERED = "('delivered','closed')";
 
 /** Inclusive day range; `to` defaults to today and `from` to 30 days before it. */
 export function resolveRange(
@@ -189,10 +195,10 @@ export class FinanceService {
       const { rows: [orders] } = await c.query(
         `select count(*) filter (where o.status <> 'cancelled') as placed_n,
                 coalesce(sum(o.total_minor) filter (where o.status <> 'cancelled'), 0) as placed,
-                count(*) filter (where o.status in ${DELIVERED}) as delivered_n,
-                coalesce(sum(o.total_minor) filter (where o.status in ${DELIVERED}), 0) as delivered,
+                count(*) filter (where ${orderHandedOver("o")}) as delivered_n,
+                coalesce(sum(o.total_minor) filter (where ${orderHandedOver("o")}), 0) as delivered,
                 coalesce(sum(o.total_minor) filter (
-                  where o.status in ${DELIVERED} and p.method = 'prepaid'), 0) as prepaid_delivered,
+                  where ${orderHandedOver("o")} and p.method = 'prepaid'), 0) as prepaid_delivered,
                 count(*) filter (where ${orderHandedOver("o")} and p.method = 'cod'
                   and ${codOpen("p")}) as delivered_not_settled,
                 max(o.currency) as currency
@@ -209,7 +215,7 @@ export class FinanceService {
            from (select sl.order_id, sum(sl.amount_minor) as cash, sum(sl.deduction_minor) as fees
                    from settlement_lines sl
                    join orders o on o.organization_id = sl.organization_id and o.id = sl.order_id
-                  where ${window} and o.status in ${DELIVERED} and sl.currency = o.currency
+                  where ${window} and ${orderHandedOver("o")} and sl.currency = o.currency
                   group by sl.order_id) s`,
         params,
       );
@@ -219,7 +225,7 @@ export class FinanceService {
                 count(*) filter (where ol.unit_cost_minor is null) as missing
            from order_lines ol
            join orders o on o.id = ol.order_id
-          where ${window} and o.status in ${DELIVERED}`,
+          where ${window} and ${orderHandedOver("o")}`,
         params,
       );
 
@@ -266,14 +272,16 @@ export class FinanceService {
     return this.run(tenantId, async (c) => {
       const { rows: [r] } = await c.query(
         `select
-            coalesce(sum(${codOutstanding("p")}) filter (where ${orderHandedOver("o")}
-              and ${codOpen("p")}), 0) as owes,
-            count(*) filter (where ${orderHandedOver("o")}
-              and ${codOpen("p")}) as owes_n,
-            coalesce(sum(p.amount_minor) filter (where o.status = 'out_for_delivery'), 0) as ofd,
-            count(*) filter (where o.status = 'out_for_delivery') as ofd_n,
-            coalesce(sum(p.amount_minor) filter (where o.status in ('label_created','shipped')), 0) as courier,
-            count(*) filter (where o.status in ('label_created','shipped')) as courier_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${courierOwes("o", "p")}), 0) as owes,
+            count(*) filter (where ${courierOwes("o", "p")}) as owes_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${withCourier("o")} and ${codOpen("p")} and o.status = 'out_for_delivery'), 0) as ofd,
+            count(*) filter (where ${withCourier("o")} and ${codOpen("p")} and o.status = 'out_for_delivery') as ofd_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${withCourier("o")} and ${codOpen("p")} and o.status <> 'out_for_delivery'), 0) as courier,
+            count(*) filter (where ${withCourier("o")} and ${codOpen("p")} and o.status <> 'out_for_delivery') as courier_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${sentNotConfirmed("o")} and ${codOpen("p")}), 0) as unconfirmed,
+            count(*) filter (where ${sentNotConfirmed("o")} and ${codOpen("p")}) as unconfirmed_n,
+            coalesce(sum(${codOutstanding("p")}) filter (where ${deliveredUnconfirmed("o", "p")}), 0) as delivered_unconfirmed,
+            count(*) filter (where ${deliveredUnconfirmed("o", "p")}) as delivered_unconfirmed_n,
             max(o.currency) as currency
            from orders o
            join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
@@ -289,6 +297,10 @@ export class FinanceService {
         outForDeliveryOrders: num(r.ofd_n),
         withCourierMinor: num(r.courier),
         withCourierOrders: num(r.courier_n),
+        unconfirmedMinor: num(r.unconfirmed),
+        unconfirmedOrders: num(r.unconfirmed_n),
+        deliveredUnconfirmedMinor: num(r.delivered_unconfirmed),
+        deliveredUnconfirmedOrders: num(r.delivered_unconfirmed_n),
       };
     });
   }
@@ -313,7 +325,7 @@ export class FinanceService {
            join products pr on pr.id = v.product_id
           where o.organization_id = $1 and o.currency = $4
             and o.created_at >= $2::date and o.created_at < ($3::date + 1)
-            and o.status in ${DELIVERED}
+            and ${orderHandedOver("o")}
           group by pr.id, pr.name_ar, pr.name_en
           order by (coalesce(sum(ol.quantity * ol.unit_price_minor), 0)
                   - coalesce(sum(ol.quantity * ol.unit_cost_minor), 0)) desc`,
@@ -448,7 +460,7 @@ export class FinanceService {
     return this.run(tenantId, async (c) => {
       const { rows } = await c.query(
         `with o as (
-           select o.id, o.status, a.governorate_code
+           select o.id, o.organization_id, o.status, a.governorate_code
              from orders o
              left join addresses a on a.id = o.address_id
             where o.organization_id = $1 and o.currency = $4
@@ -467,11 +479,11 @@ export class FinanceService {
          )
          select o.governorate_code,
                 count(*) as orders,
-                count(*) filter (where o.status in ${DELIVERED}) as delivered,
-                count(*) filter (where o.status = 'returned_to_sender') as rto,
+                count(*) filter (where ${orderHandedOver("o")}) as delivered,
+                count(*) filter (where o.status in ('returned_to_sender', 'closed') and not ${orderHandedOver("o")}) as rto,
                 count(*) filter (where o.status = 'cancelled') as cancelled,
-                coalesce(sum(l.revenue) filter (where o.status in ${DELIVERED}), 0) as revenue,
-                coalesce(sum(l.cost) filter (where o.status in ${DELIVERED}), 0) as cost,
+                coalesce(sum(l.revenue) filter (where ${orderHandedOver("o")}), 0) as revenue,
+                coalesce(sum(l.cost) filter (where ${orderHandedOver("o")}), 0) as cost,
                 coalesce(sum(f.fees), 0) as fees
            from o
            left join lines l on l.order_id = o.id

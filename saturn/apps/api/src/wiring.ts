@@ -261,6 +261,7 @@ export function buildFullApp(
     orderStore,
     exceptionStore,
     systemClock,
+    reservations,
   );
   const orders = new OrderService({
     store: orderStore,

@@ -4,7 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { OrderState } from "@saturn/domain";
 import type { CarrierStatus } from "@saturn/integrations";
-import { DomainError, normalizePhone } from "@saturn/shared";
+import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import type { OrderLifecycleService } from "../../../sales/orders/lifecycle-service";
@@ -19,6 +19,10 @@ import {
   type CreateRequestRecord,
   type CreateRequestStatus,
 } from "./create-guard";
+import { checkShipmentLinks, closeMatchConflicts, openMatchConflict } from "../../../fulfillment/shipments/link-check";
+import type { ShipmentLinkMethod } from "../../../fulfillment/shipments/types";
+import { hasLinkedShipment } from "../../../sales/orders/custody-sql";
+import { findMatch, HISTORICAL_DAYS, referenceNames, type MatchResult } from "./match";
 import { codOutstanding } from "../../../finance/payments/collection-sql";
 
 export class BostaSettingsError extends DomainError {
@@ -75,13 +79,45 @@ export interface BostaConnectionView {
   lastSyncError: string | null;
 }
 
+export type HistoryStatus = "not_started" | "running" | "partial" | "complete" | "failed";
+
+/** What Bosta says about one order's parcel, next to the order. Nothing is saved. */
+export interface BostaOrderCheck {
+  orderId: string;
+  orderNumber: string;
+  orderStatus: string;
+  trackingNumber: string | null;
+  alreadyLinked: boolean;
+  linkedElsewhere: boolean;
+  result: "found" | "ambiguous" | "not_found" | "no_number" | "not_a_bosta_number";
+  bosta: {
+    state: string;
+    status: CarrierStatus | null;
+    outcome: "delivered" | "returned" | "cancelled" | "in_transit" | "manual_review";
+    updatedAt: string | null;
+    reference: string | null;
+    codToCollectMinor: number | null;
+  } | null;
+}
+
 export interface SyncSummary {
   checked: number;
   linked: number;
   updated: number;
   unmatched: number;
-  /** True once every older Bosta delivery has been read at least once. */
+  /** Parcels a person must match: several possible orders, or a doubt. */
+  conflicts: number;
+  /** Parcels of old orders still marked as sent, waiting for a person. */
+  toReview: number;
+  /** Deliveries that could not be saved this time; they are tried again. */
+  failed: number;
+  /** True only when Bosta's list was read to its end. */
   historyComplete: boolean;
+  /**
+   * running: more to read next time. partial: Bosta repeated a page, so older
+   * deliveries cannot be reached this way. failed: Bosta did not answer.
+   */
+  historyStatus: HistoryStatus;
   /** Set when another Bosta pass for this business was already running. */
   busy?: boolean;
 }
@@ -92,6 +128,8 @@ const RECENT_PAGES = 4;
 const PAGE_PAUSE_MS = 400;
 /** How long one sync may spend reading older deliveries. */
 const HISTORY_BUDGET_MS = 60_000;
+/** Numbers saved from Shopify looked up one by one per sync, for recent orders only. */
+const LOOKUP_LIMIT = 20;
 
 /**
  * True when a page has at least one delivery not read earlier in this run.
@@ -104,21 +142,7 @@ export function pageBringsNew(
   return deliveries.some((d) => !seen.has(d.trackingNumber));
 }
 
-/**
- * Shopify order names a Bosta reference may hold: "store:#1234", "#1234",
- * "1234" or "Order 1234" all name Shopify order #1234.
- */
-export function referenceNames(reference: string): string[] {
-  const ref = reference.trim();
-  const tail = ref.includes(":") ? ref.slice(ref.lastIndexOf(":") + 1).trim() : ref;
-  const names = new Set<string>([tail]);
-  const digits = /#?\s*(\d{3,})\s*$/.exec(tail)?.[1];
-  if (digits) {
-    names.add(`#${digits}`);
-    names.add(digits);
-  }
-  return [...names].filter(Boolean);
-}
+export { referenceNames } from "./match";
 
 const TERMINAL = [
   "delivered",
@@ -192,6 +216,7 @@ export class BostaService {
                 coalesce((select sum(ol.quantity) from order_lines ol where ol.order_id = o.id), 0) as items,
                 (select s.tracking_number from shipments s
                   where s.organization_id = o.organization_id and s.order_id = o.id
+                    and s.status <> 'cancelled'
                   order by s.created_at desc limit 1) as tracking,
                 o.created_at
            from orders o
@@ -267,13 +292,15 @@ export class BostaService {
   ): Promise<BulkCreateResult> {
     const orderId = order.orderId;
     // Checked again under the lock: another request may have just made it.
-    const existing = (await this.shipments.list(tenantId, { orderId })).find(
-      (s) => s.carrier === "bosta" && s.trackingNumber,
-    );
+    // A parcel cancelled at Bosta doesn't stand in the way of a new one.
+    const parcels = (await this.shipments.list(tenantId, { orderId })).filter((s) => s.carrier === "bosta" && s.trackingNumber);
+    const existing = parcels.find((s) => s.status !== "cancelled");
     if (existing?.trackingNumber) return { orderId, ok: true, trackingNumber: existing.trackingNumber };
 
     const key = createRequestKey(orderId);
-    const decision = createDecision(await this.lastCreateRequest(tenantId, key), new Date());
+    const lastRequest = await this.lastCreateRequest(tenantId, key);
+    const lastWasCancelled = parcels.some((s) => s.trackingNumber === lastRequest?.delivery?.trackingNumber);
+    const decision = createDecision(lastWasCancelled ? null : lastRequest, new Date());
     if (decision.kind === "hold") {
       return {
         orderId,
@@ -327,6 +354,7 @@ export class BostaService {
         status: "label_created",
         serviceLevel: null,
         labelUrl: null,
+        linkMethod: "created",
       });
       if (order.status === "confirmed") {
         await this.lifecycle.transition(tenantId, orderId, "allocated", actor, "Sent to Bosta");
@@ -411,10 +439,10 @@ export class BostaService {
         last_synced_at: Date | null;
         last_sync_error: string | null;
         history_page: number;
-        history_done: boolean;
+        history_status: HistoryStatus;
       }>(
         `select api_key, webhook_secret, active, last_synced_at, last_sync_error,
-                history_page, history_done
+                history_page, history_status
            from bosta_connections where organization_id = $1`,
         [tenantId],
       );
@@ -489,73 +517,30 @@ export class BostaService {
     });
   }
 
-  /** The order a Bosta reference points to: `store:#1234` (Shopify) or an SATURN order number. */
-  /**
-   * The order a Bosta reference names: a Shopify order name in any of the
-   * forms Bosta stores it ("store:#1234", "#1234", "1234"), or a SATURN
-   * order number.
-   */
-  private async orderForReference(
-    tenantId: string,
-    reference: string | null,
-  ): Promise<string | null> {
-    if (!reference || !reference.trim()) return null;
-    const names = referenceNames(reference);
-    return withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ order_id: string }>(
-        `select order_id from shopify_order_imports
-          where organization_id = $1 and shopify_order_name = any($2::text[]) and order_id is not null
-          order by received_at desc limit 1`,
-        [tenantId, names],
-      );
-      if (r.rows[0]) return r.rows[0].order_id;
-      const own = await client.query<{ id: string }>(
-        `select id from orders
-          where organization_id = $1
-            and (order_number = any($2::text[]) or previous_order_number = any($2::text[]))
-          limit 1`,
-        [tenantId, [reference.trim(), ...names]],
-      );
-      return own.rows[0]?.id ?? null;
-    });
+  /** Which order a parcel belongs to, from every clue it carries (see match.ts). */
+  private async matchOrder(tenantId: string, delivery: BostaDelivery): Promise<MatchResult> {
+    return withOrg(this.pool, tenantId, (client) => findMatch(client, tenantId, delivery));
   }
 
   /**
-   * When the reference names no order: the receiver's mobile, among orders
-   * placed in the 14 days before the delivery that have no Bosta shipment
-   * yet. Taken only when it is unambiguous: one such order, or exactly one
-   * whose total equals the cash Bosta collects.
+   * Links a parcel SATURN has no shipment for, or records why it can't.
+   * Returns null when nothing was linked.
    */
-  private async orderForReceiver(tenantId: string, delivery: BostaDelivery): Promise<string | null> {
-    if (!delivery.receiverPhone) return null;
-    let phone: string;
-    try {
-      phone = normalizePhone(delivery.receiverPhone);
-    } catch {
-      return null;
+  private async linkNew(tenantId: string, delivery: BostaDelivery, summary?: SyncSummary) {
+    const match = await this.matchOrder(tenantId, delivery);
+    if (match.kind === "match") {
+      const { shipment } = await this.shipmentFor(tenantId, match.orderId, delivery, match.method);
+      await closeMatchConflicts(this.pool, tenantId, delivery.trackingNumber);
+      if (summary) summary.linked++;
+      return shipment;
     }
-    const at = delivery.createdAt ?? delivery.updatedAt ?? new Date();
-    return withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ id: string; total_minor: number }>(
-        `select o.id, o.total_minor
-           from orders o
-           join customers c on c.id = o.customer_id
-          where o.organization_id = $1 and c.phone = $2
-            and o.created_at between $3::timestamptz - interval '14 days' and $3::timestamptz + interval '1 day'
-            and not exists (select 1 from shipments s
-                             where s.organization_id = o.organization_id and s.order_id = o.id
-                               and s.carrier = 'bosta')
-          order by o.created_at desc
-          limit 5`,
-        [tenantId, phone, at.toISOString()],
-      );
-      if (r.rows.length === 1) return r.rows[0]!.id;
-      if (delivery.codMinor !== null && delivery.codMinor !== undefined) {
-        const same = r.rows.filter((o) => o.total_minor === delivery.codMinor);
-        if (same.length === 1) return same[0]!.id;
-      }
-      return null;
-    });
+    if (match.kind === "conflict") {
+      await openMatchConflict(this.pool, tenantId, match.orderIds, { trackingNumber: delivery.trackingNumber, reason: match.reason });
+      if (summary) summary.conflicts++;
+    } else if (match.kind === "historical") {
+      if (summary) summary.toReview++;
+    } else if (summary) summary.unmatched++;
+    return null;
   }
 
   private async nextSequence(
@@ -581,7 +566,11 @@ export class BostaService {
     const status = BOSTA_STATES[delivery.stateCode];
     const lastEvents = await this.shipments.listEvents(tenantId, shipmentId);
     const last = lastEvents[lastEvents.length - 1];
-    if (last && last.carrierStatus === String(delivery.stateCode)) return false;
+    if (last && last.carrierStatus === String(delivery.stateCode)) {
+      // Nothing new from Bosta, but an earlier run may have stopped between
+      // saving the update and moving the order: finish that.
+      return this.advanceOrder(tenantId, shipment, shipment.status as CarrierStatus, delivery.stateValue, last.occurredAt);
+    }
 
     await this.shipments.addEvent(tenantId, shipmentId, {
       carrierStatus: String(delivery.stateCode),
@@ -604,34 +593,48 @@ export class BostaService {
       await this.shipments.updateStatus(tenantId, shipmentId, status);
     }
 
-    const target = orderTargetFor(status);
-    if (target) {
-      const current = await withOrg(this.pool, tenantId, async (client) => {
-        const r = await client.query<{ status: OrderState }>(
-          `select status from orders where organization_id = $1 and id = $2`,
-          [tenantId, shipment.orderId],
-        );
-        return r.rows[0]?.status ?? null;
-      });
-      if (current) {
-        // The state machine walks every step up to Bosta's state; only the
-        // last one is what Bosta reported. The ones before it (e.g.
-        // "confirmed" for an order that was only validated) are marked as
-        // implied, so the timeline never shows them as someone's action.
-        const steps = pathTo(current, target);
-        for (const [index, step] of steps.entries()) {
-          await this.lifecycle.transition(
-            tenantId,
-            shipment.orderId,
-            step,
-            null,
-            `Bosta: ${delivery.stateValue}`,
-            { source: "carrier", at: occurredAt, implied: index < steps.length - 1 },
-          );
-        }
-      }
-    }
+    await this.advanceOrder(tenantId, shipment, status, delivery.stateValue, occurredAt);
     return true;
+  }
+
+  /**
+   * Takes the order to where its parcel is, through every allowed step. Only
+   * the newest parcel that still counts decides: an older one that came back
+   * must not undo a later attempt. Returns whether the order moved.
+   */
+  private async advanceOrder(
+    tenantId: string,
+    shipment: { id: string; orderId: string },
+    status: CarrierStatus,
+    stateValue: string,
+    occurredAt: Date,
+  ): Promise<boolean> {
+    const target = orderTargetFor(status);
+    if (!target) return false;
+    const current = await withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ status: OrderState; newest: string | null }>(
+        `select o.status,
+                (select s.id from shipments s where s.organization_id = $1 and s.order_id = o.id and s.status <> 'cancelled'
+                  order by s.sequence desc, s.created_at desc limit 1) as newest
+           from orders o where o.organization_id = $1 and o.id = $2`,
+        [tenantId, shipment.orderId],
+      );
+      return r.rows[0] ?? null;
+    });
+    if (!current || (current.newest !== null && current.newest !== shipment.id)) return false;
+    // The state machine walks every step up to Bosta's state; only the last
+    // one is what Bosta reported. The ones before it (e.g. "confirmed" for an
+    // order that was only validated) are marked as implied, so the timeline
+    // never shows them as someone's action.
+    const steps = pathTo(current.status, target);
+    for (const [index, step] of steps.entries()) {
+      await this.lifecycle.transition(tenantId, shipment.orderId, step, null, `Bosta: ${stateValue}`, {
+        source: "carrier",
+        at: occurredAt,
+        implied: index < steps.length - 1,
+      });
+    }
+    return steps.length > 0;
   }
 
   /** Finds or creates the shipment for a Bosta delivery that belongs to `orderId`. */
@@ -639,6 +642,7 @@ export class BostaService {
     tenantId: string,
     orderId: string,
     delivery: BostaDelivery,
+    linkMethod: ShipmentLinkMethod,
   ) {
     const found = await this.shipments.getByTrackingNumber(
       tenantId,
@@ -657,6 +661,7 @@ export class BostaService {
       status: "label_created",
       serviceLevel: null,
       labelUrl: null,
+      linkMethod,
     });
     // Keep the steps Bosta already went through, so the history starts complete.
     // The current step is recorded by apply(), which also moves the order.
@@ -702,14 +707,75 @@ export class BostaService {
     const delivery = await this.clientFor(row.api_key).getDelivery(
       trackingNumber.trim(),
     );
-    const { shipment } = await this.shipmentFor(tenantId, orderId, delivery);
-    await this.apply(
-      tenantId,
-      shipment.id,
-      delivery,
-      delivery.updatedAt ?? new Date(),
-    );
+    const { shipment } = await this.shipmentFor(tenantId, orderId, delivery, "manual");
+    // The person chose the parcel; what it says is the courier's word, so it
+    // is recorded as the courier's update and not sent on as a person's edit.
+    await runAsServer(async () => {
+      await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date());
+      await closeMatchConflicts(this.pool, tenantId, delivery.trackingNumber);
+      await checkShipmentLinks(this.pool, tenantId);
+    });
     return (await this.shipments.getById(tenantId, shipment.id))!;
+  }
+
+  /**
+   * Asks Bosta about one order's parcel and compares it with the order.
+   * Changes nothing here or at Bosta: a person decides what to do with the
+   * answer. Without `trackingNumber`, the number saved from Shopify is used.
+   */
+  async checkOrder(tenantId: string, orderId: string, trackingNumber?: string): Promise<BostaOrderCheck> {
+    const row = await this.connection(tenantId);
+    if (!row || !row.active) throw new BostaNotConnectedError();
+    const order = await withOrg(this.pool, tenantId, async (client) =>
+      (await client.query<{ order_number: string; status: string; saved: string | null; elsewhere: string | null; linked: string | null }>(
+        `select o.order_number, o.status, coalesce($3::text, i.tracking_number) as saved,
+                (select s.status from shipments s where s.organization_id = $1 and s.order_id = o.id
+                    and s.tracking_number = coalesce($3::text, i.tracking_number) limit 1) as linked,
+                (select s.order_id from shipments s where s.organization_id = $1 and s.order_id <> o.id
+                    and s.tracking_number = coalesce($3::text, i.tracking_number) limit 1) as elsewhere
+           from orders o
+           left join lateral (select tracking_number from shopify_order_imports
+                               where organization_id = $1 and order_id = o.id
+                               order by received_at desc limit 1) i on true
+          where o.organization_id = $1 and o.id = $2`,
+        [tenantId, orderId, trackingNumber?.trim() || null],
+      )).rows[0]);
+    if (!order) throw new BostaOrderNotFoundError();
+    const base = {
+      orderId, orderNumber: order.order_number, orderStatus: order.status, trackingNumber: order.saved,
+      alreadyLinked: order.linked !== null, linkedElsewhere: order.elsewhere !== null, bosta: null,
+    };
+    if (!order.saved) return { ...base, result: "no_number" };
+    if (!/^\d{6,20}$/.test(order.saved)) return { ...base, result: "not_a_bosta_number" };
+    let delivery: BostaDelivery;
+    try {
+      delivery = await this.clientFor(row.api_key).getDelivery(order.saved);
+    } catch (error) {
+      // "Not found" on this account is an answer, not proof there was no parcel.
+      if (error instanceof BostaApiError && error.code === "bosta-not-found") return { ...base, result: "not_found" };
+      throw error;
+    }
+    const match = await this.matchOrder(tenantId, delivery);
+    const same = (match.kind === "match" || match.kind === "historical") && match.orderId === orderId;
+    const status = BOSTA_STATES[delivery.stateCode] ?? null;
+    return {
+      ...base,
+      result: order.elsewhere !== null || !same ? "ambiguous" : "found",
+      bosta: {
+        state: delivery.stateValue,
+        status,
+        outcome:
+          status === "delivered" ? "delivered"
+          : status === "returned_to_sender" ? "returned"
+          : status === "cancelled" ? "cancelled"
+          : status === null || status === "lost_claim_required" ? "manual_review"
+          : "in_transit",
+        updatedAt: delivery.updatedAt?.toISOString() ?? null,
+        reference: delivery.businessReference,
+        /** The cash Bosta was asked to collect; never what it did collect. */
+        codToCollectMinor: delivery.codMinor ?? null,
+      },
+    };
   }
 
   /**
@@ -817,21 +883,38 @@ export class BostaService {
 
   /** Orders the ERP thinks are with the courier but that have no tracking number. */
   async ordersWithoutDelivery(tenantId: string): Promise<
-    { orderId: string; orderNumber: string; status: string; since: Date }[]
+    {
+      orderId: string; orderNumber: string; status: string; since: Date; placedAt: Date;
+      /** Saved from Shopify; a claim to check, not a shipment. */
+      savedTrackingNumber: string | null; savedCarrier: string | null; exceptionId: string | null;
+      /** What a person recorded about this parcel; the order itself was not changed. */
+      recordedOutcome: string | null;
+    }[]
   > {
     return withOrg(this.pool, tenantId, async (c) => {
       const { rows } = await c.query(
-        `select o.id, o.order_number, o.status, o.updated_at
+        `select o.id, o.order_number, o.status, o.updated_at, o.created_at, i.tracking_number, i.tracking_company,
+                x.id as exception_id, r.outcome as recorded_outcome
            from orders o
+           left join lateral (select tracking_number, tracking_company from shopify_order_imports
+                               where organization_id = o.organization_id and order_id = o.id
+                               order by received_at desc limit 1) i on true
+           left join lateral (select id from exceptions
+                               where organization_id = o.organization_id and order_id = o.id and status = 'open'
+                                 and reason_code = 'SHIPMENT_NOT_LINKED' limit 1) x on true
+           left join lateral (select outcome from exceptions
+                               where organization_id = o.organization_id and order_id = o.id and outcome is not null
+                                 and reason_code = 'SHIPMENT_NOT_LINKED' order by resolved_at desc limit 1) r on true
           where o.organization_id = $1
             and o.status in ('label_created','shipped','out_for_delivery')
-            and not exists (select 1 from shipments s
-                             where s.organization_id = o.organization_id and s.order_id = o.id
-                               and s.tracking_number is not null)
+            and not ${hasLinkedShipment("o")}
           order by o.updated_at asc limit 500`,
         [tenantId],
       );
-      return rows.map((r) => ({ orderId: r.id, orderNumber: r.order_number, status: r.status, since: r.updated_at }));
+      return rows.map((r) => ({ orderId: r.id, orderNumber: r.order_number, status: r.status, since: r.updated_at,
+        placedAt: r.created_at, savedTrackingNumber: r.tracking_number, savedCarrier: r.tracking_company, exceptionId: r.exception_id,
+        recordedOutcome: r.recorded_outcome,
+      }));
     });
   }
 
@@ -839,7 +922,7 @@ export class BostaService {
     const result = await this.tenantLock(tenantId, () => this.syncUnlocked(tenantId));
     if (result !== null) return result;
     // Another pass for this business is running right now; it covers this one.
-    return { checked: 0, linked: 0, updated: 0, unmatched: 0, historyComplete: false, busy: true };
+    return { checked: 0, linked: 0, updated: 0, unmatched: 0, conflicts: 0, toReview: 0, failed: 0, historyComplete: false, historyStatus: "running", busy: true };
   }
 
   private async syncUnlocked(tenantId: string): Promise<SyncSummary> {
@@ -851,9 +934,14 @@ export class BostaService {
       linked: 0,
       updated: 0,
       unmatched: 0,
-      historyComplete: row.history_done,
+      conflicts: 0,
+      toReview: 0,
+      failed: 0,
+      historyComplete: row.history_status === "complete",
+      historyStatus: row.history_status === "complete" ? "complete" : "running",
     };
     const seen = new Set<string>();
+    let firstFailure: string | null = null;
     try {
       // The newest pages every time, then older history from where the last
       // sync stopped, within a time budget (newest first, like orders).
@@ -861,7 +949,7 @@ export class BostaService {
       let historyPage = Math.max(row.history_page, RECENT_PAGES + 1);
       const pages = (function* () {
         for (let p = 1; p <= RECENT_PAGES; p++) yield { page: p, history: false };
-        if (!row.history_done) {
+        if (row.history_status !== "complete") {
           for (;;) yield { page: historyPage, history: true };
         }
       })();
@@ -874,96 +962,81 @@ export class BostaService {
         } catch (error) {
           // Older history can wait: keep what this run read and continue
           // from the same page next sync (the newest pages are still required).
-          if (history) break;
+          if (history) {
+            summary.historyStatus = "failed";
+            break;
+          }
           throw error;
         }
         if (history) {
           historyPage = page + 1;
-          if (deliveries.length < 50) summary.historyComplete = true;
         }
-        if (page > 1 && !pageBringsNew(deliveries, seen)) {
+        if (page > 1 && deliveries.length > 0 && !pageBringsNew(deliveries, seen)) {
           // The page repeats deliveries already read in this run: Bosta did
-          // not move to the next page, so nothing older can be read. Stop
-          // here instead of asking for the same page again every sync.
-          summary.historyComplete = true;
+          // not move on. That says nothing about older deliveries, so the
+          // history is partial, never complete, and stays on this page.
+          if (summary.historyStatus !== "complete") summary.historyStatus = "partial";
+          if (history) historyPage = page;
           break;
         }
         for (const delivery of deliveries) {
           if (seen.has(delivery.trackingNumber)) continue;
           seen.add(delivery.trackingNumber);
           summary.checked++;
-          let shipment = await this.shipments.getByTrackingNumber(
-            tenantId,
-            delivery.trackingNumber,
-          );
-          if (!shipment) {
-            const orderId =
-              (await this.orderForReference(tenantId, delivery.businessReference)) ??
-              (await this.orderForReceiver(tenantId, delivery));
-            if (!orderId) {
-              summary.unmatched++;
-              continue;
+          // One delivery that can't be saved must not stop the others.
+          try {
+            const shipment =
+              (await this.shipments.getByTrackingNumber(tenantId, delivery.trackingNumber)) ??
+              (await this.linkNew(tenantId, delivery, summary));
+            if (shipment && (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date()))) {
+              summary.updated++;
             }
-            shipment = (await this.shipmentFor(tenantId, orderId, delivery))
-              .shipment;
-            summary.linked++;
-          }
-          if (
-            await this.apply(
-              tenantId,
-              shipment.id,
-              delivery,
-              delivery.updatedAt ?? new Date(),
-            )
-          ) {
-            summary.updated++;
+          } catch (error) {
+            if (summary.failed++ === 0) firstFailure = error instanceof Error ? error.message : String(error);
           }
         }
         if (deliveries.length < 50) {
           // A short page is the oldest delivery: everything has been read.
-          summary.historyComplete = true;
+          summary.historyStatus = "complete";
           if (!history) historyPage = page + 1;
           break;
         }
       }
+      summary.historyComplete = summary.historyStatus === "complete";
       await withOrg(this.pool, tenantId, (c) =>
         c.query(
-          `update bosta_connections set history_page = $2, history_done = $3 where organization_id = $1`,
-          [tenantId, historyPage, summary.historyComplete],
+          `update bosta_connections set history_page = $2, history_done = $3, history_status = $4 where organization_id = $1`,
+          [tenantId, historyPage, summary.historyComplete, summary.historyStatus],
         ),
       );
+      firstFailure = (await this.lookUpSavedNumbers(tenantId, client, summary)) ?? firstFailure;
 
-      const active = (await this.shipments.list(tenantId, {}))
-        .filter(
-          (s) =>
-            s.carrier === "bosta" &&
-            s.trackingNumber &&
-            !seen.has(s.trackingNumber) &&
-            !TERMINAL.includes(s.status),
-        )
-        .slice(0, REFRESH_LIMIT);
+      // Parcels still on their way that the list didn't show, the longest
+      // unchecked first, so every one of them gets its turn.
+      const active = await withOrg(this.pool, tenantId, async (c) =>
+        (await c.query<{ id: string; tracking_number: string }>(
+          `select id, tracking_number from shipments
+            where organization_id = $1 and carrier = 'bosta' and tracking_number is not null
+              and tracking_number <> all($2::text[]) and status <> all($3::text[])
+            order by checked_at asc nulls first, created_at desc limit $4`,
+          [tenantId, [...seen], TERMINAL, REFRESH_LIMIT],
+        )).rows);
       for (const shipment of active) {
         try {
-          const delivery = await client.getDelivery(shipment.trackingNumber!);
+          const delivery = await client.getDelivery(shipment.tracking_number);
           summary.checked++;
-          if (
-            await this.apply(
-              tenantId,
-              shipment.id,
-              delivery,
-              delivery.updatedAt ?? new Date(),
-            )
-          ) {
-            summary.updated++;
-          }
+          if (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date())) summary.updated++;
         } catch (error) {
-          if (!(
-            error instanceof BostaApiError && error.code === "bosta-not-found"
-          ))
-            throw error;
+          if (error instanceof BostaApiError && error.code !== "bosta-not-found") throw error;
+          if (!(error instanceof BostaApiError) && summary.failed++ === 0) {
+            firstFailure = error instanceof Error ? error.message : String(error);
+          }
         }
+        await withOrg(this.pool, tenantId, (c) =>
+          c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
       }
-      await this.recordSync(tenantId, null);
+      await checkShipmentLinks(this.pool, tenantId);
+      await this.recordSync(tenantId, summary.failed > 0 ? `${summary.failed} deliveries could not be saved: ${firstFailure}` : null);
       return summary;
     } catch (error) {
       await this.recordSync(
@@ -972,6 +1045,57 @@ export class BostaService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Recent orders with a tracking number saved from Shopify and no shipment:
+   * asks Bosta about each number on its own, so linking doesn't depend on
+   * the parcel being in the newest list. Old orders are left to a person
+   * (`checkOrder`), because linking them changes history.
+   */
+  private async lookUpSavedNumbers(
+    tenantId: string,
+    client: ReturnType<ClientFactory>,
+    summary: SyncSummary,
+  ): Promise<string | null> {
+    const rows = await withOrg(this.pool, tenantId, async (c) =>
+      (await c.query<{ id: string; tracking_number: string }>(
+        `select i.id, i.tracking_number from shopify_order_imports i
+           join orders o on o.organization_id = i.organization_id and o.id = i.order_id
+          where i.organization_id = $1 and i.tracking_number ~ '^[0-9]{6,20}$'
+            and (i.tracking_company is null or i.tracking_company = '' or i.tracking_company ilike '%bosta%')
+            and o.status in ('confirmed', 'allocated', 'label_created', 'shipped', 'out_for_delivery', 'delivered', 'returned_to_sender')
+            and o.created_at > now() - make_interval(days => $2)
+            and (i.tracking_checked_at is null or i.tracking_checked_at < now() - interval '1 day')
+            and not exists (select 1 from shipments s where s.organization_id = $1 and s.tracking_number = i.tracking_number)
+          order by i.tracking_checked_at asc nulls first, o.created_at desc limit $3`,
+        [tenantId, HISTORICAL_DAYS, LOOKUP_LIMIT],
+      )).rows);
+    let failure: string | null = null;
+    for (const row of rows) {
+      let check: "linked" | "not_found" | "conflict";
+      try {
+        const delivery = await client.getDelivery(row.tracking_number);
+        summary.checked++;
+        const shipment = await this.linkNew(tenantId, delivery, summary);
+        if (shipment && (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date()))) summary.updated++;
+        check = shipment ? "linked" : "conflict";
+      } catch (error) {
+        if (error instanceof BostaApiError && error.code !== "bosta-not-found") throw error;
+        if (!(error instanceof BostaApiError)) {
+          summary.failed++;
+          failure ??= error instanceof Error ? error.message : String(error);
+          continue;
+        }
+        check = "not_found";
+      }
+      await withOrg(this.pool, tenantId, (c) =>
+        c.query(
+          `update shopify_order_imports set tracking_checked_at = now(), tracking_check = $3 where organization_id = $1 and id = $2`,
+          [tenantId, row.id, check],
+        ));
+    }
+    return failure;
   }
 
   private async recordSync(
@@ -1059,28 +1183,18 @@ export class BostaService {
       ? new Date(Number(b.timeStamp) || String(b.timeStamp))
       : new Date();
 
-    let shipment = await this.shipments.getByTrackingNumber(
-      tenantId,
-      trackingNumber,
-    );
-    if (!shipment) {
-      const orderId = await this.orderForReference(
-        tenantId,
-        b.businessReference ?? null,
-      );
-      if (!orderId) return "unmatched";
-      shipment = (
-        await this.shipmentFor(tenantId, orderId, {
-          id: b._id ?? trackingNumber,
-          trackingNumber,
-          stateCode,
-          stateValue: "",
-          businessReference: b.businessReference ?? null,
-          updatedAt: occurredAt,
-          timeline: [],
-        })
-      ).shipment;
-    }
+    const shipment =
+      (await this.shipments.getByTrackingNumber(tenantId, trackingNumber)) ??
+      (await this.linkNew(tenantId, {
+        id: b._id ?? trackingNumber,
+        trackingNumber,
+        stateCode,
+        stateValue: "",
+        businessReference: b.businessReference ?? null,
+        updatedAt: occurredAt,
+        timeline: [],
+      }));
+    if (!shipment) return "unmatched";
     await this.apply(
       tenantId,
       shipment.id,

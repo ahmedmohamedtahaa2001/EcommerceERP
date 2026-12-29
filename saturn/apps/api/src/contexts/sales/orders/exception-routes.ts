@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import {
   actorAndTenant,
+  principalCan,
   requirePermission,
   requirePrincipal,
   type RequestAuthenticator,
@@ -10,6 +11,8 @@ import { recordAudit } from "../../platform/audit/record";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
 import type { AuditWriter } from "../../platform/audit/types";
 import { OrderValidationError } from "./errors";
+import { ForbiddenError } from "../../platform/auth/errors";
+import { isShipmentReview } from "./exception-service";
 import type { ExceptionService } from "./exception-service";
 
 function asObject(body: unknown): Record<string, unknown> {
@@ -101,10 +104,17 @@ export function registerExceptionRoutes(
       if (typeof body.resolution !== "string") {
         throw new OrderValidationError("resolution is required.");
       }
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
 
       const before = await service.getById(tenantId, id);
-      const updated = await service.resolve(tenantId, id, body.resolution);
+      if (isShipmentReview(before.reasonCode) && !principalCan(principal, "shipments:write")) {
+        throw new ForbiddenError("shipments:write");
+      }
+      const updated = await service.resolve(tenantId, id, body.resolution, {
+        outcome: body.outcome,
+        by: principal.kind === "user" ? principal.user.id : null,
+      });
 
       await recordAudit(request, audit, {
         action: "exception.resolved",

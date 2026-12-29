@@ -269,6 +269,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("COD partial collection: consu
   /** An order that ended closed, by way of these statuses. */
   async function closedAfter(b: Awaited<ReturnType<typeof business>>, ...statuses: string[]) {
     const o = await b.order(50_000, "closed");
+    if (statuses.at(-1) === "delivered") await client.query("update shipments set status = 'delivered' where order_id = $1", [o.id]);
     for (const [i, status] of [...statuses, "closed"].entries()) {
       await client.query(
         `insert into order_events (organization_id, order_id, event_type, to_status, created_at)
@@ -292,6 +293,34 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("COD partial collection: consu
     const report = await settlements.report(b.org, range);
     expect(report.orders.map((r) => r.orderId)).toEqual([delivered.id]);
     expect(report.summary).toMatchObject({ orders: 1, unpaidOrders: 1, unpaidMinor: 50_000 });
+  });
+
+  it("no money disappears between the lines: every sent or delivered COD order is on exactly one", async () => {
+    const b = await business();
+    const parcel = (id: string, status: string | null) => status === null
+      ? client.query("delete from shipments where order_id = $1", [id])
+      : client.query("update shipments set status = $2 where order_id = $1", [id, status]);
+    let total = 0;
+    const cases: Array<[string, string | null, string]> = [
+      ["shipped", "in_transit", "withCourier"], ["shipped", "label_created", "unconfirmed"], ["shipped", null, "unconfirmed"],
+      ["shipped", "lost_claim_required", "unconfirmed"], ["shipped", "returned_to_sender", "unconfirmed"], ["shipped", "cancelled", "unconfirmed"],
+      ["out_for_delivery", "out_for_delivery", "outForDelivery"], ["out_for_delivery", null, "unconfirmed"],
+      ["delivered", "delivered", "courierOwes"], ["delivered", null, "deliveredUnconfirmed"], ["delivered", "returned_to_sender", "deliveredUnconfirmed"],
+    ];
+    const want: Record<string, number> = {};
+    for (const [i, [status, shipment, line]] of cases.entries()) {
+      const amount = 1_000 * 2 ** i;
+      const o = await b.order(amount, status);
+      await parcel(o.id, shipment);
+      total += amount;
+      want[`${line}Minor`] = (want[`${line}Minor`] ?? 0) + amount;
+    }
+    // Paid in full: on no line at all.
+    const paid = await b.order(70_000, "shipped");
+    await b.collect(paid, 70_000);
+    const cash = await finance.cashPosition(b.org);
+    expect(cash).toMatchObject(want);
+    expect(cash.withCourierMinor + cash.outForDeliveryMinor + cash.unconfirmedMinor + cash.courierOwesMinor + cash.deliveredUnconfirmedMinor).toBe(total);
   });
 
   it("module analytics: cash no longer expected is not pending", async () => {

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 
 import {
   actorAndTenant,
+  principalCan,
   requirePermission,
   requirePrincipal,
   type RequestAuthenticator,
@@ -21,8 +22,9 @@ export function registerDashboardRoutes(
     "/v1/dashboard/today",
     { preHandler: requirePermission(options.requestAuth, "orders:read") },
     async (request) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      return options.dashboard.today(tenantId);
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
+      return options.dashboard.today(tenantId, principalCan(principal, "finance:read"));
     },
   );
 

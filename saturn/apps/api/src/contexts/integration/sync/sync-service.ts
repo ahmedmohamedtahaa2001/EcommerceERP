@@ -402,11 +402,19 @@ export class SyncService {
         // The Bosta timer is already bringing deliveries up to date.
         return { ok: true, summary: "already being updated by the Bosta schedule", error: null };
       }
-      if (!r.historyComplete) continues = true;
+      // Only a list that is still moving is worth reading again at once.
+      if (r.historyStatus === "running") continues = true;
+      const history = {
+        complete: "",
+        running: " · older deliveries next sync",
+        not_started: " · older deliveries next sync",
+        partial: " · older deliveries can't be read: Bosta repeats the same page",
+        failed: " · older deliveries: Bosta did not answer, tried again next sync",
+      }[r.historyStatus];
       return {
-        ok: true,
-        summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked · ${r.unmatched} not matched${r.historyComplete ? "" : " · older deliveries next sync"}`,
-        error: null,
+        ok: r.failed === 0,
+        summary: `${r.checked} checked · ${r.updated} updated · ${r.linked} linked · ${r.unmatched} not matched${r.conflicts + r.toReview > 0 ? ` · ${r.conflicts + r.toReview} need a person` : ""}${history}`,
+        error: r.failed > 0 ? `${r.failed} deliveries could not be saved; they are tried again next sync.` : null,
       };
     });
 
@@ -502,7 +510,7 @@ export class SyncService {
       `select organization_id as id from shopify_connections
         where active and auth_type is not null and not orders_history_done
        union
-       select organization_id from bosta_connections where active and not history_done`,
+       select organization_id from bosta_connections where active and history_status in ('not_started', 'running')`,
     );
     return r.rows.map((row) => row.id);
   }

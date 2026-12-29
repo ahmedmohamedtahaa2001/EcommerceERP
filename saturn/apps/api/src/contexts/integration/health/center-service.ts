@@ -34,6 +34,8 @@ import {
 
 /** Freshness and step records look back this far in `sync_runs`. */
 export const WINDOW_DAYS = 30;
+type BostaHistoryStatus = "not_started" | "running" | "partial" | "complete" | "failed";
+
 /** Longest range the metrics and history filters accept. */
 export const MAX_RANGE_DAYS = 92;
 /** How a pre-2026-12-22 interrupted run was stored. */
@@ -251,7 +253,7 @@ export class IntegrationHealthCenterService {
               .map((st) => st.name),
             activeElapsedMs: syncState === "running" ? (observation.activeRun?.elapsedMs ?? null) : null,
           },
-          history: { complete: link.historyComplete, readBackTo: link.historyReadBackTo },
+          history: { complete: link.historyComplete, readBackTo: link.historyReadBackTo, status: link.historyStatus },
           pending: {
             editsWaiting: facts.editsWaiting,
             editsFailed: facts.editsFailed,
@@ -490,6 +492,7 @@ export class IntegrationHealthCenterService {
       b_pass: Date | null;
       b_error: string | null;
       b_history_done: boolean | null;
+      b_history_status: BostaHistoryStatus | null;
     }>(
       `select s.found as s_found, s.shop_domain as s_domain, s.active as s_active, s.ready as s_ready,
               s.since as s_since, s.last_test_at as s_tested, s.last_test_error as s_error,
@@ -499,7 +502,7 @@ export class IntegrationHealthCenterService {
               s.shop_currency as s_currency, s.shop_currency_seen_at as s_currency_seen,
               (select o.default_currency from organizations o where o.id = $1) as business_currency,
               b.found as b_found, b.active as b_active, b.created_at as b_since, b.last_synced_at as b_pass,
-              b.last_sync_error as b_error, b.history_done as b_history_done
+              b.last_sync_error as b_error, b.history_done as b_history_done, b.history_status as b_history_status
          from (select 1) one
          left join lateral (
            select true as found, shop_domain, active, auth_type is not null as ready,
@@ -509,7 +512,7 @@ export class IntegrationHealthCenterService {
              from shopify_connections where organization_id = $1
             order by active desc, updated_at desc limit 1) s on true
          left join lateral (
-           select true as found, active, created_at, last_synced_at, last_sync_error, history_done
+           select true as found, active, created_at, last_synced_at, last_sync_error, history_done, history_status
              from bosta_connections where organization_id = $1 limit 1) b on true`,
       [tenantId],
     );
@@ -536,6 +539,7 @@ export class IntegrationHealthCenterService {
         productsReadUpTo: iso(row.s_products_mark),
         historyComplete: row.s_found ? row.s_history_done : null,
         historyReadBackTo: iso(row.s_history_before),
+        historyStatus: null as BostaHistoryStatus | null,
         currency: row.business_currency
           ? { business: row.business_currency, shop: row.s_currency, seenAt: iso(row.s_currency_seen) }
           : null,
@@ -553,6 +557,7 @@ export class IntegrationHealthCenterService {
         ordersReadUpTo: null,
         productsReadUpTo: null,
         historyComplete: row.b_found ? row.b_history_done : null,
+        historyStatus: row.b_history_status,
         historyReadBackTo: null,
         currency: null,
         passAt: iso(row.b_pass),

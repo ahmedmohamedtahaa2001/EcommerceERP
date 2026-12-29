@@ -152,6 +152,8 @@ export const providerOverviewSchema = z.object({
     complete: z.boolean().nullable(),
     /** Shopify: orders read back to this date. Bosta: null. */
     readBackTo: z.string().nullable(),
+    /** Bosta only: complete, running, partial (paging stopped moving), failed. */
+    status: z.enum(["not_started", "running", "partial", "complete", "failed"]).nullish(),
   }),
   pending: z.object({
     editsWaiting: z.number().int().nullable(),

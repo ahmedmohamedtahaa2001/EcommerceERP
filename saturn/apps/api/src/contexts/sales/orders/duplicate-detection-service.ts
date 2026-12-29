@@ -1,3 +1,4 @@
+import type { OrderStockReleaser } from "./lifecycle-service";
 import { transition, type OrderState } from "@saturn/domain";
 
 import {
@@ -41,6 +42,7 @@ export class DuplicateDetectionService {
     private readonly store: OrderStore,
     private readonly exceptions: ExceptionStore,
     private readonly clock: { now(): Date },
+    private readonly stock?: Pick<OrderStockReleaser, "releaseForOrder">,
   ) {}
 
   /**
@@ -132,6 +134,8 @@ export class DuplicateDetectionService {
       if (order) {
         transition(order.order.status as OrderState, "cancelled");
         await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order");
+        // Its reserved stock is free again.
+        await this.stock?.releaseForOrder(tenantId, exception.orderId, actor);
         cancelledOrderId = exception.orderId;
       }
     }

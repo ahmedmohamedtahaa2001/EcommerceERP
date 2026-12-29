@@ -256,6 +256,25 @@ export function registerBostaRoutes(
     },
   );
 
+  /**
+   * What Bosta says about one order's parcel, next to the order. Read-only:
+   * nothing is saved here or at Bosta.
+   */
+  app.get(
+    "/v1/orders/:id/bosta-check",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request, reply) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const { id } = request.params as { id: string };
+      const { trackingNumber } = request.query as { trackingNumber?: string };
+      if (!UUID_PATTERN.test(id) || (trackingNumber !== undefined && !/^\d{6,20}$/.test(trackingNumber))) {
+        reply.status(422);
+        return { error: "An order id and, if given, a tracking number of 6 to 20 digits are required." };
+      }
+      return { check: await service.checkOrder(tenantId, id, trackingNumber) };
+    },
+  );
+
   /** Creates Bosta deliveries for many orders at once. */
   app.post(
     "/v1/shipping/bosta/bulk-create",

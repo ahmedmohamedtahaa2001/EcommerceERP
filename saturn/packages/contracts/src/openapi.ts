@@ -2111,6 +2111,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     scope: "orders:read",
   },
   {
+    method: "get",
+    path: "/v1/orders/:id/bosta-check",
+    summary: "What Bosta says about one order's parcel; saves nothing",
+    tag: "Shipping",
+    scope: "orders:read",
+  },
+  {
     method: "post",
     path: "/v1/shipping/bosta/bulk-create",
     summary: "Create Bosta deliveries for many orders at once",

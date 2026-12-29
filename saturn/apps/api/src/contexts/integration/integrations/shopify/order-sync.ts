@@ -2,6 +2,8 @@ import type { Pool } from "pg";
 
 import type { OrderStockReleaser } from "../../../sales/orders/lifecycle-service";
 import type { OrderStore } from "../../../sales/orders/types";
+import { withCourier } from "../../../sales/orders/custody-sql";
+import { orderHandedOver } from "../../../finance/payments/collection-sql";
 import { defaultDueAt } from "../../../sales/orders/exception-sla";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
@@ -86,6 +88,8 @@ export function shopifySideStatus(o: ShopifyOrderState): ShopifySideStatus {
 export function pullDecision(
   saturnStatus: string,
   shopify: ShopifySideStatus,
+  /** A linked shipment says the courier has the parcel now. */
+  courierHasIt = false,
 ): { to: string | null; flag: string | null } {
   if (shopify === "cancelled") {
     if (saturnStatus === "cancelled") return { to: null, flag: null };
@@ -97,7 +101,9 @@ export function pullDecision(
     return { to: "delivered", flag: null };
   }
   if (shopify === "returned") {
-    if (DONE.includes(saturnStatus)) return { to: null, flag: null };
+    // "Failed delivery" is one failed attempt: while the courier still has the
+    // parcel it may try again, and its own update decides the result.
+    if (DONE.includes(saturnStatus) || courierHasIt) return { to: null, flag: null };
     return { to: "returned_to_sender", flag: null };
   }
   if (shopify === "fulfilled" && PRE_SHIP.includes(saturnStatus)) {
@@ -106,9 +112,14 @@ export function pullDecision(
   return { to: null, flag: null };
 }
 
-/** What Shopify should show for a SATURN order status (null: nothing to send). */
-export function pushTarget(saturnStatus: string): Exclude<ShopifySideStatus, "open"> | null {
+/**
+ * What Shopify should show for a SATURN order status (null: nothing to send).
+ * A closed order was either delivered or refused; a refused one must never be
+ * marked delivered in the store.
+ */
+export function pushTarget(saturnStatus: string, handedOver = true): Exclude<ShopifySideStatus, "open"> | null {
   if (saturnStatus === "cancelled") return "cancelled";
+  if (saturnStatus === "closed" && !handedOver) return "fulfilled";
   if (saturnStatus === "delivered" || saturnStatus === "closed") return "delivered";
   if (["shipped", "out_for_delivery", "returned_to_sender"].includes(saturnStatus)) return "fulfilled";
   return null;
@@ -134,6 +145,7 @@ interface PushRow {
   shopify_status: ShopifySideStatus | null;
   pushed_status: string | null;
   saturn_status: string;
+  handed_over: boolean;
   tracking_number: string | null;
   carrier: string | null;
 }
@@ -171,27 +183,33 @@ export class ShopifyOrderSync {
     const tracking = state.fulfillments.flatMap((f) => f.trackingInfo).find((t) => t.number) ?? null;
     const refunded = Math.round(Number(state.totalRefundedSet?.shopMoney.amount ?? 0) * 100);
     const row = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ order_id: string | null; status: string | null }>(
+      const r = await client.query<{ order_id: string | null; status: string | null; courier_has_it: boolean | null }>(
         `update shopify_order_imports i
             set shopify_status = $3, refunded_minor = $4, pulled_at = now(),
                 tracking_number = coalesce($5, i.tracking_number),
                 tracking_company = coalesce($6, i.tracking_company)
           where i.organization_id = $1 and i.shopify_order_id = $2
           returning i.order_id,
-                    (select o.status from orders o where o.organization_id = $1 and o.id = i.order_id) as status`,
+                    (select o.status from orders o where o.organization_id = $1 and o.id = i.order_id) as status,
+                    (select ${withCourier("o")} from orders o
+                      where o.organization_id = $1 and o.id = i.order_id) as courier_has_it`,
         [tenantId, shopifyOrderId, shopify, Number.isFinite(refunded) ? refunded : 0, tracking?.number ?? null, tracking?.company ?? null],
       );
       return r.rows[0] ?? null;
     });
     if (!row?.order_id || !row.status) return null;
 
-    const decision = pullDecision(row.status, shopify);
+    const decision = pullDecision(row.status, shopify, row.courier_has_it ?? false);
     const at = shopifyStatusTime(state, shopify);
     if (decision.to) {
-      await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `${SYNC_NOTE} (${shopify})`, {
+      const moved = await this.orders.updateStatus(tenantId, row.order_id, decision.to, null, `${SYNC_NOTE} (${shopify})`, {
         source: "shopify",
         at,
+        expectedFrom: row.status,
       });
+      // The order moved since it was read (the courier or a person was
+      // faster): that newer state stays; the next pull looks again.
+      if (!moved) return null;
       // Shopify cancelled or shipped it: any stock SATURN held for it is free
       // again (Shopify's own stock change arrives with the stock sync).
       if (["cancelled", "shipped", "delivered", "returned_to_sender"].includes(decision.to)) {
@@ -235,7 +253,7 @@ export class ShopifyOrderSync {
     const rows = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<PushRow>(
         `select i.id, i.order_id, i.shopify_order_id, i.shopify_status, i.pushed_status,
-                o.status as saturn_status,
+                o.status as saturn_status, ${orderHandedOver("o")} as handed_over,
                 coalesce(s.tracking_number, i.tracking_number) as tracking_number,
                 s.carrier
            from shopify_order_imports i
@@ -243,7 +261,7 @@ export class ShopifyOrderSync {
            left join lateral (
              select tracking_number, carrier from shipments
               where organization_id = i.organization_id and order_id = i.order_id
-              order by created_at desc limit 1
+              order by status = 'cancelled', created_at desc limit 1
            ) s on true
           where i.organization_id = $1 and i.status = 'imported'
             and o.status in ('cancelled', 'shipped', 'out_for_delivery', 'returned_to_sender', 'delivered', 'closed')
@@ -255,7 +273,7 @@ export class ShopifyOrderSync {
 
     const token = rows.length > 0 ? await this.tokens.getAccessToken(tenantId) : "";
     for (const row of rows) {
-      const target = pushTarget(row.saturn_status);
+      const target = pushTarget(row.saturn_status, row.handed_over);
       if (!target) continue;
       const shopifyNow = row.shopify_status ?? "open";
       if (shopifyNow === target || row.pushed_status === target) continue;

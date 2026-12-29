@@ -25,6 +25,7 @@ import {
   pathTo,
 } from "../src/contexts/integration/integrations/bosta/status";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { FinanceService } from "../src/contexts/finance/finance/service";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderLifecycleService } from "../src/contexts/sales/orders/lifecycle-service";
 import { OrderService } from "../src/contexts/sales/orders/service";
@@ -173,6 +174,8 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
   let timeoutAfterCreate = false;
   let samePageEveryTime: BostaDelivery[] | null = null;
   const pagesAsked: number[] = [];
+  /** Parcels Bosta knows by number but leaves out of its list. */
+  const hiddenFromList = new Set<string>();
   const fakeClient = {
     async getDelivery(tn: string) {
       const d = bosta.get(tn);
@@ -187,7 +190,7 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       pagesAsked.push(page);
       // Live Bosta answered every page with the same newest deliveries.
       if (samePageEveryTime) return samePageEveryTime;
-      return page === 1 ? [...bosta.values()] : [];
+      return page === 1 ? [...bosta.values()].filter((d) => !hiddenFromList.has(d.trackingNumber)) : [];
     },
     async createDelivery(input: { businessReference: string; city: string; codAmount: number; receiverPhone: string }) {
       created.push(input);
@@ -425,19 +428,19 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     expect(row("5100000004")).toMatchObject({ orderId: own.id, linked: false });
   });
 
-  it("stops reading older history when Bosta answers every page with the same deliveries", async () => {
+  it("a repeated page leaves the history partial, never complete, and isn't walked again", async () => {
     // A full page of 50, never matched to an order: only paging is tested.
     samePageEveryTime = Array.from({ length: 50 }, (_, i) => delivery(`59000000${String(i).padStart(2, "0")}`, 10, `nobody:#${i}`));
-    await client.query("update bosta_connections set history_done = false, history_page = 5 where organization_id = $1", [tenantId]);
+    await client.query("update bosta_connections set history_done = false, history_status = 'not_started', history_page = 5 where organization_id = $1", [tenantId]);
     pagesAsked.length = 0;
     try {
       const summary = await service.sync(tenantId);
-      expect(summary.historyComplete).toBe(true);
+      expect(summary).toMatchObject({ historyComplete: false, historyStatus: "partial" });
       expect(summary.checked).toBeGreaterThanOrEqual(50); // plus shipments still on their way
       // Page 1, then page 2 repeats it: stop. Never the minute-long walk.
       expect(pagesAsked).toEqual([1, 2]);
-      const row = await client.query<{ history_done: boolean }>("select history_done from bosta_connections where organization_id = $1", [tenantId]);
-      expect(row.rows[0]!.history_done).toBe(true);
+      const row = await client.query<{ history_done: boolean; history_status: string }>("select history_done, history_status from bosta_connections where organization_id = $1", [tenantId]);
+      expect(row.rows[0]).toEqual({ history_done: false, history_status: "partial" });
       pagesAsked.length = 0;
       await service.sync(tenantId);
       expect(pagesAsked).toEqual([1, 2]);
@@ -626,6 +629,151 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     );
     expect(shipment.rows[0]).toMatchObject({ status: "out_for_delivery", events: 2 });
     expect(await orderStatus(order.id)).toBe("out_for_delivery");
+  });
+
+  /** A Shopify order SATURN took as shipped; `days` old, with the number Shopify saved. */
+  async function shopifyShipped(phone: string, tracking: string | null, days: number) {
+    const order = await newValidatedOrder(phone);
+    await client.query("update orders set status = 'shipped', created_at = now() - make_interval(days => $2) where id = $1", [order.id, days]);
+    await client.query(
+      `insert into shopify_order_imports (organization_id, shopify_order_id, shopify_order_name, status, shopify_status, order_id, tracking_number, payload)
+       values ($1, $2, $3, 'imported', 'fulfilled', $4, $5, '{}')`,
+      [tenantId, `S-${order.id}`, `#S${order.id.slice(0, 8)}`, order.id, tracking],
+    );
+    return order;
+  }
+  const review = async (orderId: string) =>
+    (await client.query<{ reason_code: string; status: string; resolution: string | null }>(
+      "select reason_code, status, resolution from exceptions where order_id = $1 order by created_at", [orderId])).rows;
+  const cash = async () => {
+    const c = await new FinanceService(pool).cashPosition(tenantId);
+    return { courier: c.withCourierOrders + c.outForDeliveryOrders, unconfirmed: c.unconfirmedOrders };
+  };
+
+  it("Shopify's \"fulfilled\" alone is not a parcel: no courier cash, one review, closed when the parcel is linked", async () => {
+    const before = await cash();
+    const order = await shopifyShipped("01012340001", null, 1);
+    await service.sync(tenantId);
+    await service.sync(tenantId);
+    expect(await review(order.id)).toEqual([{ reason_code: "SHIPMENT_NOT_LINKED", status: "open", resolution: null }]);
+    expect(await cash()).toEqual({ courier: before.courier, unconfirmed: before.unconfirmed + 1 });
+
+    bosta.set("6100000001", delivery("6100000001", 30, null));
+    await service.trackOrder(tenantId, order.id, "6100000001");
+    await service.trackOrder(tenantId, order.id, "6100000001");
+    expect((await review(order.id)).map((r) => r.status)).toEqual(["resolved"]);
+    expect(await cash()).toEqual({ courier: before.courier + 1, unconfirmed: before.unconfirmed });
+    const { rows } = await client.query("select link_method from shipments where order_id = $1", [order.id]);
+    expect(rows).toEqual([{ link_method: "manual" }]);
+  });
+
+  it("a review a person resolved is not opened again for the same facts", async () => {
+    const order = await shopifyShipped("01012340002", null, 1);
+    await service.sync(tenantId);
+    await client.query("update exceptions set status = 'resolved', resolution = 'sent with another courier' where order_id = $1", [order.id]);
+    await service.sync(tenantId);
+    expect(await review(order.id)).toHaveLength(1);
+  });
+
+  it("finds a recent order's parcel by the number Shopify saved, although Bosta's list doesn't show it", async () => {
+    const order = await shopifyShipped("01012340003", "6100000003", 3);
+    hiddenFromList.add("6100000003");
+    bosta.set("6100000003", delivery("6100000003", 41, null));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("out_for_delivery");
+    const { rows } = await client.query("select link_method from shipments where order_id = $1", [order.id]);
+    expect(rows).toEqual([{ link_method: "shopify_tracking" }]);
+  });
+
+  it("an old order is never changed by the sync; a person checks (nothing saved) and then links", async () => {
+    const order = await shopifyShipped("01012340004", "6100000004", 500);
+    bosta.set("6100000004", delivery("6100000004", 45, null));
+    const summary = await service.sync(tenantId);
+    expect(summary.toReview).toBeGreaterThanOrEqual(1);
+    expect(await orderStatus(order.id)).toBe("shipped");
+
+    const snapshot = async () => (await client.query(
+      `select (select count(*) from shipments where organization_id = $1) as s, (select count(*) from order_events where organization_id = $1) as e,
+              (select count(*) from exceptions where organization_id = $1) as x`, [tenantId])).rows[0];
+    const before = await snapshot();
+    expect(await service.checkOrder(tenantId, order.id)).toMatchObject({
+      result: "found", trackingNumber: "6100000004", alreadyLinked: false, bosta: { outcome: "delivered" } });
+    expect(await snapshot()).toEqual(before);
+    expect(await service.checkOrder(tenantId, order.id, "6999999999")).toMatchObject({ result: "not_found", bosta: null });
+
+    await service.trackOrder(tenantId, order.id, "6100000004");
+    expect(await orderStatus(order.id)).toBe("delivered");
+    // Delivered is not collected.
+    const paid = await client.query("select collected_minor, status from payments where order_id = $1", [order.id]);
+    expect(paid.rows[0]).toMatchObject({ collected_minor: 0 });
+    const queued = await client.query("select 1 from shopify_pending_writes where organization_id = $1", [tenantId]);
+    expect(queued.rows).toHaveLength(0);
+  });
+
+  it("one number saved on two orders links neither and asks a person, once", async () => {
+    const a = await shopifyShipped("01012340005", "6100000005", 2);
+    const b = await shopifyShipped("01012340006", "6100000005", 2);
+    bosta.set("6100000005", delivery("6100000005", 30, null));
+    await service.sync(tenantId);
+    await service.sync(tenantId);
+    expect((await client.query("select 1 from shipments where tracking_number = '6100000005'")).rows).toHaveLength(0);
+    for (const o of [a, b]) {
+      expect((await review(o.id)).filter((r) => r.reason_code === "SHIPMENT_MATCH_CONFLICT")).toHaveLength(1);
+    }
+    // The person picks one: both questions close.
+    await service.trackOrder(tenantId, a.id, "6100000005");
+    for (const o of [a, b]) {
+      expect((await review(o.id)).filter((r) => r.reason_code === "SHIPMENT_MATCH_CONFLICT" && r.status === "open")).toHaveLength(0);
+    }
+  });
+
+  it("finishes an order an interrupted run left behind its parcel, but not from an older parcel", async () => {
+    const order = await newValidatedOrder("01012340007");
+    bosta.set("6100000007", delivery("6100000007", 30, order.number));
+    await service.sync(tenantId);
+    await client.query("update orders set status = 'allocated' where id = $1", [order.id]);
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("shipped");
+
+    const again = await newValidatedOrder("01012340008");
+    await client.query("update orders set status = 'shipped' where id = $1", [again.id]);
+    await client.query(
+      `insert into shipments (organization_id, order_id, sequence, carrier, tracking_number, status) values
+         ($1, $2, 1, 'bosta', '6100000081', 'in_transit'), ($1, $2, 2, 'bosta', '6100000082', 'in_transit')`, [tenantId, again.id]);
+    bosta.set("6100000081", delivery("6100000081", 46, null));
+    await service.sync(tenantId);
+    expect(await orderStatus(again.id)).toBe("shipped");
+  });
+
+  it("a parcel cancelled at Bosta doesn't block a new one", async () => {
+    const order = await newValidatedOrder("01012340009");
+    await client.query("update orders set status = 'confirmed' where id = $1", [order.id]);
+    const [first] = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    bosta.set(first!.trackingNumber!, delivery(first!.trackingNumber!, 49, order.number));
+    await service.sync(tenantId);
+    const [second] = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    expect(second!.ok).toBe(true);
+    expect(second!.trackingNumber).not.toBe(first!.trackingNumber);
+  });
+
+  it("one delivery that can't be saved doesn't stop the others, and the sync says so", async () => {
+    const good = await newValidatedOrder("01012340010");
+    bosta.set("6100000010", { ...delivery("6100000010", 30, good.number), updatedAt: new Date(NaN) });
+    const other = await newValidatedOrder("01012340011");
+    bosta.set("6100000011", delivery("6100000011", 30, other.number));
+    const summary = await service.sync(tenantId);
+    expect(summary.failed).toBeGreaterThanOrEqual(1);
+    expect(await orderStatus(other.id)).toBe("shipped");
+    expect((await service.getConnection(tenantId, false))!.lastSyncError).toContain("could not be saved");
+    bosta.delete("6100000010");
+  });
+
+  it("a late Shopify update never replaces a newer courier state", async () => {
+    const order = await newValidatedOrder("01012340012");
+    const store = new PgOrderStore(pool);
+    await client.query("update orders set status = 'delivered' where id = $1", [order.id]);
+    expect(await store.updateStatus(tenantId, order.id, "shipped", null, "late", { source: "shopify", at: null, expectedFrom: "allocated" })).toBe(false);
+    expect(await orderStatus(order.id)).toBe("delivered");
   });
 
   it("stores the Bosta key encrypted when the server has a key, and still works", async () => {

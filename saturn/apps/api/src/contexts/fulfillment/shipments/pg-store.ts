@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 
 import type {
   ShipmentEventRecord,
+  ShipmentLinkMethod,
   ShipmentRecord,
   ShipmentStore,
 } from "./types";
@@ -127,13 +128,14 @@ export class PgShipmentStore implements ShipmentStore {
       status: string;
       serviceLevel: string | null;
       labelUrl: string | null;
+      linkMethod?: ShipmentLinkMethod;
     },
   ): Promise<ShipmentRecord> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ShipmentRow>(
         `insert into shipments
-           (organization_id, order_id, sequence, carrier, carrier_shipment_id, tracking_number, status, service_level, label_url)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           (organization_id, order_id, sequence, carrier, carrier_shipment_id, tracking_number, status, service_level, label_url, link_method)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          returning *`,
         [
           tenantId,
@@ -145,6 +147,7 @@ export class PgShipmentStore implements ShipmentStore {
           data.status,
           data.serviceLevel,
           data.labelUrl,
+          data.linkMethod ?? null,
         ],
       );
       return toShipment(r.rows[0]!);

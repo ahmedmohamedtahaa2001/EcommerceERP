@@ -1,3 +1,8 @@
+import { courierDelivered } from "../../sales/orders/custody-sql";
+
+// Analytics reads courier custody through finance, which may use sales.
+export { sentNotConfirmed } from "../../sales/orders/custody-sql";
+
 /**
  * SQL for COD money on a `payments` row, so every screen counts it the same
  * way. `collected_minor` is what courier statements report; it says nothing
@@ -27,3 +32,15 @@ export const orderHandedOver = (o = "o") =>
   `(${o}.status = 'delivered' or (${o}.status = 'closed' and not exists (
      select 1 from order_events re where re.organization_id = ${o}.organization_id
         and re.order_id = ${o}.id and re.to_status = 'returned_to_sender')))`;
+
+/**
+ * COD on a delivered order that the courier itself confirms: it reported
+ * delivering the parcel, or reported part of its cash. Shopify saying
+ * "delivered" is not the courier saying it holds the money.
+ */
+export const courierOwes = (o = "o", p = "p") =>
+  `(${orderHandedOver(o)} and ${codOpen(p)} and (${p}.collected_minor > 0 or ${courierDelivered(o)}))`;
+
+/** The rest of the open COD on delivered orders: shown apart, never as owed by the courier. */
+export const deliveredUnconfirmed = (o = "o", p = "p") =>
+  `(${orderHandedOver(o)} and ${codOpen(p)} and not (${p}.collected_minor > 0 or ${courierDelivered(o)}))`;

@@ -74,11 +74,14 @@ export class OrderValidationService {
       throw new OrderNotFoundError();
     }
 
-    const reasonCode = await this.runChecks(tenantId, order, locationId, actor);
+    // Checked before any stock is held: an order already past this step must
+    // not end up with a reservation nobody releases.
     const currentState = order.order.status as OrderState;
+    transition(currentState, "validated");
+
+    const reasonCode = await this.runChecks(tenantId, order, locationId, actor);
 
     if (!reasonCode) {
-      transition(currentState, "validated");
       await this.deps.store.updateStatus(tenantId, orderId, "validated", actor);
       // A held order that now passes: its earlier validation problems are
       // fixed, so they must not stay open in the queue and on the dashboard.
@@ -134,7 +137,12 @@ export class OrderValidationService {
       }
     }
 
-    // 4. Stock must be available — allocate a real reservation per line, so
+    // 4. Payment method must be one this tenant accepts (before stock is held).
+    if (!ALLOWED_PAYMENT_METHODS.has(order.payment.method)) {
+      return "PAYMENT_METHOD_NOT_ALLOWED";
+    }
+
+    // 5. Stock must be available — allocate a real reservation per line, so
     // a validated order actually holds its stock. Roll back any
     // reservations made in this same run if a later line can't be filled.
     const madeReservationIds: string[] = [];
@@ -161,11 +169,6 @@ export class OrderValidationService {
         }
         throw error;
       }
-    }
-
-    // 5. Payment method must be one this tenant accepts.
-    if (!ALLOWED_PAYMENT_METHODS.has(order.payment.method)) {
-      return "PAYMENT_METHOD_NOT_ALLOWED";
     }
 
     return null;

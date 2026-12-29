@@ -23,10 +23,10 @@ export function redactPii(value: unknown, scopes: string[]): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      if (key === "phone" && typeof item === "string") {
+      if (/phone$/i.test(key) && typeof item === "string") {
         out[key] = maskPhone(item);
       } else if (
-        (key === "line1" || key === "line2" || key === "address") &&
+        /^(line1|line2|address|email|fullName|customerName|customerEmail|receiverName)$/.test(key) &&
         typeof item === "string"
       ) {
         out[key] = "***";
@@ -167,7 +167,7 @@ export async function callTool(
           params.set("orderNumber", String(input.orderNumber));
         if (input.status) params.set("status", String(input.status));
         params.set("limit", String(input.limit));
-        return ok(await callApi(client, "GET", `/v1/orders?${params}`));
+        return ok(await callApi(client, "GET", `/v1/orders?${params}`), client);
       }
       case "get_order":
         return ok(
@@ -238,24 +238,26 @@ export async function callTool(
         );
       }
       case "create_shipment":
-        return ok(await callApi(client, "POST", "/v1/shipments", input));
+        return ok(await callApi(client, "POST", "/v1/shipments", input), client);
       case "refund":
         return ok(
           await callApi(
             client,
             "POST",
-            `/v1/orders/${input.orderId}/refund`,
-            input,
+            "/v1/refunds",
+            { orderId: input.orderId, amountMinor: input.amountMinor },
           ),
+          client,
         );
       case "cancel_order":
         return ok(
           await callApi(
             client,
             "POST",
-            `/v1/orders/${input.orderId}/cancel`,
-            input,
+            `/v1/orders/${input.orderId}/transition`,
+            { to: "cancelled", note: input.reason },
           ),
+          client,
         );
       default:
         return err(`Tool ${name} is not implemented.`);

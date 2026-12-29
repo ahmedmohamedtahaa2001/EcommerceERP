@@ -13,6 +13,9 @@ export interface ShipmentRecord {
   updatedAt: Date;
 }
 
+/** How a shipment was tied to its order. */
+export type ShipmentLinkMethod = "created" | "shopify_tracking" | "reference" | "phone_and_amount" | "manual";
+
 export interface ShipmentEventRecord {
   id: string;
   tenantId: string;
@@ -57,6 +60,8 @@ export interface ShipmentStore {
       status: string;
       serviceLevel: string | null;
       labelUrl: string | null;
+      /** Why it belongs to the order. */
+      linkMethod?: ShipmentLinkMethod;
     },
   ): Promise<ShipmentRecord>;
   updateStatus(

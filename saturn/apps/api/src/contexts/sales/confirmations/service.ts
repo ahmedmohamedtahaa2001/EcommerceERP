@@ -1,3 +1,4 @@
+import { orderHandedOver } from "../../finance/payments/collection-sql";
 import { messageAmount } from "@saturn/shared";
 import type { Pool } from "pg";
 
@@ -97,7 +98,7 @@ export class ConfirmationService {
                 t.attempts, t.sends, t.last_sent_at, t.last_channel, t.created_at, t.resolved_at
            from cod_tasks t
            join orders o on o.id = t.order_id
-           join customers cu on cu.id = o.customer_id
+           left join customers cu on cu.id = o.customer_id
            left join payments p on p.order_id = o.id and p.method = 'cod'
            left join users u on u.id = t.confirmed_by
           where t.organization_id = $1
@@ -115,7 +116,8 @@ export class ConfirmationService {
         orderNumber: r.order_number,
         orderStatus: r.order_status,
         customerName: r.full_name,
-        phone: r.phone,
+        // Hidden from roles that may not read customers.
+        phone: r.phone ?? "",
         amountMinor: Number(r.amount_minor),
         currency: r.currency,
         status: r.status,
@@ -351,7 +353,7 @@ export class ConfirmationService {
                 percentile_cont(0.5) within group (
                   order by extract(epoch from (t.resolved_at - coalesce(t.first_sent_at, t.created_at))) / 60
                 ) filter (where t.outcome = 'confirmed') as median_minutes,
-                count(*) filter (where t.outcome = 'confirmed' and o.status in ('delivered','closed'))::int as delivered,
+                count(*) filter (where t.outcome = 'confirmed' and ${orderHandedOver("o")})::int as delivered,
                 count(*) filter (where t.outcome = 'confirmed'
                                    and o.status in ('delivered','closed','returned_to_sender'))::int as finished
            from cod_tasks t join orders o on o.id = t.order_id

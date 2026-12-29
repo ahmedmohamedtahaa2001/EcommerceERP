@@ -5,6 +5,18 @@ import {
 import { OrderValidationError } from "./errors";
 import type { ExceptionRecord, ExceptionStore } from "./types";
 
+/** Problems about where a parcel is; closing one records what the person found. */
+const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN"];
+export const isShipmentReview = (code: string): boolean => SHIPMENT_REVIEWS.includes(code);
+
+/**
+ * What a person can find out about a parcel. Recorded on the problem only: it
+ * never moves the order, its stock or its cash.
+ */
+export const PARCEL_OUTCOMES = [
+  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+] as const;
+
 export interface ExceptionServiceDeps {
   store: ExceptionStore;
   clock: { now(): Date };
@@ -60,11 +72,24 @@ export class ExceptionService {
     tenantId: string,
     id: string,
     resolution: string,
+    decision?: { outcome: unknown; by: string | null },
   ): Promise<ExceptionRecord> {
     if (!resolution || resolution.trim() === "") {
       throw new OrderValidationError("resolution is required.");
     }
-    const resolved = await this.deps.store.resolve(tenantId, id, resolution);
+    const current = await this.getById(tenantId, id);
+    const outcome = decision?.outcome;
+    if (isShipmentReview(current.reasonCode)) {
+      // The answer is kept as data, so the 71st order can be counted like the first.
+      if (typeof outcome !== "string" || !(PARCEL_OUTCOMES as readonly string[]).includes(outcome)) {
+        throw new OrderValidationError(`outcome must be one of: ${PARCEL_OUTCOMES.join(", ")}.`);
+      }
+      if (!decision?.by) throw new OrderValidationError("Only a signed-in person can record what happened to a parcel.");
+    }
+    const resolved = await this.deps.store.resolve(
+      tenantId, id, resolution,
+      typeof outcome === "string" && decision?.by ? { outcome, by: decision.by } : undefined,
+    );
     if (!resolved) {
       const exists = await this.deps.store.getById(tenantId, id);
       throw exists

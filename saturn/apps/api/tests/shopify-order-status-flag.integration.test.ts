@@ -23,7 +23,7 @@ describe.skipIf(!runDbTests)("Shopify order status pull: cancelled after dispatc
   const sync = new ShopifyOrderSync(
     pool,
     {} as never,
-    { updateStatus: async () => undefined } as never,
+    { updateStatus: async () => true } as never,
     { releaseForOrder: async () => undefined } as never,
   );
 
