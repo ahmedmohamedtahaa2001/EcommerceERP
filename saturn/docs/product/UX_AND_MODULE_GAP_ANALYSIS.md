@@ -105,7 +105,7 @@ One warning row in `AttentionList.tsx`, placed after late orders: count, COD amo
 
 | Tile (`web/pages/finance/MoneyPage.tsx`) | Meaning after the change |
 | --- | --- |
-| Courier owes you now | unchanged |
+| Courier owes you now | renamed "Delivered, not yet reported collected" |
 | Out for delivery | orders **with** a linked shipment |
 | With the courier | `label_created` or `shipped`, **with** a linked shipment |
 | **Marked shipped, not confirmed** (new, amber accent) | every unlinked order in the three states; links to the queue |

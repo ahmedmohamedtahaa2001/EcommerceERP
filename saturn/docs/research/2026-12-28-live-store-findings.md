@@ -45,15 +45,6 @@ All are cash on delivery, "open" and "payment pending" in Shopify, with nothing 
 
 ## Production operator role
 
-`je-x-store.production.operator` has the role `manager`; it should be `production_operator`. The role exists on both stores with the right three permissions, the fake store's operator is correct, and no other real-store role is wrong. So the account is a one-off, but the add-account form started on "Manager", which makes the mistake easy; it now starts empty (fixed on this branch).
+One staff account of the real store has the role `manager`; it should be `production_operator`. The role exists on both stores with the right three permissions, the fake store's operator is correct, and no other real-store role is wrong. So the account is a one-off, but the add-account form started on "Manager", which makes the mistake easy; it now starts empty (fixed on this branch).
 
-To correct it: Platform → je-x-store → the account → Role → Production operator. Or, as the database owner:
-
-```sql
-begin;
-update memberships set role = 'production_operator'
- where id = '31fe2761-0f71-4bec-8891-a9b4e0749d4a'
-   and organization_id = '575c75c9-1aee-4cba-a219-b962bff01056' and role = 'manager';
--- must say UPDATE 1; otherwise: rollback;
-commit;
-```
+To correct it: Platform → the store → the account → Role → Production operator.

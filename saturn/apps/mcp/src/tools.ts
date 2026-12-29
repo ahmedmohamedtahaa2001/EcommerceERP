@@ -100,7 +100,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "resolve_exception",
-    description: "Resolve an exception with a short resolution note.",
+    description: "Resolve an exception with a short resolution note. Problems about where a parcel is need a signed-in person.",
     inputSchema: resolveExceptionInput,
     scope: "orders:write",
     requiresApproval: true,

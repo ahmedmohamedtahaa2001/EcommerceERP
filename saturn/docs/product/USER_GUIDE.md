@@ -174,6 +174,11 @@ Worker metrics at the bottom show each person by name, with their speed and on-t
 Shipment tracking for everything out with the courier: status, attempts, delays, and refusal rate by governorate.
 
 ### Shipped orders with no shipment
+**When Bosta gives no clear answer**, the order shows **Unclear: a parcel may exist**. SATURN never sends it again by itself.
+1. Press **Check Bosta again**. If the parcel is there, it is linked.
+2. If not, open your Bosta account and search for the order number and the customer's phone. If you find it, link its number from the order page.
+3. Only if there is really no parcel, and 30 minutes have passed, press **No parcel exists, allow sending**. Your name is recorded. If you are wrong, the customer gets two parcels.
+
 **To ship → Bosta matching** lists orders marked shipped that no shipment confirms. Press **Check with Bosta** (it changes nothing). If it is the right parcel, press **Link**. If not, press **Record what happened**; that only saves your answer. Until an order is linked, its cash shows under "Marked shipped, not confirmed" on the Money page.
 
 ### Returns
@@ -290,7 +295,7 @@ The metrics show first response time, resolution time and open tickets per agent
 > Only Owner and Finance roles can see these pages.
 
 ### Money (orders → cash → real profit)
-- **Top cards**: what the courier owes you now, cash out for delivery, and cash with the courier.
+- **Top cards**: delivered cash the courier has not reported yet, cash out for delivery, and cash with the courier.
 - **The money chain**, line by line: placed → delivered → collected → courier fees → **due to you** → product cost → business costs → **real profit**. Each line shows its source (orders, courier, your costs).
 - **Warnings** tell you when lines are missing a cost or delivered orders aren't settled yet, with a link to fix them.
 - **Profit by product** and **by governorate** show where you make or lose money. A high refusal rate is highlighted in red.
@@ -302,6 +307,8 @@ The metrics show first response time, resolution time and open tickets per agent
 - **Business costs**: monthly costs such as ads, salaries, rent and packaging. Used in "real profit".
 
 ### Courier settlements
+**Off for now.** Importing a statement is blocked until one real statement shows what its columns mean. The rest of this section describes what happens once it is on.
+
 Upload the courier's settlement file (e.g. Bosta's). Operix matches each line to an order, records the collected amount and fees, and lists anything that doesn't match.
 - An order is **collected in full** only when the statements report the whole amount. Less than that shows as **partly collected**, with what is outstanding.
 - "Collected" is what the courier says it took from the customer. It does not mean the money reached your bank.

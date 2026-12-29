@@ -22,7 +22,7 @@ do $$ declare kept integer; begin
         from operix_meta.pre_release_payments s
        where s.status in ('pending', 'pending_collection') and s.amount_minor is distinct from s.order_total_minor;
   elsif exists (select 1 from audit_log where action = 'payment.amount_repaired') then
-    -- Only when the migration was changed to write these rows (see the audit).
+    -- The migration writes one row per change.
     insert into old_amount
       select distinct on (object_id) object_id::uuid, (before ->> 'amountMinor')::integer,
              (after ->> 'amountMinor')::integer, (before ->> 'updatedAt')::timestamptz

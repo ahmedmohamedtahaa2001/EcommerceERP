@@ -214,7 +214,7 @@ Every sync runs these steps in a fixed order. Each step relies on the one before
 | Courier fees and COD commission | The courier statement (actual), else your estimates (marked with an asterisk) |
 | Refused at the door | Earns nothing, but still costs the trip |
 
-**COD reconciliation** reads courier statement CSVs:
+**COD reconciliation** reads courier statement CSVs (**imports are blocked** until a real statement shows what its columns mean):
 - **Formats:** the courier's own export (tracking, COD, shipping fees, COD fees, return fees; English or Arabic headers; amounts in pounds; quoted thousands such as `"1,250.50"`) and SATURN's simple format.
 - **Matching:** by SATURN shipment tracking → Shopify fulfilment tracking → order number.
 - **Repeat imports:** importing the same file twice changes nothing. A different file that repeats earlier lines, or adds cash to an order that already has some, is refused until you choose to skip or count those lines.

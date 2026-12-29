@@ -7,10 +7,6 @@
 -- Run one block at a time (a SQL editor shows only the last result), as the
 -- database owner role: row security hides rows from other roles.
 -- Blocks 1 to 7 and 10: BEFORE migrating. Blocks 8 and 9: AFTER.
--- In blocks 4, 5 and 6 the first line has one switch:
---   false = 20261228000300 as it is in the release now
---   true  = with the change proposed in MIGRATION_AUDIT.md (refunded orders and
---           other-currency payments are left for a person)
 
 -- ───────── 1. Preconditions. Every "ok" must be true. ─────────
 begin transaction read only;
@@ -71,9 +67,19 @@ select * from (
   union all
   select '20261228000300', 'payments whose amount changes', count(*)
     from payments p join orders o on o.id = p.order_id and o.organization_id = p.organization_id
-   where p.status in ('pending', 'pending_collection') and p.amount_minor is distinct from o.total_minor
+   where p.currency = o.currency
+     and not exists (select 1 from shopify_order_imports r where r.organization_id = p.organization_id and r.order_id = p.order_id and r.refunded_minor > 0)
+     and not (o.status = 'shipped' and not exists (select 1 from shipments sh where sh.organization_id = p.organization_id and sh.order_id = p.order_id))
+     and p.status in ('pending', 'pending_collection') and p.amount_minor is distinct from o.total_minor
      and not exists (select 1 from payments x where x.organization_id = p.organization_id and x.order_id = p.order_id and x.id <> p.id)
      and not exists (select 1 from settlement_lines s where s.organization_id = p.organization_id and s.order_id = p.order_id)
+  union all
+  select '20261228000300', 'left alone: amount differs, but refunded, other currency, or shipped without a shipment', count(*)
+    from payments p join orders o on o.id = p.order_id and o.organization_id = p.organization_id
+   where p.status in ('pending', 'pending_collection') and p.amount_minor is distinct from o.total_minor
+     and (p.currency <> o.currency
+          or exists (select 1 from shopify_order_imports r where r.organization_id = p.organization_id and r.order_id = p.order_id and r.refunded_minor > 0)
+          or (o.status = 'shipped' and not exists (select 1 from shipments sh where sh.organization_id = p.organization_id and sh.order_id = p.order_id)))
   union all select '20261228000400', 'rows changed (function only)', 0
   union all
   select '20261229000100', 'COD payments recomputed (collected, or on a statement)', count(*)
@@ -118,8 +124,7 @@ rollback;
 -- Keep the output. Block 9 gives the real AFTER in the same shape.
 begin transaction read only;
 set local statement_timeout = '20s'; set local lock_timeout = '2s';
-with switch as (select false as proposed_repair),
-lines as (
+with lines as (
   select organization_id, order_id, currency, sum(amount_minor::bigint) as cash
     from settlement_lines where order_id is not null group by 1, 2, 3
 ), base as (
@@ -128,10 +133,9 @@ lines as (
          coalesce(l.cash, 0) as cash,
          exists (select 1 from settlement_lines s where s.organization_id = p.organization_id and s.order_id = p.order_id) as on_statement,
          exists (select 1 from payments x where x.organization_id = p.organization_id and x.order_id = p.order_id and x.id <> p.id) as several,
-         (not (select proposed_repair from switch))
-           or (p.currency = o.currency and not exists (
-                 select 1 from shopify_order_imports i
-                  where i.organization_id = p.organization_id and i.order_id = p.order_id and i.refunded_minor > 0)) as allowed
+         (p.currency = o.currency
+          and not exists (select 1 from shopify_order_imports r where r.organization_id = p.organization_id and r.order_id = p.order_id and r.refunded_minor > 0)
+          and not (o.status = 'shipped' and not exists (select 1 from shipments sh where sh.organization_id = p.organization_id and sh.order_id = p.order_id))) as allowed
     from payments p join orders o on o.id = p.order_id and o.organization_id = p.organization_id
     left join lines l on l.organization_id = p.organization_id and l.order_id = p.order_id and l.currency = p.currency
 ), step1 as (  -- 20261228000300
@@ -164,15 +168,16 @@ select phase, organization_id, currency, method, payment_status, order_status,
   from both_sides group by 1, 2, 3, 4, 5, 6, 7 order by 1, 2, 3, 4, 5, 6, 7;
 rollback;
 
--- ───────── 5. What the amount repair changes, by kind of record. ─────────
+-- ───────── 5. Payments whose amount differs, by kind of record. ─────────
+-- "left alone" kinds are not changed; their before and after show what would differ.
 -- Each payment is counted once, under the first kind that fits.
 begin transaction read only;
 set local statement_timeout = '20s'; set local lock_timeout = '2s';
-with switch as (select false as proposed_repair),
-due as (
+with due as (
   select p.organization_id, p.order_id, p.method, p.currency, o.currency as order_currency, o.status as order_status,
          p.amount_minor::bigint as amount, o.total_minor::bigint as total,
          coalesce(i.refunded_minor, 0) as refunded, i.financial_status,
+         exists (select 1 from shipments sh where sh.organization_id = p.organization_id and sh.order_id = p.order_id) as has_shipment,
          (select sum(l.quantity::bigint * l.unit_price_minor) from order_lines l
            where l.organization_id = p.organization_id and l.order_id = p.order_id) as items_now,
          (select sum(round((x ->> 'price')::numeric * 100) * (x ->> 'quantity')::numeric)
@@ -186,8 +191,9 @@ due as (
      and not exists (select 1 from settlement_lines s where s.organization_id = p.organization_id and s.order_id = p.order_id)
 )
 select organization_id,
-       case when currency <> order_currency then '1 other currency than the order'
-            when refunded > 0 then '2 refunded in Shopify'
+       case when currency <> order_currency then '1 left alone: other currency than the order'
+            when refunded > 0 then '2 left alone: refunded in Shopify'
+            when order_status = 'shipped' and not has_shipment then '2 left alone: shipped, no shipment'
             when total <= 0 then '3 new amount is zero'
             when financial_status in ('partially_paid', 'paid', 'partially_refunded', 'refunded', 'voided') then '4 Shopify: ' || financial_status
             when amount is distinct from items_now and amount is distinct from coalesce(items_at_import, items_now) then '5 old amount not explained (agreed by hand?)'
@@ -197,8 +203,7 @@ select organization_id,
             else '9 known bug: items without discount and shipping' end as kind,
        case when total > amount then 'up' else 'down' end as direction,
        count(*) as payments, sum(amount) as before_minor, sum(total) as after_minor, sum(total - amount) as change_minor
-  from due, switch
- where not proposed_repair or (currency = order_currency and refunded = 0)
+  from due
  group by 1, 2, 3 order by 1, 2, 3;
 rollback;
 
@@ -281,7 +286,8 @@ select
      group by organization_id, idempotency_key having count(*) > 1) d) as orders_with_two_open_parcel_requests,
   (select count(*) from courier_statement_approvals where revoked_at is null) as couriers_already_approved,
   -- This one may be above 0: old code saved orders between the migration and
-  -- the deployment; the repair left refunded orders for a person; or a payment
+  -- the deployment; the repair left refunded orders and shipped orders
+  -- without a shipment for a person; or a payment
   -- was "collected" before, so the repair skipped it, and is open again now.
   (select count(*) from payments p join orders o on o.id = p.order_id and o.organization_id = p.organization_id
     where p.status in ('pending', 'pending_collection') and p.amount_minor is distinct from o.total_minor

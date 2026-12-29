@@ -5,9 +5,27 @@ and what was not.
 
 ---
 
+## Before the release: one parcel per order, refunds counted once (not yet deployed)
+
+API, console, MCP and **two more migrations** (`20261230000100`, `20261230000200`). Ten are waiting in all: `docs/releases/MIGRATION_AUDIT.md`.
+
+- **Bosta: no clear answer never means "failed".** After a timeout SATURN used to send the order again 30 minutes later, which could make a second parcel. Now it never does by itself. It looks for the parcel at Bosta before every request, and the database allows one open request per order, whatever happens to a server or a lock. What stays unclear shows on **To ship** with "Check Bosta again" and, after 30 minutes, "No parcel exists, allow sending" for a person who looked. Details and limits: `docs/integrations/BOSTA_CREATE_GUARANTEES.md`.
+- **New problems:** a parcel request without a clear answer, two parcels on the way for one order, and a cancelled order whose parcel still travels.
+- **Removed:** `POST /v1/shipments`, the AI tool `create_shipment` and two sample automations. They could create a parcel with none of these checks.
+- **An order Shopify shows as paid or part paid** is not sent to Bosta with the full amount to collect.
+- **Shopify refunds were subtracted twice** in profit by order and on the order page. A fully refunded 350 order showed −350; it shows 0. Nothing was wrong in the stored data.
+- **Courier statements can't be imported** until someone confirms what a courier's columns mean. Bosta publishes no description, and uses "COD" both for "to collect" and "collected". The database refuses, so no version of the app can.
+- **Repairing old payment amounts keeps every old amount** in the audit log, and skips refunded orders and orders marked shipped without a shipment. A Shopify refund no longer lowers what the courier must hand over.
+- **Product and cost edits made before the store's currency is known wait** and are then sent. They were closed as "nothing to send".
+- **Refunds** must be above zero, and one asked for by an API key always waits for a person. Stock can't be written at another business's location.
+- **Money page:** "Delivered, not yet reported collected" replaces "Courier owes you now", and the profit says so when delivered cash isn't reported yet.
+- **Not checked:** real Bosta, real Shopify, a real statement, the live database.
+
+---
+
 ## Operations integrity: shipments, courier cash, returns (not yet deployed)
 
-API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`), on top of six that are also not live yet. Order of work: `docs/releases/MIGRATION_IMPACT_REPORT.md`.
+API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`).
 
 - **"Fulfilled" in Shopify is no longer proof of a parcel.** Cash counts as the courier's only with a linked shipment. The rest shows on its own lines: "Marked shipped, not confirmed" and "Marked delivered, not confirmed".
 - **Fulfillment → To ship → Bosta matching** lists those orders with the number saved from Shopify. Check it at Bosta (changes nothing), link it, or record what happened.

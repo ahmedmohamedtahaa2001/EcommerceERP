@@ -94,16 +94,19 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the amount to collect is the 
 
   it("the repair corrects uncollected amounts only, and running it again changes nothing", async () => {
     const sql = readFileSync(fileURLToPath(new URL("../../../supabase/migrations/20261228000300_repair_payment_amounts.sql", import.meta.url)), "utf8");
-    const [wrong, collected, refunded] = [await place(), await place(), await place()];
+    const [wrong, collected, refunded, unproven] = [await place(), await place(), await place(), await place()];
     await client.query("update payments set amount_minor = 165000 where organization_id = $1", [org]);
     await client.query("update payments set collected_minor = amount_minor where order_id = $1", [collected]);
     await client.query("insert into shopify_order_imports (organization_id, order_id, shopify_order_id, status, payload, refunded_minor) values ($1, $2::uuid, $2::uuid::text, 'imported', '{}', 500)", [org, refunded]);
+    await client.query("update orders set status = 'shipped' where id = $1", [unproven]);
     await client.query("begin");
     try {
       await client.query(sql);
       expect((await money(wrong)).amount_minor).toBe(139_500);
       expect((await money(collected)).amount_minor).toBe(165_000);
       expect((await money(refunded)).amount_minor).toBe(165_000);
+      // Shipped, with no shipment to prove it: left for a person.
+      expect((await money(unproven)).amount_minor).toBe(165_000);
       // The old amount is kept, so the repair can be undone from the record alone.
       const kept = await client.query("select before, after from audit_log where organization_id = $1 and action = 'payment.amount_repaired'", [org]);
       expect(kept.rows).toMatchObject([{ before: { amountMinor: 165_000 }, after: { amountMinor: 139_500 } }]);

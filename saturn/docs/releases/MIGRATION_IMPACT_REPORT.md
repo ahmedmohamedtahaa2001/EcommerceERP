@@ -1,52 +1,29 @@
-# Migration impact: 8 files, 45 → 53
+# Migration impact: 10 files, 45 → 55
 
-2026-12-29. **None of these is on the live database.** Timed on a throwaway copy of the live schema with 7,000 made-up orders and payments and 2,000 shipments: all 8 in 0.44 s; no payment amount or status changed there. The upgraded `public` schema is identical to a fresh one. Each file runs in its own transaction.
+**None of these is on the live database.** What each file does, its locks, risks and evidence: [MIGRATION_AUDIT.md](MIGRATION_AUDIT.md). Queries: [production-impact-queries.sql](production-impact-queries.sql). Undo files: [rollback/](rollback/).
 
-| File | Tables | Existing rows changed | Lock | Undo |
-| --- | --- | --- | --- | --- |
-| `20261222000300` store currency | `shopify_connections`: 2 columns | none | brief | drop columns |
-| `20261228000100` lead rotation | function | none | none | restore function |
-| `20261228000200` payment follows total | trigger on `orders` | none at once; later total changes move **open** payments | brief | drop trigger |
-| `20261228000300` repair payment amounts | `payments` | **yes**: open payments whose amount differs from the order total, one payment only, no statement line | row locks | **No old values are kept.** Export them first |
-| `20261228000400` release order stock | function | none | none | drop function |
-| `20261229000100` part collection | `payments`, `settlement_*` | `collected_minor` filled from statement lines; a payment marked collected on too little cash is reopened, with an audit entry | settlement tables, 5 s limit | needs the audit entries |
-| `20261229000200` delivery evidence | `shipments`, `bosta_connections`, `shopify_order_imports`, `exceptions` | Bosta history marked "partial" and set to page 1, so it is read again | brief, 5 s limit | drop columns; the saved page number is lost and not needed |
-| `20261229000300` return inspections | `returns.kind`, new table `return_inspections` | none (`kind` takes a default) | brief, 5 s limit | drop table; inspections would be lost |
+| # | File | Changes existing rows? |
+| --- | --- | --- |
+| 1 | `20261222000300_shopify_shop_currency.sql` | No |
+| 2 | `20261228000100_lead_rotation.sql` | No |
+| 3 | `20261228000200_payment_follows_order_total.sql` | Not at once; later total changes move open payments |
+| 4 | `20261228000300_repair_payment_amounts.sql` | **Yes: the amount due of open payments.** Every old amount is kept in `audit_log` |
+| 5 | `20261228000400_release_order_stock.sql` | No |
+| 6 | `20261229000100_cod_partial_collection.sql` | Only COD marked collected or on a statement |
+| 7 | `20261229000200_delivery_evidence.sql` | Bosta history is set to be read again |
+| 8 | `20261229000300_return_inspections.sql` | No |
+| 9 | `20261230000100_bosta_create_claims.sql` | Old parcel requests get their order; older unclear repeats are marked superseded |
+| 10 | `20261230000200_block_statement_imports.sql` | No; statement imports are refused from here on, for old code too |
 
-`20261229000100` stops by itself if a statement file was imported twice.
+## What is expected on the live database
 
-## Order of work
+Only from read-only queries the owner approved earlier (2026-12-28 and 29). **Nothing new was read for this report.**
 
-1. Back up the database (Supabase point-in-time or a dump). Write down the time.
-2. Export the payments that `20261228000300` will change (query 1).
-3. No statement import from here until step 7.
-4. Run the 8 migrations.
-5. Run queries 2 to 5.
-6. Push the release to `main`; wait until the new version answers `/healthz` and the console loads.
-7. Run query 1 again. Old code may have written wrong amounts between steps 4 and 6; if it returns rows, repeat that repair **after** exporting them.
+| Fact | Source | Meaning |
+| --- | --- | --- |
+| 6,795 orders in je-x; 6,682 have a COD payment, all `pending` | approved query, 2026-12-29 | Upper limit for file 4 on COD: 6,611 rows (6,682 less the 71) |
+| "97% of the store's payments were the sum of the items, not the total" | note in a test, 2026-12-28; not measured again | LIKELY about 6,500 payments change in file 4. The sum before and after is **unknown** |
+| 0 COD payments marked collected | same query | File 6 should correct 0 rows |
+| 71 shipped orders without a shipment, 74,715 EGP open | approved query | 0 changes: file 4 skips them |
 
-Migrate first: the new code needs the new columns. The old code keeps working on the new schema (it never names the new columns).
-
-## Queries
-
-```sql
--- 1. What the amount repair changes. Export the result before migrating.
-select p.id, p.order_id, p.status, p.amount_minor, o.total_minor
-  from payments p join orders o on o.id = p.order_id and o.organization_id = p.organization_id
- where p.status in ('pending','pending_collection') and p.amount_minor is distinct from o.total_minor
-   and not exists (select 1 from payments x where x.order_id = p.order_id and x.organization_id = p.organization_id and x.id <> p.id)
-   and not exists (select 1 from settlement_lines s where s.order_id = p.order_id and s.organization_id = p.organization_id);
--- 2. Expect 53.
-select count(*) from operix_meta.applied_migrations;
--- 3. Payment totals by status. Compare with the same query before.
-select status, count(*), sum(amount_minor), sum(collected_minor) from payments group by 1;
--- 4. Reopened payments. Read every row.
-select object_id, before, after from audit_log where action = 'payment.collection_corrected';
--- 5. Order counts by status. Must equal the counts before.
-select status, count(*) from orders group by 1;
-```
-
-## Going back
-
-- **Code:** push a revert commit to `main`. The old code runs on the new schema, but it can again record part-paid COD as collected, so stop statement imports first.
-- **Database:** leave the new columns in place. Restoring the backup loses every order and edit since; use it only for damage.
+Exact counts, sums, and the split by payment status, order status and part-paid state come from blocks 1 to 7 and 10. **They must be run and read before migrating.**

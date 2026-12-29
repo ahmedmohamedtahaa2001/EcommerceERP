@@ -7,7 +7,7 @@ data, Bosta account or real statement was used.
 stated outright. **UNKNOWN** = no evidence; do not guess.
 
 **Conclusion: no published page or file explains the columns of a Bosta statement
-export. Keep statement imports blocked.** Today they are not blocked (section 5).
+export. Statement imports are blocked** in the database (section 5).
 
 ## 1. What Bosta publishes
 
@@ -59,9 +59,9 @@ Paths are under `apps/api/src/contexts/`.
 
 **Courier-reported is not money received.** A statement line is the courier's
 claim. Only a bank receipt or a cash-out record proves payment, and SATURN has
-neither. "Courier owes you now" is really *delivered COD not yet reported
-collected*: it falls to zero when the courier reports the cash, which is when the
-courier starts owing it.
+neither. The card once called "Courier owes you now" is now "Delivered, not yet
+reported collected": it falls to zero when the courier reports the cash, which is
+when the courier starts owing it.
 
 ## 3. Assumptions without evidence
 
@@ -72,7 +72,6 @@ courier starts owing it.
 | `finance/settlements/service.ts:261,267` | The sign of a fee means nothing: a 60 credit is saved as a 60 charge |
 | `finance/finance/order-profit.ts:207` | Any statement line means the order's fees are final, even a line with cash only |
 | `wiring.ts:383-385` | Egypt Post and J&T files follow the same rules as Bosta's |
-| Console `money.cash.owes`, `money.line.collected` | "Courier owes you now"; Arabic "اتحصّلت فعلاً" (really collected) |
 | Console `codr.importHelp`, `codr.net` | The export has tracking, COD and fees in pounds; the net is what the courier will pay |
 
 ## 4. Does the arithmetic hold?
@@ -102,22 +101,21 @@ line on a 500 order gives −50 collected and 500 outstanding.
 | 11 | Items 500, discount 100 | By product and by governorate: sales 500, not 400 |
 | 12 | The low collection rate alert | Never fires: it reads `cod_collection_rate`, but the metric is `cod_collection_rate_percent` (`customers/crm/service.ts:567`) |
 
-## 5. Imports: the block that is needed
+## 5. Imports are blocked
 
-Nothing blocks an import today. `POST /v1/settlements/import` accepts a signed-in
-owner or finance user, and any API key with `finance:write`. The console button
-and the n8n/Make templates use the same route. The MCP server has no import tool.
+Migration `20261230000200` refuses every new `settlement_files` row unless
+`courier_statement_approvals` has an active row for that business and courier.
+None exists. This covers the console, the API, API keys, automations and older
+versions of the app. `SettlementService` checks first and answers 409
+`settlement-import-blocked`; the page shows why and disables the button.
 
-Proposed, not built:
+**There is no screen or route to allow it, on purpose.** That is built with the
+first real statement, and must also store and compare the exact column headers.
 
-1. A table of confirmed statement meanings, per business and courier: exact
-   headers, what the cash column means, before or after fees, VAT treatment, fee
-   sign, evidence, who confirmed it and when, and who revoked it.
-2. A database trigger that refuses a new `settlement_files` row without an active
-   confirmation. It covers every route, including an older app version.
-3. The same check first in `SettlementService.importWithDetails`, with a clear
-   message. A file whose headers differ from the confirmed ones is refused too.
-4. Only a signed-in owner may confirm, never an API key. It is audited.
+Of the examples in section 4: 1, 4, 5 and 10 can't happen while imports are
+blocked. For 2, such an order is not sent to Bosta; the figures in reports still
+count the full amount. For 3, the Money page now says that cash is missing from
+the profit. 6 to 9, 11 and 12 are open.
 
 ## 6. What would settle it
 

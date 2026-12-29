@@ -3,7 +3,8 @@
 -- wrong, and every old amount is kept in audit_log, so each can be put back.
 -- Left alone: collected payments, orders with statement lines or several
 -- payments, another currency, and orders refunded in Shopify (their total is
--- what is left after the refund, not what the courier was to collect).
+-- what is left after the refund, not what the courier was to collect), and
+-- orders marked shipped that no shipment confirms.
 with due as (
   select p.id, p.organization_id, p.amount_minor, p.updated_at, p.status, o.total_minor
     from payments p
@@ -19,6 +20,10 @@ with due as (
      and not exists (select 1 from shopify_order_imports i
                       where i.organization_id = p.organization_id and i.order_id = p.order_id
                         and i.refunded_minor > 0)
+     -- Shipped with no shipment to prove it: a person reviews these first.
+     and not (o.status = 'shipped' and not exists (
+                select 1 from shipments s
+                 where s.organization_id = p.organization_id and s.order_id = p.order_id))
      for update of p
 ), repaired as (
   update payments p set amount_minor = due.total_minor, updated_at = now()

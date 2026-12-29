@@ -201,6 +201,7 @@ export async function callTool(
               resolution: input.resolution,
             },
           ),
+          client,
         );
       case "get_shipment_status":
         if (input.shipmentId) {

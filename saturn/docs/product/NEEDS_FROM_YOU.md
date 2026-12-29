@@ -29,10 +29,6 @@ _Updated 2026-11-16 with everything collected during the audit and the manager-r
   `feature/data-architecture`:** `20261221000100_pending_writes_lifecycle.sql`,
   `20261221000200_integration_inbox.sql`, `20261221000300_search_trigram_indexes.sql`
   (say "migrate live" and I will run them and check the result).
-- [ ] **One real Bosta COD statement (CSV) before the first live import.** Two
-  things decide whether orders read as collected: is its "COD" column the cash
-  collected, or the amount to collect? And is it before Bosta's fees? SATURN
-  assumes collected, before fees.
 - [ ] **Later, for Odoo and Meta Ads (design only for now):** an Odoo plan
   that includes the external API plus an API key for a dedicated user; a Meta
   system-user token with `ads_read` for the ad account.
@@ -194,9 +190,12 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 
 ## 8. Decisions for the operations release (2026-12-29)
 
-- [ ] **Approve the release**: backup, 8 migrations on the live database, then a push to `main` (which deploys). See `docs/releases/MIGRATION_IMPACT_REPORT.md`.
+- [ ] **Let the impact queries run on the live database** (read-only: counts, sums and order ids). See `docs/releases/production-impact-queries.sql`.
+- [ ] **Approve the release** after reading the result: backup, 10 migrations, then a push to `main` (which deploys). See `docs/releases/SATURN_MADAR_INSPIRED_RELEASE_REPORT.md`.
+- [ ] **One maker of parcels.** Bosta's Shopify app can send all new orders by itself. If SATURN creates parcels, turn that off; otherwise create none in SATURN.
+- [ ] **Ask Bosta support:** what happens when the same `uniqueBusinessReference` is sent twice, and how soon a new parcel can be found by search?
 - [ ] **A preview environment**, so a release can be tried before it is live. Today there is none.
-- [ ] **Bosta statements**: does the COD column hold the full amount, or the amount after fees? One real statement answers it. Do not import statements until this is clear.
+- [ ] **One real Bosta statement** (names and phones removed) **and the transfer receipt for the same period**, with delivered, refused and open parcels. Imports stay blocked until its columns are understood. See `docs/architecture/COD_AND_COURIER_FEE_SEMANTICS.md`.
 - [ ] **Bosta paging**: ask Bosta how to read deliveries older than the newest 50.
 - [ ] **The 71 shipped orders with no shipment**: who will check them after the release?
 - [ ] **Who sees what**: should finance see product names, and should viewers and finance see phone numbers?
