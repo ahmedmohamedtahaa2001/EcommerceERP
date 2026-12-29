@@ -31,6 +31,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
   let base = "";
   let mode: Mode = "ok";
   let listDown = false;
+  /** What a lookup by number answers instead of the truth. */
+  let lookup: [status: number, body: string] | null = null;
   let listed = true;
   /** Whether Bosta's search by reference finds new parcels. */
   let findable = false;
@@ -101,6 +103,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
         if (mode === "slow") await new Promise((r) => setTimeout(r, 900));
         return send(res, 200, { success: true, data: p });
       }
+      if (lookup) { res.writeHead(lookup[0], { "content-type": "application/json" }); return res.end(lookup[1]); }
       const p = parcels.find((x) => req.url?.endsWith(x.trackingNumber));
       return p ? send(res, 200, { success: true, data: p }) : send(res, 400, { success: false, message: "Delivery not found." });
     })());
@@ -109,7 +112,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     await db.query("insert into bosta_connections (organization_id, api_key, webhook_secret, active) values ($1, 'k', 's', true)", [org]);
   });
   beforeEach(async () => {
-    mode = "ok"; listDown = false; listed = true; findable = false; parcels = []; references = [];
+    mode = "ok"; listDown = false; lookup = null; listed = true; findable = false; parcels = []; references = [];
     ({ id: orderId, ref: number } = await newOrder());
   });
   afterAll(async () => {
@@ -436,6 +439,27 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-nothing-to-decide" });
     expect((await create())[0]).toMatchObject({ ok: true });
     expect(atBosta()).toBe(1);
+  });
+
+  it.each<[number, string]>([[302, ""], [408, "{}"], [409, "{}"], [404, "<html>"], [200, '{"success":false}'], [500, "{}"], [403, "{}"]])(
+    "an unclear answer (%s) about Shopify's number never counts as 'no parcel'", async (status, body) => {
+      const other = make("SOMETHING-ELSE", 30);
+      listed = false;
+      await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, $4)", [org, orderId, orderId, other.trackingNumber]);
+      lookup = [status, body];
+      await expect(server().allowResend(org, orderId, userId)).rejects.toThrow();
+      lookup = null;
+      expect((await create())[0]).toMatchObject({ ok: false });
+      expect(references).toEqual([]); // nothing was sent
+      // An odd answer leaves a question a person can close; an outage only asks to try again.
+      expect(await open()).toEqual(status === 500 || status === 403 ? [] : ["SHIPMENT_MATCH_CONFLICT"]);
+    });
+
+  it("another courier's number can be ruled out even while Bosta is down", async () => {
+    await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, 'ARX-77/1')", [org, orderId, orderId]);
+    lookup = [500, "{}"];
+    await server().allowResend(org, orderId, userId);
+    expect((await server().toShip(org, 1, orderId))[0]!.shopifyNumber).toBeNull();
   });
 
   it("a linked number that Bosta doesn't know doesn't keep the question open for ever", async () => {

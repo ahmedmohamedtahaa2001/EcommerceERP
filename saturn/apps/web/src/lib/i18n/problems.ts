@@ -275,8 +275,8 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ],
   [
     "bosta-parcel-doubtful",
-    "عند Bosta شحنة قد تكون لهذا الطلب. راجعها في المطابقة مع Bosta أولًا.",
-    "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.",
+    "عند Bosta شحنة قد تكون لهذا الطلب. اربطها من صفحة الطلب، أو سجّل في «المشكلات» أنها ليست له.",
+    "Bosta may have a parcel for this order. Link it on the order page, or record on Exceptions that it isn't this order's.",
   ],
   [
     "bosta-nothing-to-decide",
