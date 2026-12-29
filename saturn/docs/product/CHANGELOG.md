@@ -5,7 +5,11 @@ and what was not.
 
 ---
 
-## Call queue (SATURN V2 branch, not released)
+## v2.1
+
+2026-12-29. Everything in the sections marked v2.1, with 11 database migrations. Before it, the live data was backed up and the migrations were rehearsed on a copy. 6,556 unpaid amounts now follow the order's total; every old amount is in the audit log. The 71 orders marked shipped without a shipment were not changed.
+
+## Call queue (v2.1)
 
 API, console and **one migration** (`20270102000100`, after the ten waiting ones).
 
@@ -15,7 +19,7 @@ API, console and **one migration** (`20270102000100`, after the ten waiting ones
 - **Fixed:** an answer could be saved although the order had not moved, a second answer could cancel an order just confirmed, and an order decided elsewhere stayed in the queue.
 - **Checked:** all tests, and in the browser as agent, manager and support (English, and Arabic on a phone). **Not checked:** real WhatsApp messages, live data.
 
-## Before the release: one parcel per order, refunds counted once (not yet deployed)
+## Before the release: one parcel per order, refunds counted once (v2.1)
 
 API, console, MCP and **two more migrations** (`20261230000100`, `20261230000200`). Ten are waiting in all: `docs/releases/MIGRATION_AUDIT.md`.
 
@@ -37,7 +41,7 @@ API, console, MCP and **two more migrations** (`20261230000100`, `20261230000200
 
 ---
 
-## Operations integrity: shipments, courier cash, returns (not yet deployed)
+## Operations integrity: shipments, courier cash, returns (v2.1)
 
 API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`).
 
@@ -54,7 +58,7 @@ API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`
 
 ---
 
-## COD: part of the cash no longer counts as all of it (not yet deployed)
+## COD: part of the cash no longer counts as all of it (v2.1)
 
 API, contract, console and **one migration** (`20261229000100`; apply before the code, and after `20261228000200`/`000300`).
 
@@ -73,7 +77,7 @@ API, contract, console and **one migration** (`20261229000100`; apply before the
 
 ---
 
-## Fixes from the full browser test on the fake store (not yet deployed)
+## Fixes from the full browser test on the fake store (v2.1)
 
 API, console and **one migration** (`20261228000400`; apply before the code). Found by operating the whole system in the browser on 2026-12-28.
 
@@ -89,7 +93,7 @@ API, console and **one migration** (`20261228000400`; apply before the code). Fo
 
 ---
 
-## Fixes from the live store check: stock, leads, amount to collect (not yet deployed)
+## Fixes from the live store check: stock, leads, amount to collect (v2.1)
 
 API, console and **three migrations** (`20261228000100` to `20261228000300`; apply before the code). Found by reading the real store and testing the fake one on 2026-12-28.
 

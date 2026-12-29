@@ -75,6 +75,9 @@ pg_dump "$SOURCE_URL" --no-owner -n public -n operix_meta -Fc -f operix.dump
 # 2. On the target: the portability shim first.
 psql "$TARGET_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261119000000_portability_shim.sql
 
+#    A Supabase dump also names the roles postgres, anon, authenticated and
+#    service_role: create those the target does not have ("create role anon").
+#    Rehearsed with the live backup of 2026-12-29.
 #    And the search extension, which the dump does not contain. Use the schema it
 #    has at the source ("select extnamespace::regnamespace from pg_extension where
 #    extname = 'pg_trgm'"): `extensions` on Supabase, `public` elsewhere. Without
