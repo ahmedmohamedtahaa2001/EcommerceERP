@@ -56,7 +56,7 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
   const notLinked = (deliveries.data?.deliveries ?? []).filter((d) => !d.linked);
 
   return (
-    <div className="grid gap-4 items-start xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Card className="p-4">
         <h2 className="mb-1 font-semibold">{t("match.ordersTitle")}</h2>
         <p className="mb-3 text-caption text-ink-600">{t("match.ordersHint")}</p>
@@ -74,7 +74,7 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
                 const other = (typed[o.orderId] ?? "").trim();
                 return (
                   <TR key={o.orderId}>
-                    <TD className="align-top"><Link className="font-mono text-primary" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
+                    <TD className="align-top"><Link className="whitespace-nowrap font-mono text-primary" to={`/orders/${o.orderId}`}>{o.orderNumber}</Link></TD>
                     <TD className="whitespace-nowrap align-top">{formatDate(o.placedAt, undefined, { year: "numeric", month: "short", day: "numeric" })}</TD>
                     <TD className="align-top">
                       {o.savedTrackingNumber ? (

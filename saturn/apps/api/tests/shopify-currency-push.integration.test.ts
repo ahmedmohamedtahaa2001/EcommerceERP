@@ -15,12 +15,30 @@ const runDbTests = process.env.RUN_DB_TESTS === "1";
 const tenantId = "00000000-0000-4000-8000-00000000c9e1";
 const SHOP = "currency.myshopify.com";
 
+/** The linked product as Shopify has it, at another price than SATURN's. */
+const PRODUCT_901 = {
+  id: "gid://shopify/Product/901", title: "Linen shirt", descriptionHtml: "", vendor: "", productType: "", tags: [], status: "ACTIVE",
+  updatedAt: "2026-12-01T00:00:00Z",
+  media: { nodes: [] },
+  variantsCount: { count: 1, precision: "EXACT" },
+  variants: {
+    pageInfo: { hasNextPage: false, endCursor: null },
+    nodes: [{
+      id: "gid://shopify/ProductVariant/901", sku: "CUR-1", barcode: null, price: "250.00", compareAtPrice: null,
+      inventoryItem: { id: "gid://shopify/InventoryItem/901" }, selectedOptions: [{ name: "Title", value: "Default Title" }],
+    }],
+  },
+};
+
 /** A fake Shopify that records every call; a productSet or a cost update is a price sent. */
 function fakeShopify() {
   const queries: string[] = [];
+  /** Whole bodies of the changes sent. */
+  const sent: string[] = [];
   const impl = (async (_url: string | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { query: string };
     queries.push(body.query);
+    if (/^\s*mutation/.test(body.query)) sent.push(String(init?.body));
     const json = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
     if (body.query.includes("productSet(")) {
       return json({
@@ -31,10 +49,14 @@ function fakeShopify() {
       });
     }
     if (body.query.includes("inventoryItemUpdate")) return json({ inventoryItemUpdate: { userErrors: [] } });
-    return json({ product: null });
+    if (/query syncProductNode/.test(body.query)) return json({ shop: { currencyCode: "USD" }, product: PRODUCT_901 });
+    const op = /mutation (sync\w+)/.exec(body.query)?.[1];
+    if (op) return json({ [op]: { product: { id: PRODUCT_901.id, updatedAt: PRODUCT_901.updatedAt }, userErrors: [] } });
+    throw new Error(`Unexpected Shopify call: ${body.query.slice(0, 80)}`);
   }) as typeof fetch;
-  const sentPrice = () => queries.some((q) => q.includes("productSet(") || q.includes("inventoryItemUpdate"));
-  return { impl, queries, sentPrice };
+  // Any change counts: product saves use several mutations, not only productSet.
+  const sentPrice = () => sent.length > 0;
+  return { impl, queries, sent, sentPrice };
 }
 
 describe.skipIf(!runDbTests)("No price in another currency reaches Shopify (DB)", () => {
@@ -178,10 +200,15 @@ describe.skipIf(!runDbTests)("No price in another currency reaches Shopify (DB)"
       "insert into variant_costs (organization_id, variant_id, unit_cost_minor, currency) values ($1, $2, 9000, 'USD')",
       [tenantId, ids.variant],
     );
+    // Both sides last agreed on 250.00; a person then set 275.00 in SATURN.
+    await client.query(
+      "update shopify_variant_links set synced_price_minor = 25000, prices_synced_at = now() - interval '1 day' where organization_id = $1",
+      [tenantId],
+    );
     const shopify = fakeShopify();
     const report = await new ShopifyProductSync(pool, tokens, shopify.impl).pushProduct(tenantId, ids.product);
     expect(report?.problems.filter((p) => p.code.startsWith("push-currency"))).toEqual([]);
-    expect(shopify.queries.some((q) => q.includes("productSet("))).toBe(true);
+    expect(shopify.sent.some((body) => body.includes('"275.00"')), JSON.stringify(report?.problems)).toBe(true);
     const costs = new ShopifyCostSync(pool, tokens, {} as FinanceService, shopify.impl);
     expect(await costs.pushOne(tenantId, SHOP, ids.variant)).toBe(true);
     expect(shopify.queries.some((q) => q.includes("inventoryItemUpdate"))).toBe(true);

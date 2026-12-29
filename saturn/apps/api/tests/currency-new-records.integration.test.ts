@@ -15,7 +15,7 @@ import { buildFullApp } from "../src/wiring";
  */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
-const ORG = "00000000-0000-4000-8000-0000000c0e01";
+const ORG = "00000000-0000-4000-8000-0000000c0e03";
 const PASSWORD = "correct-horse-battery";
 
 describe.skipIf(!runDbTests)("new records use the business currency", () => {

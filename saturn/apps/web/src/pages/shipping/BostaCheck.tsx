@@ -51,7 +51,7 @@ export function BostaCheck({
 
 function Result({ r }: { r: BostaOrderCheck }) {
   const t = useT();
-  if (r.result !== "found" || !r.bosta) return <>{t(`match.result.${r.result}`)}</>;
+  if (!r.bosta) return <>{t(`match.result.${r.result}`)}</>;
   return (
     <span className="flex flex-col">
       <span className="font-semibold text-ink-900">{t(`outcome.${r.bosta.outcome}`)}</span>
@@ -62,7 +62,11 @@ function Result({ r }: { r: BostaOrderCheck }) {
       {r.bosta.codToCollectMinor !== null ? (
         <span>{t("match.result.cod", { amount: formatMoney(r.bosta.codToCollectMinor) })}</span>
       ) : null}
-      {r.linkedElsewhere ? <span className="text-alert">{t("match.result.taken")}</span> : null}
+      {r.linkedElsewhere ? (
+        <span className="text-alert">{t("match.result.taken")}</span>
+      ) : r.result === "ambiguous" ? (
+        <span className="text-warning-dark">{t("match.result.differs")}</span>
+      ) : null}
     </span>
   );
 }

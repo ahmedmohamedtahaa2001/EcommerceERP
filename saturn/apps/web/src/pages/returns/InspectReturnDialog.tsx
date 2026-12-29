@@ -113,6 +113,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
                 onChange={(e) => setChosen(e.target.value)}
                 options={[{ value: "", label: t("inspect.chooseLocation") }, ...places.map((l) => ({ value: l.id, label: l.name }))]}
               />
+              {locations.isSuccess && places.length === 0 ? <p role="alert" className="text-caption text-alert">{t("inspect.noLocation")}</p> : null}
               {place?.code?.startsWith("SHOPIFY-") ? <p className="text-caption text-ink-600">{t("inspect.shopify")}</p> : null}
             </>
           ) : null}

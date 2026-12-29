@@ -23,12 +23,14 @@ const API = process.env.SEED_API ?? "http://localhost:3001";
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(API)) throw new Error("seed-ux runs against a local API only");
 let cookie = "";
 let csrf = "";
+let token = "";
 async function call(method, path, body) {
   const res = await fetch(API + path, {
     method,
     headers: {
       "content-type": "application/json",
       cookie,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       "idempotency-key": randomUUID(),
       ...(csrf ? { "x-csrf-token": csrf } : {}),
     },
@@ -56,6 +58,7 @@ const login = await call("POST", "/v1/auth/login", {
   password: process.env.DEMO_PASSWORD ?? "saturn-demo-password",
 });
 if (login.csrfToken) csrf = login.csrfToken;
+if (login.token) token = login.token;
 
 // Seed only an empty organization: any existing order or product means this
 // is not a fresh local database (it could be a real store's), so stop here.

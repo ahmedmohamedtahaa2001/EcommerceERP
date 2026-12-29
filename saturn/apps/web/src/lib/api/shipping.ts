@@ -59,7 +59,10 @@ export interface BostaOrderCheck {
   } | null;
 }
 export const checkBostaOrder = (orderId: string, trackingNumber?: string) =>
-  apiFetch<BostaOrderCheck>(`/v1/orders/${encodeURIComponent(orderId)}/bosta-check`, trackingNumber ? { searchParams: { trackingNumber } } : {});
+  apiFetch<{ check: BostaOrderCheck }>(
+    `/v1/orders/${encodeURIComponent(orderId)}/bosta-check`,
+    trackingNumber ? { searchParams: { trackingNumber } } : {},
+  ).then((r) => r.check);
 
 export const listUnmatchedOrders = (signal?: AbortSignal) =>
   apiFetch<{ orders: UnmatchedOrder[] }>(

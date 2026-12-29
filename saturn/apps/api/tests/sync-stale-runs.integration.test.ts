@@ -16,13 +16,24 @@ import { OperixPool } from "../src/infrastructure/supabase/pool";
  */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 const runDbTests = process.env.RUN_DB_TESTS === "1";
+/**
+ * Recovery reads the running rows of EVERY business, so this file works on
+ * its own copy of `sync_runs`: other test files running at the same time
+ * neither add rows here nor have theirs closed.
+ */
+const SCHEMA = "test_stale_runs";
+const isolatedUrl = (() => {
+  const url = new URL(databaseUrl);
+  url.searchParams.set("options", `-c search_path=${SCHEMA},public`);
+  return url.toString();
+})();
 const A = "00000000-0000-4000-8000-00000000e801";
 const B = "00000000-0000-4000-8000-00000000e802";
 
 describe.skipIf(!runDbTests)("stale sync runs (DB, advisory locks)", () => {
-  const pool = new OperixPool({ connectionString: databaseUrl });
-  const lockPool = new OperixPool({ connectionString: databaseUrl, max: 4 });
-  const client = new Client({ connectionString: databaseUrl });
+  const pool = new OperixPool({ connectionString: isolatedUrl });
+  const lockPool = new OperixPool({ connectionString: isolatedUrl, max: 4 });
+  const client = new Client({ connectionString: isolatedUrl });
   const deps = (extra: object = {}) => ({
     pool,
     lockPool,
@@ -47,7 +58,7 @@ describe.skipIf(!runDbTests)("stale sync runs (DB, advisory locks)", () => {
 
   /** Another server: its own connection holds the lock like a live sync does. */
   async function otherServerHoldingLock(tenant: string): Promise<Client> {
-    const other = new Client({ connectionString: databaseUrl });
+    const other = new Client({ connectionString: isolatedUrl });
     await other.connect();
     const r = await other.query<{ ok: boolean }>("select pg_try_advisory_lock(hashtext($1)) as ok", [syncLockKey(tenant)]);
     expect(r.rows[0]!.ok).toBe(true);
@@ -56,6 +67,9 @@ describe.skipIf(!runDbTests)("stale sync runs (DB, advisory locks)", () => {
 
   beforeAll(async () => {
     await client.connect();
+    await client.query(`drop schema if exists ${SCHEMA} cascade`);
+    await client.query(`create schema ${SCHEMA}`);
+    await client.query(`create table ${SCHEMA}.sync_runs (like public.sync_runs including all)`);
     for (const [id, slug] of [[A, "stale-a"], [B, "stale-b"]] as const) {
       await client.query("delete from sync_runs where organization_id = $1", [id]);
       await client.query("delete from organizations where id = $1", [id]);
@@ -66,8 +80,8 @@ describe.skipIf(!runDbTests)("stale sync runs (DB, advisory locks)", () => {
     await client.query("delete from sync_runs where organization_id in ($1, $2)", [A, B]);
   });
   afterAll(async () => {
-    await client.query("delete from sync_runs where organization_id in ($1, $2)", [A, B]);
     await client.query("delete from organizations where id in ($1, $2)", [A, B]);
+    await client.query(`drop schema if exists ${SCHEMA} cascade`);
     await client.end();
     await pool.end();
     await lockPool.end();
