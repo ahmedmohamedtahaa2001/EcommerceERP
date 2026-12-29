@@ -62,7 +62,7 @@ import type { IntegrationHealthCenterService } from "./contexts/integration/heal
 import type { InboxService as WebhookInboxService } from "./contexts/integration/webhook-inbox/service";
 import type { BostaService } from "./contexts/integration/integrations/bosta/service";
 import type { ShopifyService } from "./contexts/integration/integrations/shopify/service";
-import type { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
+import type { RemovedByPerson, ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
 import type { ShopifyPendingWrites } from "./contexts/integration/integrations/shopify/pending-writes";
 import type { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import type { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
@@ -452,8 +452,14 @@ ${Object.entries(buildOpenApiDocument().paths)
         ...(productSync
           ? {
               // A person changed the catalog: their edit goes to Shopify.
-              onCatalogChange: (tenantId: string, productId: string) =>
-                asPersonEdit(currentUserId(), () => productSync.pushOrQueue(tenantId, productId, currentUserId())),
+              beforeCatalogChange: (tenantId: string, productId: string) => productSync.noteEdit(tenantId, productId, currentUserId()),
+              onCatalogChange: async (tenantId: string, productId: string, removed: RemovedByPerson = {}) => {
+                const by = currentUserId();
+                const report = await asPersonEdit(by, () => productSync.pushOrQueue(tenantId, productId, by, removed));
+                // Shopify has variants SATURN didn't: they are in now, so try again soon.
+                if (report?.errorCode === "variants-missing-in-saturn") options.sync?.scheduler.requestSoon(tenantId, by);
+                return report;
+              },
               onProductDelete: (tenantId: string, shopifyProductId: string) =>
                 asPersonEdit(currentUserId(), () => productSync.deleteRemoteProduct(tenantId, shopifyProductId)),
             }

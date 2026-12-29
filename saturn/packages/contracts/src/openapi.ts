@@ -757,6 +757,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/integrations/shopify/products/:id/pending-edit",
+    summary: "The product's edit that has not reached Shopify yet, with the reason (null when all is sent)",
+    tag: "Catalog",
+    scope: "products:read",
+  },
+  {
+    method: "get",
     path: "/v1/integrations/shopify/product-syncs",
     summary: "List recent Shopify product sync runs",
     tag: "Catalog",

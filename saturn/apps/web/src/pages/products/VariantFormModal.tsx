@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { Button, Input, Modal, useToast } from "../../components/ui";
+import { Button, Input, Modal } from "../../components/ui";
 import { problemMessage } from "../../lib/api/problem-message";
 import { createVariant, updateVariant, type Variant } from "../../lib/api/products";
 import { useT } from "../../lib/i18n";
 import { formatMinorAsMajor, parseMajorToMinor } from "../../lib/money";
 import { useBusinessCurrency } from "../../lib/money/business-currency";
 import { parseImageUrls } from "./product-attributes";
+import { useSavedToast } from "./ShopifyEditNotice";
 
 const SKU_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -49,7 +50,7 @@ export function VariantFormModal({
   onClose: () => void;
 }) {
   const t = useT();
-  const toast = useToast();
+  const showSaved = useSavedToast(productId);
   const queryClient = useQueryClient();
   const [values, setValues] = useState(() => initialValues(variant));
   // Prices are in the business currency. A variant still priced in another
@@ -121,7 +122,7 @@ export function VariantFormModal({
         : createVariant({ productId, sku, ...body });
     },
     onSuccess: async () => {
-      toast.showToast("success", variant ? t("variantForm.updated") : t("variantForm.created"));
+      await showSaved(variant ? t("variantForm.updated") : t("variantForm.created"));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["variants", productId] }),
         queryClient.invalidateQueries({ queryKey: ["product-sales", productId] }),

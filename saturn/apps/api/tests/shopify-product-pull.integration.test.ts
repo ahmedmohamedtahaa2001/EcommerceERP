@@ -20,6 +20,7 @@ const PRODUCT = {
   updatedAt: "2026-12-01T09:00:00Z",
   media: { nodes: [] },
   variants: {
+    pageInfo: { hasNextPage: false, endCursor: null },
     nodes: [
       {
         id: "gid://shopify/ProductVariant/8011",

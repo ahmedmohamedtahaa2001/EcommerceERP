@@ -28,6 +28,7 @@ function productNode(updatedAt: string, variants: Variant[], tags: string[] = []
     updatedAt,
     media: { nodes: [] },
     variants: {
+      pageInfo: { hasNextPage: false, endCursor: null },
       nodes: variants.map((v) => ({
         id: v.id,
         sku: v.sku,
@@ -41,28 +42,19 @@ function productNode(updatedAt: string, variants: Variant[], tags: string[] = []
   };
 }
 
-/** A fake Shopify: the product as it is now in Shopify, and what productSet received. */
+type SentVariant = { id: string; price?: string; compareAtPrice?: string | null };
+
+/** A fake Shopify: the product as it is now in Shopify, and the variant changes it received. */
 function fakeShopify(current: () => ReturnType<typeof productNode>) {
-  const sent: Array<{ variants: Array<{ sku: string; price: string; compareAtPrice: string | null }> }> = [];
+  const sent: SentVariant[] = [];
+  let writes = 0;
   const impl = (async (_url: string | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
     const json = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
-    if (body.query.includes("productSet(")) {
-      const input = body.variables.input as (typeof sent)[number];
-      sent.push(input);
-      const node = current();
-      return json({
-        productSet: {
-          product: {
-            id: node.id,
-            updatedAt: "2026-12-20T12:00:00Z",
-            variants: {
-              nodes: node.variants.nodes.map((v) => ({ id: v.id, sku: v.sku, inventoryItem: v.inventoryItem })),
-            },
-          },
-          userErrors: [],
-        },
-      });
+    if (/^\s*mutation/.test(body.query)) {
+      writes += 1;
+      if (body.query.includes("productVariantsBulkUpdate(")) sent.push(...(body.variables.variants as SentVariant[]));
+      return json({ change: { product: { id: current().id, updatedAt: "2026-12-20T12:00:00Z" }, userErrors: [] } });
     }
     if (body.query.includes("products(")) {
       return json({
@@ -72,7 +64,7 @@ function fakeShopify(current: () => ReturnType<typeof productNode>) {
     }
     return json({ product: current() });
   }) as typeof fetch;
-  return { impl, sent };
+  return { impl, sent, writes: () => writes };
 }
 
 describe.skipIf(!runDbTests)("Shopify prices merge field by field (DB)", () => {
@@ -181,11 +173,8 @@ describe.skipIf(!runDbTests)("Shopify prices merge field by field (DB)", () => {
     ]);
     const pushed = await sync.pushProduct(tenantId, id);
     expect(pushed?.status).toBe("success");
-    const sent = shopify.sent.at(-1)!;
-    expect(sent.variants.map((v) => [v.sku, v.price, v.compareAtPrice])).toEqual([
-      ["MERGE-M", "230.00", null],
-      ["MERGE-S", "205.00", "260.00"],
-    ]);
+    // MERGE-M's newer price is Shopify's own, so nothing about it is sent; only the person's change is.
+    expect(shopify.sent).toEqual([{ id: "gid://shopify/ProductVariant/8021", compareAtPrice: "260.00" }]);
     // Both sides now agree: SATURN shows what was sent, and that is the new baseline.
     expect(await saturnPrices()).toEqual({ "MERGE-M": [23000, null], "MERGE-S": [20500, 26000] });
     const baseline = await client.query(
@@ -212,7 +201,7 @@ describe.skipIf(!runDbTests)("Shopify prices merge field by field (DB)", () => {
     );
     const sync = new ShopifyProductSync(pool, tokens, shopify.impl);
     await sync.pushProduct(tenantId, id);
-    expect(shopify.sent.at(-1)!.variants.find((v) => v.sku === "MERGE-M")!.price).toBe("199.00");
+    expect(shopify.sent).toEqual([{ id: "gid://shopify/ProductVariant/8022", price: "199.00" }]);
   });
 
   it("a variant without a price is never sent as 0.00", async () => {
@@ -228,7 +217,7 @@ describe.skipIf(!runDbTests)("Shopify prices merge field by field (DB)", () => {
     );
     const sync = new ShopifyProductSync(pool, tokens, shopify.impl);
     const report = await sync.pushProduct(tenantId, id);
-    expect(shopify.sent).toHaveLength(0);
+    expect(shopify.writes()).toBe(0);
     expect(report?.problems.map((p) => p.code)).toContain("push-no-price");
   });
 });

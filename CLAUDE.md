@@ -72,7 +72,7 @@ deliveries** (floating button, hourly, ~20 s after changes).
 
 | Data | Shopify → SATURN | SATURN → Shopify |
 | --- | --- | --- |
-| Products, variants | `product-sync.ts` pull (incremental, full daily) | immediate push; on failure queued (`pushOrQueue`) |
+| Products, variants | `product-sync.ts` pull (incremental, full daily) | queued first (`noteEdit`), then sent at once (`pushOrQueue`); only differences, by id (`product-save.ts`) |
 | Stock | `stock-sync.ts` (read-only store: SATURN mirrors Shopify) | every person's on-hand change at a Shopify location, except `ORDER_SHIPPED` |
 | Orders: new, date, money, status | `order-backfill.ts`, `order-sync.ts` | status (cancel, fulfil, delivered) |
 | Orders: address, items | `ShopifyService.refreshImported` (`service.ts`) | `order-edits.ts` (`orderUpdate`, `orderEdit*`); people edit via `contexts/sales/orders/edit-service.ts` |

@@ -14,6 +14,7 @@ import type {
   ProductStatus,
   ProductStore,
   VariantDimensions,
+  DeletedVariant,
   VariantRecord,
   VariantStore,
 } from "./types";
@@ -606,7 +607,7 @@ export class PgVariantStore implements VariantStore {
     });
   }
 
-  async delete(tenantId: string, id: string): Promise<VariantRecord | null> {
+  async delete(tenantId: string, id: string): Promise<DeletedVariant | null> {
     return withOrg(this.pool, tenantId, async (client) => {
       const current = await client.query<VariantRow>(
         `select * from variants where organization_id = $1 and id = $2 for update`,
@@ -620,6 +621,10 @@ export class PgVariantStore implements VariantStore {
         [tenantId, row.product_id, id],
       );
       if (siblings.rows[0]!.count === 0) throw new LastVariantError();
+      const link = await client.query<{ shopify_variant_id: string }>(
+        `select shopify_variant_id from shopify_variant_links where organization_id = $1 and variant_id = $2`,
+        [tenantId, id],
+      );
       try {
         await client.query(
           `delete from stock_balances where organization_id = $1 and variant_id = $2 and quantity = 0`,
@@ -635,7 +640,7 @@ export class PgVariantStore implements VariantStore {
         `update products set updated_at = now() where organization_id = $1 and id = $2`,
         [tenantId, row.product_id],
       );
-      return toVariant(row);
+      return { ...toVariant(row), shopifyVariantId: link.rows[0]?.shopify_variant_id ?? null };
     });
   }
 }

@@ -37,6 +37,22 @@ API, console and **three migrations** (`20261228000100` to `20261228000300`; app
 
 ---
 
+## Fix: saving a product can no longer delete Shopify variants or lose an edit
+
+API, contract and console; no migration. SATURN read only the first 100 variants of a product and sent them with `productSet`, which deletes everything it isn't given.
+
+- **Every variant is read**, following Shopify's pages to the end. A list that can't be read completely changes nothing on either side and is tried again.
+- **A save names what it changes** (`shopify/product-save.ts`). For a product Shopify already has, only variants, fields and images that differ are sent, by id, in groups of 250. A variant added in Shopify a moment earlier can't be deleted by being left out, and products with more than 250 variants can be saved. Only what a person deletes in SATURN is deleted.
+- **Kept as they are in Shopify:** formatted descriptions (unless the words changed), videos, 3D models, images after the 50th, and the "unlisted" status.
+- **Edits are on record before the save**, so a server that stops midway loses nothing. An edit counts as sent only when Shopify confirms every part; otherwise it waits with Shopify's reason. A newer save is never closed with an older one.
+- **One send at a time per business across all servers** (a database lock), so an older save can't land last.
+- **A new product is created once**, even if Shopify's answer is lost: it gets a fixed address, the title plus 8 characters.
+- **Product page:** says why a change has not reached Shopify, with "Send again". New route: `GET /v1/integrations/shopify/products/:id/pending-edit`.
+- **Limits:** a large save goes in several calls, so shoppers may briefly see part of it. Adding or renaming an option itself (not a value) still replaces the variant list in one call, for up to 250 variants. A repeated send whose answer was lost can add a new image twice. A title changed in Shopify while a SATURN edit of the same product waits is still overwritten.
+- **Checked:** unit and database tests with a fake Shopify on throwaway databases; every new query and mutation validated against Admin API 2026-01. **Not checked:** any real Shopify store.
+
+---
+
 ## v2.0: fixes from the full production test
 
 API, contract and console; no migration. Found by testing every role (10 accounts), every screen and full create/edit/delete on the connected test store with Playwright.

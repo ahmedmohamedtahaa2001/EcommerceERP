@@ -53,8 +53,19 @@ export function registerCatalogRoutes(
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
     importService?: CatalogImportService;
+    /**
+     * Called before a product or its variants are written, so the edit is on
+     * record even if the server stops right after. Returns how to take that
+     * back when the write is refused.
+     */
+    beforeCatalogChange?: (tenantId: string, productId: string) => Promise<() => Promise<void>>;
     /** Called after each product or variant write; used to push changes to Shopify. */
-    onCatalogChange?: (tenantId: string, productId: string) => Promise<unknown>;
+    onCatalogChange?: (
+      tenantId: string,
+      productId: string,
+      /** Shopify variants and images the person deleted: the only ones the store may lose. */
+      removed?: { variantIds?: readonly string[]; imageUrls?: readonly string[] },
+    ) => Promise<unknown>;
     /**
      * Deletes the linked Shopify product while the SATURN deletion is still
      * open; throwing keeps the product on both sides.
@@ -64,16 +75,27 @@ export function registerCatalogRoutes(
     sales?: ProductSalesService;
   },
 ): void {
-  const { service, requestAuth, audit, importService, onCatalogChange, onProductDelete, sales } =
+  const { service, requestAuth, audit, importService, beforeCatalogChange, onCatalogChange, onProductDelete, sales } =
     options;
 
   /** Mirrors a catalog write to Shopify. A failed push never fails the ERP save; it is logged. */
-  const notifyCatalogChange = async (tenantId: string, productId: string) => {
+  const notifyCatalogChange = async (tenantId: string, productId: string, removed: { variantIds?: readonly string[]; imageUrls?: readonly string[] } = {}) => {
     if (!onCatalogChange) return;
     try {
-      await onCatalogChange(tenantId, productId);
+      await onCatalogChange(tenantId, productId, removed);
     } catch (error) {
       console.warn("catalog change could not be pushed to Shopify", productId, error);
+    }
+  };
+
+  /** Runs a catalog write with its edit already on record for Shopify. */
+  const recorded = async <T>(tenantId: string, productId: unknown, write: () => Promise<T>): Promise<T> => {
+    const takeBack = beforeCatalogChange && typeof productId === "string" ? await beforeCatalogChange(tenantId, productId) : null;
+    try {
+      return await write();
+    } catch (error) {
+      await takeBack?.().catch((e: unknown) => console.warn("an unused Shopify edit could not be removed", productId, e));
+      throw error;
     }
   };
 
@@ -191,7 +213,7 @@ export function registerCatalogRoutes(
       const { tenantId } = actorAndTenant(requirePrincipal(request));
 
       const before = await service.getProduct(tenantId, id);
-      const updated = await service.updateProduct(
+      const updated = await recorded(tenantId, id, () => service.updateProduct(
         tenantId,
         id,
         pick<UpdateProductRequest>(body, [
@@ -206,7 +228,7 @@ export function registerCatalogRoutes(
           "images",
           "status",
         ]),
-      );
+      ));
 
       await recordAudit(request, audit, {
         action: "product.updated",
@@ -216,7 +238,9 @@ export function registerCatalogRoutes(
         after: updated,
       });
 
-      await notifyCatalogChange(tenantId, id);
+      // Named on purpose: an image missing for any other reason stays in the store.
+      const imageUrls = before.images.filter((url) => !updated.images.includes(url));
+      await notifyCatalogChange(tenantId, id, { imageUrls });
       return updated;
     },
   );
@@ -295,7 +319,7 @@ export function registerCatalogRoutes(
         throw new CatalogValidationError("sku is required.");
       }
 
-      const variant = await service.createVariant(
+      const variant = await recorded(tenantId, body.productId, () => service.createVariant(
         pick<CreateVariantRequest>(body, [
           "productId",
           "sku",
@@ -309,7 +333,7 @@ export function registerCatalogRoutes(
           "images",
         ]),
         tenantId,
-      );
+      ));
 
       await recordAudit(request, audit, {
         action: "variant.created",
@@ -353,7 +377,7 @@ export function registerCatalogRoutes(
       const { tenantId } = actorAndTenant(requirePrincipal(request));
 
       const before = await service.getVariant(tenantId, id);
-      const updated = await service.updateVariant(
+      const updated = await recorded(tenantId, before.productId, () => service.updateVariant(
         tenantId,
         id,
         pick<UpdateVariantRequest>(body, [
@@ -367,7 +391,7 @@ export function registerCatalogRoutes(
           "attributes",
           "images",
         ]),
-      );
+      ));
 
       await recordAudit(request, audit, {
         action: "variant.updated",
@@ -388,7 +412,8 @@ export function registerCatalogRoutes(
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const deleted = await service.deleteVariant(tenantId, id);
+      const before = await service.getVariant(tenantId, id);
+      const deleted = await recorded(tenantId, before.productId, () => service.deleteVariant(tenantId, id));
       await recordAudit(request, audit, {
         action: "variant.deleted",
         objectType: "variant",
@@ -396,8 +421,8 @@ export function registerCatalogRoutes(
         before: deleted,
         after: null,
       });
-      // productSet replaces the variant list, so Shopify drops it too.
-      await notifyCatalogChange(tenantId, deleted.productId);
+      // Named on purpose: the push refuses to leave out any other variant.
+      await notifyCatalogChange(tenantId, deleted.productId, { variantIds: deleted.shopifyVariantId ? [deleted.shopifyVariantId] : [] });
       reply.status(204);
       return null;
     },
