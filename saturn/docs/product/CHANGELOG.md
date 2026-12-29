@@ -5,6 +5,21 @@ and what was not.
 
 ---
 
+## Operations integrity: shipments, courier cash, returns (not yet deployed)
+
+API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`), on top of six that are also not live yet. Order of work: `docs/releases/MIGRATION_IMPACT_REPORT.md`.
+
+- **"Fulfilled" in Shopify is no longer proof of a parcel.** Cash counts as the courier's only with a linked shipment. The rest shows on its own lines: "Marked shipped, not confirmed" and "Marked delivered, not confirmed".
+- **Fulfillment → To ship → Bosta matching** lists those orders with the number saved from Shopify. Check it at Bosta (changes nothing), link it, or record what happened.
+- **Bosta sync says what it really read**: complete, partial or failed. Doubtful matches go to a person. The sync never changes orders older than 60 days that are still marked as shipped.
+- **Returns are inspected unit by unit**: sellable, damaged, needs repair, rejected. Only sellable units go back to stock, once. Refused parcels can be received from the order page.
+- **A late update can't overwrite a newer status.** Merging a duplicate order frees its stock.
+- **Permissions:** dashboard money needs finance access; only signed-in people manage accounts; AI agents see masked phones, names and addresses.
+- **Screens that fail to load say so** instead of looking empty.
+- **Checked:** lint, typecheck, all unit and DB tests, web build, migrations on a filled copy of the live schema, and a browser run in both languages, desktop and phone, with six roles and a stand-in for Bosta. **Not checked:** the live app, real Bosta answers, real Shopify.
+
+---
+
 ## COD: part of the cash no longer counts as all of it (not yet deployed)
 
 API, contract, console and **one migration** (`20261229000100`; apply before the code, and after `20261228000200`/`000300`).

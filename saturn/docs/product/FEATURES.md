@@ -294,7 +294,7 @@ order number and phone.
 ### Returns and exchanges
 **What it is:**
 - Return requests have standard reasons, and an exchange is offered first.
-- Returned items are inspected and sent back to stock, refurbished, or written off.
+- Returned and refused items are inspected one by one; only sellable units go back to stock.
 - Refunds above a set amount need approval.
 
 **How it helps:** returns are controlled, and stock and money stay accurate.

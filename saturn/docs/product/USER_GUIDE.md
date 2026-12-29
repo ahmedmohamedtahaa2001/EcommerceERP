@@ -173,9 +173,13 @@ Worker metrics at the bottom show each person by name, with their speed and on-t
 ### Delivery
 Shipment tracking for everything out with the courier: status, attempts, delays, and refusal rate by governorate.
 
+### Shipped orders with no shipment
+**To ship → Bosta matching** lists orders marked shipped that no shipment confirms. Press **Check with Bosta** (it changes nothing). If it is the right parcel, press **Link**. If not, press **Record what happened**; that only saves your answer. Until an order is linked, its cash shows under "Marked shipped, not confirmed" on the Money page.
+
 ### Returns
 1. **New return** from an order: pick the lines and a reason, then choose **refund** or **exchange**.
-2. When the parcel arrives, **inspect** it: *restock* returns it to sellable stock, *damaged* writes it off.
+2. When the parcel arrives, mark it **received**, then press **Inspect** and count the units: *sellable*, *damaged*, *needs repair*, *rejected*. Only sellable units go back to stock. Units that need repair stay open until you inspect again.
+   - A **refused** parcel: open its order and press **The parcel is back**, then inspect it the same way.
 3. Refunds over the threshold need approval.
 
 ### Exceptions (problems)

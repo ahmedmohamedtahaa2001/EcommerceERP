@@ -191,3 +191,13 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
   push the branch `feature/manager-requests-mr`.
 - [ ] **Merge decision.** Confirm which branch is the one to deploy, and whether
   `main` should receive it.
+
+## 8. Decisions for the operations release (2026-12-29)
+
+- [ ] **Approve the release**: backup, 8 migrations on the live database, then a push to `main` (which deploys). See `docs/releases/MIGRATION_IMPACT_REPORT.md`.
+- [ ] **A preview environment**, so a release can be tried before it is live. Today there is none.
+- [ ] **Bosta statements**: does the COD column hold the full amount, or the amount after fees? One real statement answers it. Do not import statements until this is clear.
+- [ ] **Bosta paging**: ask Bosta how to read deliveries older than the newest 50.
+- [ ] **The 71 shipped orders with no shipment**: who will check them after the release?
+- [ ] **Who sees what**: should finance see product names, and should viewers and finance see phone numbers?
+- [ ] **Arriving goods**: should goods waiting to be shelved count as sellable? Today they lower the sellable number.
