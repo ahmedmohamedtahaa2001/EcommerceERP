@@ -687,6 +687,7 @@ export function buildFullApp(
   }
   startConfirmationFollowUps(app, confirmations!, jobLock);
   startLeadResponseSweep(app, leads, jobLock);
+  startReservationExpiry(app, reservations, jobLock);
   startRecipes(app, recipes, jobLock);
   startMorningDigest(app, digest, jobLock);
   if (process.env.NODE_ENV !== "test") {
@@ -805,6 +806,30 @@ function startLeadResponseSweep(
         if (moved && moved.length > 0) app.log.info({ moved: moved.length }, "unanswered leads reassigned");
       })
       .catch((error: unknown) => app.log.warn({ err: error }, "lead response sweep failed"))
+      .finally(() => {
+        running = false;
+      });
+  }, 60_000);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+}
+
+/** Gives stock back when a reservation made by hand passes its time (checked every minute). Not under tests. */
+function startReservationExpiry(
+  app: ReturnType<typeof buildApp>,
+  reservations: ReservationService,
+  lock: JobLock,
+): void {
+  if (process.env.NODE_ENV === "test") return;
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    lock("reservation-expiry", () => reservations.expireDueEverywhere())
+      .then((released) => {
+        if (released) app.log.info({ released }, "expired reservations released");
+      })
+      .catch((error: unknown) => app.log.warn({ err: error }, "reservation expiry failed"))
       .finally(() => {
         running = false;
       });

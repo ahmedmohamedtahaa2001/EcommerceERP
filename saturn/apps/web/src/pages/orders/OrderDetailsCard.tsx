@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { formatMoney } from "../../lib/format";
 import type { OrderDetail } from "../../lib/api/orders";
 import { Button, Card, Table, TD, TH, THead, TR, Tag } from "../../components/ui";
@@ -61,8 +62,9 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const { order, customer, address, payment } = detail;
   const cod = codState(payment);
   const [editing, setEditing] = useState<"address" | "items" | null>(null);
-  const canEditAddress = ADDRESS_EDITABLE.includes(order.status);
-  const canEditItems = ITEMS_EDITABLE.includes(order.status);
+  const canWrite = useCan("orders:write");
+  const canEditAddress = canWrite && ADDRESS_EDITABLE.includes(order.status);
+  const canEditItems = canWrite && ITEMS_EDITABLE.includes(order.status);
 
   const linesMinor = detail.lines.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity,
@@ -107,7 +109,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Field>
         <Field label={t("orders.detail.phone")}>
           <span className="font-mono" dir="ltr">
-            {customer.phone}
+            {customer.phone || "—"}
           </span>
         </Field>
         <Field label={t("orders.detail.governorate")}>

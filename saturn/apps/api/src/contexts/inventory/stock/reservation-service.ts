@@ -107,11 +107,7 @@ export class ReservationService {
     orderId: string,
     actor: { type: "user" | "api_key"; id: string } | null,
   ): Promise<number> {
-    const active = await this.deps.store.listActiveByOrder(tenantId, orderId);
-    for (const reservation of active) {
-      await this.release(tenantId, reservation.id, actor);
-    }
-    return active.length;
+    return this.deps.store.releaseByOrder(tenantId, orderId, actor);
   }
 
   /**
@@ -157,9 +153,8 @@ export class ReservationService {
   }
 
   /**
-   * Releases every active reservation whose `expiresAt` has passed. Not a
-   * running background worker itself — call this from a scheduled job (or a
-   * request path) once a real job runner exists.
+   * Releases every reservation made by hand whose `expiresAt` has passed.
+   * Called every minute for each business (`startReservationExpiry`, wiring.ts).
    */
   async expireDue(
     tenantId: string,
@@ -182,6 +177,16 @@ export class ReservationService {
       }
     }
     return { expiredCount };
+  }
+
+  /** `expireDue` for every business that has something due; returns how many were released. */
+  async expireDueEverywhere(): Promise<number> {
+    const now = this.deps.clock.now();
+    let released = 0;
+    for (const tenantId of await this.deps.store.businessesWithExpired(now)) {
+      released += (await this.expireDue(tenantId, now)).expiredCount;
+    }
+    return released;
   }
 
   private async close(

@@ -147,7 +147,7 @@ export const dict = {
     "reservations.release": "إفراج",
     "reservations.releaseConfirmTitle": "تأكيد الإفراج",
     "reservations.releaseConfirmBody":
-      "سيُلغى الحجز {id} نهائيًا وتعود الكمية المحجوزة ({quantity}) إلى الرصيد المتاح للوعد. متابعة؟",
+      "سيُلغى الحجز {id} نهائيًا وتعود الكمية المحجوزة إلى الرصيد المتاح للوعد. متابعة؟",
     "reservations.released": "تم الإفراج عن الحجز",
     "reservations.releaseFailed": "تعذر الإفراج عن الحجز",
     "reservations.releaseIdRequired": "أدخل معرّف الحجز",
@@ -420,7 +420,7 @@ export const dict = {
     "reservations.release": "Release",
     "reservations.releaseConfirmTitle": "Confirm release",
     "reservations.releaseConfirmBody":
-      "Reservation {id} will be permanently cancelled and its reserved quantity ({quantity}) returns to available-to-promise. Continue?",
+      "Reservation {id} will be permanently cancelled and its reserved quantity returns to available-to-promise. Continue?",
     "reservations.released": "Reservation released",
     "reservations.releaseFailed": "Could not release the reservation",
     "reservations.releaseIdRequired": "Enter the reservation ID",

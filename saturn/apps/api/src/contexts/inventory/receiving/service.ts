@@ -299,7 +299,9 @@ export class ReceivingService {
       );
     }
 
-    const bin = await this.findBin(tenantId, input.binCode);
+    // The shelf has to be where the goods arrived: a shelf of another location
+    // would move the stock there and leave the arrival on hold for good.
+    const bin = await this.findBin(tenantId, input.receiptId, input.binCode);
     if (!bin) {
       throw new ReceivingError(`Bin ${input.binCode} not found.`, 404, "receipt-bin-not-found", { bin: input.binCode });
     }
@@ -616,12 +618,16 @@ export class ReceivingService {
 
   private async findBin(
     tenantId: string,
+    receiptId: string,
     code: string,
   ): Promise<{ id: string; locationId: string } | null> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<{ id: string; location_id: string }>(
-        `select id, location_id from bins where organization_id=$1 and code=$2`,
-        [tenantId, code],
+        `select b.id, b.location_id
+           from bins b
+           join receipts r on r.organization_id = b.organization_id and r.location_id = b.location_id
+          where b.organization_id=$1 and r.id=$2 and b.code=$3`,
+        [tenantId, receiptId, code],
       );
       const row = r.rows[0];
       return row ? { id: row.id, locationId: row.location_id } : null;

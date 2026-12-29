@@ -45,7 +45,7 @@ interface OrderRow {
 
 interface OrderListRow extends OrderRow {
   customer_name: string | null;
-  customer_phone: string;
+  customer_phone: string | null;
   governorate: string | null;
   total_minor: number;
   items_count: number;
@@ -102,7 +102,7 @@ function toOrderListItem(row: OrderListRow): OrderListItem {
   return {
     ...toOrder(row),
     customerName: row.customer_name,
-    customerPhone: row.customer_phone,
+    customerPhone: row.customer_phone ?? "",
     governorate: row.governorate,
     totalMinor: row.total_minor,
     itemsCount: row.items_count,
@@ -180,6 +180,18 @@ function toCustomer(row: CustomerRow): CustomerRecord {
   };
 }
 
+/** An order's customer for someone who may not see customers. */
+function hiddenCustomer(order: OrderRow): CustomerRecord {
+  return {
+    id: order.customer_id,
+    tenantId: order.organization_id,
+    phone: "",
+    fullName: null,
+    createdAt: order.created_at,
+    updatedAt: order.updated_at,
+  };
+}
+
 function toAddress(row: AddressRow): AddressRecord {
   return {
     id: row.id,
@@ -229,9 +241,6 @@ async function loadDetails(
     [tenantId, orderRow.customer_id],
   );
   const customerRow = customerResult.rows[0];
-  if (!customerRow) {
-    throw new Error(`order ${orderId} has no customer row`);
-  }
   let address: AddressRecord | null = null;
   if (orderRow.address_id) {
     const addressResult = await client.query<AddressRow>(
@@ -245,7 +254,9 @@ async function loadDetails(
     order: toOrder(orderRow),
     lines: linesResult.rows.map(toLine),
     payment: toPayment(paymentRow),
-    customer: toCustomer(customerRow),
+    // Warehouse and factory roles may open orders but not customers: the
+    // database hides the row, so the order comes back without a name or phone.
+    customer: customerRow ? toCustomer(customerRow) : hiddenCustomer(orderRow),
     address,
   };
 }
@@ -431,7 +442,7 @@ export class PgOrderStore implements OrderStore {
                 (select count(*)::int from order_lines l where l.organization_id = o.organization_id and l.order_id = o.id) as items_count,
                 p.method as payment_method
             from orders o
-           join customers c on c.id = o.customer_id
+           left join customers c on c.id = o.customer_id
            left join addresses a on a.id = o.address_id
            left join payments p on p.order_id = o.id
           where ${conditions.join(" and ")}
@@ -464,7 +475,7 @@ export class PgOrderStore implements OrderStore {
                 count(*) filter (where o.created_at < now() - interval '3 days')::int as stale_count,
                 mode() within group (order by o.currency) as currency
            from orders o
-           join customers c on c.id = o.customer_id
+           left join customers c on c.id = o.customer_id
            left join lateral (select method from payments where order_id = o.id limit 1) p on true
           where ${conditions.join(" and ")}
           group by o.status`,

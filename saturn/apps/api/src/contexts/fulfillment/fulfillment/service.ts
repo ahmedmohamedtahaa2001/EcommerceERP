@@ -184,7 +184,7 @@ export class FulfillmentService {
                   cu.full_name, cu.phone,
                   (select x.reason_code from exceptions x where x.order_id = o.id and x.status = 'open'
                     order by x.created_at limit 1) as problem
-             from orders o join customers cu on cu.id = o.customer_id
+             from orders o left join customers cu on cu.id = o.customer_id
             where o.organization_id = $1 and ($2::text is null or o.channel = $2)
               and (o.status not in ('delivered','closed','cancelled','returned_to_sender')
                    or o.updated_at > now() - interval '3 days')

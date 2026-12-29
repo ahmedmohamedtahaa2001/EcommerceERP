@@ -16,6 +16,7 @@ import {
   type QuoteStatus,
 } from "../../lib/api/sales";
 import { useLocale, useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { formatDate, formatMoney } from "../../lib/format";
 import { Button, Card, EmptyState, Input, Modal, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
@@ -37,6 +38,7 @@ const toMinor = (s: string) => Math.round(Number(s.replace(",", ".")) * 100);
  */
 export function QuotesPage() {
   const t = useT();
+  const canWrite = useCan("orders:write");
   const { locale } = useLocale();
   const qc = useQueryClient();
   const { showToast } = useToast();
@@ -79,7 +81,7 @@ export function QuotesPage() {
       <PageHeader
         title={t("q.title")}
         description={t("q.description")}
-        actions={<Button onClick={() => setParams({ new: "1" })}>{t("q.new")}</Button>}
+        actions={canWrite ? <Button onClick={() => setParams({ new: "1" })}>{t("q.new")}</Button> : undefined}
       />
       <div className="flex flex-wrap gap-2">
         {["", "draft", "pending_approval", "sent", "accepted", "lost", "expired"].map((s) => (
@@ -125,14 +127,14 @@ export function QuotesPage() {
                   <TD>{q.validUntil ? formatDate(q.validUntil, undefined, { dateStyle: "medium", timeZone: "UTC" }) : "—"}</TD>
                   <TD>
                     <div className="flex flex-wrap gap-2">
-                      {["draft", "approved"].includes(q.status) ? (
+                      {canWrite && ["draft", "approved"].includes(q.status) ? (
                         <Button size="sm" disabled={send.isPending} onClick={() => send.mutate(q.id)}>{t("q.send")}</Button>
                       ) : null}
-                      {q.status === "sent" ? (
+                      {canWrite && q.status === "sent" ? (
                         <Button size="sm" onClick={() => setAccepting(q)}>{t("q.accept")}</Button>
                       ) : null}
                       <Button size="sm" variant="outlined" disabled={download.isPending} onClick={() => download.mutate(q)}>Excel</Button>
-                      {!["accepted", "lost"].includes(q.status) ? (
+                      {canWrite && !["accepted", "lost"].includes(q.status) ? (
                         <Button size="sm" variant="text" onClick={() => lose.mutate(q)}>{t("q.markLost")}</Button>
                       ) : null}
                       {q.orderId ? <Link className="text-primary underline" to={`/orders/${q.orderId}`}>{t("q.openOrder")}</Link> : null}

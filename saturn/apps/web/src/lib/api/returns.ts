@@ -55,6 +55,7 @@ export async function createReturn(
 export interface ReturnListItem {
   id: string;
   orderId: string;
+  orderNumber: string | null;
   status: ReturnStatus;
   reasonCode: string;
   disposition: string | null;

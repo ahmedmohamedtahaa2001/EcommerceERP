@@ -15,6 +15,7 @@ import {
 } from "../../lib/api/leads";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { formatDate, formatNumber, formatRelative } from "../../lib/format";
 import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, Skeleton, Tabs, Tag, useToast, ErrorState } from "../../components/ui";
 
@@ -46,6 +47,7 @@ export function LeadsPage() {
   const [orderFor, setOrderFor] = useState<Record<string, string>>({});
   const [reasonFor, setReasonFor] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<Lead | null>(null);
+  const canWrite = useCan("orders:write");
 
   const leadsQuery = useQuery({ queryKey: ["leads"], queryFn: () => listLeads({}), enabled: tab === "leads" });
   const scoreQuery = useQuery({ queryKey: ["lead-scorecards"], queryFn: getScorecards, enabled: tab === "scorecards" });
@@ -79,7 +81,7 @@ export function LeadsPage() {
       moveLead(args.id, {
         to: args.to,
         ...(args.to === "won" && orderFor[args.id] ? { orderId: orderFor[args.id] } : {}),
-        ...(args.to === "lost" && reasonFor[args.id] ? { lostReason: reasonFor[args.id] } : {}),
+        ...(args.to === "lost" ? { lostReason: reasonFor[args.id] ?? LOST_REASONS[0] } : {}),
       }),
     onSuccess: () => {
       toast.showToast("success", t("leads.moved"));
@@ -104,7 +106,7 @@ export function LeadsPage() {
 
       {tab === "leads" ? (
         <>
-          <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+          {canWrite ? <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
             <Select
               label={t("leads.channel")}
               value={channel}
@@ -127,7 +129,7 @@ export function LeadsPage() {
             <div className="sm:col-span-2 lg:col-span-4">
               <Button loading={create.isPending} onClick={() => create.mutate()}>{t("leads.add")}</Button>
             </div>
-          </Card>
+          </Card> : null}
           <Card className="overflow-x-auto p-0">
             {leadsQuery.isError && leadsQuery.data === undefined ? (
 <ErrorState error={leadsQuery.error} onRetry={() => void leadsQuery.refetch()} />
@@ -173,12 +175,14 @@ export function LeadsPage() {
                               {formatDate(lead.nextStepAt)}
                             </div>
                           ) : null}
-                          <button type="button" className="text-caption text-primary underline" onClick={() => setEditing(lead)}>
-                            {t("leads.edit")}
-                          </button>
+                          {canWrite ? (
+                            <button type="button" className="text-caption text-primary underline" onClick={() => setEditing(lead)}>
+                              {t("leads.edit")}
+                            </button>
+                          ) : null}
                         </td>
                         <td className="p-3">
-                          {next.length === 0 ? null : (
+                          {next.length === 0 || !canWrite ? null : (
                             <div className="flex flex-wrap items-center gap-2">
                               <Select
                                 label={t("leads.col.move")}
@@ -196,7 +200,7 @@ export function LeadsPage() {
                                   hideLabel
                                   value={reasonFor[lead.id] ?? LOST_REASONS[0]}
                                   onChange={(e) => setReasonFor((s) => ({ ...s, [lead.id]: e.target.value }))}
-                                  options={LOST_REASONS.map((r) => ({ value: r, label: r }))}
+                                  options={LOST_REASONS.map((r) => ({ value: r, label: t(`leads.lost.${r}`) }))}
                                 />
                               ) : null}
                               <Button size="sm" variant="outlined" loading={move.isPending} onClick={() => chosen && move.mutate({ id: lead.id, to: chosen })}>

@@ -101,7 +101,8 @@ export class ConfirmationService {
            left join payments p on p.order_id = o.id and p.method = 'cod'
            left join users u on u.id = t.confirmed_by
           where t.organization_id = $1
-            and (($2 = 'open' and t.status in ('pending','needs_agent'))
+            and (($2 = 'open' and t.status in ('pending','needs_agent')
+                  and o.status in ('pending','on_hold','validated'))
               or ($2 = 'resolved' and t.status = 'resolved'))
           order by case when $2 = 'open' then t.created_at end asc,
                    case when $2 = 'resolved' then t.resolved_at end desc
@@ -343,7 +344,8 @@ export class ConfirmationService {
                 count(*) filter (where t.outcome = 'cancelled')::int as cancelled,
                 count(*) filter (where t.outcome = 'changed')::int as changed,
                 count(*) filter (where t.status = 'needs_agent')::int as no_answer,
-                count(*) filter (where t.status in ('pending','needs_agent'))::int as open,
+                count(*) filter (where t.status in ('pending','needs_agent')
+                                   and o.status in ('pending','on_hold','validated'))::int as open,
                 count(*) filter (where t.source = 'customer_reply')::int as by_customer,
                 count(*) filter (where t.source = 'agent')::int as by_agent,
                 percentile_cont(0.5) within group (

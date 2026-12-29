@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import {
   approveRefund,
@@ -11,6 +12,7 @@ import {
   transitionReturn,
 } from "../../lib/api/returns";
 import { problemMessage } from "../../lib/api/problem-message";
+import { useCan } from "../../lib/auth/use-can";
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast, ErrorState } from "../../components/ui";
@@ -27,6 +29,7 @@ export function ReturnsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("returns");
+  const canWrite = useCan("orders:write");
   const [status, setStatus] = useState("");
 
   const returnsQuery = useQuery({
@@ -69,7 +72,7 @@ export function ReturnsPage() {
 
   const statusOptions = [
     { value: "", label: t("returns.allStatuses") },
-    ...RETURN_STATUSES.map((s) => ({ value: s, label: s })),
+    ...RETURN_STATUSES.map((s) => ({ value: s, label: t(`returns.state.${s}`) })),
   ];
 
   return (
@@ -98,7 +101,7 @@ export function ReturnsPage() {
 
       {tab === "summary" ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="p-0">
+          <Card className="overflow-x-auto p-0">
             <h2 className="p-4 font-semibold">{t("returns.summaryByReason")}</h2>
             {(summaryQuery.data?.byReason ?? []).length === 0 ? (
               <EmptyState title={t("returns.summaryEmpty")} />
@@ -115,7 +118,7 @@ export function ReturnsPage() {
               </table>
             )}
           </Card>
-          <Card className="p-0">
+          <Card className="overflow-x-auto p-0">
             <h2 className="p-4 font-semibold">{t("returns.summaryBySku")}</h2>
             {(summaryQuery.data?.bySku ?? []).length === 0 ? (
               <EmptyState title={t("returns.summaryEmpty")} />
@@ -136,7 +139,7 @@ export function ReturnsPage() {
       ) : null}
 
       {tab === "returns" ? (
-        <Card className="p-0">
+        <Card className="overflow-x-auto p-0">
           {returnsQuery.isError && returnsQuery.data === undefined ? (
 <ErrorState error={returnsQuery.error} onRetry={() => void returnsQuery.refetch()} />
 ) : returnsQuery.isLoading ? (
@@ -158,11 +161,15 @@ export function ReturnsPage() {
                   const next = NEXT_RETURN_STATUS[row.status];
                   return (
                     <tr key={row.id} className="border-t border-ink-100">
-                      <td className="p-3 font-mono">{row.orderId.slice(0, 8)}</td>
-                      <td className="p-3">{row.reasonCode}</td>
-                      <td className="p-3">{row.status}</td>
                       <td className="p-3">
-                        {next ? (
+                        <Link className="text-primary hover:underline" to={`/orders/${row.orderId}`}>
+                          {row.orderNumber ?? row.orderId.slice(0, 8)}
+                        </Link>
+                      </td>
+                      <td className="p-3">{t(`returns.reason.${row.reasonCode}`)}</td>
+                      <td className="p-3">{t(`returns.state.${row.status}`)}</td>
+                      <td className="p-3">
+                        {next && canWrite ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -171,7 +178,7 @@ export function ReturnsPage() {
                               advance.mutate({ id: row.id, next })
                             }
                           >
-                            {t("returns.advanceTo", { status: next })}
+                            {t("returns.advanceTo", { status: t(`returns.state.${next}`) })}
                           </Button>
                         ) : null}
                       </td>
@@ -183,7 +190,7 @@ export function ReturnsPage() {
           )}
         </Card>
       ) : (
-        <Card className="p-0">
+        <Card className="overflow-x-auto p-0">
           {refundsQuery.isError && refundsQuery.data === undefined ? (
 <ErrorState error={refundsQuery.error} onRetry={() => void refundsQuery.refetch()} />
 ) : refundsQuery.isLoading ? (
