@@ -86,7 +86,7 @@ no protection and were removed.
    A person can also rule out a tracking number that came from Shopify. That covers
    this number only; another one that arrives later stops the order again.
    A parcel that may belong to several orders stops them until it is linked or a
-   person records "This parcel is not this order's" on the Problems page. Any
+   person records "This parcel is not this order's" on the Exceptions page. Any
    other answer doesn't rule it out: the question is asked again when someone
    tries to send the order.
 6. **Alarms:** two parcels on the way for one order (`SHIPMENT_DUPLICATE`), or a

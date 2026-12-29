@@ -166,7 +166,7 @@ type ClientFactory = (
 ) => Pick<BostaClient, "getDelivery" | "searchDeliveries" | "searchByReference" | "createDelivery" | "massAwb">;
 
 const DOUBTFUL_PARCEL =
-  "Bosta has a parcel that may be this order's. Link it in Bosta matching, or say on the Problems page that it isn't this order's.";
+  "Bosta has a parcel that may be this order's. Link it in Bosta matching, or say on the Exceptions page that it isn't this order's.";
 
 /**
  * SQL: the tracking number Shopify shows for an order that SATURN has no

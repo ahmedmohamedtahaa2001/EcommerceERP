@@ -65,23 +65,28 @@ DATABASE_URL=... BOOTSTRAP_BUSINESS_NAME="Nile Goods" BOOTSTRAP_EMAIL=owner@nile
 
 ## Move to another PostgreSQL (or off Supabase)
 
-This procedure was run end to end on 2026-11-18: a business was moved to a fresh PostgreSQL 16 and its owner signed in there with the same password.
+The dump and restore were rehearsed again on 2026-12-29 with 7,000 made-up orders: every row and every permission identical. That was between two plain PostgreSQL databases, not from or to Supabase. An older dump taken with `--no-privileges` needs `supabase/tools/reapply-privileges.sql`, which gives `ops_app` **more** than the migrations do (for example writing courier approvals): use it only as a last resort. The procedure was run end to end on 2026-11-18: a business was moved to a fresh PostgreSQL 16 and its owner signed in there with the same password.
 
 ```sh
-# 1. Export the schema and data (not owners or privileges, which are host-specific).
-pg_dump "$SOURCE_URL" --no-owner --no-privileges -n public -n operix_meta -Fc -f operix.dump
+# 1. Export the schema and data. Keep the privileges: who may read or change
+#    which table is part of the protection. Only the owners are left out.
+pg_dump "$SOURCE_URL" --no-owner -n public -n operix_meta -Fc -f operix.dump
 
 # 2. On the target: the portability shim first.
 psql "$TARGET_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261119000000_portability_shim.sql
 
+#    And the search extension, which the dump does not contain. Use the schema it
+#    has at the source ("select extnamespace::regnamespace from pg_extension where
+#    extname = 'pg_trgm'"): `extensions` on Supabase, `public` elsewhere. Without
+#    this, step 3 stops halfway at the first search index.
+psql "$TARGET_URL" -v ON_ERROR_STOP=1 -c "create schema if not exists extensions" \
+  -c "create extension if not exists pg_trgm with schema extensions"
+
 # 3. Restore everything except "CREATE SCHEMA public", which already exists.
 pg_restore -l operix.dump | grep -v "SCHEMA - public" > restore.list
-pg_restore -d "$TARGET_URL" --no-owner --no-privileges --exit-on-error -L restore.list operix.dump
+pg_restore -d "$TARGET_URL" --no-owner --exit-on-error -L restore.list operix.dump
 
-# 4. Re-apply the privileges (idempotent).
-psql "$TARGET_URL" -v ON_ERROR_STOP=1 -f supabase/tools/reapply-privileges.sql
-
-# 5. Check: the runner should report "0 applied, 3 already applied".
+# 4. Check: the runner should report "0 applied" and every file "already applied".
 DATABASE_URL="$TARGET_URL" pnpm db:migrate:operix
 ```
 
