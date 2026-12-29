@@ -1,15 +1,15 @@
-# Migration audit: the 8 files 45 → 53
+# Migration audit: the 10 files 45 → 55
 
 2026-12-29. Checked on local copies only. **Production was not read**, so every production count is UNKNOWN until the owner approves running [`production-impact-queries.sql`](production-impact-queries.sql) (read-only).
 CONFIRMED = run here. LIKELY = follows from the code. UNKNOWN = needs production or a person.
 
-This audit covers the files up to `20261229000300`. The later `20261230…` files are not part of it.
+The last two files were still uncommitted when audited: `20261230000100` (sha256 `59662be0…`) and `20261230000200` (`e657ff7f…`). Audit again if they change.
 
 ## Verdict
 
 - **The arithmetic is right.** CONFIRMED on 14,040 made-up orders and 15,120 payments: collected equals the statement lines, due = collected + outstanding (or over-collected), and no statement line, order or prepaid cash fact changed.
 - **The amount repair (`20261228000300`) should be changed before release.** It keeps no old values, and it overwrites the due of refunded orders. The change is below and was tested.
-- **Every rollback works**, if the snapshot is taken first. Without it, two of the eight cannot be undone.
+- **Every rollback works**, if the snapshot is taken first. Without it, two of the ten cannot be undone (`20261228000300`, `20261229000100`).
 
 ## Findings
 
@@ -18,15 +18,18 @@ This audit covers the files up to `20261229000300`. The later `20261230…` file
 | 1 | **P0** | The amount repair overwrites amounts and records nothing. Nobody could later say what a payment was | 480 amounts changed, 0 audit rows for them. CONFIRMED | Write one `audit_log` row per change ([proposed file](#proposed-20261228000300)) |
 | 2 | **P1** | The repair lowers the due of orders refunded in Shopify. A refund means the customer had paid; the courier still owes the full cash | 96 refunded rows lowered, 48 of them to 0. CONFIRMED | Same file: skip orders with `refunded_minor > 0` |
 | 3 | **P1** | The amount trigger does the same later. 1,241 due, 744.60 collected, 496.40 open; a 50% refund makes it "collected", 0 open | CONFIRMED, before and after `20261229000100` | Add one condition to the trigger function in `20261229000100` ([below](#proposed-trigger-condition)). This is a meaning the owner should agree to |
-| 4 | P2 | After migrating, **old** code that imports a statement saves the lines but the payment stays `pending`, collected 0. Importing the file again is refused as a duplicate, so it never corrects itself. `MIGRATION_IMPACT_REPORT.md` says the opposite (that old code can still mark it collected) | CONFIRMED by running the old statements | No imports between migration and deployment (already the plan). If one happened, run step 7 of `20261229000100` again |
+| 4 | Closed by `20261230000200` | With only the first 8 files, **old** code that imports a statement saves the lines but the payment stays `pending`, collected 0. Importing the file again is refused as a duplicate, so it never corrects itself. `MIGRATION_IMPACT_REPORT.md` says the opposite (that old code can still mark it collected) | CONFIRMED by running the old statements | Now the import is refused whole. Correct the old report. Matters again only if `20261230000200` is rolled back |
 | 5 | P2 | A payment that was `collected` without enough cash is reopened **after** the repair ran, so its wrong amount stays | 120 rows. CONFIRMED. None expected live: no COD was ever marked collected (earlier read, not repeated) | Block 8, last number; repair by hand if above 0 |
 | 6 | P2 | Payments that become collected get the migration's date, and only reopened ones are audited | 792 rows dated today. CONFIRMED. None expected live: no statement files (earlier read) | The snapshot keeps the old state |
 | 7 | P3 | `20261222000300` and `20261228000200` have no `lock_timeout`. Behind a long transaction they wait, and new writes queue behind them | From the files; not timed | Add `set local lock_timeout = '5s';`, or run when block 1 shows no long transaction |
+| 9 | P2 | An old unclear parcel request keeps an order blocked even when a **newer** request got an answer. Nothing closes it but a person or a found parcel | 20 such orders in the test data. CONFIRMED in SQL; the block itself is read from the code | Settle the orders of block 10 first. Or close them in the file: owner's choice |
+| 10 | P2 | Undoing `20261230000100` brings back the duplicate-parcel risk: old code sends an unclear request again after 30 minutes | Read in live `create-guard.ts` | Stop parcel creation in SATURN first (written in the file) |
+| 11 | P3 | The statement block is on new files only. Someone with direct SQL could still add lines to an old file | CONFIRMED. No old files expected live | None needed now |
 | 8 | P3 | Neither the repair nor the trigger compares currencies | A USD payment took an EGP total. CONFIRMED. LIKELY absent live: the app saves both from the same line | In the proposed file for the repair |
 
-## The eight files, in order
+## The ten files, in order
 
-Each file runs in its own transaction and is recorded in `operix_meta.applied_migrations`. A failure undoes that file only; the files before it stay. Locks are held until the file ends. All eight took 0.3 s on the filled copy.
+Each file runs in its own transaction and is recorded in `operix_meta.applied_migrations`. A failure undoes that file only; the files before it stay. Locks are held until the file ends. All ten took under 0.5 s on the filled copy.
 
 ### 1. `20261222000300_shopify_shop_currency.sql`
 - **Does:** adds `shopify_connections.shop_currency` and `shop_currency_seen_at` (empty); a check for three capital letters; function `app_store_currency`, callable by `ops_app` only.
@@ -72,11 +75,30 @@ Each file runs in its own transaction and is recorded in `operix_meta.applied_mi
 - **Does:** adds `returns.kind` (`customer`) and table `return_inspections` with row security: read with `orders:read`, add with `orders:update` or `inventory:receive`, no change or delete.
 - **Rows changed:** none rewritten. **Lock:** ACCESS EXCLUSIVE on `returns`; brief write locks on `users`, `locations`, `organizations`.
 
+### 9. `20261230000100_bosta_create_claims.sql`
+1. Adds `shipment_requests.order_id`, `unique_reference`, `decided_by`, `decided_at`, and a comment on `status`.
+2. Fills `order_id` from the request key.
+3. Marks older unclear requests of the same order `superseded`; the newest stays open.
+4. Unique index: one open request (`pending` or `unknown`) per order. Plain index on the order.
+5. Unique index: one open parcel review per order and reason.
+6. Takes writing rights on `shipment_requests` from `anon`, `authenticated` and `ops_app`. Old and new code write it as the server, so both go on.
+- **Rows changed:** block 2. Orders with an open request can get no new parcel until a person decides: block 10.
+- **Old code after it:** its second request after 30 minutes is refused by the index **before** Bosta is asked. The database part is CONFIRMED; the order of the calls was read. So this file protects even before the deployment.
+- **Lock:** ACCESS EXCLUSIVE on `shipment_requests`; writes wait on `orders`, `users`, `exceptions`; 5 s limit.
+
+### 10. `20261230000200_block_statement_imports.sql`
+- **Does:** adds table `courier_statement_approvals` (members with `payments:read` may read; nobody can add through the app) and a trigger that refuses every new statement file without an active approval, for every courier and business.
+- **Rows changed:** none. **Lock:** writes wait on `settlement_files`, `users`, `organizations`; 5 s limit.
+- **Checked:** Bosta and another courier refused; accepted with an approval; a signed-in user cannot add one.
+- **Old code after it:** an import fails as a whole and saves nothing.
+
 **Running a file twice:** the runner skips applied files (0 applied on the second run). Each file by hand a second time, in order, changed nothing. One trap: running file 3 **alone** after file 6 puts the older trigger function back.
 
-**Live code on the new database:** @@OLD@@
+**Live code on the new database:** live main's own API tests (1,289) were run on both databases. On the old one 1,198 pass and 50 fail; those 50 also fail on the new one, 20 of them only because no Redis was used. On all ten files 8 more do not pass: 1 test and 6 skipped ones need a statement import, which is now blocked on purpose, and 1 writes `collected` by hand without cash, which the new trigger corrects. No other difference. CONFIRMED. The Bosta tests are among the 50, so Bosta on the new database is only read, not run.
 
 ## Financial proof
+
+These figures were taken after the first 8 files; files 9 and 10 change no payment, and the projection was checked again after all ten.
 
 Test data: 12 order statuses × COD/prepaid × 5 payment statuses × 13 amount situations × 9 statement situations.
 
@@ -115,8 +137,6 @@ Code check: no route in live lets a person type a payment amount (`payments/cod-
 The file is unreleased, so it may be edited. Tested on the filled copy: 384 changed, 384 audited, 96 refunded orders left; undo from the audit rows alone gave back every value.
 
 ```sql
-set local lock_timeout = '5s';
-
 with due as (
   select p.id, p.organization_id, p.amount_minor, p.updated_at, p.status, o.total_minor
     from payments p
@@ -145,7 +165,7 @@ select due.organization_id, 'system', null, 'payment.amount_repaired', 'payment'
   from due join repaired using (id);
 ```
 
-It can be run again after the deployment, for orders old code saved in between.
+Keep it a single statement: `payment-amount.integration.test.ts` reads its row count. That test passed against this version (4 of 4). It can be run again after the deployment, for orders old code saved in between.
 
 ### Proposed trigger condition
 
@@ -162,12 +182,14 @@ Tested: the refund example keeps 744.60 of 1,241 and stays part-paid; the COD te
 
 ## Rollback and recovery
 
-Files: [`rollback/`](rollback/), one per migration. Newest first; each refuses to run out of order and removes its own record. **Old code goes back first.** Any later migration (`20261230…`) must be undone before these.
+Files: [`rollback/`](rollback/), one per migration. Newest first; each refuses to run out of order and removes its own record. **Old code goes back first.**
 
-CONFIRMED: snapshot, 8 up, 8 down gave back every row in every table, except the added audit entries, which stay on purpose. The structure is the same, except that the direct right to `queue_shopify_write` stays removed (one line in the file puts it back). Migrating again gave the same result as the first time.
+CONFIRMED: snapshot, 10 up, 10 down gave back every row in every table, except the added audit entries, which stay on purpose. The structure is the same, except that the direct right to `queue_shopify_write` stays removed (one line in the file puts it back). Rights of `anon` and `authenticated` on `shipment_requests` stay removed too; that shows only on Supabase. Migrating again gave the same result as the first time.
 
 | File | A rollback loses | Needs the snapshot |
 | --- | --- | --- |
+| `20261230000200` | Approvals. **Statements can be imported again at once** | no |
+| `20261230000100` | References sent to Bosta, and who decided. **Duplicate parcels become possible again** | for exact old states; without it, superseded requests become `unknown`, the careful answer |
 | `20261229000300` | All inspections and "refused" marks. Export first | no |
 | `20261229000200` | Link reasons, check times, review outcomes | only for the Bosta page number |
 | `20261229000100` | Collected amounts and part-paid state (lines stay). Part-paid orders become `collected` again, the old mistake | **yes, stops without it** |
@@ -181,9 +203,9 @@ CONFIRMED: snapshot, 8 up, 8 down gave back every row in every table, except the
 
 ## Before running
 
-1. Run blocks 1 to 7; save the results. Read every order in block 6.
+1. Run blocks 1 to 7 and 10; save the results. Read every order in blocks 6 and 10.
 2. Take the backup; note the time.
-3. Run [`rollback/00_pre_migration_snapshot.sql`](rollback/00_pre_migration_snapshot.sql). **It writes**: three copies in the private `operix_meta` schema, no names or phones. Drop them when the release is accepted.
+3. Run [`rollback/00_pre_migration_snapshot.sql`](rollback/00_pre_migration_snapshot.sql). **It writes**: four copies in the private `operix_meta` schema, no names or phones. Drop them when the release is accepted.
 4. Migrate. Run blocks 8 and 9; block 9 must equal the "projected after" of block 4.
 
 ## Not checked
@@ -191,4 +213,5 @@ CONFIRMED: snapshot, 8 up, 8 down gave back every row in every table, except the
 - Production: counts, totals, its size, its real privileges, long transactions, hand-made schema changes.
 - Supabase itself: tests ran on plain PostgreSQL 16 as a superuser.
 - Whether any live order is a deposit or a refund.
-- `payment-amount.integration.test.ts` runs the repair file; run it again if the file is changed.
+- The new application code as a whole; other agents run its tests.
+- Old code with Redis: 20 of its tests need it and failed the same way before and after.

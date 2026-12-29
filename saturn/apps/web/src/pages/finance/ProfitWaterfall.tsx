@@ -40,11 +40,12 @@ export function ProfitWaterfall({
     return { key, start: Math.max(left, 0) / scale, width: v / scale, value: v, out: OUT.has(key) };
   });
   const missing = chain?.linesMissingCost ?? 0;
+  const waiting = chain?.deliveredNotSettled ?? 0;
 
   return (
     <Card variant="hero" className="rise flex w-full flex-col overflow-hidden">
       <div className="hero-surface border-b border-ink-200/70 px-5 pb-5 pt-5 sm:px-6">
-        <h2 className="eyebrow">{t("money.hero.eyebrow", { days: formatNumber(days) })}</h2>
+        <h2 className="eyebrow">{t(waiting > 0 ? "money.hero.eyebrow_partial" : "money.hero.eyebrow", { days: formatNumber(days) })}</h2>
         {loading || !chain ? (
           <Skeleton className="mt-3 h-10 w-56" />
         ) : (
@@ -52,6 +53,7 @@ export function ProfitWaterfall({
             <AnimatedNumber value={profit} format={(v) => formatMoney(v, currency)} />
           </p>
         )}
+        {waiting > 0 ? <p className="mt-2 text-small text-warning-dark">{t("money.hero.partial", { n: formatNumber(waiting) })}</p> : null}
         <p className="mt-2 text-small text-ink-600">
           {missing > 0 ? (
             <span className="inline-flex flex-wrap items-center gap-1.5 text-warning-dark">

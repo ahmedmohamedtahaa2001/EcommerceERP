@@ -3,6 +3,8 @@
 -- only when it equals the business currency and the item's currency; a store
 -- whose currency was never read gets no price pushes. Filled by saving the
 -- link and by each product sync; nothing is backfilled.
+set local lock_timeout = '5s';
+
 alter table shopify_connections
   add column if not exists shop_currency text,
   add column if not exists shop_currency_seen_at timestamptz;

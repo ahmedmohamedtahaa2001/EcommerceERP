@@ -275,6 +275,16 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     expect((await create(server(), [other.id]))[0]!.ok).toBe(true);
   });
 
+  it.each(["paid", "partially_paid", "authorized"])("an order Shopify shows as %s isn't sent with the full cash to collect", async (paid) => {
+    await db.query("insert into payments (organization_id, order_id, method, amount_minor, currency, status) values ($1, $2, 'cod', 10000, 'EGP', 'pending')", [org, orderId]);
+    await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id) values ($1, $2, 'imported', $3, $4)", [org, orderId, JSON.stringify({ financial_status: paid }), orderId]);
+    expect((await create())[0]!.error).toContain(paid);
+    expect(parcels).toHaveLength(0);
+    // Unpaid at Shopify now: the newer status counts.
+    await db.query("update shopify_order_imports set financial_status = 'pending' where order_id = $1", [orderId]);
+    expect((await create())[0]!.ok).toBe(true);
+  });
+
   describe("a person decides", () => {
     it("not too early, and never over a parcel Bosta shows", async () => {
       mode = "cut-after"; listed = false;

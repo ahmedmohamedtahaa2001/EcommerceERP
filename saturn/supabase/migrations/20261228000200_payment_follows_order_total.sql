@@ -7,6 +7,8 @@
 -- changes it: people who edit orders may not write payments themselves.
 -- A collected, failed or returned payment is a fact and is never touched, nor
 -- is an order with several payments (which one changes is not known).
+set local lock_timeout = '5s';
+
 create or replace function trg_payment_follows_total() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin

@@ -137,9 +137,14 @@ function ExceptionRow({
             >
               {t("action.assign")}
             </Button>
-            <Button variant="outlined" size="sm" disabled={blocked} onClick={() => onResolve(exception)}>
-              {t("action.resolve")}
-            </Button>
+            {exception.reasonCode === "SHIPMENT_CREATE_UNCLEAR" ? (
+              // Closed only by finding the parcel or deciding there is none.
+              <Link className="text-body2 font-medium text-primary hover:underline" to="/shipping">{t("exceptions.decideOnToShip")}</Link>
+            ) : (
+              <Button variant="outlined" size="sm" disabled={blocked} onClick={() => onResolve(exception)}>
+                {t("action.resolve")}
+              </Button>
+            )}
           </div>
         ) : (
           <span className="text-caption text-ink-600">
