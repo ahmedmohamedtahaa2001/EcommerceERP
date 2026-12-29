@@ -30,6 +30,8 @@ import { formatDate, formatDayAndTime, formatMoney, formatRelative } from "../..
 import { Link } from "react-router-dom";
 import { OrderProgress, reachedSteps } from "./OrderProgress";
 import { timelineEntries } from "./order-timeline";
+import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
+import type { CancelReason } from "../../lib/call-queue";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { receiveRefused } from "../../lib/api/returns";
 import { useCan } from "../../lib/auth/use-can";
@@ -59,6 +61,7 @@ export function OrderDetailPage() {
   // server; the API lists next statuses regardless, so hide them here.
   const canWrite = permissions.includes("orders:write");
   const [cancelNote, setCancelNote] = useState("");
+  const [cancelReason, setCancelReason] = useState<CancelReason | "">("");
   const [validationResult, setValidationResult] =
     useState<OrderValidationResult | null>(null);
 
@@ -79,11 +82,12 @@ export function OrderDetailPage() {
   });
 
   const transitionMutation = useMutation({
-    mutationFn: (input: { to: string; note?: string }) =>
+    mutationFn: (input: { to: string; note?: string; cancelReason?: CancelReason }) =>
       transitionOrder(id, input),
     onSuccess: (result) => {
       setCancelOpen(false);
       setCancelNote("");
+      setCancelReason("");
       void queryClient.invalidateQueries({ queryKey: ["order", id] });
       void queryClient.invalidateQueries({ queryKey: ["order-events", id] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -335,10 +339,13 @@ export function OrderDetailPage() {
           // A dismissed cancel starts empty next time.
           setCancelOpen(false);
           setCancelNote("");
+          setCancelReason("");
         }}
+        confirmDisabled={cancelReason === "" || (cancelReason === "other" && cancelNote.trim() === "")}
         onConfirm={() =>
           transitionMutation.mutate({
             to: "cancelled",
+            ...(cancelReason ? { cancelReason } : {}),
             ...(cancelNote.trim() ? { note: cancelNote.trim() } : {}),
           })
         }
@@ -346,8 +353,9 @@ export function OrderDetailPage() {
         body={
           <div className="flex flex-col gap-3">
             <p>{t("orders.cancel.body")}</p>
+            <CancelReasonSelect value={cancelReason} onChange={setCancelReason} />
             <Input
-              label={t("orders.cancel.reason")}
+              label={t(cancelReason === "other" ? "call.note.other" : "call.note")}
               value={cancelNote}
               onChange={(event) => setCancelNote(event.target.value)}
             />

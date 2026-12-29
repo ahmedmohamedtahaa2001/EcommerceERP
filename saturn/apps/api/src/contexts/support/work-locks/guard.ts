@@ -18,6 +18,7 @@ export const GUARDED_ROUTES: Record<string, { type: WorkLockType; param: string 
   "POST /v1/cod-tasks/:id/attempt": { type: "cod_task", param: "id" },
   "POST /v1/confirmations/:taskId/send": { type: "cod_task", param: "taskId" },
   "POST /v1/confirmations/:taskId/resolve": { type: "cod_task", param: "taskId" },
+  "POST /v1/confirmations/:taskId/calls": { type: "cod_task", param: "taskId" },
   "POST /v1/confirmations/:taskId/reply": { type: "cod_task", param: "taskId" },
 };
 

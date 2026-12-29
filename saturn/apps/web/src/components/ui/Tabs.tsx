@@ -64,12 +64,14 @@ export function Tabs({
   }
 
   // The green underline slides to the selected tab.
+  const words = items.map((i) => i.label).join("|");
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
     const tab = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[activeIndex];
     if (!tab) return;
     setBar({ left: tab.offsetLeft, width: tab.offsetWidth });
-  }, [activeIndex, items.length]);
+    // The words too: a tab with a count in it changes width.
+  }, [activeIndex, words]);
 
   return (
     <div className={className}>
@@ -100,7 +102,7 @@ export function Tabs({
               tabIndex={selected ? 0 : -1}
               data-ripple=""
               onClick={() => onChange(item.id)}
-              className={`-mb-px whitespace-nowrap rounded-t-md border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
+              className={`-mb-px shrink-0 whitespace-nowrap rounded-t-md border-b-2 px-3 py-2.5 text-body2 font-medium transition-colors duration-150 ${
                 selected
                   ? `${bar ? "border-transparent" : "border-primary"} text-ink-900`
                   : "border-transparent text-ink-600 hover:bg-ink-100/60 hover:text-ink-900"

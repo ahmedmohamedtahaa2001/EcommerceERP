@@ -1,3 +1,4 @@
+import type { RecordedCancelReason } from "@saturn/domain";
 import type { PricedOrderRequest } from "./pricing";
 
 export interface CustomerRecord {
@@ -349,6 +350,8 @@ export interface OrderEventContext {
    * must not replace a newer state).
    */
   expectedFrom?: string;
+  /** Why it is cancelled (`CANCEL_REASONS`); used only for `cancelled`. */
+  cancelReason?: RecordedCancelReason;
 }
 
 /** The source an event gets when the caller names none. Pure. */
@@ -375,6 +378,11 @@ export interface OrderEventRecord {
   source: OrderEventSource | null;
   /** A step only passed through (see OrderEventContext.implied). */
   implied: boolean;
+  /** Why it was cancelled, when someone said (`CANCEL_REASONS`). */
+  cancelReason?: string;
+  /** For a `call`: how it ended, and when the customer is called again. */
+  callResult?: string;
+  nextCallAt?: string;
   /** When it happened. */
   createdAt: Date;
   /** When SATURN wrote it (later than createdAt for Shopify / courier events). */

@@ -95,6 +95,12 @@ call. A queue shows everything waiting, with who confirmed what and how fast.
 **How it helps:** fewer orders refused at the door, which in COD markets is
 one of the biggest losses. Cancelled orders release their stock immediately.
 
+**Call queue** (V2 branch, not released): "Next customer" gives each person a
+different customer. Each call is saved with how it ended, a note and the next
+call time; every cancellation in the console asks for a reason. A manager can
+move customers between people and sees calls per person and why orders are
+cancelled. Rules: `docs/product/saturn-v2/CALL_QUEUE.md`.
+
 ### Quotations (wholesale / B2B)
 **What it is:** build a price offer from your catalogue, with a discount and a
 validity date, and send it as an Excel file in Arabic or English. A large

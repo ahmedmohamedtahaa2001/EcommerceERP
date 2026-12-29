@@ -1,5 +1,5 @@
 import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES, type OrderWindowFilter } from "./types";
-import { canStartReturn, nextStates, type OrderState } from "@saturn/domain";
+import { CANCEL_REASONS, canStartReturn, isCancelReason, nextStates, type OrderState } from "@saturn/domain";
 import type { OrderLifecycleService } from "./lifecycle-service";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
@@ -45,18 +45,22 @@ export function registerOrderRoutes(
           typeof request.body === "object" && request.body !== null
             ? request.body
             : {}
-        ) as { to?: unknown; note?: unknown };
+        ) as { to?: unknown; note?: unknown; cancelReason?: unknown };
         const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
         const note =
           typeof body.note === "string" && body.note.trim() !== ""
             ? body.note.trim().slice(0, 500)
             : undefined;
+        if (body.cancelReason !== undefined && !isCancelReason(body.cancelReason)) {
+          throw new OrderValidationError(`cancelReason must be one of: ${CANCEL_REASONS.join(", ")}.`);
+        }
         const result = await lifecycle.transition(
           tenantId,
           id,
           body.to,
           { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
           note,
+          body.cancelReason ? { cancelReason: body.cancelReason } : undefined,
         );
         await recordAudit(request, audit, {
           action: "order.transitioned",
@@ -67,6 +71,7 @@ export function registerOrderRoutes(
             status: result.to,
             releasedReservations: result.releasedReservations,
             note,
+            ...(body.cancelReason ? { cancelReason: body.cancelReason } : {}),
           },
         });
         return result;

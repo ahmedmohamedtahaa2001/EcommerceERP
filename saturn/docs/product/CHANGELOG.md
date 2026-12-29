@@ -5,6 +5,16 @@ and what was not.
 
 ---
 
+## Call queue (SATURN V2 branch, not released)
+
+API, console and **one migration** (`20270102000100`, after the ten waiting ones).
+
+- **Confirmations is now a call queue:** "Next customer" hands out one at a time, with lists for now, mine, not taken, later, needs a decision and over a day old.
+- **Each call is recorded** with how it ended, a note and the next call, on the order's timeline too. Unanswered calls are planned again between 10:00 and 21:00; after six, a person decides.
+- **Cancelling asks for a reason** on the queue, the order page and the bulk bar. The report counts the reasons, and the calls per person.
+- **Fixed:** an answer could be saved although the order had not moved, a second answer could cancel an order just confirmed, and an order decided elsewhere stayed in the queue.
+- **Checked:** all tests, and in the browser as agent, manager and support (English, and Arabic on a phone). **Not checked:** real WhatsApp messages, live data.
+
 ## Before the release: one parcel per order, refunds counted once (not yet deployed)
 
 API, console, MCP and **two more migrations** (`20261230000100`, `20261230000200`). Ten are waiting in all: `docs/releases/MIGRATION_AUDIT.md`.

@@ -1,4 +1,5 @@
 import type { OrderEvent } from "../../lib/api/orders";
+import { formatDayAndTime } from "../../lib/format";
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -58,13 +59,20 @@ export function timelineEntries(events: readonly OrderEvent[], t: Translate): Ti
         ? t("orders.timeline.note")
         : status
           ? t(`orderStatus.${status}`)
-          : event.eventType;
+          : event.eventType === "call"
+            ? t("call.timeline", { result: t(`call.result.${event.callResult ?? "no_answer"}`) })
+            : event.eventType;
+    const details = [
+      event.cancelReason ? t(`call.reason.${event.cancelReason}`) : null,
+      noteText(event.note, t),
+      event.nextCallAt ? t("call.timeline.next", { when: t("orders.placedAt", formatDayAndTime(event.nextCallAt)) }) : null,
+    ].filter((x) => x !== null);
     entries.push({
       id: event.id,
       title,
       at: event.createdAt,
       by: eventSourceLabel(event, t),
-      note: noteText(event.note, t),
+      note: details.length > 0 ? details.join(" · ") : null,
       passedThrough: pending,
     });
     pending = [];

@@ -102,7 +102,6 @@ export const dict = {
     "orders.cancel.title": "إلغاء هذا الطلب؟",
     "orders.cancel.body":
       "سيُلغى الطلب وتعود الكمية المحجوزة له إلى المخزون المتاح. لا يمكن التراجع.",
-    "orders.cancel.reason": "سبب الإلغاء (اختياري)",
     "orders.toast.moved": "تم تحديث حالة الطلب إلى: {status}",
     "orders.title": "الطلبات",
     "orders.description": "متابعة طلبات العملاء من الاستلام حتى التسليم",
@@ -406,7 +405,6 @@ export const dict = {
     "orders.cancel.title": "Cancel this order?",
     "orders.cancel.body":
       "The order is cancelled and its reserved stock goes back to available. This cannot be undone.",
-    "orders.cancel.reason": "Reason (optional)",
     "orders.toast.moved": "Order moved to: {status}",
     "orders.title": "Orders",
     "orders.description": "Track customer orders from intake to delivery",

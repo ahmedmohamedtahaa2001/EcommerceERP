@@ -241,7 +241,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       clock: systemClock,
     });
     const orderId = (await client.query<{ id: string }>(
-      "select id from orders where organization_id = $1 order by created_at desc limit 1", [ORG])).rows[0]!.id;
+      "update orders set status = 'validated' where id = (select id from orders where organization_id = $1 order by created_at desc limit 1) returning id", [ORG])).rows[0]!.id;
     const task = (await client.query<{ id: string }>(
       `insert into cod_tasks (organization_id, order_id, status, channel, due_at, created_at)
        values ($1, $2, 'pending', 'whatsapp', now() + interval '1 day', now() - interval '10 minutes') returning id`,

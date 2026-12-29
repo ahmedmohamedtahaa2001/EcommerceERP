@@ -28,6 +28,7 @@ import { dict as trackingDict } from "../../pages/tracking/i18n";
 import { dict as financeDict } from "../../pages/finance/i18n";
 import { dict as connectionsDict } from "../../pages/connections/i18n";
 import { dict as returnsDict } from "../../pages/returns/i18n";
+import { dict as callQueueDict } from "../../pages/confirmations/i18n";
 import { dict as shippingDict } from "../../pages/shipping/i18n";
 import { dict as libraryDict } from "../../pages/report-library/i18n";
 import { dict as salesDict } from "../../pages/sales/i18n";
@@ -46,6 +47,7 @@ const DOMAIN_DICTS = [
   financeDict,
   connectionsDict,
   shippingDict,
+  callQueueDict,
   returnsDict,
   libraryDict,
   salesDict,

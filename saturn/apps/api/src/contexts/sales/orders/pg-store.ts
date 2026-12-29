@@ -687,10 +687,12 @@ export class PgOrderStore implements OrderStore {
       // Someone else moved the order since the caller read it: that newer
       // state stays, and the caller decides again from it.
       if (event?.expectedFrom !== undefined && fromStatus !== event.expectedFrom) return false;
+      const cancelReason = status !== "cancelled" ? null
+        : event?.cancelReason ?? (eventSourceOf(actor, event) === "shopify" ? "cancelled_in_shopify" : null);
 
       await client.query(
-        `update orders set status = $3, updated_at = now() where organization_id = $1 and id = $2`,
-        [tenantId, orderId, status],
+        `update orders set status = $3, updated_at = now(), cancel_reason = $4 where organization_id = $1 and id = $2`,
+        [tenantId, orderId, status, cancelReason],
       );
       // An order that moved past the hold (confirmed by hand, shipped,
       // cancelled…) no longer has an open validation problem: close it so it
@@ -725,7 +727,7 @@ export class PgOrderStore implements OrderStore {
           actor?.id ?? null,
           at,
           eventSourceOf(actor, event),
-          JSON.stringify(event?.implied ? { implied: true } : {}),
+          JSON.stringify({ ...(event?.implied ? { implied: true } : {}), ...(cancelReason ? { cancelReason } : {}) }),
         ],
       );
       return true;

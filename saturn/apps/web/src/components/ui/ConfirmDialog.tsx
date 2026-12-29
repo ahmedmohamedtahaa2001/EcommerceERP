@@ -11,6 +11,8 @@ export interface ConfirmDialogProps {
   body: ReactNode;
   confirmLabel?: string;
   loading?: boolean;
+  /** Something in the body must be filled in first. */
+  confirmDisabled?: boolean;
 }
 
 /** Destructive-action confirmation: alert-toned primary button. */
@@ -22,6 +24,7 @@ export function ConfirmDialog({
   body,
   confirmLabel,
   loading = false,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   const t = useT();
 
@@ -37,6 +40,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             loading={loading}
+            disabled={confirmDisabled}
             onClick={onConfirm}
             variant="danger"
           >

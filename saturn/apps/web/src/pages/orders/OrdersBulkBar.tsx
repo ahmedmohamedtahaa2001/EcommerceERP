@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listLocations } from "../../lib/api/inventory";
 import { transitionOrder, validateOrder } from "../../lib/api/orders";
 import { useT } from "../../lib/i18n";
-import { Button, useToast } from "../../components/ui";
+import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
+import type { CancelReason } from "../../lib/call-queue";
+import { Button, ConfirmDialog, useToast } from "../../components/ui";
 
 type Action = "validate" | "confirmed" | "allocated" | "on_hold" | "cancelled";
 
@@ -18,13 +20,15 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
   const qc = useQueryClient();
   const { showToast } = useToast();
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState<CancelReason | "">("");
   const [locationId, setLocationId] = useState("");
   const locations = useQuery({ queryKey: ["locations"], queryFn: () => listLocations() });
   const locs = locations.data?.locations ?? [];
   const location = locationId || locs[0]?.id || "";
 
   const run = async (action: Action) => {
-    if (action === "cancelled" && !window.confirm(t("orders.bulk.confirmCancel", { n: ids.length }))) return;
+    setCancelling(false);
     let ok = 0;
     let held = 0;
     let skipped = 0;
@@ -36,7 +40,7 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
           if (r.status === "validated") ok += 1;
           else held += 1;
         } else {
-          await transitionOrder(id, { to: action, note: t("orders.bulk.note") });
+          await transitionOrder(id, { to: action, note: t("orders.bulk.note"), ...(action === "cancelled" && reason ? { cancelReason: reason } : {}) });
           ok += 1;
         }
       } catch {
@@ -80,10 +84,24 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
           <Button size="sm" variant="outlined" onClick={() => void run("confirmed")}>{t("orders.bulk.confirm")}</Button>
           <Button size="sm" variant="outlined" onClick={() => void run("allocated")}>{t("orders.bulk.allocate")}</Button>
           <Button size="sm" variant="outlined" onClick={() => void run("on_hold")}>{t("orders.bulk.hold")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => void run("cancelled")}>{t("orders.bulk.cancel")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setReason(""); setCancelling(true); }}>{t("orders.bulk.cancel")}</Button>
           <Button size="sm" variant="ghost" onClick={onDone}>{t("orders.bulk.clear")}</Button>
         </>
       )}
+      <ConfirmDialog
+        open={cancelling}
+        onClose={() => setCancelling(false)}
+        onConfirm={() => void run("cancelled")}
+        title={t("orders.bulk.cancel")}
+        body={
+          <div className="flex flex-col gap-3">
+            <p>{t("orders.bulk.confirmCancel", { n: ids.length })}</p>
+            <CancelReasonSelect value={reason} onChange={setReason} withOther={false} />
+          </div>
+        }
+        confirmLabel={t("orders.bulk.cancel")}
+        confirmDisabled={reason === ""}
+      />
     </div>
   );
 }

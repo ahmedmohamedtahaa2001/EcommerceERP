@@ -74,6 +74,7 @@ export type OperationsServices = Omit<
   finance?: Parameters<typeof registerFinanceRoutes>[1]["finance"];
   dashboard?: Parameters<typeof registerDashboardRoutes>[1]["dashboard"];
   confirmations?: Parameters<typeof registerConfirmationRoutes>[1]["confirmations"];
+  callQueue?: Parameters<typeof registerConfirmationRoutes>[1]["queue"];
   cartRecovery?: Parameters<typeof registerCartRecoveryRoutes>[1]["cartRecovery"];
   connections?: Parameters<typeof registerConnectionRoutes>[1]["connections"];
   reportLibrary?: Parameters<typeof registerReportLibraryRoutes>[1]["library"];
@@ -181,9 +182,10 @@ export function registerOperationRoutes(
   if (services.cartRecovery) {
     registerCartRecoveryRoutes(app, { cartRecovery: services.cartRecovery, requestAuth, audit });
   }
-  if (services.confirmations) {
+  if (services.confirmations && services.callQueue) {
     registerConfirmationRoutes(app, {
       confirmations: services.confirmations,
+      queue: services.callQueue,
       ...(services.workLocks ? { workLocks: services.workLocks } : {}),
       requestAuth,
       audit,

@@ -164,14 +164,23 @@ export class CodService {
     const dueAt =
       input.dueAt ??
       new Date(this.deps.clock.now().getTime() + 24 * 3600 * 1000);
-    await withOrg(this.deps.pool, tenantId, async (client) => {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      // One open question per order, also when two requests validate it at once.
+      await client.query(`select pg_advisory_xact_lock(hashtextextended('cod-task:' || $1, 0))`, [input.orderId]);
+      const open = await client.query<{ id: string; status: string; attempts: number; due_at: Date }>(
+        `select id, status, attempts, due_at from cod_tasks
+          where organization_id = $1 and order_id = $2 and status in ('pending', 'needs_agent') limit 1`,
+        [tenantId, input.orderId],
+      );
+      const existing = open.rows[0];
+      if (existing) return { id: existing.id, status: existing.status, attempts: existing.attempts, dueAt: existing.due_at };
       await client.query(
         `insert into cod_tasks (id, organization_id, order_id, status, channel, due_at)
          values ($1,$2,$3,'pending',$4,$5)`,
         [id, tenantId, input.orderId, input.channel ?? "whatsapp", dueAt],
       );
+      return { id, status: "pending", attempts: 0, dueAt };
     });
-    return { id, status: "pending", attempts: 0, dueAt };
   }
 
   /** Records one attempt. After `maxNoAnswers` unanswered attempts the task
@@ -200,7 +209,7 @@ export class CodService {
           attempts: number;
           status: string;
         }>(
-          `select id, attempts, status from cod_tasks where organization_id=$1 and id=$2`,
+          `select id, attempts, status from cod_tasks where organization_id=$1 and id=$2 for update`,
           [tenantId, taskId],
         );
         const row = task.rows[0];
@@ -213,7 +222,7 @@ export class CodService {
         const resolved = input.outcome !== "no_answer";
         const status = resolved
           ? "resolved"
-          : attempts >= maxNoAnswers
+          : attempts >= maxNoAnswers || row.status === "needs_agent"
             ? "needs_agent"
             : "pending";
         const outcome = resolved ? input.outcome : null;
@@ -387,7 +396,8 @@ export class CodService {
 
       // The latest confirmation for this order: a cancel or no answer raises risk.
       const confirmation = await client.query<{ outcome: CodOutcome | null }>(
-        `select case when status = 'needs_agent' then 'no_answer' else outcome end as outcome
+        `select case when status = 'needs_agent' and coalesce(last_result, 'no_answer') in ('no_answer', 'busy', 'switched_off')
+                     then 'no_answer' when outcome <> 'closed_elsewhere' then outcome end as outcome
            from cod_tasks where organization_id = $1 and order_id = $2
           order by created_at desc limit 1`,
         [tenantId, orderId],

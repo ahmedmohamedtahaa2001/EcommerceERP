@@ -90,6 +90,8 @@ export class OrderLifecycleService {
     const order = await this.deps.store.getById(tenantId, orderId);
     if (!order) throw new OrderNotFoundError();
     const from = order.order.status as OrderState;
+    // The caller decided from an older state: someone was faster.
+    if (event?.expectedFrom !== undefined && event.expectedFrom !== from) throw new InvalidOrderTransitionError(from, to);
     if (!canTransition(from, to as OrderState)) {
       throw new InvalidOrderTransitionError(from, to);
     }

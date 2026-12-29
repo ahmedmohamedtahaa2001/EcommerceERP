@@ -36,6 +36,9 @@ function toRecord(row: OrderEventRow): OrderEventRecord {
     actorName: row.actor_name ?? null,
     source: (row.source as OrderEventSource | null) ?? null,
     implied: row.metadata?.implied === true,
+    ...(typeof row.metadata?.cancelReason === "string" ? { cancelReason: row.metadata.cancelReason } : {}),
+    ...(typeof row.metadata?.callResult === "string" ? { callResult: row.metadata.callResult } : {}),
+    ...(typeof row.metadata?.nextCallAt === "string" ? { nextCallAt: row.metadata.nextCallAt } : {}),
     createdAt: row.created_at,
     ...(row.recorded_at ? { recordedAt: row.recorded_at } : {}),
   };

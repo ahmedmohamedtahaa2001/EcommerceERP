@@ -8,6 +8,9 @@ import { defaultDueAt } from "../orders/exception-sla";
 import type { ExceptionStore } from "../orders/types";
 import { CodError, parseConfirmationReply, type CodOutcome, type CodService } from "../risk/service";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import {
+  AWAITING_ANSWER, followUpAfter, UNREACHED, withinCallingHours, type CallResult, type RecordedCancelReason,
+} from "@saturn/domain";
 
 /**
  * COD order confirmation (Bosla comparison, batch 1).
@@ -20,6 +23,14 @@ import { withOrg } from "../../../infrastructure/supabase/with-org";
  */
 
 type Actor = { type: "user" | "api_key"; id: string } | null;
+
+export interface AnswerResult {
+  taskId: string;
+  outcome: CallResult;
+  orderStatus: string;
+  status: string;
+  nextCallAt: string | null;
+}
 
 export interface ConfirmationRow {
   taskId: string;
@@ -58,7 +69,9 @@ export interface ConfirmationsReport {
   /** Of confirmed orders that reached the end of delivery, how many were delivered (not refused). */
   confirmedDeliveredRate: number | null;
   bySource: { customer: number; agent: number };
-  byAgent: { userId: string; name: string | null; confirmed: number; cancelled: number }[];
+  byAgent: { userId: string; name: string | null; calls: number; confirmed: number; cancelled: number }[];
+  /** Every order cancelled in the period, wherever it was; "not_recorded" when nobody said why. */
+  cancelReasons: { reason: string; orders: number }[];
 }
 
 export class ConfirmationService {
@@ -141,6 +154,7 @@ export class ConfirmationService {
   ): Promise<{ taskId: string; sends: number; channel: Channel }> {
     const task = await this.taskWithOrder(tenantId, taskId);
     if (task.status === "resolved") throw new CodError("This order is already answered.");
+    this.assertAwaiting(task);
     // The order's own currency, in each language (never an assumed one).
     const amountEn = messageAmount(task.amount_minor, task.currency, "en");
     const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
@@ -179,8 +193,10 @@ export class ConfirmationService {
    *  - after the last one goes unanswered, the task goes to a person to call.
    */
   async runFollowUps(
-    options: { gapHours?: number; maxSends?: number; firstDelayMinutes?: number } = {},
+    options: { gapHours?: number; maxSends?: number; firstDelayMinutes?: number; quietHours?: boolean; maxOrderAgeDays?: number } = {},
   ): Promise<{ sent: number; escalated: number; failed: number }> {
+    // Nobody is woken up by a message.
+    if (options.quietHours && !withinCallingHours(this.deps.clock.now())) return { sent: 0, escalated: 0, failed: 0 };
     const gap = options.gapHours ?? 4;
     const max = options.maxSends ?? 3;
     const firstDelay = options.firstDelayMinutes ?? 2;
@@ -189,12 +205,16 @@ export class ConfirmationService {
     try {
       due = (
         await client.query(
-          `select id, organization_id, sends from cod_tasks
-            where status = 'pending'
-              and ((sends = 0 and created_at < now() - make_interval(mins => $1))
-                or (sends > 0 and last_sent_at < now() - make_interval(hours => $2)))
-            order by created_at limit 500`,
-          [firstDelay, gap],
+          // Only while the order still waits for an answer, and nobody here is calling.
+          `select t.id, t.organization_id, t.sends from cod_tasks t
+             join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = any($3::text[])
+            where t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null
+              -- An old order validated in a clean-up must not message its customer.
+              and o.created_at > now() - make_interval(days => $4)
+              and ((t.sends = 0 and t.created_at < now() - make_interval(mins => $1))
+                or (t.sends > 0 and t.last_sent_at < now() - make_interval(hours => $2)))
+            order by t.created_at limit 500`,
+          [firstDelay, gap, AWAITING_ANSWER, options.maxOrderAgeDays ?? 14],
         )
       ).rows;
     } finally {
@@ -246,7 +266,7 @@ export class ConfirmationService {
           `select t.id from cod_tasks t
              join orders o on o.id = t.order_id
              join customers cu on cu.id = o.customer_id
-            where t.organization_id = $1 and t.status in ('pending','needs_agent')
+            where t.organization_id = $1 and t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated')
               and regexp_replace(cu.phone, '[^0-9]', '', 'g') = $2
             order by t.created_at asc limit 1`,
           [tenantId, digits],
@@ -258,6 +278,13 @@ export class ConfirmationService {
     return { taskId, understood: result.understood, outcome: result.outcome };
   }
 
+  /** An answer counts only while the order still waits for one. */
+  private assertAwaiting(task: { order_status: string }): void {
+    if (!(AWAITING_ANSWER as readonly string[]).includes(task.order_status)) {
+      throw new CodError(`This order is already ${task.order_status.replaceAll("_", " ")}.`, 409);
+    }
+  }
+
   /**
    * Records the outcome and moves the order. `customer_reply` comes from the
    * customer's own answer; `agent` from a person on the team.
@@ -267,53 +294,132 @@ export class ConfirmationService {
     taskId: string,
     outcome: unknown,
     by: { source: "customer_reply" | "agent"; actor: Actor; response?: string },
-  ): Promise<{ taskId: string; outcome: CodOutcome; orderStatus: string; status: string }> {
+  ): Promise<AnswerResult> {
     if (!["confirmed", "cancelled", "changed", "no_answer"].includes(outcome as string)) {
       throw new CodError("outcome must be confirmed, cancelled, changed or no_answer.");
     }
-    const result = outcome as CodOutcome;
+    return this.answer(tenantId, taskId, { result: outcome as CodOutcome, ...by });
+  }
+
+  /**
+   * One answer or call. The order moves first and only from the state it was
+   * read in, so of two people answering at once one is refused; the call is
+   * saved after that. A call can't claim a result the order doesn't have.
+   */
+  async answer(
+    tenantId: string,
+    taskId: string,
+    input: {
+      result: CallResult;
+      source: "customer_reply" | "agent";
+      actor: Actor;
+      response?: string;
+      callbackAt?: Date | null;
+      cancelReason?: RecordedCancelReason;
+      /** One press of a button; repeating it saves nothing. */
+      requestId?: string;
+    },
+  ): Promise<AnswerResult> {
+    const { result } = input;
     const task = await this.taskWithOrder(tenantId, taskId);
+    if (input.requestId && (await this.alreadySaved(tenantId, taskId, input.requestId))) {
+      return { taskId, outcome: result, orderStatus: task.order_status, status: task.status, nextCallAt: task.next_attempt_at?.toISOString() ?? null };
+    }
     if (task.status === "resolved") throw new CodError("This order is already answered.");
+    this.assertAwaiting(task);
     if (result === "confirmed" && task.order_status !== "validated") {
-      throw new CodError(
-        `Only a validated order can be confirmed (this one is "${task.order_status}").`,
-        409,
-      );
+      throw new CodError(`Only a validated order can be confirmed (this one is "${task.order_status}").`, 409);
     }
-
-    const recorded = await this.deps.cod.recordAttempt(tenantId, taskId, {
-      channel: by.source === "agent" ? "call" : "whatsapp",
-      outcome: result,
-      ...(by.response ? { response: by.response } : {}),
-    });
-    const actorId = by.actor?.type === "user" ? by.actor.id : null;
-    await withOrg(this.deps.pool, tenantId, (c) =>
-      c.query(
-        `update cod_tasks set source = $3, confirmed_by = $4 where organization_id = $1 and id = $2`,
-        [tenantId, taskId, by.source, result === "no_answer" ? null : actorId],
-      ),
-    );
-
-    let orderStatus = task.order_status;
-    const note = by.source === "customer_reply" ? "Customer answered the confirmation" : "Confirmed by the team";
+    const byCustomer = input.source === "customer_reply";
     // A customer's own reply is theirs, not the team's.
-    const event = by.source === "customer_reply" ? { source: "customer" as const } : undefined;
+    const event = { expectedFrom: task.order_status, ...(byCustomer ? { source: "customer" as const } : {}) };
+    let orderStatus = task.order_status;
     if (result === "confirmed") {
-      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "confirmed", by.actor, note, event)).to;
+      const note = byCustomer ? "Customer answered the confirmation" : (input.response ?? "Confirmed by the team");
+      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "confirmed", input.actor, note, event)).to;
     } else if (result === "cancelled") {
-      orderStatus = (
-        await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", by.actor, "Customer cancelled at confirmation", event)
-      ).to;
-    } else if (result === "changed") {
-      await this.deps.exceptions.create(
-        tenantId,
-        task.order_id,
-        "CONFIRMATION_CHANGE_REQUESTED",
-        defaultDueAt(this.deps.clock.now()),
-        by.response ? { reply: by.response } : undefined,
-      );
+      const cancelReason = input.cancelReason ?? (byCustomer ? ("customer_reply" as const) : undefined);
+      const note = byCustomer ? "Customer cancelled at confirmation" : (input.response ?? "Cancelled at confirmation");
+      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", input.actor, note,
+        { ...event, ...(cancelReason ? { cancelReason } : {}) })).to;
     }
-    return { taskId, outcome: result, orderStatus, status: recorded.status };
+    const saved = await this.saveCall(tenantId, task.order_id, taskId, input);
+    if (result === "changed") {
+      const open = (await this.deps.exceptions.list(tenantId, { status: "open", orderId: task.order_id }))
+        .some((e) => e.reasonCode === "CONFIRMATION_CHANGE_REQUESTED");
+      if (!open) {
+        await this.deps.exceptions.create(
+          tenantId, task.order_id, "CONFIRMATION_CHANGE_REQUESTED", defaultDueAt(this.deps.clock.now()),
+          input.response ? { reply: input.response } : undefined,
+        );
+      }
+    }
+    return { taskId, outcome: result, orderStatus, ...saved };
+  }
+
+  private async alreadySaved(tenantId: string, taskId: string, requestId: string): Promise<boolean> {
+    return withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query(`select 1 from cod_attempts where organization_id = $1 and task_id = $2 and request_id = $3`,
+        [tenantId, taskId, requestId])).rowCount! > 0);
+  }
+
+  /** Saves the call, plans the next one, and shows it on the order's timeline. */
+  private async saveCall(
+    tenantId: string,
+    orderId: string,
+    taskId: string,
+    input: Parameters<ConfirmationService["answer"]>[2],
+  ): Promise<{ status: string; nextCallAt: string | null }> {
+    const { result } = input;
+    const final = result === "confirmed" || result === "cancelled";
+    const now = this.deps.clock.now();
+    const userId = input.actor?.type === "user" ? input.actor.id : null;
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      // The order first, then the task: the same way round as when the order
+      // moves (its trigger closes the task), so the two can't block each other.
+      const order = (await c.query<{ status: string }>(
+        `select status from orders where organization_id = $1 and id = $2 for share`, [tenantId, orderId])).rows[0];
+      if (!final) this.assertAwaiting({ order_status: order?.status ?? "missing" });
+      const task = (await c.query<{ status: string; outcome: string | null; unanswered: number; next_attempt_at: Date | null }>(
+        `select status, outcome, unanswered, next_attempt_at from cod_tasks where organization_id = $1 and id = $2 for update`,
+        [tenantId, taskId])).rows[0];
+      if (!task) throw new CodError("Confirmation task not found.", 404);
+      // Moving the order closed the question; anything else means someone was faster.
+      if (task.status === "resolved" && !(final && task.outcome === "closed_elsewhere")) {
+        throw new CodError("This order is already answered.");
+      }
+      const unanswered = UNREACHED.includes(result) ? task.unanswered + 1 : 0;
+      const follow = followUpAfter(result, unanswered, now, input.callbackAt ?? null);
+      const next = follow.kind === "call" ? follow.at : null;
+      const added = await c.query(
+        `insert into cod_attempts (organization_id, task_id, channel, outcome, response, actor_id, next_attempt_at, request_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (organization_id, request_id) where request_id is not null do nothing`,
+        [tenantId, taskId, input.source === "agent" ? "call" : "whatsapp", result, input.response ?? null, userId, next, input.requestId ?? null]);
+      if (!added.rowCount) return { status: task.status, nextCallAt: task.next_attempt_at?.toISOString() ?? null };
+      const status = final ? "resolved" : "needs_agent";
+      await c.query(
+        `update cod_tasks
+            set attempts = attempts + 1, status = $3, last_result = $4, unanswered = $5, next_attempt_at = $6,
+                outcome = case when $4 in ('confirmed', 'cancelled', 'changed') then $4 end,
+                source = case when $4 in ('confirmed', 'cancelled', 'changed') then $7 else source end,
+                confirmed_by = case when $4 in ('confirmed', 'cancelled', 'changed') then $8::uuid else confirmed_by end,
+                resolved_at = case when $3 = 'resolved' then now() end,
+                assigned_to = coalesce(assigned_to, $8::uuid),
+                assigned_at = case when assigned_to is null and $8::uuid is not null then now() else assigned_at end
+          where organization_id = $1 and id = $2`,
+        [tenantId, taskId, status, result, unanswered, next, input.source, userId]);
+      // A final answer is on the timeline as the order's own step.
+      if (!final) {
+        await c.query(
+          `insert into order_events (organization_id, order_id, event_type, note, customer_visible, actor_type, actor_id, source, metadata)
+           values ($1, $2, 'call', $3, false, $4, $5, $6, $7::jsonb)`,
+          [tenantId, orderId, input.response ?? null, input.actor?.type ?? null, input.actor?.id ?? null,
+            input.source === "customer_reply" ? "customer" : (input.actor?.type ?? "system"),
+            JSON.stringify({ callResult: result, ...(next ? { nextCallAt: next.toISOString() } : {}) })]);
+      }
+      return { status, nextCallAt: next?.toISOString() ?? null };
+    });
   }
 
   /** A customer's typed reply (from WhatsApp or SMS) for the task. */
@@ -345,7 +451,8 @@ export class ConfirmationService {
                 count(*) filter (where t.outcome = 'confirmed')::int as confirmed,
                 count(*) filter (where t.outcome = 'cancelled')::int as cancelled,
                 count(*) filter (where t.outcome = 'changed')::int as changed,
-                count(*) filter (where t.status = 'needs_agent')::int as no_answer,
+                count(*) filter (where t.status = 'needs_agent'
+                                   and coalesce(t.last_result, 'no_answer') in ('no_answer', 'busy', 'switched_off'))::int as no_answer,
                 count(*) filter (where t.status in ('pending','needs_agent')
                                    and o.status in ('pending','on_hold','validated'))::int as open,
                 count(*) filter (where t.source = 'customer_reply')::int as by_customer,
@@ -361,13 +468,22 @@ export class ConfirmationService {
         p,
       );
       const { rows: agents } = await c.query(
-        `select t.confirmed_by, u.full_name,
-                count(*) filter (where t.outcome = 'confirmed')::int as confirmed,
-                count(*) filter (where t.outcome = 'cancelled')::int as cancelled
-           from cod_tasks t left join users u on u.id = t.confirmed_by
-          where ${window} and t.confirmed_by is not null
-          group by t.confirmed_by, u.full_name
-          order by confirmed desc`,
+        // app_member_name, not a join on users: row security hides coworkers from agents.
+        `select a.actor_id, app_member_name($1, a.actor_id) as full_name, count(*)::int as calls,
+                count(*) filter (where a.outcome = 'confirmed')::int as confirmed,
+                count(*) filter (where a.outcome = 'cancelled')::int as cancelled
+           from cod_attempts a
+          where a.organization_id = $1 and a.created_at >= $2::date and a.created_at < ($3::date + 1) and a.actor_id is not null
+          group by a.actor_id
+          order by confirmed desc, calls desc`,
+        p,
+      );
+      const { rows: reasons } = await c.query<{ reason: string; orders: number }>(
+        `select coalesce(o.cancel_reason, 'not_recorded') as reason, count(distinct o.id)::int as orders
+           from order_events e join orders o on o.organization_id = e.organization_id and o.id = e.order_id
+          where e.organization_id = $1 and e.to_status = 'cancelled' and o.status = 'cancelled'
+            and e.created_at >= $2::date and e.created_at < ($3::date + 1)
+          group by 1 order by 2 desc, 1`,
         p,
       );
       return {
@@ -385,11 +501,13 @@ export class ConfirmationService {
         confirmedDeliveredRate: t.finished > 0 ? Math.round((t.delivered / t.finished) * 1000) / 10 : null,
         bySource: { customer: t.by_customer, agent: t.by_agent },
         byAgent: agents.map((a) => ({
-          userId: a.confirmed_by,
+          userId: a.actor_id,
           name: a.full_name,
+          calls: a.calls,
           confirmed: a.confirmed,
           cancelled: a.cancelled,
         })),
+        cancelReasons: reasons,
       };
     });
   }
@@ -399,9 +517,9 @@ export class ConfirmationService {
       (
         await c.query<{
           status: string; order_id: string; order_number: string; order_status: string;
-          phone: string; full_name: string | null; amount_minor: number; currency: string;
+          phone: string; full_name: string | null; amount_minor: number; currency: string; next_attempt_at: Date | null;
         }>(
-          `select t.status, t.order_id, o.order_number, o.status as order_status, cu.phone,
+          `select t.status, t.next_attempt_at, t.order_id, o.order_number, o.status as order_status, cu.phone,
                   cu.full_name, coalesce(p.amount_minor, o.total_minor) as amount_minor, o.currency
              from cod_tasks t
              join orders o on o.id = t.order_id

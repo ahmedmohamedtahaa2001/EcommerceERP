@@ -89,6 +89,7 @@ import {
 import { DeliveryAnalyticsService } from "./contexts/fulfillment/delivery-analytics/service";
 import { FinanceService } from "./contexts/finance/finance/service";
 import { DashboardService } from "./contexts/analytics/dashboard/service";
+import { CallQueueService } from "./contexts/sales/confirmations/queue-service";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
 import { OrgMessenger } from "./contexts/integration/connections/messaging";
 import { ConnectionService } from "./contexts/integration/connections/service";
@@ -637,6 +638,7 @@ export function buildFullApp(
       finance,
       dashboard: new DashboardService(pool),
       confirmations,
+      callQueue: new CallQueueService(pool),
       cartRecovery: new CartRecoveryService({
         pool,
         source: new ShopifyCheckoutSource(pool, shopifyTokens),
@@ -771,6 +773,7 @@ function startConfirmationFollowUps(
         confirmations.runFollowUps({
           gapHours: Number(process.env.CONFIRMATION_FOLLOWUP_HOURS ?? 4),
           maxSends: Number(process.env.CONFIRMATION_MAX_SENDS ?? 3),
+          quietHours: true,
         }),
       );
       if (summary && summary.sent + summary.escalated + summary.failed > 0) {

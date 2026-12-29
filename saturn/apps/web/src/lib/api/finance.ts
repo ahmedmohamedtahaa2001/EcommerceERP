@@ -137,7 +137,7 @@ export const getAttention = () => apiFetch<Attention>("/v1/dashboard/attention")
 export const getSetupChecklist = () => apiFetch<SetupChecklist>("/v1/dashboard/setup");
 
 // --- Confirmations -----------------------------------------------------------
-export type ConfirmationOutcome = "confirmed" | "cancelled" | "changed" | "no_answer";
+export type ConfirmationOutcome = "confirmed" | "cancelled" | "changed" | "no_answer" | "closed_elsewhere";
 export interface ConfirmationRow {
   taskId: string;
   orderId: string;
@@ -162,7 +162,8 @@ export interface ConfirmationsReport {
   medianMinutesToConfirm: number | null;
   confirmedDeliveredRate: number | null;
   bySource: { customer: number; agent: number };
-  byAgent: { userId: string; name: string | null; confirmed: number; cancelled: number }[];
+  byAgent: { userId: string; name: string | null; calls: number; confirmed: number; cancelled: number }[];
+  cancelReasons: { reason: string; orders: number }[];
 }
 export const listConfirmations = (view: "open" | "resolved") =>
   apiFetch<{ confirmations: ConfirmationRow[] }>(`/v1/confirmations?view=${view}`);

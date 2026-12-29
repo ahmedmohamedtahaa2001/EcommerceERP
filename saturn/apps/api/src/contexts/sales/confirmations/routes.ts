@@ -6,25 +6,35 @@ import {
   actorAndTenant,
   requirePermission,
   requirePrincipal,
+  userCan,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
+import { CALL_RESULTS, callbackProblem, CANCEL_REASONS, isCancelReason, type CallResult } from "@saturn/domain";
 import { resolveRange } from "../../finance/finance/service";
+import { CodError } from "../risk/service";
+import { QUEUE_FILTERS, type CallQueueService, type QueueFilter } from "./queue-service";
 import type { ConfirmationService } from "./service";
 import type { WorkLockService } from "../../support/work-locks/service";
 
 const MAX_BULK = 200;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const uuid = (value: unknown, name: string): string => {
+  if (typeof value !== "string" || !UUID.test(value)) throw new CodError(`${name} must be an id.`);
+  return value;
+};
 
 export function registerConfirmationRoutes(
   app: FastifyInstance,
   options: {
     confirmations: ConfirmationService;
+    queue: CallQueueService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
     /** Skips, in bulk sends, tasks someone else is working on. */
     workLocks?: WorkLockService;
   },
 ): void {
-  const { confirmations, requestAuth, audit, workLocks } = options;
+  const { confirmations, queue, requestAuth, audit, workLocks } = options;
   const read = { preHandler: requirePermission(requestAuth, "orders:read") };
   const write = { preHandler: requirePermission(requestAuth, "orders:write") };
 
@@ -33,6 +43,95 @@ export function registerConfirmationRoutes(
     const { tenantId } = actorAndTenant(requirePrincipal(request));
     const { view } = (request.query ?? {}) as { view?: string };
     return { confirmations: await confirmations.list(tenantId, view === "resolved" ? "resolved" : "open") };
+  });
+
+  /** The call queue: open confirmations by filter, with a count for each. */
+  app.get("/v1/confirmations/queue", read, async (request) => {
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const query = (request.query ?? {}) as Record<string, string | undefined>;
+    const filter = query.filter ?? "all";
+    if (!(QUEUE_FILTERS as readonly string[]).includes(filter)) throw new CodError(`filter must be one of: ${QUEUE_FILTERS.join(", ")}.`);
+    const page = Math.min(1000, Math.max(1, Math.trunc(Number(query.page)) || 1));
+    const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(query.pageSize)) || 25));
+    const result = await queue.list(tenantId, actor.kind === "user" ? actor.id : null,
+      { filter: filter as QueueFilter, page, pageSize, ...(query.q ? { q: query.q.slice(0, 100) } : {}) });
+    return { ...result, page, pageSize };
+  });
+
+  /** People who may be given customers to call. */
+  app.get("/v1/confirmations/callers", read, async (request) => {
+    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    return { callers: await queue.callers(tenantId) };
+  });
+
+  app.get("/v1/confirmations/:taskId/calls", read, async (request) => {
+    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const taskId = uuid((request.params as { taskId: string }).taskId, "taskId");
+    return { calls: await queue.calls(tenantId, taskId) };
+  });
+
+  /** "Give me the next customer to call." Null when nobody is left. */
+  app.post("/v1/confirmations/next", write, async (request) => {
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    if (actor.kind !== "user") throw new CodError("Only a signed-in person can take a customer to call.", 403);
+    const taskId = await queue.takeNext(tenantId, actor.id);
+    if (!taskId) return { task: null };
+    const { rows } = await queue.list(tenantId, actor.id, { filter: "all", page: 1, pageSize: 1, taskId });
+    await recordAudit(request, audit, { action: "confirmation.taken", objectType: "cod_task", objectId: taskId, after: { assignedTo: actor.id } });
+    return { task: rows[0] ?? null };
+  });
+
+  /** Take, give back, or (managers) move a customer to someone else. */
+  app.post("/v1/confirmations/:taskId/assign", write, async (request) => {
+    const principal = requirePrincipal(request);
+    const { actor, tenantId } = actorAndTenant(principal);
+    const taskId = uuid((request.params as { taskId: string }).taskId, "taskId");
+    const body = (request.body ?? {}) as { to?: unknown; from?: unknown };
+    const person = (value: unknown, name: string) => (value === null || value === undefined ? null : uuid(value, name));
+    const result = await queue.assign(tenantId, taskId, {
+      to: person(body.to, "to"),
+      from: person(body.from, "from"),
+      by: actor.kind === "user" ? actor.id : null,
+      manager: principal.kind === "user" && userCan(principal.user, "users:write"),
+    });
+    await recordAudit(request, audit, {
+      action: "confirmation.assigned", objectType: "cod_task", objectId: taskId,
+      before: { assignedTo: result.from }, after: { assignedTo: result.to },
+    });
+    return result;
+  });
+
+  /** Records how a call ended; plans the next one, or moves the order. */
+  app.post("/v1/confirmations/:taskId/calls", write, async (request) => {
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const taskId = uuid((request.params as { taskId: string }).taskId, "taskId");
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (!(CALL_RESULTS as readonly unknown[]).includes(body.result)) throw new CodError(`result must be one of: ${CALL_RESULTS.join(", ")}.`);
+    const result = body.result as CallResult;
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+    if (result === "cancelled") {
+      if (!isCancelReason(body.cancelReason)) throw new CodError(`cancelReason must be one of: ${CANCEL_REASONS.join(", ")}.`);
+      if (body.cancelReason === "other" && !note) throw new CodError("Write the reason in the note.");
+    }
+    if (result === "changed" && !note) throw new CodError("Write what the customer wants to change.");
+    let callbackAt: Date | null = null;
+    if (result === "call_back") {
+      callbackAt = typeof body.callbackAt === "string" ? new Date(body.callbackAt) : null;
+      const problem = callbackProblem(callbackAt, new Date());
+      if (problem) throw new CodError(problem);
+    }
+    const saved = await confirmations.answer(tenantId, taskId, {
+      result, callbackAt, source: "agent",
+      actor: { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
+      ...(note ? { response: note } : {}),
+      ...(result === "cancelled" ? { cancelReason: body.cancelReason as (typeof CANCEL_REASONS)[number] } : {}),
+      ...(body.requestId !== undefined ? { requestId: uuid(body.requestId, "requestId") } : {}),
+    });
+    await recordAudit(request, audit, {
+      action: "confirmation.call_recorded", objectType: "cod_task", objectId: taskId,
+      after: { ...saved, ...(result === "cancelled" ? { cancelReason: body.cancelReason } : {}) },
+    });
+    return saved;
   });
 
   app.post("/v1/confirmations/:taskId/send", write, async (request) => {

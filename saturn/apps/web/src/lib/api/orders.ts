@@ -1,3 +1,4 @@
+import type { CancelReason } from "../call-queue";
 import { apiFetch } from "./client";
 import { fetchAllPages } from "./pages";
 
@@ -127,6 +128,10 @@ export interface OrderEvent {
   source?: OrderEventSource | null;
   /** A step only passed through on the way to a later one (not an action). */
   implied?: boolean;
+  /** Why it was cancelled; how a call ended and when the next one is. */
+  cancelReason?: string;
+  callResult?: string;
+  nextCallAt?: string;
   /** When it happened. */
   createdAt: string;
   /** When SATURN recorded it (later for Shopify and courier events). */
@@ -326,7 +331,7 @@ export function listOrderEvents(id: string): Promise<{ events: OrderEvent[] }> {
 /** `POST /v1/orders/:id/transition` → 200. Cancelling releases reserved stock; shipping deducts it. */
 export function transitionOrder(
   id: string,
-  body: { to: string; note?: string | undefined },
+  body: { to: string; note?: string | undefined; cancelReason?: CancelReason | undefined },
 ): Promise<{ from: string; to: string }> {
   return apiFetch<{ from: string; to: string }>(
     `/v1/orders/${encodeURIComponent(id)}/transition`,

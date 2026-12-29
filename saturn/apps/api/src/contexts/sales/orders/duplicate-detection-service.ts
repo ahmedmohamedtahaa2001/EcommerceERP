@@ -133,7 +133,7 @@ export class DuplicateDetectionService {
       const order = await this.store.getById(tenantId, exception.orderId);
       if (order) {
         transition(order.order.status as OrderState, "cancelled");
-        await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order");
+        await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order", { cancelReason: "duplicate" });
         // Its reserved stock is free again.
         await this.stock?.releaseForOrder(tenantId, exception.orderId, actor);
         cancelledOrderId = exception.orderId;
