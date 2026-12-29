@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MoneyPushBlockedError } from "../src/contexts/integration/integrations/shopify/currency-guard";
 import { ShopifyPendingWrites } from "../src/contexts/integration/integrations/shopify/pending-writes";
 import { guardShopifyWrites, mayWrite } from "../src/contexts/integration/integrations/shopify/write-guard";
 
@@ -165,6 +166,24 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     });
     expect(await queued()).toEqual([]);
     expect((await writes.run(tenantId, SHOP)).sent).toBe(0);
+  });
+
+  it("200 edits that must wait for the store's currency don't hold back a later one", async () => {
+    await client.query(
+      `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by, created_at)
+       select $1, 'cost', gen_random_uuid(), '{}', $2, now() - interval '1 hour' from generate_series(1, 200)`, [tenantId, userId]);
+    await client.query(
+      `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by) values ($1, 'order', $2, '{}', $3)`, [tenantId, ids.order, userId]);
+    let orders = 0;
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {
+      orders: { push: async () => { orders += 1; return { pushed: 1, failed: 0, errors: [] }; } },
+      costs: { pushOne: async () => { throw new MoneyPushBlockedError({ code: "push-currency-unknown", detail: "wait" }); } },
+    });
+    await writes.run(tenantId, SHOP);
+    await writes.run(tenantId, SHOP);
+    expect(orders).toBe(1);
+    expect(await queued()).toHaveLength(200); // kept, not lost
+    await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
   });
 
   it("first stock at a Shopify location that doesn't stock the item: activates it there, then applies the change", async () => {

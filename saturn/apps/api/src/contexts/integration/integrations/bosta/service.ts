@@ -17,6 +17,7 @@ import {
   createDecision,
   createRequestKey,
   DECIDE_AFTER_MS,
+  IN_FLIGHT_MS,
   type CreateRequestRecord,
   type CreateRequestStatus,
 } from "./create-guard";
@@ -249,7 +250,7 @@ export class BostaService {
           -- An unclear request stays here to be decided, also when its order was cancelled.
           where o.organization_id = $1 and (o.status in ('confirmed','allocated','label_created') or q.id is not null)
             and ($3::uuid is null or o.id = $3)
-          order by o.created_at asc
+          order by (q.id is not null) desc, o.created_at asc
           limit $2`,
         [tenantId, limit, orderId],
       );
@@ -266,7 +267,7 @@ export class BostaService {
         currency: r.currency as string,
         items: Number(r.items),
         trackingNumber: r.tracking,
-        unclearSince: r.tracking ? null : (r.unclear_since ?? null),
+        unclearSince: r.unclear_since ?? null,
         createdAt: r.created_at,
       }));
     });
@@ -531,7 +532,19 @@ export class BostaService {
         if (live) return { kind: "exists", trackingNumber: live.tracking_number };
 
         const last = await this.lastCreateRequest(c, tenantId, createRequestKey(orderId));
-        const cancelled = parcels.some((p) => p.tracking_number === last?.delivery?.trackingNumber);
+        const cancelled = last?.status === "succeeded" && parcels.some((p) => p.tracking_number === last.delivery?.trackingNumber);
+        if (cancelled && last.matched) {
+          // Bosta never said that this parcel was the answer to our request;
+          // another one may exist. The question is open again, for a person.
+          await c.query(
+            `update shipment_requests set status = 'unknown', response_body = null
+              where organization_id = $1 and idempotency_key = $2 and id = $3`,
+            [tenantId, createRequestKey(orderId), last.id]);
+          return {
+            kind: "refused",
+            why: `The parcel found for this order was cancelled, but the first request to Bosta never got an answer, so another parcel may exist. Look for reference ${order.order_number} at Bosta, then decide on the To ship page.`,
+          };
+        }
         const decision = createDecision(cancelled ? null : last, new Date());
         if (decision.kind === "reuse") return decision;
         if (decision.kind === "in_flight") return { kind: "refused", why: "This order is being sent to Bosta right now." };
@@ -551,14 +564,14 @@ export class BostaService {
         if (money) {
           return { kind: "refused", why: `Shopify shows this order's payment as "${money.paid}", but Bosta would be asked to collect the full amount. Make this parcel in Bosta with the right amount, then link its number.` };
         }
-        if (last?.status !== "released") {
+        {
           const doubt = (await c.query<{ tracking: string | null; conflict: boolean }>(
             `select (select i.tracking_number from shopify_order_imports i
                       where i.organization_id = $1 and i.order_id = $2 and nullif(btrim(i.tracking_number), '') is not null
                         and i.tracking_number <> all($3::text[]) limit 1) as tracking,
                     exists (select 1 from exceptions x where x.organization_id = $1 and x.order_id = $2
                               and x.status = 'open' and x.reason_code = 'SHIPMENT_MATCH_CONFLICT') as conflict`,
-            [tenantId, orderId, parcels.map((p) => p.tracking_number)])).rows[0]!;
+            [tenantId, orderId, [...parcels.map((p) => p.tracking_number), ...(last?.dismissed ? [last.dismissed] : [])]])).rows[0]!;
           if (doubt.tracking) return { kind: "refused", why: `Shopify already shows tracking number ${doubt.tracking} for this order. Link it, or say on the To ship page that there is no parcel.` };
           if (doubt.conflict) return { kind: "refused", why: "Bosta has a parcel that may be this order's. Decide it in Bosta matching first." };
         }
@@ -569,20 +582,18 @@ export class BostaService {
           `insert into shipment_requests (organization_id, idempotency_key, order_id, status, unique_reference)
            values ($1, $2, $3, 'pending', $4)
            returning id, exists (select 1 from shipment_requests q where q.organization_id = $1 and q.idempotency_key = $2
-                                   and q.status in ('released', 'superseded', 'unknown') and q.unique_reference is not distinct from $4
-                                   and q.unique_reference is not null
-                                or q.organization_id = $1 and q.idempotency_key = $2
-                                   and q.status in ('released', 'superseded') and q.unique_reference is null) as again`,
+                                   and q.status in ('released', 'superseded')
+                                   and coalesce(q.unique_reference, $4) = $4) as again`,
           [tenantId, createRequestKey(orderId), orderId, uniqueReference]);
         return { kind: "send", requestId: rows[0]!.id, uniqueReference, again: rows[0]!.again };
       }),
     );
   }
 
-  private async lastCreateRequest(c: PoolClient, tenantId: string, key: string): Promise<CreateRequestRecord | null> {
-    const r = await c.query<{ status: CreateRequestStatus; created_at: Date; response_body: string | null }>(
+  private async lastCreateRequest(c: PoolClient, tenantId: string, key: string): Promise<(CreateRequestRecord & { id: string }) | null> {
+    const r = await c.query<{ id: string; status: CreateRequestStatus; created_at: Date; response_body: string | null }>(
       // An open request decides, whatever came after it.
-      `select status, created_at, response_body from shipment_requests
+      `select id, status, created_at, response_body from shipment_requests
         where organization_id = $1 and idempotency_key = $2 and status <> 'superseded'
         order by (status in ('pending', 'unknown')) desc, created_at desc limit 1`,
       [tenantId, key],
@@ -590,15 +601,20 @@ export class BostaService {
     const row = r.rows[0];
     if (!row) return null;
     let delivery: CreateRequestRecord["delivery"] = null;
+    let matched = false;
+    let dismissed: string | null = null;
     try {
-      const parsed = row.response_body ? (JSON.parse(row.response_body) as { id?: unknown; trackingNumber?: unknown }) : null;
+      const parsed = row.response_body
+        ? (JSON.parse(row.response_body) as { id?: unknown; trackingNumber?: unknown; matched?: unknown; dismissed?: unknown }) : null;
+      matched = parsed?.matched === true;
+      dismissed = typeof parsed?.dismissed === "string" ? parsed.dismissed : null;
       if (parsed && typeof parsed.id === "string" && typeof parsed.trackingNumber === "string") {
         delivery = { id: parsed.id, trackingNumber: parsed.trackingNumber };
       }
     } catch {
       delivery = null;
     }
-    return { status: row.status, createdAt: row.created_at, delivery };
+    return { id: row.id, status: row.status, createdAt: row.created_at, delivery, matched, dismissed };
   }
 
   /* The request record is SATURN's own bookkeeping, written as the server
@@ -620,16 +636,23 @@ export class BostaService {
     );
   }
 
-  /** The parcel of an unclear request was found: the request has its answer. */
+  /**
+   * A parcel that can be the one of an unclear request was found. It is only
+   * matched, not named by Bosta's own answer, so it is marked as such. Not used:
+   * a parcel of unknown age (a webhook doesn't say) or older than the request,
+   * a cancelled one, and a request that is still waiting for its answer.
+   */
   private async settleCreateRequest(tenantId: string, orderId: string, delivery: BostaDelivery): Promise<void> {
+    if (!delivery.createdAt || BOSTA_STATES[delivery.stateCode] === "cancelled") return;
     await runAsServer(() =>
       withOrg(this.pool, tenantId, (c) =>
         c.query(
           `update shipment_requests set status = 'succeeded', response_body = $3
             where organization_id = $1 and idempotency_key = $2 and status in ('pending', 'unknown')
-              -- A parcel made before the request is another one; the question stays open.
-              and ($4::timestamptz is null or $4 >= created_at - interval '5 minutes')`,
-          [tenantId, createRequestKey(orderId), JSON.stringify({ id: delivery.id, trackingNumber: delivery.trackingNumber }), delivery.createdAt ?? null],
+              and (status = 'unknown' or created_at < now() - make_interval(secs => $5))
+              and $4::timestamptz >= created_at - interval '5 minutes'`,
+          [tenantId, createRequestKey(orderId),
+            JSON.stringify({ id: delivery.id, trackingNumber: delivery.trackingNumber, matched: true }), delivery.createdAt, IN_FLIGHT_MS / 1000],
         ),
       ),
     );
@@ -647,24 +670,49 @@ export class BostaService {
       if (parcel) return { trackingNumber: await this.linkExisting(tenantId, orderId, parcel), doubtful: false };
       doubtful ||= atBosta.doubtful.has(orderId);
     }
+    // A parcel that was linked earlier may be the answer.
+    const linked = await withOrg(this.pool, tenantId, async (c) =>
+      (await c.query<{ tracking_number: string }>(
+        `select tracking_number from shipments
+          where organization_id = $1 and order_id = $2 and carrier = 'bosta' and status <> 'cancelled' and tracking_number is not null
+          order by created_at desc limit 3`, [tenantId, orderId])).rows);
+    for (const { tracking_number } of linked) {
+      await this.settleCreateRequest(tenantId, orderId, await client.getDelivery(tracking_number));
+      if (!(await this.undecided(tenantId, orderId))?.since) {
+        await runAsServer(() => checkShipmentLinks(this.pool, tenantId));
+        return { trackingNumber: tracking_number, doubtful: false };
+      }
+    }
     return { trackingNumber: null, doubtful };
   }
 
-  /**
-   * A person looked at Bosta and says this order has no parcel there: it may
-   * be sent once more. Bosta is asked again first, and a parcel found then is
-   * linked instead.
-   */
-  async allowResend(tenantId: string, orderId: string, userId: string): Promise<void> {
-    const order = await withOrg(this.pool, tenantId, async (c) =>
-      (await c.query<{ since: Date | null; tracking: string | null }>(
-        `select (select max(q.created_at) from shipment_requests q
+  /** What is still open about an order's parcel: an unclear request, a live parcel, a number from Shopify. */
+  private async undecided(tenantId: string, orderId: string) {
+    return withOrg(this.pool, tenantId, async (c) =>
+      (await c.query<{ since: Date | null; tracking: string | null; shopify: string | null; status: string }>(
+        `select o.status,
+                (select max(q.created_at) from shipment_requests q
                   where q.organization_id = $1 and q.order_id = o.id and q.status in ('pending', 'unknown')) as since,
                 (select s.tracking_number from shipments s where s.organization_id = $1 and s.order_id = o.id
-                    and s.status <> 'cancelled' and s.tracking_number is not null limit 1) as tracking
+                    and s.status <> 'cancelled' and s.tracking_number is not null limit 1) as tracking,
+                (select i.tracking_number from shopify_order_imports i where i.organization_id = $1 and i.order_id = o.id
+                    and nullif(btrim(i.tracking_number), '') is not null limit 1) as shopify
            from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, orderId])).rows[0]);
+  }
+
+  /**
+   * A person looked at Bosta and says the unclear request made no parcel (or
+   * that Shopify's number is not one). The question is closed; without a
+   * linked parcel the order may be sent once more. Bosta is asked again first,
+   * and a parcel found then is linked instead.
+   */
+  async allowResend(tenantId: string, orderId: string, userId: string): Promise<void> {
+    const order = await this.undecided(tenantId, orderId);
     if (!order) throw new BostaOrderNotFoundError();
-    if (order.tracking) throw new BostaResendRefusedError("bosta-parcel-exists", `This order already has parcel ${order.tracking}.`);
+    if (!order.since) {
+      if (order.tracking) throw new BostaResendRefusedError("bosta-parcel-exists", `This order already has parcel ${order.tracking}.`);
+      if (!order.shopify) throw new BostaResendRefusedError("bosta-nothing-to-decide", "Nothing is unclear about this order. Send it as usual.");
+    }
     if (order.since && Date.now() - order.since.getTime() < DECIDE_AFTER_MS) {
       throw new BostaResendRefusedError("bosta-too-early", "Bosta may still list the parcel. Decide 30 minutes after it was sent.");
     }
@@ -672,22 +720,27 @@ export class BostaService {
     if (again.trackingNumber) {
       throw new BostaResendRefusedError("bosta-parcel-exists", `Bosta has parcel ${again.trackingNumber} for this order; it is linked now.`);
     }
-    if (again.doubtful) throw new BostaResendRefusedError("bosta-parcel-doubtful", "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.");
+    // Nothing is sent for a cancelled order, so there the question can be closed.
+    if (again.doubtful && order.status !== "cancelled") {
+      throw new BostaResendRefusedError("bosta-parcel-doubtful", "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.");
+    }
+    // The number the person ruled out; another one that arrives later counts again.
+    const decided = order.shopify ? JSON.stringify({ dismissed: order.shopify }) : null;
     await runAsServer(async () => {
       await withOrg(this.pool, tenantId, async (c) => {
         await c.query(`select 1 from orders where organization_id = $1 and id = $2 for update`, [tenantId, orderId]);
         const open = await c.query(
-          `update shipment_requests set status = 'released', decided_by = $3, decided_at = now()
+          `update shipment_requests set status = 'released', decided_by = $3, decided_at = now(), response_body = $5
             where organization_id = $1 and idempotency_key = $2 and status in ('pending', 'unknown')
               and created_at <= now() - make_interval(secs => $4)`,
-          [tenantId, createRequestKey(orderId), userId, DECIDE_AFTER_MS / 1000]);
+          [tenantId, createRequestKey(orderId), userId, DECIDE_AFTER_MS / 1000, decided]);
         if (!open.rowCount) {
-          // No request of ours: the doubt was a number from Shopify.
+          // No request of ours: the doubt was a number from Shopify. 'none' says nothing was sent.
           await c.query(
-            `insert into shipment_requests (organization_id, idempotency_key, order_id, status, decided_by, decided_at)
-             select $1, $2, $3, 'released', $4, now()
+            `insert into shipment_requests (organization_id, idempotency_key, order_id, status, unique_reference, decided_by, decided_at, response_body)
+             select $1, $2, $3, 'released', 'none', $4, now(), $5
               where not exists (select 1 from shipment_requests where organization_id = $1 and idempotency_key = $2 and status in ('pending', 'unknown'))`,
-            [tenantId, createRequestKey(orderId), orderId, userId]);
+            [tenantId, createRequestKey(orderId), orderId, userId, decided]);
         }
       });
       await checkShipmentLinks(this.pool, tenantId);
@@ -1231,6 +1284,10 @@ export class BostaService {
     };
     const seen = new Set<string>();
     let firstFailure: string | null = null;
+    const unclear = new Set(await withOrg(this.pool, tenantId, async (c) =>
+      (await c.query<{ order_id: string }>(
+        `select order_id from shipment_requests where organization_id = $1 and status in ('pending', 'unknown') and order_id is not null`,
+        [tenantId])).rows.map((r) => r.order_id)));
     try {
       // The newest pages every time, then older history from where the last
       // sync stopped, within a time budget (newest first, like orders).
@@ -1295,6 +1352,8 @@ export class BostaService {
             const shipment =
               (await this.shipments.getByTrackingNumber(tenantId, delivery.trackingNumber)) ??
               (await this.linkNew(tenantId, delivery, summary));
+            // Linked before, for example by a webhook that didn't say how old it is.
+            if (shipment && unclear.has(shipment.orderId)) await this.settleCreateRequest(tenantId, shipment.orderId, delivery);
             if (shipment && (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date()))) {
               summary.updated++;
             }

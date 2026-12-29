@@ -166,6 +166,8 @@ export class BostaClient {
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(15_000),
+        // Never followed: the answer of another address says nothing about ours.
+        redirect: "manual",
       });
     } catch (error) {
       // A timeout or a cut connection: the request may have arrived.

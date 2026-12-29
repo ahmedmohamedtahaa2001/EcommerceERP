@@ -150,9 +150,10 @@ export function ToShipPage() {
                   <TD>
                     {r.trackingNumber ? (
                       <span dir="ltr" className="font-mono text-success">{r.trackingNumber}</span>
-                    ) : r.unclearSince ? (
+                    ) : null}
+                    {r.unclearSince ? (
                       <UnclearParcel row={r} />
-                    ) : (
+                    ) : r.trackingNumber ? null : (
                       <span className="text-caption text-ink-500">{t("ship.noDelivery")}</span>
                     )}
                   </TD>

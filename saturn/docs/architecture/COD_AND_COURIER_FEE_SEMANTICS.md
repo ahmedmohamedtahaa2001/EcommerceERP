@@ -51,7 +51,7 @@ Paths are under `apps/api/src/contexts/`.
 
 | Amount | Definition | In SATURN |
 | --- | --- | --- |
-| **Expected COD** | What the customer should pay at the door | `payments.amount_minor`; follows the order total. Bosta is asked for what is outstanding (`integration/integrations/bosta/service.ts`, `toShip`) |
+| **Expected COD** | What the customer should pay at the door | `payments.amount_minor`; follows the order total, except that a Shopify refund after the parcel was made does not lower it. Bosta is asked for what is outstanding (`integration/integrations/bosta/service.ts`, `toShip`) |
 | **Actual COD collected** | Cash the courier says it took | `payments.collected_minor`: the sum of `settlement_lines.amount_minor` in the payment's currency (`finance/settlements/collections.ts`). True only if the imported column really means collected |
 | **Shipping and service fees** | What the courier charges, including refused parcels, COD fee, insurance, packing and VAT | `settlement_lines.deduction_minor` and `deduction_type`. VAT has no type |
 | **Net courier settlement** | Collected − fees − VAT ± other wallet entries | Only calculated: `netMinor` (`finance/settlements/service.ts:811`) and "Due to you" (`finance/finance/service.ts:244`) |

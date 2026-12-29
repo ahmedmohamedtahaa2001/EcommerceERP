@@ -279,6 +279,11 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.",
   ],
   [
+    "bosta-nothing-to-decide",
+    "مفيش حاجة مش واضحة في الطلب ده. ابعته عادي.",
+    "Nothing is unclear about this order. Send it as usual.",
+  ],
+  [
     "bosta-too-early",
     "قد تظهر الشحنة عند Bosta متأخرة. يمكنك القرار بعد 30 دقيقة من الإرسال.",
     "Bosta may still list the parcel. You can decide 30 minutes after it was sent.",

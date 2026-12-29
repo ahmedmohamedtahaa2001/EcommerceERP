@@ -87,9 +87,16 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the amount to collect is the 
     expect((await money(id)).amount_minor).toBe(100_000);
     await client.query("update payments set collected_minor = 60000 where order_id = $1", [id]);
     await client.query("update shopify_order_imports set refunded_minor = 50000 where order_id = $1", [id]);
-    await client.query("update orders set total_minor = 50000 where id = $1", [id]);
+    await client.query("update orders set status = 'shipped', total_minor = 50000 where id = $1", [id]);
     const p = (await client.query("select amount_minor, collected_minor, status from payments where order_id = $1", [id])).rows[0];
     expect(p).toEqual({ amount_minor: 100_000, collected_minor: 60_000, status: "partially_collected" });
+  });
+
+  it("before the parcel is made, a lower total lowers the due even after a refund", async () => {
+    const id = await place();
+    await client.query("insert into shopify_order_imports (organization_id, order_id, shopify_order_id, status, payload, refunded_minor) values ($1, $2::uuid, $2::uuid::text, 'imported', '{}', 1000)", [org, id]);
+    await client.query("update orders set total_minor = 20000 where id = $1", [id]);
+    expect((await money(id)).amount_minor).toBe(20_000);
   });
 
   it("the repair corrects uncollected amounts only, and running it again changes nothing", async () => {

@@ -70,11 +70,20 @@ no protection and were removed.
 4. **Everything else is unclear** and stays so. Time never settles it. The batch
    stops, the order shows "Unclear" on To ship and a problem is opened
    (`SHIPMENT_CREATE_UNCLEAR`) that can't be closed from the problems list.
-5. **It is settled in two ways only:** the parcel is found (sync, webhook, "Check
-   Bosta again" or a person linking its number), or a signed-in person with
-   `shipments:write` says there is none: at least 30 minutes later, after another
-   check at Bosta, with an explicit confirmation, recorded with their name. That
-   allows one more request, with the same unique reference.
+   Redirects are not followed: a 3xx is unclear too.
+5. **It is settled in two ways only:**
+   - A parcel of this order that Bosta says was made **after** the request is found
+     (sync, "Check Bosta again" or a person linking its number). A webhook doesn't
+     say how old a parcel is, so it links the parcel but settles nothing; the next
+     sync does. This is a match, not Bosta's own answer: if that parcel is later
+     cancelled, the question is open again instead of allowing a new parcel.
+   - A signed-in person with `shipments:write` says there is no (other) parcel: at
+     least 30 minutes later, after another check at Bosta, with an explicit
+     confirmation, recorded with their name. Without a linked parcel this allows
+     one more request, with the same unique reference. It also closes the question
+     when an older parcel is linked or the order was cancelled.
+   A person can also rule out a tracking number that came from Shopify. That covers
+   this number only; another one that arrives later stops the order again.
 6. **Alarms:** two parcels on the way for one order (`SHIPMENT_DUPLICATE`), or a
    parcel still travelling for a cancelled order (`SHIPMENT_OF_CANCELLED_ORDER`).
 
@@ -128,7 +137,8 @@ or answers wrongly. That proves SATURN's side only.
 **Guaranteed by SATURN (tested on a real database, with a stand-in for Bosta)**
 
 - At most one request per order and attempt, across tabs, servers and restarts.
-- An unclear answer never leads to another send unless a person decides it.
+- An unclear answer never leads to another send unless a person decides it, also
+  when another parcel of the same order is linked or cancelled meanwhile.
 - Every unclear request stays visible until it is settled.
 
 **Cannot be guaranteed**
@@ -142,9 +152,9 @@ or answers wrongly. That proves SATURN's side only.
 
 1. Send `businessReference` = order number (the sync and webhooks match on it) **and** `uniqueBusinessReference` = a fixed value from the order id and attempt number. Save both on the request row before sending. Never put a time or random value in them.
 2. A resend for the same attempt uses the **same** unique reference.
-3. Search by `businessReference`, then compare the reference again in SATURN. If other references come back, the filter was ignored: the lookup is inconclusive.
+3. Search by `businessReference`, then compare the reference again in SATURN. If other references come back, the filter was ignored. SATURN then reports "none found"; that is safe because "none found" never allows sending, but the screen does not say the search itself failed.
 4. Parcels already linked, and those cancelled (48, 49), are left out.
-5. The Shopify app may use `store:#1234`, which a search for SATURN's number may miss. Also search the Shopify order name and `mobilePhones`. A phone match alone is a hint for a person, never an automatic link.
+5. The Shopify app may use `store:#1234`, which a search for SATURN's number may miss, so the Shopify order name is searched too. `mobilePhones` is **not** searched; phones are only compared in the newest deliveries. A phone match alone is a hint for a person, never an automatic link.
 
 ## 5. What a live test must prove (not run)
 

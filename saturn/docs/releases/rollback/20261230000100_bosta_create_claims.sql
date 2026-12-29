@@ -18,6 +18,8 @@ do $$ begin
   end if;
 end $$;
 
+drop trigger shipment_requests_order on shipment_requests;
+drop function trg_shipment_request_order();
 drop index exceptions_one_open_parcel_review;
 drop index shipment_requests_one_open;
 drop index shipment_requests_order_idx;

@@ -20,7 +20,7 @@ import { OperixPool } from "../src/infrastructure/supabase/pool";
  * docs/integrations/BOSTA_CREATE_GUARANTEES.md.
  */
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
-type Mode = "ok" | "cut-after" | "slow" | "500-after" | "refuse" | "no-tracking" | "html-200";
+type Mode = "redirect" | "ok" | "cut-after" | "slow" | "500-after" | "refuse" | "no-tracking" | "html-200";
 
 describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whatever goes wrong", () => {
   const org = randomUUID();
@@ -94,6 +94,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
         if (mode === "refuse") return send(res, 400, { success: false, message: "City Not Found" });
         const p = make(String(body.businessReference));
         if (mode === "cut-after") return req.socket.destroy();
+        if (mode === "redirect") { res.writeHead(302, { location: `${base}/gone` }); return res.end(); }
         if (mode === "500-after") return send(res, 500, { message: "oops" });
         if (mode === "no-tracking") return send(res, 200, { success: true, data: {} });
         if (mode === "html-200") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<html>"); }
@@ -119,7 +120,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     bosta.close();
   });
 
-  it.each<Mode>(["cut-after", "slow", "500-after", "no-tracking", "html-200"])("%s: never sent twice, however long people wait and click", async (bad) => {
+  it.each<Mode>(["redirect", "cut-after", "slow", "500-after", "no-tracking", "html-200"])("%s: never sent twice, however long people wait and click", async (bad) => {
     mode = bad;
     listed = false; // and Bosta's list doesn't show the parcel yet
     expect((await create())[0]).toMatchObject({ ok: false });
@@ -320,6 +321,96 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
       const service = new ExceptionService({ store: new PgExceptionStore(pool), clock: { now: () => new Date() } });
       await expect(service.resolve(org, id, "done", { outcome: "other", by: userId })).rejects.toThrow("To ship");
     });
+  });
+
+  describe("another parcel of the same order", () => {
+    const webhook = (p: { trackingNumber: string; _id: string }, code: number) =>
+      server().applyWebhook(org, { trackingNumber: p.trackingNumber, _id: p._id, state: code, businessReference: number, timeStamp: Date.now() });
+
+    it("doesn't answer an unclear request, and its cancellation doesn't allow a second one", async () => {
+      const older = make(number);
+      older.createdAt = new Date(Date.now() - 86_400_000).toISOString();
+      mode = "cut-after"; listed = false;
+      await create();
+      mode = "ok";
+      await webhook(older, 30);
+      expect(await requests()).toEqual(["unknown"]);
+      await server().sync(org);
+      expect(await open()).toContain("SHIPMENT_CREATE_UNCLEAR");
+      await db.query("update shipments set status = 'cancelled' where order_id = $1", [orderId]);
+      expect((await create())[0]!.ok).toBe(false);
+      expect(atBosta()).toBe(2);
+    });
+
+    it("a timeout is recorded although another parcel was linked meanwhile", async () => {
+      const other = make(number);
+      mode = "slow"; listed = false;
+      const sending = create();
+      await new Promise((r) => setTimeout(r, 200));
+      await webhook(other, 30);
+      expect((await sending)[0]!.ok).toBe(false);
+      expect(await requests()).toEqual(["unknown"]);
+    });
+
+    it("a parcel that was only matched and then cancelled reopens the question", async () => {
+      mode = "cut-after"; listed = false;
+      await create();
+      mode = "ok"; listed = true;
+      expect((await create())[0]!.ok).toBe(true);
+      expect(await requests()).toEqual(["succeeded"]);
+      parcels[0]!.state.code = 49;
+      await server().sync(org);
+      expect((await create())[0]!.error).toContain("another parcel may exist");
+      expect(await requests()).toEqual(["unknown"]);
+      expect(atBosta()).toBe(1);
+      await age("31 minutes");
+      await server().allowResend(org, orderId, userId);
+      expect((await create())[0]!.ok).toBe(true);
+      expect(atBosta()).toBe(2);
+    });
+
+    it("an old unclear request whose parcel was linked long ago is settled by the sync or by checking again", async () => {
+      for (const how of ["sync", "recheck"] as const) {
+        const o = await newOrder();
+        const p = make(o.ref);
+        await db.query("insert into shipments (organization_id, order_id, sequence, carrier, tracking_number, status) values ($1, $2, 1, 'bosta', $3, 'delivered')", [org, o.id, p.trackingNumber]);
+        await db.query("insert into shipment_requests (organization_id, idempotency_key, status, created_at) values ($1, $2, 'unknown', now() - interval '1 minute')", [org, `bosta-create:${o.id}`]);
+        // Written without its order, as the old version does: the page shows it all the same.
+        expect((await server().toShip(org, 1, o.id))[0]!.unclearSince).not.toBeNull();
+        if (how === "sync") await server().sync(org);
+        else expect(await server().recheckCreate(org, o.id)).toEqual({ trackingNumber: p.trackingNumber, doubtful: false });
+        expect((await db.query("select status from shipment_requests where order_id = $1", [o.id])).rows).toEqual([{ status: "succeeded" }]);
+      }
+    });
+
+    it("a person can close the question when the linked parcel is an older one, or the order was cancelled", async () => {
+      const older = make(number);
+      older.createdAt = new Date(Date.now() - 86_400_000).toISOString();
+      await db.query("insert into shipments (organization_id, order_id, sequence, carrier, tracking_number, status) values ($1, $2, 1, 'bosta', $3, 'delivered')", [org, orderId, older.trackingNumber]);
+      const cancelled = await newOrder("cancelled");
+      make(cancelled.ref);
+      for (const id of [orderId, cancelled.id]) {
+        await db.query("insert into shipment_requests (organization_id, idempotency_key, status, created_at) values ($1, $2, 'unknown', now() - interval '1 hour')", [org, `bosta-create:${id}`]);
+        await server().allowResend(org, id, userId);
+        expect((await db.query("select status from shipment_requests where order_id = $1", [id])).rows).toEqual([{ status: "released" }]);
+        expect((await create(server(), [id]))[0]).not.toMatchObject({ ok: false, error: expect.stringContaining("being sent") });
+      }
+      expect(references).toEqual([]);
+    });
+  });
+
+  it("a decision needs a question, and covers only the number that was ruled out", async () => {
+    await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-nothing-to-decide" });
+    await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, '555000222')", [org, orderId, orderId]);
+    await server().allowResend(org, orderId, userId);
+    // Nothing was sent before, so a plain refusal is a refusal.
+    mode = "refuse";
+    expect((await create())[0]!.error).toContain("City Not Found");
+    expect((await requests()).sort()).toEqual(["failed", "released"]);
+    mode = "ok";
+    await db.query("update shopify_order_imports set tracking_number = '555000333' where order_id = $1", [orderId]);
+    expect((await create())[0]!.error).toContain("555000333");
+    expect(parcels).toHaveLength(0);
   });
 
   it("two parcels on their way for one order raise an alarm", async () => {

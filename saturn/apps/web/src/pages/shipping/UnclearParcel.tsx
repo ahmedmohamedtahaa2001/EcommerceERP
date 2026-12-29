@@ -35,19 +35,22 @@ export function UnclearParcel({ row }: { row: ToShipRow }) {
   });
   const allow = useMutation({
     mutationFn: () => allowBostaResend(row.orderId),
-    onSuccess: () => showToast("success", t("ship.allow.done", { order: row.orderNumber })),
+    onSuccess: () => showToast("success", t(closing ? "ship.close.done" : "ship.allow.done", { order: row.orderNumber })),
     onError: (e) => showToast("error", problemMessage(e, t("ship.error"))),
     onSettled: () => {
       setAsking(false);
       refresh();
     },
   });
+  // With a linked parcel, or a cancelled order, the decision only closes the question.
+  const closing = row.trackingNumber !== null || row.status === "cancelled";
+  const allowLabel = t(closing ? "ship.close" : "ship.allow");
   const tooEarly = Date.now() - new Date(row.unclearSince!).getTime() < DECIDE_AFTER_MS;
 
   return (
     <div className="min-w-56 space-y-2">
       <Tag tone="warning">{t("ship.unclear")}</Tag>
-      <p className="text-caption text-ink-600">{t("ship.unclearHint")}</p>
+      <p className="text-caption text-ink-600">{t(row.trackingNumber ? "ship.close.hint" : "ship.unclearHint")}</p>
       <div className="flex flex-wrap gap-2">
         {can("orders:write") ? (
           <Button size="sm" variant="outlined" loading={recheck.isPending} onClick={() => recheck.mutate()}>{t("ship.recheck")}</Button>
@@ -55,7 +58,7 @@ export function UnclearParcel({ row }: { row: ToShipRow }) {
         {can("shipments:write") ? (
           <Button size="sm" variant="ghost" disabled={tooEarly} title={tooEarly ? t("ship.allow.wait") : undefined}
             onClick={() => { setChecked(false); setAsking(true); }}>
-            {t("ship.allow")}
+            {allowLabel}
           </Button>
         ) : null}
       </div>
@@ -63,19 +66,19 @@ export function UnclearParcel({ row }: { row: ToShipRow }) {
       <Modal
         open={asking}
         onClose={() => setAsking(false)}
-        title={t("ship.allow.title", { order: row.orderNumber })}
+        title={t(closing ? "ship.close.title" : "ship.allow.title", { order: row.orderNumber })}
         footer={
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onClick={() => setAsking(false)}>{t("action.cancel")}</Button>
-            <Button disabled={!checked} loading={allow.isPending} onClick={() => allow.mutate()}>{t("ship.allow")}</Button>
+            <Button disabled={!checked} loading={allow.isPending} onClick={() => allow.mutate()}>{allowLabel}</Button>
           </div>
         }
       >
         <div className="space-y-3">
-          <p>{t("ship.allow.body", { order: row.orderNumber })}</p>
+          <p>{t(closing ? "ship.close.body" : "ship.allow.body", { order: row.orderNumber })}</p>
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
-            <span>{t("ship.allow.confirm")}</span>
+            <span>{t(closing ? "ship.close.confirm" : "ship.allow.confirm")}</span>
           </label>
         </div>
       </Modal>

@@ -19,6 +19,19 @@ update shipment_requests q set order_id = o.id
  where q.order_id is null and q.organization_id = o.organization_id
    and q.idempotency_key = 'bosta-create:' || o.id::text;
 
+-- The version of the app that runs until the deployment doesn't fill it.
+create or replace function trg_shipment_request_order() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  select o.id into new.order_id from orders o
+   where o.organization_id = new.organization_id and new.idempotency_key = 'bosta-create:' || o.id::text;
+  return new;
+end $$;
+revoke all on function trg_shipment_request_order() from public, anon, authenticated;
+create or replace trigger shipment_requests_order before insert on shipment_requests
+  for each row when (new.order_id is null and new.idempotency_key like 'bosta-create:%')
+  execute function trg_shipment_request_order();
+
 -- The old rule allowed a second request after 30 minutes. Keep the newest open one.
 update shipment_requests q set status = 'superseded'
  where q.status in ('pending', 'unknown')

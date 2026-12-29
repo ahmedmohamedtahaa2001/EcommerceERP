@@ -62,9 +62,10 @@ export async function recomputeCollections(
     throw new Error("Some payments of this statement could not be updated.");
   }
   const before = new Map(locked.rows.map((r) => [r.id, r]));
-  // A collected payment keeps its due when a refund lowers the order's total
+  // A collected payment keeps its due when the order's total goes down
   // (trg_payment_follows_total). Once reopened it follows the total again, so
-  // it catches up now: otherwise the refunded part would be asked for.
+  // it catches up now, except for a Shopify refund: that never lowers what the
+  // courier must hand over.
   const reopened = updated.rows
     .filter((r) => before.get(r.id)!.status === "collected" && r.status !== "collected")
     .map((r) => r.id);
@@ -75,6 +76,9 @@ export async function recomputeCollections(
       where p.organization_id = $1 and p.id = any($2::uuid[])
         and o.organization_id = p.organization_id and o.id = p.order_id
         and p.amount_minor is distinct from o.total_minor
+        and not (o.total_minor < p.amount_minor and exists (
+              select 1 from shopify_order_imports i
+               where i.organization_id = o.organization_id and i.order_id = o.id and i.refunded_minor > 0))
         and not exists (select 1 from payments other
                          where other.organization_id = p.organization_id
                            and other.order_id = p.order_id and other.id <> p.id)

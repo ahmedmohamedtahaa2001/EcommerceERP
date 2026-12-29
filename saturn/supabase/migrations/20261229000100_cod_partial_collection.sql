@@ -93,8 +93,10 @@ begin
      and p.amount_minor is distinct from new.total_minor
      and (p.status in ('pending', 'pending_collection', 'partially_collected')
           or (p.method = 'cod' and p.status = 'collected' and new.total_minor > p.amount_minor))
-     -- A refund lowers Shopify's total, not the cash the courier must hand over.
+     -- Once the parcel is made, a refund lowers Shopify's total, not the cash
+     -- the courier must hand over. Before that, the lower total is what it will ask for.
      and not (p.method = 'cod' and new.total_minor < p.amount_minor
+              and new.status in ('label_created', 'shipped', 'out_for_delivery', 'delivered', 'returned_to_sender', 'closed')
               and exists (select 1 from shopify_order_imports i
                            where i.organization_id = new.organization_id and i.order_id = new.id
                              and i.refunded_minor > 0))

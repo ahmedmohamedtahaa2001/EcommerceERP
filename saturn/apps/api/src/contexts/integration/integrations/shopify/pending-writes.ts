@@ -143,7 +143,8 @@ export class ShopifyPendingWrites {
            from shopify_pending_writes
           where organization_id = $1 and done_at is null and status = 'pending'
             and attempts < $2 and (next_attempt_at is null or next_attempt_at <= now())
-          order by created_at
+          -- Those not tried yet first, so edits that must wait can't block the rest.
+          order by last_attempt_at nulls first, created_at
           limit $3`,
         [tenantId, MAX_ATTEMPTS, BATCH],
       );

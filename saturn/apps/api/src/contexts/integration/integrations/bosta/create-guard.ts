@@ -14,6 +14,10 @@ export interface CreateRequestRecord {
   createdAt: Date;
   /** Bosta's answer when it succeeded: `{ id, trackingNumber }`. */
   delivery: { id: string; trackingNumber: string } | null;
+  /** The parcel was found afterwards; Bosta's answer never named it. */
+  matched?: boolean;
+  /** Shopify's tracking number that a person ruled out. */
+  dismissed?: string | null;
 }
 
 /** Longer than one request can take, with its waits for Bosta's rate limit. */

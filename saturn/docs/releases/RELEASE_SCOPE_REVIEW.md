@@ -1,6 +1,8 @@
 # Release scope, permissions and security review
 
-2026-12-29. Reviewed range: live `main` `12933ba301` → `f128bdd1ff` (23 commits, 262 files, 8 migrations). Fixes made after `f128bdd1ff` are **not** covered here.
+2026-12-29. Reviewed range: live `main` `12933ba301` → `f128bdd1ff` (23 commits, 262 files, 8 migrations). Fixes made after `f128bdd1ff` are **not** covered here; they had their own review (see the release report).
+
+**Fixed since:** S1 to S5, S7, S8 and S9. S6 stays a release note.
 
 **Answer:** every code commit belongs in this release, and no merge hides a change. One defect should be fixed first (S1, lost product edits after deploy). No way was found for one business to read another's data, or for a direct Supabase caller to reach the new tables and functions.
 
@@ -69,7 +71,7 @@ How it was checked: every commit and merge read; the live schema (45 files) and 
 
 ## Deploy together
 
-1. **All 8 migrations before the code.** The new code reads the new columns.
+1. **All 10 migrations before the code.** The new code reads the new columns.
 2. **API and console in one push** (returns, problems, statements, dashboard). Open tabs must be reloaded.
 3. **MCP server:** restart it from the same commit; the masking is in it.
 4. **n8n:** none of the six workflows in `automations/n8n` calls a removed route. Workflows running outside the repository were **not** seen. Check any that posts orders with its own prices, imports statements or manages accounts.
