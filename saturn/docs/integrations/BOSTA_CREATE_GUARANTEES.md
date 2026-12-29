@@ -84,7 +84,9 @@ no protection and were removed.
      parcel of this order was cancelled meanwhile). It also closes the question
      when an older parcel is linked or the order was cancelled.
    A person can also rule out a tracking number that came from Shopify. That covers
-   this number only; another one that arrives later stops the order again.
+   this number only; another one that arrives later stops the order again. SATURN asks Bosta for
+   the number itself first: if Bosta has a live parcel with it, "no parcel" is refused
+   until it is linked or recorded as not this order's.
    A parcel that may belong to several orders stops them until it is linked or a
    person records "This parcel is not this order's" on the Exceptions page. Any
    other answer doesn't rule it out: the question is asked again when someone

@@ -417,6 +417,27 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     expect(parcels).toHaveLength(0);
   });
 
+  it("a number from Shopify that Bosta knows can't be called 'no parcel'; two unknown ones are ruled out one by one", async () => {
+    const other = make("SOMETHING-ELSE", 30);
+    listed = false; // neither search finds it, only its own number does
+    const shopify = (tn: string) => db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, $4)", [org, `${orderId}-${tn}`, orderId, tn]);
+    await shopify(other.trackingNumber);
+    await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-parcel-doubtful" });
+    expect((await create())[0]).toMatchObject({ ok: false });
+    expect(await open()).toEqual(["SHIPMENT_MATCH_CONFLICT"]);
+    const exceptions = new ExceptionService({ store: new PgExceptionStore(pool), clock: { now: () => new Date() } });
+    const id = (await db.query("select id from exceptions where order_id = $1", [orderId])).rows[0].id;
+    await exceptions.resolve(org, id, "another shop's", { outcome: "not_this_order", by: userId });
+    await shopify("555000902");
+    for (const left of [1, 0]) {
+      await server().allowResend(org, orderId, userId);
+      expect((await server().toShip(org, 1, orderId))[0]!.shopifyNumber !== null).toBe(left === 1);
+    }
+    await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-nothing-to-decide" });
+    expect((await create())[0]).toMatchObject({ ok: true });
+    expect(atBosta()).toBe(1);
+  });
+
   it("a linked number that Bosta doesn't know doesn't keep the question open for ever", async () => {
     mode = "cut-after"; listed = false;
     await create();

@@ -200,8 +200,10 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
       [tenantId, variant, JSON.stringify({ delta: 7, location_id: ids.shopLocation }), userId]);
     const sent: string[] = [];
     let inShopify = false;
+    let wrongCurrency = false;
     const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {
       products: { pushProduct: (async () => {
+        if (wrongCurrency) throw new MoneyPushBlockedError({ code: "push-currency-mismatch", detail: "USD price" });
         if (!inShopify) throw new Error("Shopify is busy");
         sent.push("product");
         await client.query(
@@ -216,8 +218,15 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     await writes.run(tenantId, SHOP);
     expect(sent).toEqual([]);
     expect((await queued()).map((q) => q.kind).sort()).toEqual(["product", "stock"]);
-    inShopify = true;
+    // Refused for its price: the person corrects it later, and the stock is still there.
+    wrongCurrency = true;
     await client.query("update shopify_pending_writes set next_attempt_at = null where organization_id = $1", [tenantId]);
+    await writes.run(tenantId, SHOP);
+    await writes.run(tenantId, SHOP);
+    expect((await queued()).map((q) => q.kind)).toEqual(["stock"]);
+    wrongCurrency = false;
+    inShopify = true;
+    await client.query("insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by) values ($1, 'product', $2, '{}', $3)", [tenantId, product, userId]);
     await writes.run(tenantId, SHOP);
     await writes.run(tenantId, SHOP);
     expect(sent).toEqual(["product", "stock"]);

@@ -720,8 +720,7 @@ export class BostaService {
                   where q.organization_id = $1 and q.order_id = o.id and q.status in ('pending', 'unknown')) as since,
                 (select s.tracking_number from shipments s where s.organization_id = $1 and s.order_id = o.id
                     and s.status <> 'cancelled' and s.tracking_number is not null limit 1) as tracking,
-                (select i.tracking_number from shopify_order_imports i where i.organization_id = $1 and i.order_id = o.id
-                    and nullif(btrim(i.tracking_number), '') is not null limit 1) as shopify
+                (select ${openShopifyNumber("$1", "o.id")}) as shopify
            from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, orderId])).rows[0]);
   }
 
@@ -749,6 +748,9 @@ export class BostaService {
     if (again.doubtful && order.status !== "cancelled") {
       throw new BostaResendRefusedError("bosta-parcel-doubtful", DOUBTFUL_PARCEL);
     }
+    if (order.shopify && order.status !== "cancelled" && (await this.numberIsLive(tenantId, orderId, order.shopify))) {
+      throw new BostaResendRefusedError("bosta-parcel-doubtful", `Bosta knows parcel ${order.shopify}. ${DOUBTFUL_PARCEL}`);
+    }
     // The number the person ruled out; another one that arrives later counts again.
     const decided = order.shopify ? JSON.stringify({ dismissed: order.shopify }) : null;
     await runAsServer(async () => {
@@ -770,6 +772,25 @@ export class BostaService {
       });
       await checkShipmentLinks(this.pool, tenantId);
     });
+  }
+
+  /**
+   * Whether Bosta has a live parcel with the number that Shopify shows. A
+   * search by reference can miss it, so the number itself is asked for. It
+   * stops the order until it is linked or someone says it isn't this order's.
+   */
+  private async numberIsLive(tenantId: string, orderId: string, trackingNumber: string): Promise<boolean> {
+    const row = await this.connection(tenantId);
+    if (!row) throw new BostaNotConnectedError();
+    try {
+      const parcel = await this.clientFor(row.api_key).getDelivery(trackingNumber);
+      if (BOSTA_STATES[parcel.stateCode] === "cancelled") return false;
+    } catch (error) {
+      if (error instanceof BostaApiError && error.refused) return false;
+      throw error;
+    }
+    const open = await openMatchConflict(this.pool, tenantId, [orderId], { trackingNumber, reason: "shopify-number" }, { untilRuledOut: true });
+    return open.length > 0;
   }
 
   /** One PDF with the airway bills of the given tracking numbers (max 50). */

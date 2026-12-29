@@ -250,10 +250,13 @@ export class ShopifyPendingWrites {
         `select (select l.inventory_item_id from shopify_variant_links l
                   where l.organization_id = $1 and l.variant_id = $2) as inventory_item_id,
                 (select loc.code from locations loc where loc.id = $3) as code,
-                exists (select 1 from variants v join shopify_pending_writes w
-                          on w.organization_id = v.organization_id and w.entity_id = v.product_id
-                         where v.organization_id = $1 and v.id = $2
-                           and w.kind = 'product' and w.done_at is null and w.status in ('pending', 'failed')) as product_waits`,
+                -- Not sent yet, or refused (such as a price in another currency)
+                -- until a person corrects it. "Nothing to send" is no reason to wait.
+                coalesce((select w.status in ('pending', 'failed') or (w.status = 'skipped' and w.last_error not like 'Nothing to send%')
+                            from variants v join shopify_pending_writes w
+                              on w.organization_id = v.organization_id and w.entity_id = v.product_id and w.kind = 'product'
+                           where v.organization_id = $1 and v.id = $2
+                           order by (w.done_at is null) desc, w.created_at desc limit 1), false) as product_waits`,
         [tenantId, row.entity_id, row.detail.location_id],
       );
       return r.rows[0];
