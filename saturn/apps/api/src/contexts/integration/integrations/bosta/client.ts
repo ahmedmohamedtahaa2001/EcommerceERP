@@ -193,7 +193,7 @@ export class BostaClient {
         `Bosta answered ${response.status}${payload?.message ? `: ${payload.message}` : ""}.`,
         // A 5xx or an unreadable 2xx may still have been applied; a 4xx was refused.
         response.status >= 500 || (response.ok && !payload),
-        response.status < 500 && payload !== null,
+        response.status < 500 && (payload !== null || !response.ok),
       );
     }
     return payload.data as T;

@@ -13,6 +13,8 @@ API, console, MCP and **two new migrations** (`20261229000200`, `20261229000300`
 - **Fulfillment → To ship → Bosta matching** lists those orders with the number saved from Shopify. Check it at Bosta (changes nothing), link it, or record what happened.
 - **Bosta sync says what it really read**: complete, partial or failed. Doubtful matches go to a person. The sync never changes orders older than 60 days that are still marked as shipped.
 - **Returns are inspected unit by unit**: sellable, damaged, needs repair, rejected. Only sellable units go back to stock, once. Refused parcels can be received from the order page.
+- **Courier statements:** a column called "fees", or any fee type SATURN doesn't know, is counted now. It was dropped without a word.
+- **Refunded in Shopify?** The inspection asks you to confirm that Shopify didn't restock the items before it adds them.
 - **A late update can't overwrite a newer status.** Merging a duplicate order frees its stock.
 - **Permissions:** dashboard money needs finance access; only signed-in people manage accounts; AI agents see masked phones, names and addresses.
 - **Screens that fail to load say so** instead of looking empty.

@@ -1,6 +1,6 @@
 # Migration impact: 8 files, 45 → 53
 
-2026-12-29. **None of these is on the live database.** Timed on a throwaway copy of the live schema with 7,000 made-up orders and payments and 2,000 shipments: all 8 in 0.44 s; no payment amount or status changed there. Each file runs in its own transaction.
+2026-12-29. **None of these is on the live database.** Timed on a throwaway copy of the live schema with 7,000 made-up orders and payments and 2,000 shipments: all 8 in 0.44 s; no payment amount or status changed there. The upgraded `public` schema is identical to a fresh one. Each file runs in its own transaction.
 
 | File | Tables | Existing rows changed | Lock | Undo |
 | --- | --- | --- | --- | --- |

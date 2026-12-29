@@ -191,3 +191,22 @@ it("a file with no tracking or money column is still not this carrier's", () => 
   expect(parse("a,b", "1,2")).toBeNull();
   expect(parse("tracking,weight", "T1,2")).toBeNull();
 });
+
+describe("fee columns of no known type are never dropped silently", () => {
+  const fees = (header: string, row: string) =>
+    parse(header, row)!.filter((l) => l.deductionMinor).map((l) => [l.deductionType, l.deductionMinor]);
+  it.each([
+    ["tracking,COD,fees", "T1,225,10", [["other", 1000]]],
+    ["tracking,COD,Total Fees", "T1,225,10", [["other", 1000]]],
+    ["رقم التتبع,التحصيل,إجمالي الرسوم", "T1,225,10", [["other", 1000]]],
+    // The parts are listed: their sum isn't a further fee.
+    ["tracking,COD,Shipping Fees,Total Fees", "T1,225,8,8", [["delivery_fee", 800]]],
+    ["tracking,COD,Shipping Fees,Insurance Fee,Packing Fee,Fees", "T1,225,8,2,1,11", [["delivery_fee", 800], ["other", 300]]],
+    ["tracking,COD,Fee type", "T1,225,shipping", []],
+  ])("%s", (header, row, expected) => {
+    expect(fees(header, row)).toEqual(expected);
+  });
+  it("one that can't be read refuses the file", () => {
+    expect(refusal("tracking,COD,fees", "T1,225,ten").code).toBe("settlement-unreadable");
+  });
+});

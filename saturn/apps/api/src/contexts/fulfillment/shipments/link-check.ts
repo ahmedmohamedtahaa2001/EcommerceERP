@@ -67,7 +67,11 @@ export async function checkShipmentLinks(pool: Pool, tenantId: string): Promise<
              or (o.status = 'returned_to_sender' and ${courierDelivered("o")} and not ${courierReturned("o")})
              -- An old order the sync may not move: the courier has a result, the order doesn't.
              or (o.status in ('shipped', 'out_for_delivery') and o.created_at < now() - interval '60 days'
-                 and (${courierDelivered("o")} or ${courierReturned("o")})))
+                 and (${courierDelivered("o")} or ${courierReturned("o")}) and not ${withCourier("o")})
+             -- The same before it was sent: its newest parcel is already on its way or finished.
+             or (o.status in ('confirmed', 'allocated', 'label_created') and o.created_at < now() - interval '60 days'
+                 and (select s.status from shipments s where s.organization_id = $1 and s.order_id = o.id and s.status <> 'cancelled'
+                       order by s.sequence desc, s.created_at desc limit 1) <> 'label_created'))
         union all
         select o.id, 'FINAL_RESULT_UNKNOWN', o.status, jsonb_build_object('orderStatus', o.status), true
           from orders o

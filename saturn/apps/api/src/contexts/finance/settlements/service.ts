@@ -86,6 +86,11 @@ const ALIASES = {
   currency: ["currency", "العملة"],
 } as const;
 
+/** "Insurance fee", "fees", "رسوم التأمين": a fee, even when we don't know its type. */
+const FEE_COLUMN = /(^| )(fees?|charges?|commission)$|^(ال)?(رسوم|مصاريف|عمولة)( |$)|^(إجمالي|اجمالي) (ال)?(رسوم|مصاريف)/;
+/** Such a column may be the sum of the others. */
+const FEE_SUM = /^(fees?|charges?|(ال)?(رسوم|مصاريف))$|(^| )total( |$)|^(إجمالي|اجمالي) /;
+
 /** Amounts are stored as 32-bit integers. */
 const MAX_MINOR = 2_147_483_647;
 const POUND_WORDS = /(EGP|LE|ج\.?م|جنيه)/i;
@@ -235,7 +240,12 @@ function readStatement(content: string): ParsedStatement | null {
       [find(ALIASES.returnFee), "return_fee"],
     ] as Array<[number, DeductionType]>
   ).filter(([index]) => index !== -1);
-  return readRows([cod, ...fees.map(([index]) => index)], [orderRef], (cols, trackingNumber, named) => {
+  // Fee columns of no known type are never dropped silently. A sum counts only
+  // when the file doesn't list its parts.
+  const unnamed = header.flatMap((h, index) => (FEE_COLUMN.test(h) && index !== cod && !fees.some(([known]) => known === index) ? [index] : []));
+  const parts = unnamed.filter((index) => !FEE_SUM.test(header[index]!));
+  const others = fees.length > 0 || parts.length > 0 ? parts : unnamed.slice(0, 1);
+  return readRows([cod, ...fees.map(([index]) => index), ...others], [orderRef], (cols, trackingNumber, named) => {
     const ref = orderRef === -1 ? "" : (cols[orderRef] ?? "");
     // "500 EGP" names its currency too. With none named, the order's (or
     // the business's) is used when the line is saved.
@@ -250,6 +260,13 @@ function readStatement(content: string): ParsedStatement | null {
       if (fee === null) return null;
       if (fee !== 0) parcel.push({ ...base, amountMinor: 0, deductionType: type, deductionMinor: Math.abs(fee) });
     }
+    let other = 0;
+    for (const index of others) {
+      const fee = poundsToMinor(cols[index]);
+      if (fee === null) return null;
+      other += Math.abs(fee);
+    }
+    if (other > 0) parcel.push({ ...base, amountMinor: 0, deductionType: "other", deductionMinor: other });
     return parcel;
   });
 }

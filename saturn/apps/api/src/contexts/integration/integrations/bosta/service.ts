@@ -126,6 +126,8 @@ export interface SyncSummary {
 const RECENT_PAGES = 4;
 /** Pause between two pages, to stay under Bosta's rate limit. */
 const PAGE_PAUSE_MS = 400;
+/** Tracking numbers kept for another try. */
+const UNSAVED_LIMIT = 100;
 /** How long one sync may spend reading older deliveries. */
 const HISTORY_BUDGET_MS = 60_000;
 /** Numbers saved from Shopify looked up one by one per sync, for recent orders only. */
@@ -440,9 +442,10 @@ export class BostaService {
         last_sync_error: string | null;
         history_page: number;
         history_status: HistoryStatus;
+        history_unsaved: string[];
       }>(
         `select api_key, webhook_secret, active, last_synced_at, last_sync_error,
-                history_page, history_status
+                history_page, history_status, history_unsaved
            from bosta_connections where organization_id = $1`,
         [tenantId],
       );
@@ -618,11 +621,14 @@ export class BostaService {
         `select o.status,
                 coalesce((select l.created_at > o.created_at + make_interval(days => $4)
                              and coalesce(l.link_method, '') not in ('manual', 'created')
+                             -- Sent from SATURN by a person, though the answer got lost.
+                             and not exists (select 1 from shipment_requests q where q.organization_id = $1
+                                              and q.idempotency_key = $5 and q.status <> 'failed')
                             from shipments l where l.organization_id = $1 and l.id = $3), false) as historical,
                 (select s.id from shipments s where s.organization_id = $1 and s.order_id = o.id and s.status <> 'cancelled'
                   order by s.sequence desc, s.created_at desc limit 1) as newest
            from orders o where o.organization_id = $1 and o.id = $2`,
-        [tenantId, shipment.orderId, shipment.id, HISTORICAL_DAYS],
+        [tenantId, shipment.orderId, shipment.id, HISTORICAL_DAYS, createRequestKey(shipment.orderId)],
       );
       return r.rows[0] ?? null;
     });
@@ -960,8 +966,9 @@ export class BostaService {
       const deadline = Date.now() + HISTORY_BUDGET_MS;
       const resumedAt = Math.max(row.history_page, RECENT_PAGES + 1);
       let historyPage = resumedAt;
-      /** The first older page with a delivery that couldn't be saved: read again next time. */
-      let failedPage: number | null = null;
+      /** Deliveries that couldn't be saved, in this run or before: asked again one by one. */
+      const unsaved = new Set<string>();
+      let reachedEnd = false;
       /** The last page was short. Only an empty page after it proves it was the last one. */
       let confirming = false;
       const pages = (function* () {
@@ -993,6 +1000,7 @@ export class BostaService {
             historyPage = RECENT_PAGES + 1;
           } else {
             summary.historyStatus = "complete";
+            reachedEnd = true;
           }
           break;
         }
@@ -1021,20 +1029,23 @@ export class BostaService {
             }
           } catch (error) {
             if (summary.failed++ === 0) firstFailure = error instanceof Error ? error.message : String(error);
-            if (history) failedPage ??= page;
+            unsaved.add(delivery.trackingNumber);
           }
         }
         confirming = deliveries.length < 50;
       }
-      // Not everything was saved, so it isn't complete, and the page with the
-      // failure is read again. "Partial" waits for the next normal sync.
-      if (failedPage !== null) historyPage = failedPage;
-      if (summary.failed > 0 && row.history_status !== "complete" && summary.historyStatus !== "failed") summary.historyStatus = "partial";
+      firstFailure = (await this.retryUnsaved(tenantId, client, summary, row.history_unsaved, seen, unsaved)) ?? firstFailure;
+      // Every page was read but not every delivery saved: not complete. The
+      // next run goes through the older pages again.
+      if (unsaved.size > 0 && summary.historyStatus === "complete") {
+        summary.historyStatus = "partial";
+        if (reachedEnd) historyPage = RECENT_PAGES + 1;
+      }
       summary.historyComplete = summary.historyStatus === "complete";
       await withOrg(this.pool, tenantId, (c) =>
         c.query(
-          `update bosta_connections set history_page = $2, history_done = $3, history_status = $4 where organization_id = $1`,
-          [tenantId, historyPage, summary.historyComplete, summary.historyStatus],
+          `update bosta_connections set history_page = $2, history_done = $3, history_status = $4, history_unsaved = $5 where organization_id = $1`,
+          [tenantId, historyPage, summary.historyComplete, summary.historyStatus, [...unsaved].slice(0, UNSAVED_LIMIT)],
         ),
       );
       try {
@@ -1051,6 +1062,9 @@ export class BostaService {
             [tenantId, [...seen], TERMINAL, REFRESH_LIMIT],
           )).rows);
         for (const shipment of active) {
+          // Marked first: one that Bosta can't answer goes to the back of the queue.
+          await withOrg(this.pool, tenantId, (c) =>
+            c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
           try {
             const delivery = await client.getDelivery(shipment.tracking_number);
             summary.checked++;
@@ -1061,8 +1075,6 @@ export class BostaService {
               firstFailure = error instanceof Error ? error.message : String(error);
             }
           }
-          await withOrg(this.pool, tenantId, (c) =>
-            c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
         }
       } finally {
         // Needs nothing from Bosta: people see what to check even when Bosta stops answering.
@@ -1077,6 +1089,43 @@ export class BostaService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Asks again for deliveries an earlier run couldn't save. Adds those still
+   * not saved to `unsaved`. Never stops the run: the numbers stay for next time.
+   */
+  private async retryUnsaved(
+    tenantId: string,
+    client: ReturnType<ClientFactory>,
+    summary: SyncSummary,
+    earlier: string[],
+    seen: ReadonlySet<string>,
+    unsaved: Set<string>,
+  ): Promise<string | null> {
+    let failure: string | null = null;
+    let tries = 0;
+    for (const trackingNumber of earlier) {
+      if (seen.has(trackingNumber)) continue; // read again in this run
+      if (tries++ >= LOOKUP_LIMIT) {
+        unsaved.add(trackingNumber);
+        continue;
+      }
+      try {
+        const delivery = await client.getDelivery(trackingNumber);
+        summary.checked++;
+        const shipment = (await this.shipments.getByTrackingNumber(tenantId, trackingNumber)) ?? (await this.linkNew(tenantId, delivery, summary));
+        if (shipment && (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date()))) summary.updated++;
+      } catch (error) {
+        if (error instanceof BostaApiError && error.code === "bosta-not-found") continue;
+        unsaved.add(trackingNumber);
+        summary.failed++;
+        failure ??= error instanceof Error ? error.message : String(error);
+        // Bosta isn't answering: don't ask about the rest now.
+        if (error instanceof BostaApiError && !error.refused) tries = LOOKUP_LIMIT;
+      }
+    }
+    return failure;
   }
 
   /**
@@ -1104,6 +1153,12 @@ export class BostaService {
         [tenantId, HISTORICAL_DAYS, LOOKUP_LIMIT],
       )).rows);
     let failure: string | null = null;
+    const checked = (id: string, check: "linked" | "not_found" | "conflict" | null) =>
+      withOrg(this.pool, tenantId, (c) =>
+        c.query(
+          `update shopify_order_imports set tracking_checked_at = now(), tracking_check = $3 where organization_id = $1 and id = $2`,
+          [tenantId, id, check],
+        ));
     for (const row of rows) {
       /** Null: Bosta refused the number without saying it doesn't exist. Asked again tomorrow. */
       let check: "linked" | "not_found" | "conflict" | null;
@@ -1115,18 +1170,17 @@ export class BostaService {
         check = shipment ? "linked" : "conflict";
       } catch (error) {
         // A key or connection problem stops the run; one refused number must not.
-        if (error instanceof BostaApiError && !error.refused) throw error;
+        if (error instanceof BostaApiError && !error.refused) {
+          await checked(row.id, null); // to the back of the queue, or it would block the others for good
+          throw error;
+        }
         check = error instanceof BostaApiError && error.code === "bosta-not-found" ? "not_found" : null;
         if (check === null) {
           summary.failed++;
           failure ??= error instanceof Error ? error.message : String(error);
         }
       }
-      await withOrg(this.pool, tenantId, (c) =>
-        c.query(
-          `update shopify_order_imports set tracking_checked_at = now(), tracking_check = $3 where organization_id = $1 and id = $2`,
-          [tenantId, row.id, check],
-        ));
+      await checked(row.id, check);
     }
     return failure;
   }

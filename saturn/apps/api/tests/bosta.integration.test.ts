@@ -493,16 +493,17 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       expect(await service.sync(tenantId)).toMatchObject({ historyStatus: "complete" });
     }, 20_000);
 
-    it("a delivery that failed to save is read again, and nothing is called complete before that", async () => {
+    it("a delivery that failed to save doesn't stop the reading, is asked again, and nothing is complete before that", async () => {
       const order = await newValidatedOrder("01012340020");
-      let broken = true;
-      pages = (n) => (n > 6 ? [] : n === 5
-        ? [...pageOf(5, 49), { ...delivery("6100000020", 30, order.number), updatedAt: broken ? new Date(NaN) : new Date() }]
-        : pageOf(n));
+      const bad = { ...delivery("6100000020", 30, order.number), updatedAt: new Date(NaN) };
+      pages = (n) => (n > 6 ? [] : n === 5 ? [...pageOf(5, 49), bad] : pageOf(n));
       await start(1);
+      pagesAsked.length = 0;
       expect(await service.sync(tenantId)).toMatchObject({ failed: 1, historyStatus: "partial" });
-      expect((await saved())!.history_page).toBe(5);
-      broken = false;
+      expect(pagesAsked).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      // Bosta's list no longer shows it, but its number was kept.
+      pages = (n) => (n > 6 ? [] : pageOf(n));
+      bosta.set("6100000020", delivery("6100000020", 30, order.number));
       expect(await service.sync(tenantId)).toMatchObject({ failed: 0, historyStatus: "complete" });
       expect(await orderStatus(order.id)).toBe("shipped");
     }, 20_000);
@@ -778,7 +779,37 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     await service.sync(tenantId);
     expect(await orderStatus(order.id)).toBe(status);
     expect(await onHand()).toBe(before);
+    // Linked, so it can't be sent twice, and a person is asked.
+    expect((await client.query("select 1 from shipments where order_id = $1", [order.id])).rows).toHaveLength(1);
+    expect((await review(order.id)).filter((r) => r.status === "open")).toHaveLength(1);
     bosta.delete(tn);
+  });
+
+  it("an old order sent from SATURN never gets a second parcel after a timeout, and follows the first", async () => {
+    const order = await newValidatedOrder("01012340040");
+    await client.query("update orders set status = 'confirmed', created_at = now() - interval '70 days' where id = $1", [order.id]);
+    timeoutAfterCreate = true;
+    const [lost] = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
+    expect(lost!.ok).toBe(false);
+    const parcels = created.length;
+    await service.sync(tenantId);
+    await client.query("update shipment_requests set created_at = now() - interval '2 hours' where organization_id = $1", [tenantId]);
+    expect((await service.createDeliveries(tenantId, [order.id], null, () => "Cairo"))[0]!.ok).toBe(true);
+    expect(created.length).toBe(parcels);
+    const tn = (await client.query("select tracking_number from shipments where order_id = $1", [order.id])).rows[0].tracking_number;
+    bosta.set(tn, delivery(tn, 30, order.number));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("shipped");
+  });
+
+  it("an old order sent again after the first parcel came back is no conflict while the second travels", async () => {
+    const order = await shopifyShipped("01012340041", null, 90);
+    await client.query(
+      `insert into shipments (organization_id, order_id, sequence, carrier, tracking_number, status) values
+         ($1, $2, 1, 'bosta', '6500000001', 'returned_to_sender'), ($1, $2, 2, 'bosta', '6500000002', 'in_transit')`, [tenantId, order.id]);
+    await client.query("insert into shipment_events (organization_id, shipment_id, carrier_status, status, occurred_at) select organization_id, id, '30', 'in_transit', now() from shipments where tracking_number = '6500000002'");
+    await service.sync(tenantId);
+    expect((await review(order.id)).filter((r) => r.status === "open")).toEqual([]);
   });
 
   it("an old order the sync itself linked late waits for a person; one linked in time is followed", async () => {
@@ -826,6 +857,9 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       unreachable = false;
     }
     expect((await review(order.id)).map((r) => r.reason_code)).toEqual(["SHIPMENT_NOT_LINKED"]);
+    // The number that got no answer waits its turn; it doesn't block the next sync.
+    const row = (await client.query("select tracking_checked_at from shopify_order_imports where order_id = $1", [order.id])).rows[0];
+    expect(row.tracking_checked_at).not.toBeNull();
   });
 
   it("one number saved on two orders links neither and asks a person, once", async () => {

@@ -20,7 +20,10 @@ comment on column shipments.link_method is 'Why this shipment belongs to its ord
 comment on column shipments.checked_at is 'When the courier was last asked about this parcel on its own.';
 
 -- "Read everything" and "had to stop" are different answers.
-alter table bosta_connections add column if not exists history_status text not null default 'not_started';
+alter table bosta_connections
+  add column if not exists history_status text not null default 'not_started',
+  -- Tracking numbers of deliveries that could not be saved, for another try.
+  add column if not exists history_unsaved text[] not null default '{}';
 alter table bosta_connections drop constraint if exists bosta_connections_history_status_check;
 alter table bosta_connections add constraint bosta_connections_history_status_check
   check (history_status in ('not_started', 'running', 'partial', 'complete', 'failed'));
