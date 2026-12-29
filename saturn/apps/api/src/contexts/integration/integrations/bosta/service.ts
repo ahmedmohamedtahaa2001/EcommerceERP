@@ -749,7 +749,7 @@ export class BostaService {
       throw new BostaResendRefusedError("bosta-parcel-doubtful", DOUBTFUL_PARCEL);
     }
     if (order.shopify && order.status !== "cancelled" && (await this.numberIsLive(tenantId, orderId, order.shopify))) {
-      throw new BostaResendRefusedError("bosta-parcel-doubtful", `Bosta knows parcel ${order.shopify}. ${DOUBTFUL_PARCEL}`);
+      throw new BostaResendRefusedError("bosta-parcel-doubtful", `Bosta has, or may have, parcel ${order.shopify}. ${DOUBTFUL_PARCEL}`);
     }
     // The number the person ruled out; another one that arrives later counts again.
     const decided = order.shopify ? JSON.stringify({ dismissed: order.shopify }) : null;
@@ -775,19 +775,24 @@ export class BostaService {
   }
 
   /**
-   * Whether Bosta has a live parcel with the number that Shopify shows. A
-   * search by reference can miss it, so the number itself is asked for. It
+   * Whether Bosta has, or may have, a live parcel with the number that Shopify
+   * shows. A search by reference can miss it, so the number itself is asked
+   * for. Only a clear "not found" or a cancelled parcel says no. Anything else
    * stops the order until it is linked or someone says it isn't this order's.
    */
   private async numberIsLive(tenantId: string, orderId: string, trackingNumber: string): Promise<boolean> {
+    // Another courier's number: Bosta's are digits only.
+    if (!/^[0-9]{6,20}$/.test(trackingNumber.trim())) return false;
     const row = await this.connection(tenantId);
     if (!row) throw new BostaNotConnectedError();
     try {
       const parcel = await this.clientFor(row.api_key).getDelivery(trackingNumber);
       if (BOSTA_STATES[parcel.stateCode] === "cancelled") return false;
     } catch (error) {
-      if (error instanceof BostaApiError && error.refused) return false;
-      throw error;
+      if (!(error instanceof BostaApiError)) throw error;
+      if (error.code === "bosta-not-found") return false;
+      // Bosta is down or the key is wrong: nothing to decide yet, try again later.
+      if (!error.refused) throw error;
     }
     const open = await openMatchConflict(this.pool, tenantId, [orderId], { trackingNumber, reason: "shopify-number" }, { untilRuledOut: true });
     return open.length > 0;
