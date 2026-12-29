@@ -165,6 +165,22 @@ type ClientFactory = (
   apiKey: string,
 ) => Pick<BostaClient, "getDelivery" | "searchDeliveries" | "searchByReference" | "createDelivery" | "massAwb">;
 
+const DOUBTFUL_PARCEL =
+  "Bosta has a parcel that may be this order's. Link it in Bosta matching, or say on the Problems page that it isn't this order's.";
+
+/**
+ * SQL: the tracking number Shopify shows for an order that SATURN has no
+ * parcel for and that no person ruled out (`allowResend` saved `dismissed`).
+ */
+const openShopifyNumber = (org: string, order: string) =>
+  `min(i.tracking_number) from shopify_order_imports i
+    where i.organization_id = ${org} and i.order_id = ${order} and nullif(btrim(i.tracking_number), '') is not null
+      and not exists (select 1 from shipments s
+                       where s.organization_id = ${org} and s.order_id = ${order} and s.tracking_number = i.tracking_number)
+      and not exists (select 1 from shipment_requests d
+                       where d.organization_id = ${org} and d.order_id = ${order} and d.status = 'released'
+                         and d.response_body = '{"dismissed":' || to_json(i.tracking_number)::text || '}')`;
+
 export interface ToShipRow {
   orderId: string;
   orderNumber: string;
@@ -179,6 +195,8 @@ export interface ToShipRow {
   trackingNumber: string | null;
   /** Bosta gave no clear answer to a request at this time: the parcel may exist. */
   unclearSince: Date | null;
+  /** Shopify's tracking number that SATURN has no parcel for and nobody ruled out: it stops sending. */
+  shopifyNumber: string | null;
   createdAt: Date;
 }
 
@@ -241,6 +259,7 @@ export class BostaService {
                     and s.status <> 'cancelled'
                   order by s.created_at desc limit 1) as tracking,
                 q.created_at as unclear_since,
+                (select ${openShopifyNumber("o.organization_id", "o.id")}) as shopify_number,
                 o.created_at
            from orders o
            left join customers cu on cu.id = o.customer_id
@@ -268,6 +287,7 @@ export class BostaService {
         items: Number(r.items),
         trackingNumber: r.tracking,
         unclearSince: r.unclear_since ?? null,
+        shopifyNumber: r.tracking ? null : (r.shopify_number ?? null),
         createdAt: r.created_at,
       }));
     });
@@ -361,8 +381,11 @@ export class BostaService {
         if (match.kind === "match" && wanted.has(match.orderId)) {
           found.parcels.set(match.orderId, { delivery: d, method: match.method });
         } else if (match.kind === "conflict") {
-          for (const id of match.orderIds) if (wanted.has(id)) found.doubtful.add(id);
-          await openMatchConflict(this.pool, tenantId, match.orderIds, { trackingNumber: d.trackingNumber, reason: match.reason });
+          const parcel = { trackingNumber: d.trackingNumber, reason: match.reason };
+          await openMatchConflict(this.pool, tenantId, match.orderIds, parcel);
+          const asked = match.orderIds.filter((id) => wanted.has(id));
+          // It stops these orders, so there must be an open question to answer.
+          for (const id of await openMatchConflict(this.pool, tenantId, asked, parcel, { untilRuledOut: true })) found.doubtful.add(id);
         }
       }
     };
@@ -399,7 +422,7 @@ export class BostaService {
         return { orderId, ok: true, trackingNumber };
       }
       if (atBosta.doubtful.has(orderId)) {
-        return { orderId, ok: false, error: "Bosta has a parcel that may be this order's. Decide it in Bosta matching first." };
+        return { orderId, ok: false, error: DOUBTFUL_PARCEL };
       }
       // Read now, not when the batch started: the order may have changed since.
       const order = (await this.toShip(tenantId, 1, orderId))[0];
@@ -566,14 +589,12 @@ export class BostaService {
         }
         {
           const doubt = (await c.query<{ tracking: string | null; conflict: boolean }>(
-            `select (select i.tracking_number from shopify_order_imports i
-                      where i.organization_id = $1 and i.order_id = $2 and nullif(btrim(i.tracking_number), '') is not null
-                        and i.tracking_number <> all($3::text[]) limit 1) as tracking,
+            `select (select ${openShopifyNumber("$1", "$2")}) as tracking,
                     exists (select 1 from exceptions x where x.organization_id = $1 and x.order_id = $2
                               and x.status = 'open' and x.reason_code = 'SHIPMENT_MATCH_CONFLICT') as conflict`,
-            [tenantId, orderId, [...parcels.map((p) => p.tracking_number), ...(last?.dismissed ? [last.dismissed] : [])]])).rows[0]!;
+            [tenantId, orderId])).rows[0]!;
           if (doubt.tracking) return { kind: "refused", why: `Shopify already shows tracking number ${doubt.tracking} for this order. Link it, or say on the To ship page that there is no parcel.` };
-          if (doubt.conflict) return { kind: "refused", why: "Bosta has a parcel that may be this order's. Decide it in Bosta matching first." };
+          if (doubt.conflict) return { kind: "refused", why: DOUBTFUL_PARCEL };
         }
         // A new reference only after a parcel that Bosta itself reports as
         // cancelled; every other try repeats the last one.
@@ -602,19 +623,17 @@ export class BostaService {
     if (!row) return null;
     let delivery: CreateRequestRecord["delivery"] = null;
     let matched = false;
-    let dismissed: string | null = null;
     try {
       const parsed = row.response_body
-        ? (JSON.parse(row.response_body) as { id?: unknown; trackingNumber?: unknown; matched?: unknown; dismissed?: unknown }) : null;
+        ? (JSON.parse(row.response_body) as { id?: unknown; trackingNumber?: unknown; matched?: unknown }) : null;
       matched = parsed?.matched === true;
-      dismissed = typeof parsed?.dismissed === "string" ? parsed.dismissed : null;
       if (parsed && typeof parsed.id === "string" && typeof parsed.trackingNumber === "string") {
         delivery = { id: parsed.id, trackingNumber: parsed.trackingNumber };
       }
     } catch {
       delivery = null;
     }
-    return { id: row.id, status: row.status, createdAt: row.created_at, delivery, matched, dismissed };
+    return { id: row.id, status: row.status, createdAt: row.created_at, delivery, matched };
   }
 
   /* The request record is SATURN's own bookkeeping, written as the server
@@ -677,7 +696,13 @@ export class BostaService {
           where organization_id = $1 and order_id = $2 and carrier = 'bosta' and status <> 'cancelled' and tracking_number is not null
           order by created_at desc limit 3`, [tenantId, orderId])).rows);
     for (const { tracking_number } of linked) {
-      await this.settleCreateRequest(tenantId, orderId, await client.getDelivery(tracking_number));
+      try {
+        await this.settleCreateRequest(tenantId, orderId, await client.getDelivery(tracking_number));
+      } catch (error) {
+        // Bosta doesn't know this number (another account, a wrong link): it answers nothing.
+        if (error instanceof BostaApiError && error.refused) continue;
+        throw error;
+      }
       if (!(await this.undecided(tenantId, orderId))?.since) {
         await runAsServer(() => checkShipmentLinks(this.pool, tenantId));
         return { trackingNumber: tracking_number, doubtful: false };
@@ -722,7 +747,7 @@ export class BostaService {
     }
     // Nothing is sent for a cancelled order, so there the question can be closed.
     if (again.doubtful && order.status !== "cancelled") {
-      throw new BostaResendRefusedError("bosta-parcel-doubtful", "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.");
+      throw new BostaResendRefusedError("bosta-parcel-doubtful", DOUBTFUL_PARCEL);
     }
     // The number the person ruled out; another one that arrives later counts again.
     const decided = order.shopify ? JSON.stringify({ dismissed: order.shopify }) : null;

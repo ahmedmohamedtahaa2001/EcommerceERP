@@ -96,7 +96,10 @@ begin
      -- Once the parcel is made, a refund lowers Shopify's total, not the cash
      -- the courier must hand over. Before that, the lower total is what it will ask for.
      and not (p.method = 'cod' and new.total_minor < p.amount_minor
-              and new.status in ('label_created', 'shipped', 'out_for_delivery', 'delivered', 'returned_to_sender', 'closed')
+              and (new.status in ('label_created', 'shipped', 'out_for_delivery', 'delivered', 'returned_to_sender', 'closed')
+                   or exists (select 1 from shipments s
+                               where s.organization_id = new.organization_id and s.order_id = new.id
+                                 and s.status <> 'cancelled' and s.tracking_number is not null))
               and exists (select 1 from shopify_order_imports i
                            where i.organization_id = new.organization_id and i.order_id = new.id
                              and i.refunded_minor > 0))

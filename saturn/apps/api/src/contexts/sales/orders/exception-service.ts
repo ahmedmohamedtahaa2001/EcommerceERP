@@ -15,6 +15,8 @@ export const isShipmentReview = (code: string): boolean => SHIPMENT_REVIEWS.incl
  */
 export const PARCEL_OUTCOMES = [
   "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+  // Only for SHIPMENT_MATCH_CONFLICT: that parcel no longer stops this order.
+  "not_this_order",
 ] as const;
 
 export interface ExceptionServiceDeps {
@@ -87,6 +89,9 @@ export class ExceptionService {
       // The answer is kept as data, so the 71st order can be counted like the first.
       if (typeof outcome !== "string" || !(PARCEL_OUTCOMES as readonly string[]).includes(outcome)) {
         throw new OrderValidationError(`outcome must be one of: ${PARCEL_OUTCOMES.join(", ")}.`);
+      }
+      if (outcome === "not_this_order" && current.reasonCode !== "SHIPMENT_MATCH_CONFLICT") {
+        throw new OrderValidationError("not_this_order is only for a parcel that may belong to more than one order.");
       }
       if (!decision?.by) throw new OrderValidationError("Only a signed-in person can record what happened to a parcel.");
     }

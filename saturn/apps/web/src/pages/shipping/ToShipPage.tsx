@@ -151,7 +151,7 @@ export function ToShipPage() {
                     {r.trackingNumber ? (
                       <span dir="ltr" className="font-mono text-success">{r.trackingNumber}</span>
                     ) : null}
-                    {r.unclearSince ? (
+                    {r.unclearSince || r.shopifyNumber ? (
                       <UnclearParcel row={r} />
                     ) : r.trackingNumber ? null : (
                       <span className="text-caption text-ink-500">{t("ship.noDelivery")}</span>

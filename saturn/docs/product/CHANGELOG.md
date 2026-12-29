@@ -10,6 +10,8 @@ and what was not.
 API, console, MCP and **two more migrations** (`20261230000100`, `20261230000200`). Ten are waiting in all: `docs/releases/MIGRATION_AUDIT.md`.
 
 - **Bosta: no clear answer never means "failed".** After a timeout SATURN used to send the order again 30 minutes later, which could make a second parcel. Now it never does by itself. It looks for the parcel at Bosta before every request, and the database allows one open request per order, whatever happens to a server or a lock. What stays unclear shows on **To ship** with "Check Bosta again" and, after 30 minutes, "No parcel exists, allow sending" for a person who looked. Details and limits: `docs/integrations/BOSTA_CREATE_GUARANTEES.md`.
+- **A tracking number that only Shopify shows** is on To ship with its own decision ("No parcel exists"). A parcel that may belong to several orders can be ruled out on Problems with "This parcel is not this order's".
+- **The stock of a new product is never dropped.** It waits until the product itself is in Shopify.
 - **A parcel found later only answers the request if Bosta made it afterwards.** If that parcel is cancelled, a person is asked again. A second question about an order that already has a parcel, or was cancelled, can be closed on To ship.
 - **Edits that wait for the store's currency no longer hold back** cancellations, stock and addresses behind them.
 - **New problems:** a parcel request without a clear answer, two parcels on the way for one order, and a cancelled order whose parcel still travels.

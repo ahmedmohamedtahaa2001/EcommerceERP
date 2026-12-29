@@ -306,6 +306,7 @@ export function ExceptionsPage() {
         open={resolveTarget !== null}
         onClose={() => setResolveTarget(null)}
         parcel={resolveTarget !== null && PARCEL_REASONS.has(resolveTarget.reasonCode)}
+        conflict={resolveTarget?.reasonCode === "SHIPMENT_MATCH_CONFLICT"}
         onResolve={(resolution, outcome) =>
           resolveTarget !== null &&
           resolveMutation.mutate({ id: resolveTarget.id, resolution, outcome })

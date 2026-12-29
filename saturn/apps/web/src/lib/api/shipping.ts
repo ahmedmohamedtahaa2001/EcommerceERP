@@ -14,6 +14,8 @@ export interface ToShipRow {
   trackingNumber: string | null;
   /** Bosta gave no clear answer to a request sent at this time. */
   unclearSince: string | null;
+  /** Shopify shows this number, SATURN has no parcel for it: a person decides. */
+  shopifyNumber: string | null;
   createdAt: string;
 }
 

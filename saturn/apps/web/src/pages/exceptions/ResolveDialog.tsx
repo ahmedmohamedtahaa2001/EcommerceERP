@@ -9,6 +9,8 @@ export interface ResolveDialogProps {
   onResolve: (resolution: string, outcome?: ParcelOutcome) => void;
   /** A problem about where a parcel is: ask what the person found. */
   parcel?: boolean;
+  /** It may belong to several orders: "not this one's" is an answer too. */
+  conflict?: boolean;
   resolving: boolean;
 }
 
@@ -18,6 +20,7 @@ export function ResolveDialog({
   onResolve,
   resolving,
   parcel = false,
+  conflict = false,
 }: ResolveDialogProps) {
   const t = useT();
   const [resolution, setResolution] = useState("");
@@ -66,7 +69,7 @@ export function ResolveDialog({
               label={t("outcome.what")}
               value={outcome}
               onChange={(event) => setOutcome(event.target.value as ParcelOutcome | "")}
-              options={[{ value: "", label: t("outcome.choose") }, ...PARCEL_OUTCOMES.map((o) => ({ value: o, label: t(`outcome.${o}`) }))]}
+              options={[{ value: "", label: t("outcome.choose") }, ...PARCEL_OUTCOMES.filter((o) => conflict || o !== "not_this_order").map((o) => ({ value: o, label: t(`outcome.${o}`) }))]}
             />
             <p className="text-caption text-ink-600">{t("outcome.info")}</p>
           </>

@@ -389,6 +389,7 @@ export function assignException(
 /** What a person found out about a parcel; must match the server's list. */
 export const PARCEL_OUTCOMES = [
   "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+  "not_this_order",
 ] as const;
 export type ParcelOutcome = (typeof PARCEL_OUTCOMES)[number];
 

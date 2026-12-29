@@ -80,10 +80,15 @@ no protection and were removed.
    - A signed-in person with `shipments:write` says there is no (other) parcel: at
      least 30 minutes later, after another check at Bosta, with an explicit
      confirmation, recorded with their name. Without a linked parcel this allows
-     one more request, with the same unique reference. It also closes the question
+     one more request, with the same unique reference (the next one if a matched
+     parcel of this order was cancelled meanwhile). It also closes the question
      when an older parcel is linked or the order was cancelled.
    A person can also rule out a tracking number that came from Shopify. That covers
    this number only; another one that arrives later stops the order again.
+   A parcel that may belong to several orders stops them until it is linked or a
+   person records "This parcel is not this order's" on the Problems page. Any
+   other answer doesn't rule it out: the question is asked again when someone
+   tries to send the order.
 6. **Alarms:** two parcels on the way for one order (`SHIPMENT_DUPLICATE`), or a
    parcel still travelling for a cancelled order (`SHIPMENT_OF_CANCELLED_ORDER`).
 
@@ -152,7 +157,7 @@ or answers wrongly. That proves SATURN's side only.
 
 1. Send `businessReference` = order number (the sync and webhooks match on it) **and** `uniqueBusinessReference` = a fixed value from the order id and attempt number. Save both on the request row before sending. Never put a time or random value in them.
 2. A resend for the same attempt uses the **same** unique reference.
-3. Search by `businessReference`, then compare the reference again in SATURN. If other references come back, the filter was ignored. SATURN then reports "none found"; that is safe because "none found" never allows sending, but the screen does not say the search itself failed.
+3. Search by `businessReference`, then compare the reference again in SATURN. If other references come back, the filter was ignored. SATURN then reports "none found"; an unclear request still stays closed for sending, because "none found" never settles one. A **first** send does go ahead after "none found": there the newest deliveries, Shopify's number and open questions are the other checks. The screen does not say that the search itself failed.
 4. Parcels already linked, and those cancelled (48, 49), are left out.
 5. The Shopify app may use `store:#1234`, which a search for SATURN's number may miss, so the Shopify order name is searched too. `mobilePhones` is **not** searched; phones are only compared in the newest deliveries. A phone match alone is a hint for a person, never an automatic link.
 

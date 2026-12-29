@@ -10,7 +10,7 @@ import { Button, Modal, Tag, useToast } from "../../components/ui";
 /**
  * An order whose request to Bosta got no clear answer. It is never sent again
  * by itself: either its parcel is found, or a person looks at Bosta and says
- * there is none.
+ * there is none. The same for a tracking number that only Shopify shows.
  */
 export function UnclearParcel({ row }: { row: ToShipRow }) {
   const t = useT();
@@ -45,12 +45,14 @@ export function UnclearParcel({ row }: { row: ToShipRow }) {
   // With a linked parcel, or a cancelled order, the decision only closes the question.
   const closing = row.trackingNumber !== null || row.status === "cancelled";
   const allowLabel = t(closing ? "ship.close" : "ship.allow");
-  const tooEarly = Date.now() - new Date(row.unclearSince!).getTime() < DECIDE_AFTER_MS;
+  const fromShopify = row.unclearSince === null;
+  const tooEarly = row.unclearSince !== null && Date.now() - new Date(row.unclearSince).getTime() < DECIDE_AFTER_MS;
 
   return (
     <div className="min-w-56 space-y-2">
       <Tag tone="warning">{t("ship.unclear")}</Tag>
-      <p className="text-caption text-ink-600">{t(row.trackingNumber ? "ship.close.hint" : "ship.unclearHint")}</p>
+      {fromShopify ? <p dir="ltr" className="font-mono text-caption">{row.shopifyNumber}</p> : null}
+      <p className="text-caption text-ink-600">{t(row.trackingNumber ? "ship.close.hint" : fromShopify ? "ship.shopifyHint" : "ship.unclearHint")}</p>
       <div className="flex flex-wrap gap-2">
         {can("orders:write") ? (
           <Button size="sm" variant="outlined" loading={recheck.isPending} onClick={() => recheck.mutate()}>{t("ship.recheck")}</Button>

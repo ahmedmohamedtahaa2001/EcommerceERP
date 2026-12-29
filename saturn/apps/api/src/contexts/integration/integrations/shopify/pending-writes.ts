@@ -67,6 +67,13 @@ export interface OpenProductEdit {
   since: string;
 }
 
+/** The stock of an item that is still on its way to Shopify: sent after the item, never dropped. */
+class WaitsForProductError extends Error {
+  constructor() {
+    super("Waiting for this product to be saved in Shopify first.");
+  }
+}
+
 /** One queued edit as the console shows it. */
 export interface PendingWriteView {
   id: string;
@@ -143,8 +150,9 @@ export class ShopifyPendingWrites {
            from shopify_pending_writes
           where organization_id = $1 and done_at is null and status = 'pending'
             and attempts < $2 and (next_attempt_at is null or next_attempt_at <= now())
-          -- Those not tried yet first, so edits that must wait can't block the rest.
-          order by last_attempt_at nulls first, created_at
+          -- In the order people made them; an edit that was tried goes to the
+          -- back, so edits that must wait can't block the rest.
+          order by coalesce(last_attempt_at, created_at), created_at
           limit $3`,
         [tenantId, MAX_ATTEMPTS, BATCH],
       );
@@ -157,9 +165,10 @@ export class ShopifyPendingWrites {
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
-        if (error instanceof MoneyPushBlockedError && waitsForCurrency(error.code)) {
-          // Kept, without using up a try: the next sync sends it once the
-          // store's currency is known and agrees with the business.
+        if (error instanceof WaitsForProductError || (error instanceof MoneyPushBlockedError && waitsForCurrency(error.code))) {
+          // Kept, without using up a try: the next sync sends it once its
+          // product is in Shopify, or the store's currency is known and agrees
+          // with the business.
           report.skipped += 1;
           await withOrg(this.pool, tenantId, (client) =>
             client.query(
@@ -237,15 +246,20 @@ export class ShopifyPendingWrites {
     const delta = Number(row.detail.delta ?? 0);
     if (!delta || !row.detail.location_id) return false;
     const target = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ inventory_item_id: string | null; code: string | null }>(
+      const r = await client.query<{ inventory_item_id: string | null; code: string | null; product_waits: boolean }>(
         `select (select l.inventory_item_id from shopify_variant_links l
                   where l.organization_id = $1 and l.variant_id = $2) as inventory_item_id,
-                (select loc.code from locations loc where loc.id = $3) as code`,
+                (select loc.code from locations loc where loc.id = $3) as code,
+                exists (select 1 from variants v join shopify_pending_writes w
+                          on w.organization_id = v.organization_id and w.entity_id = v.product_id
+                         where v.organization_id = $1 and v.id = $2
+                           and w.kind = 'product' and w.done_at is null and w.status in ('pending', 'failed')) as product_waits`,
         [tenantId, row.entity_id, row.detail.location_id],
       );
       return r.rows[0];
     });
     const locationId = shopifyLocationGid(target?.code ?? null);
+    if (locationId && !target?.inventory_item_id && target?.product_waits) throw new WaitsForProductError();
     if (!target?.inventory_item_id || !locationId) return false;
     const token = await this.tokens.getAccessToken(tenantId);
     const graphql = async <T>(query: string, variables: Record<string, unknown>): Promise<T> => {

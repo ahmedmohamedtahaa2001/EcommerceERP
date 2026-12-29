@@ -97,6 +97,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the amount to collect is the 
     await client.query("insert into shopify_order_imports (organization_id, order_id, shopify_order_id, status, payload, refunded_minor) values ($1, $2::uuid, $2::uuid::text, 'imported', '{}', 1000)", [org, id]);
     await client.query("update orders set total_minor = 20000 where id = $1", [id]);
     expect((await money(id)).amount_minor).toBe(20_000);
+    // A parcel that travels already asks for the old amount, whatever the order's status says.
+    await client.query("insert into shipments (organization_id, order_id, carrier, tracking_number, status) values ($1, $2, 'bosta', $3, 'in_transit')", [org, id, `R${Date.now()}`]);
+    await client.query("update orders set total_minor = 15000 where id = $1", [id]);
+    expect((await money(id)).amount_minor).toBe(20_000);
   });
 
   it("the repair corrects uncollected amounts only, and running it again changes nothing", async () => {

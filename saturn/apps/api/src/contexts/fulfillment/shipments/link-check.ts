@@ -134,17 +134,20 @@ export async function checkShipmentLinks(pool: Pool, tenantId: string): Promise<
 /**
  * A parcel that could belong to these orders, but not certainly: a person
  * chooses. Opened once per order and parcel, also after it was resolved.
+ * With `untilRuledOut` it is asked again until someone says that the parcel
+ * isn't this order's. Returns the orders for which nobody has said so.
  */
 export async function openMatchConflict(
   pool: Pool,
   tenantId: string,
   orderIds: string[],
   parcel: { trackingNumber: string; reason: string },
-): Promise<void> {
-  if (orderIds.length === 0) return;
-  await runAsServer(() =>
-    withOrg(pool, tenantId, (client) =>
-      client.query(
+  options: { untilRuledOut?: boolean } = {},
+): Promise<string[]> {
+  if (orderIds.length === 0) return [];
+  return runAsServer(() =>
+    withOrg(pool, tenantId, async (client) => {
+      await client.query(
         `insert into exceptions (organization_id, order_id, reason_code, status, metadata, due_at)
          select $1, o.id, 'SHIPMENT_MATCH_CONFLICT', 'open',
                 jsonb_build_object('evidence', $3::text, 'trackingNumber', $3::text, 'reason', $4::text), now() + interval '7 days'
@@ -152,11 +155,20 @@ export async function openMatchConflict(
           where o.organization_id = $1 and o.id = any($2::uuid[])
             and not exists (select 1 from exceptions x
                              where x.organization_id = $1 and x.order_id = o.id and x.reason_code = 'SHIPMENT_MATCH_CONFLICT'
-                               and (x.status = 'open' or x.metadata ->> 'evidence' = $3::text))
+                               and (x.status = 'open' or (x.metadata ->> 'evidence' = $3::text
+                                                          and (not $5::boolean or x.outcome = 'not_this_order'))))
          on conflict do nothing`,
-        [tenantId, orderIds, parcel.trackingNumber, parcel.reason],
-      ),
-    ),
+        [tenantId, orderIds, parcel.trackingNumber, parcel.reason, options.untilRuledOut ?? false],
+      );
+      const { rows } = await client.query<{ id: string }>(
+        `select o.id from unnest($2::uuid[]) as o(id)
+          where not exists (select 1 from exceptions x
+                             where x.organization_id = $1 and x.order_id = o.id and x.reason_code = 'SHIPMENT_MATCH_CONFLICT'
+                               and x.status = 'resolved' and x.outcome = 'not_this_order' and x.metadata ->> 'evidence' = $3)`,
+        [tenantId, orderIds, parcel.trackingNumber],
+      );
+      return rows.map((r) => r.id);
+    }),
   );
 }
 

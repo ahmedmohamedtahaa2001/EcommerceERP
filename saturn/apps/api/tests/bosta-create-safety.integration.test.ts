@@ -403,14 +403,47 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whate
     await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-nothing-to-decide" });
     await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, '555000222')", [org, orderId, orderId]);
     await server().allowResend(org, orderId, userId);
+    expect((await server().toShip(org, 1, orderId))[0]!.shopifyNumber).toBeNull();
     // Nothing was sent before, so a plain refusal is a refusal.
     mode = "refuse";
     expect((await create())[0]!.error).toContain("City Not Found");
     expect((await requests()).sort()).toEqual(["failed", "released"]);
+    // The refusal didn't make the decision void.
+    expect((await create())[0]!.error).toContain("City Not Found");
     mode = "ok";
     await db.query("update shopify_order_imports set tracking_number = '555000333' where order_id = $1", [orderId]);
+    expect((await server().toShip(org, 1, orderId))[0]!.shopifyNumber).toBe("555000333");
     expect((await create())[0]!.error).toContain("555000333");
     expect(parcels).toHaveLength(0);
+  });
+
+  it("a linked number that Bosta doesn't know doesn't keep the question open for ever", async () => {
+    mode = "cut-after"; listed = false;
+    await create();
+    await age("31 minutes");
+    await db.query("insert into shipments (organization_id, order_id, carrier, tracking_number, status) values ($1, $2, 'bosta', $3, 'in_transit')", [org, orderId, `9${Date.now()}`]);
+    expect(await server().recheckCreate(org, orderId)).toMatchObject({ trackingNumber: null });
+    await server().allowResend(org, orderId, userId);
+    expect(await requests()).toEqual(["released"]);
+    expect(atBosta()).toBe(1);
+  });
+
+  it("a parcel that may be this order's stops it until someone says it isn't", async () => {
+    const { rows } = await db.query("select cu.phone from orders o join customers cu on cu.id = o.customer_id where o.id = $1", [orderId]);
+    // Same phone, no reference of ours, another amount.
+    parcels.unshift({ ...make("X-1", 30), receiver: { phone: rows[0].phone }, cod: 1 } as never);
+    parcels.splice(1, 1);
+    const exceptions = new ExceptionService({ store: new PgExceptionStore(pool), clock: { now: () => new Date() } });
+    const question = async () => (await db.query("select id from exceptions where order_id = $1 and status = 'open' and reason_code = 'SHIPMENT_MATCH_CONFLICT'", [orderId])).rows;
+    expect((await create())[0]).toMatchObject({ ok: false });
+    // An answer that doesn't rule it out: still stopped, and asked again.
+    await exceptions.resolve(org, (await question())[0].id, "looked", { outcome: "in_transit", by: userId });
+    expect((await create())[0]).toMatchObject({ ok: false });
+    expect(await question()).toHaveLength(1);
+    await exceptions.resolve(org, (await question())[0].id, "someone else's", { outcome: "not_this_order", by: userId });
+    expect((await create())[0]).toMatchObject({ ok: true });
+    expect(atBosta()).toBe(1);
+    expect(await question()).toHaveLength(0);
   });
 
   it("two parcels on their way for one order raise an alarm", async () => {

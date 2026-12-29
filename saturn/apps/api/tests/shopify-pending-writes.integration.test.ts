@@ -186,6 +186,45 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
   });
 
+  it("the stock of a new product is sent after the product, also when that must wait", async () => {
+    const [product, variant] = [randomUUID(), randomUUID()];
+    await client.query(`insert into products (id, organization_id, name_ar, name_en) values ($1, $2, 'n', 'n')`, [product, tenantId]);
+    await client.query(`insert into variants (id, organization_id, product_id, sku) values ($1, $2, $3, 'ED-NEW')`, [variant, tenantId, product]);
+    // As `pushOrQueue` leaves it: tried once already. Then the person enters the stock.
+    await client.query(
+      `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by, created_at, last_attempt_at)
+       values ($1, 'product', $2, '{}', $3, now() - interval '2 minutes', now() - interval '2 minutes')`, [tenantId, product, userId]);
+    await client.query(
+      `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by, created_at)
+       values ($1, 'stock', $2, $3::jsonb, $4, now() - interval '1 minute')`,
+      [tenantId, variant, JSON.stringify({ delta: 7, location_id: ids.shopLocation }), userId]);
+    const sent: string[] = [];
+    let inShopify = false;
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {
+      products: { pushProduct: (async () => {
+        if (!inShopify) throw new Error("Shopify is busy");
+        sent.push("product");
+        await client.query(
+          `insert into shopify_variant_links (organization_id, variant_id, shopify_variant_id, inventory_item_id, synced_at)
+           values ($1, $2, 'gid://shopify/ProductVariant/2', 'gid://shopify/InventoryItem/56', now())`, [tenantId, variant]);
+        return { pushed: 1, problems: [] };
+      }) as never },
+    }, (async () => {
+      sent.push("stock");
+      return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [] } } }));
+    }) as typeof fetch);
+    await writes.run(tenantId, SHOP);
+    expect(sent).toEqual([]);
+    expect((await queued()).map((q) => q.kind).sort()).toEqual(["product", "stock"]);
+    inShopify = true;
+    await client.query("update shopify_pending_writes set next_attempt_at = null where organization_id = $1", [tenantId]);
+    await writes.run(tenantId, SHOP);
+    await writes.run(tenantId, SHOP);
+    expect(sent).toEqual(["product", "stock"]);
+    expect(await queued()).toEqual([]);
+    await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
+  });
+
   it("first stock at a Shopify location that doesn't stock the item: activates it there, then applies the change", async () => {
     await asUser(() =>
       client.query(
