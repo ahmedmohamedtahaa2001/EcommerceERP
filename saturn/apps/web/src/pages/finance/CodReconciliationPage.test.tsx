@@ -20,6 +20,7 @@ const report = {
     differenceMinor: -20_000, outstandingMinor: 20_000, overMinor: 0, otherCurrencyLines: 0, status: "short",
   }],
   unmatched: [],
+  importsAllowedFor: ["bosta"],
 };
 const imported = {
   fileId: "f1", imported: 1, matched: 1, unmatched: 0, duplicate: false, totalDeductionMinor: 0, collected: 0, partial: 1,
@@ -65,6 +66,15 @@ describe("COD reconciliation page", () => {
     expect(row.textContent).toContain("Partly collected");
     expect(row.textContent).toContain("200");
     expect(document.body.textContent).not.toMatch(/paid by courier/i);
+  });
+
+  it("doesn't offer an import for a courier whose columns nobody confirmed, and says why", async () => {
+    open();
+    await screen.findByText("OP-1");
+    expect(screen.getByRole("button", { name: "Import statement (CSV)" })).toHaveProperty("disabled", false);
+    fireEvent.change(screen.getByDisplayValue("Bosta"), { target: { value: "jt" } });
+    expect(screen.getByRole("button", { name: "Import statement (CSV)" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("note").textContent).toContain("amount to collect or the amount collected");
   });
 
   it("asks before importing repeated lines, then sends the person's choice", async () => {

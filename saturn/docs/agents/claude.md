@@ -20,7 +20,7 @@ curl -X POST http://localhost:3001/v1/api-keys \
 The secret is shown once — copy it into `SATURN_API_KEY`.
 
 Scopes granted decide which tools work. Write tools (`resolve_exception`,
-`create_shipment`, `refund`, `cancel_order`) additionally need the matching
+`refund`, `cancel_order`) additionally need the matching
 `auto_approve:<scope>` scope; without it the tool returns a **pending
 approval** result and performs no write.
 
@@ -81,6 +81,5 @@ side effect.
 | `draft_customer_reply`       | `orders:write`    | drafts only, never sends |
 | `generate_daily_report`      | `reports:read`    | no                       |
 | `resolve_exception`          | `orders:write`    | yes — approval required  |
-| `create_shipment`            | `orders:write`    | yes — approval required  |
 | `refund`                     | `refunds:approve` | yes — approval required  |
 | `cancel_order`               | `orders:write`    | yes — approval required  |

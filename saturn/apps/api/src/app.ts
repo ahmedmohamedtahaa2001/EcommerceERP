@@ -719,7 +719,6 @@ ${Object.entries(buildOpenApiDocument().paths)
       registerShipmentRoutes(app, {
         service: options.shipments,
         requestAuth,
-        audit: options.audit,
       });
       if (options.carriers) {
         registerShipmentWebhookRoutes(app, {

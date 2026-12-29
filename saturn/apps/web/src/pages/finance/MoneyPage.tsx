@@ -151,7 +151,7 @@ export function MoneyPage() {
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <span>{t(`money.line.${line.key}`)}</span>
+                    <span>{t(`money.line.${line.key}${line.key === "real_profit" && chain.data.deliveredNotSettled > 0 ? "_partial" : ""}`)}</span>
                     {line.count !== null ? (
                       <span className="text-caption text-ink-500">
                         {t("money.cash.orders", { n: formatNumber(line.count) })}

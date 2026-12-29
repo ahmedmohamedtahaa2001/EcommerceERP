@@ -176,6 +176,30 @@ describe.skipIf(!runDbTests)("No price in another currency reaches Shopify (DB)"
     expect(shopify.sentPrice()).toBe(false);
   });
 
+  it.each([
+    ["not read yet", null],
+    ["changed in Shopify", "EGP"],
+  ] as const)("an edit made while the store currency is %s waits, and is sent once it agrees", async (_why, shop) => {
+    // Both sides last agreed on 250.00; a person then set 275.00 in SATURN.
+    const edited = async () => {
+      await client.query("update variants set price_minor = 27500 where id = $1", [ids.variant]);
+      await client.query("update shopify_variant_links set synced_price_minor = 25000, prices_synced_at = now() - interval '1 day' where organization_id = $1", [tenantId]);
+    };
+    await setCurrencies("USD", shop, "USD");
+    await edited();
+    await client.query("insert into shopify_pending_writes (organization_id, kind, entity_id) values ($1, 'product', $2)", [tenantId, ids.product]);
+    const shopify = fakeShopify();
+    const writes = new ShopifyPendingWrites(pool, tokens, { products: new ShopifyProductSync(pool, tokens, shopify.impl) }, shopify.impl);
+    for (let i = 0; i < 7; i++) expect(await writes.run(tenantId, SHOP)).toMatchObject({ sent: 0, skipped: 1, failed: 0 });
+    const row = async () => (await client.query("select status, attempts, done_at from shopify_pending_writes where organization_id = $1", [tenantId])).rows[0];
+    expect(await row()).toMatchObject({ status: "pending", attempts: 0, done_at: null });
+    expect(shopify.sentPrice()).toBe(false);
+    await setCurrencies("USD", "USD", "USD");
+    await writes.run(tenantId, SHOP);
+    expect(shopify.sent.some((body) => body.includes('"275.00"'))).toBe(true);
+    await edited();
+  });
+
   it("refuses a cost in another currency; a queued cost edit is skipped with the reason", async () => {
     await setCurrencies("USD", "USD", "USD");
     await client.query(

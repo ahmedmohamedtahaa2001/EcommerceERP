@@ -9,6 +9,7 @@ import { classifyAbc } from "../src/contexts/inventory/receiving/service";
 import { CircuitBreaker } from "../src/contexts/platform/dlq/service";
 import { csvSettlementParser } from "../src/contexts/finance/settlements/service";
 import { route } from "../src/contexts/sales/routing/service";
+import { approveStatements } from "./helpers/statements";
 
 describe("Confirmation reply parsing", () => {
   it("accepts Arabic and English yes/no, case-insensitively", () => {
@@ -283,6 +284,7 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
       "insert into organizations (id, slug, name) values ($1,'phase2-a','Phase 2 Tenant')",
       [tenantId],
     );
+    await approveStatements(client, tenantId);
   });
 
   afterAll(async () => {

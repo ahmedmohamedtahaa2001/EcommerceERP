@@ -95,6 +95,12 @@ function toDelivery(raw: RawDelivery): BostaDelivery {
  */
 export interface BostaCreateDelivery {
   businessReference: string;
+  /**
+   * The same for every try at one parcel. Bosta's API file says it "should not
+   * be duplicated" but not what happens to a repeat, so it is a second net,
+   * never the proof that no parcel exists.
+   */
+  uniqueBusinessReference: string;
   receiverFirstName: string;
   receiverLastName: string;
   receiverPhone: string;
@@ -107,6 +113,9 @@ export interface BostaCreateDelivery {
   description: string;
   notes?: string;
 }
+
+/** Failures before any byte was sent: the request certainly did not arrive. */
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
 
 class BostaRateLimited extends Error {
   constructor(readonly retryAfterMs: number | null) {
@@ -158,12 +167,13 @@ export class BostaClient {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(15_000),
       });
-    } catch {
+    } catch (error) {
       // A timeout or a cut connection: the request may have arrived.
+      const code = ((error as { cause?: { code?: unknown } } | null)?.cause ?? {}).code;
       throw new BostaApiError(
         "bosta-unavailable",
         "Bosta could not be reached.",
-        true,
+        !(typeof code === "string" && NEVER_CONNECTED.has(code)),
       );
     }
     if (response.status === 429) {
@@ -191,8 +201,9 @@ export class BostaClient {
       throw new BostaApiError(
         "bosta-unavailable",
         `Bosta answered ${response.status}${payload?.message ? `: ${payload.message}` : ""}.`,
-        // A 5xx or an unreadable 2xx may still have been applied; a 4xx was refused.
-        response.status >= 500 || (response.ok && !payload),
+        // Only a plain 4xx is a refusal. A 5xx, a 2xx that isn't a success, or
+        // "timed out", "conflict", "too early" may still have been applied.
+        !(response.status >= 400 && response.status < 500) || [408, 409, 425].includes(response.status),
         response.status < 500 && (payload !== null || !response.ok),
       );
     }
@@ -235,6 +246,7 @@ export class BostaClient {
         phone: input.receiverPhone,
       },
       businessReference: input.businessReference,
+      uniqueBusinessReference: input.uniqueBusinessReference,
       ...(input.notes ? { notes: input.notes.slice(0, 500) } : {}),
       allowToOpenPackage: false,
     });
@@ -269,11 +281,19 @@ export class BostaClient {
     pageNumber: number,
     pageSize = 50,
   ): Promise<BostaDelivery[]> {
-    const data = await this.call<{ deliveries?: RawDelivery[] }>(
-      "POST",
-      "/api/v2/deliveries/search",
-      { pageNumber, pageSize },
-    );
+    return this.search({ pageNumber, pageSize });
+  }
+
+  /**
+   * Deliveries Bosta finds for a reference (documented filter). Whether it
+   * matches exactly isn't documented: callers compare the references again.
+   */
+  async searchByReference(businessReference: string): Promise<BostaDelivery[]> {
+    return this.search({ businessReference });
+  }
+
+  private async search(body: Record<string, unknown>): Promise<BostaDelivery[]> {
+    const data = await this.call<{ deliveries?: RawDelivery[] }>("POST", "/api/v2/deliveries/search", body);
     // An answer without the list is not "no deliveries": reading it that way
     // once ended the history early.
     if (!Array.isArray(data?.deliveries)) {

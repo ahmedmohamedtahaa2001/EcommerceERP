@@ -96,6 +96,13 @@ async function writeMovement(
     ],
   );
 
+  if (record.locationId) {
+    // The foreign key accepts any business's location, so check whose it is
+    // (after the insert: row security has then refused who may not write there).
+    const own = await client.query("select 1 from locations where id = $1 and organization_id = $2", [record.locationId, record.tenantId]);
+    if (!own.rowCount) throw Object.assign(new Error("location belongs to no such business"), { code: "23503" });
+  }
+
   // `stock_balances` is purely derived: this upsert is the only place
   // any code writes to it, and it always happens in the same
   // transaction as the movement that caused it.

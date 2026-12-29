@@ -10,6 +10,7 @@ import { useLocale, useT } from "../../lib/i18n";
 import { formatDayAndTime, formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 import { MatchingPanel } from "./MatchingPanel";
+import { UnclearParcel } from "./UnclearParcel";
 
 const MAX_LABELS = 50;
 
@@ -32,7 +33,7 @@ export function ToShipPage() {
   const govs = useQuery({ queryKey: ["governorates"], queryFn: listGovernorates, staleTime: Infinity });
   const rows = list.data?.orders ?? [];
   const chosen = rows.filter((r) => selected.has(r.orderId));
-  const withoutDelivery = chosen.filter((r) => !r.trackingNumber);
+  const withoutDelivery = chosen.filter((r) => !r.trackingNumber && !r.unclearSince);
   const printable = chosen.filter((r) => r.trackingNumber);
 
   const create = useMutation({
@@ -149,6 +150,8 @@ export function ToShipPage() {
                   <TD>
                     {r.trackingNumber ? (
                       <span dir="ltr" className="font-mono text-success">{r.trackingNumber}</span>
+                    ) : r.unclearSince ? (
+                      <UnclearParcel row={r} />
                     ) : (
                       <span className="text-caption text-ink-500">{t("ship.noDelivery")}</span>
                     )}

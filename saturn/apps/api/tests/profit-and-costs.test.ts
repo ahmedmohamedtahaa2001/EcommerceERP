@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { computeProfit } from "../src/contexts/finance/finance/order-profit";
+import { computeProfit, splitRefunds } from "../src/contexts/finance/finance/order-profit";
 import { costDecision } from "../src/contexts/integration/integrations/shopify/cost-sync";
 
 describe("product cost between SATURN and Shopify", () => {
@@ -47,6 +47,28 @@ describe("profit per order", () => {
     const p = computeProfit({ revenueMinor: 100000, refundsMinor: 20000, productCostMinor: 40000, status: "allocated", paymentMethod: "prepaid", settled: null }, est);
     expect(p.profitMinor).toBe(40000);
     expect(p.marginPercent).toBe(50);
+  });
+});
+
+describe("refunds are taken off once", () => {
+  const split = (totalMinor: number, originalTotalMinor: number | null, shopifyRefundedMinor: number, saturnRefundsMinor = 0) =>
+    splitRefunds({ totalMinor, originalTotalMinor, shopifyRefundedMinor, saturnRefundsMinor });
+  it("already out of the total: added back to what was charged", () => {
+    expect(split(25000, 35000, 10000)).toEqual({ revenueMinor: 35000, refundsMinor: 10000 });
+    expect(split(0, 35000, 35000)).toEqual({ revenueMinor: 35000, refundsMinor: 35000 });
+  });
+  it("an amount the total does not show is subtracted", () => {
+    expect(split(35000, 35000, 4000)).toEqual({ revenueMinor: 35000, refundsMinor: 4000 });
+  });
+  it("item returned, less money given back: Shopify's total decides", () => {
+    // 100.00 of goods came back, 60.00 was refunded.
+    expect(split(25000, 35000, 6000)).toEqual({ revenueMinor: 31000, refundsMinor: 6000 });
+  });
+  it("no original total: Shopify's refund counts as already in the total", () => {
+    expect(split(25000, null, 10000)).toEqual({ revenueMinor: 35000, refundsMinor: 10000 });
+  });
+  it("a SATURN refund on an order from elsewhere is subtracted", () => {
+    expect(split(35000, null, 0, 10000)).toEqual({ revenueMinor: 35000, refundsMinor: 10000 });
   });
 });
 

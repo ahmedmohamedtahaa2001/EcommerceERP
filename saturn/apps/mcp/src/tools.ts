@@ -48,21 +48,9 @@ export const generateDailyReportInput = z.object({
   date: z.string().optional().describe("Report date (YYYY-MM-DD)."),
 });
 
-export const createShipmentInput = z.object({
-  orderId: z.string(),
-  recipient: z.object({ name: z.string().optional(), phone: z.string() }),
-  address: z.object({
-    line1: z.string(),
-    governorateCode: z.string().optional(),
-  }),
-  items: z.array(
-    z.object({ sku: z.string(), quantity: z.number().int().positive() }),
-  ),
-});
-
 export const refundInput = z.object({
   orderId: z.string(),
-  amountMinor: z.number().int().nonnegative(),
+  amountMinor: z.number().int().positive(),
   reason: z.string().min(1),
 });
 
@@ -136,13 +124,6 @@ export const TOOLS: ToolDefinition[] = [
       "Daily operations summary: orders, shipments, open exceptions and COD collection.",
     inputSchema: generateDailyReportInput,
     scope: "reports:read",
-  },
-  {
-    name: "create_shipment",
-    description: "Create a shipment for a confirmed order.",
-    inputSchema: createShipmentInput,
-    scope: "orders:write",
-    requiresApproval: true,
   },
   {
     name: "refund",

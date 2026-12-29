@@ -547,6 +547,7 @@ export class ShopifyOrderBackfill {
           displayFulfillmentStatus: order.displayFulfillmentStatus ?? null,
           fulfillments: order.fulfillments ?? [],
           totalRefundedSet: order.totalRefundedSet ?? null,
+          totalPriceSet: order.totalPriceSet ?? null,
         });
         if (moved) report.statusUpdates += 1;
       }

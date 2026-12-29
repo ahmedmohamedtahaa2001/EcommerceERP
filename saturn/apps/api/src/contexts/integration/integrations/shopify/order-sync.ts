@@ -41,6 +41,8 @@ export interface ShopifyOrderState {
     updatedAt?: string | null;
   }>;
   totalRefundedSet?: { shopMoney: { amount: string } } | null;
+  /** Total before returns and refunds, after order edits. */
+  totalPriceSet?: { shopMoney: { amount: string } } | null;
 }
 
 function earliest(values: Array<string | null | undefined>): string | null {
@@ -181,11 +183,16 @@ export class ShopifyOrderSync {
   async applyPull(tenantId: string, shopifyOrderId: string, state: ShopifyOrderState): Promise<string | null> {
     const shopify = shopifySideStatus(state);
     const tracking = state.fulfillments.flatMap((f) => f.trackingInfo).find((t) => t.number) ?? null;
-    const refunded = Math.round(Number(state.totalRefundedSet?.shopMoney.amount ?? 0) * 100);
+    // The full amount refunded so far: set, never added, so a repeat changes
+    // nothing. Null (Shopify did not say) keeps the amount already known.
+    const refunded = state.totalRefundedSet ? Math.round(Number(state.totalRefundedSet.shopMoney.amount) * 100) : null;
     const row = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{ order_id: string | null; status: string | null; courier_has_it: boolean | null }>(
         `update shopify_order_imports i
-            set shopify_status = $3, refunded_minor = $4, pulled_at = now(),
+            set shopify_status = $3, refunded_minor = coalesce($4::bigint, i.refunded_minor), pulled_at = now(),
+                -- Profit compares it with the current total to see which refunds that total already lost.
+                payload = case when $7::text is null then i.payload
+                               else i.payload || jsonb_build_object('total_price', $7::text) end,
                 tracking_number = coalesce($5, i.tracking_number),
                 tracking_company = coalesce($6, i.tracking_company)
           where i.organization_id = $1 and i.shopify_order_id = $2
@@ -193,7 +200,10 @@ export class ShopifyOrderSync {
                     (select o.status from orders o where o.organization_id = $1 and o.id = i.order_id) as status,
                     (select ${withCourier("o")} from orders o
                       where o.organization_id = $1 and o.id = i.order_id) as courier_has_it`,
-        [tenantId, shopifyOrderId, shopify, Number.isFinite(refunded) ? refunded : 0, tracking?.number ?? null, tracking?.company ?? null],
+        [
+          tenantId, shopifyOrderId, shopify, Number.isFinite(refunded) ? refunded : null,
+          tracking?.number ?? null, tracking?.company ?? null, state.totalPriceSet?.shopMoney.amount ?? null,
+        ],
       );
       return r.rows[0] ?? null;
     });

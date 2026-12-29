@@ -59,6 +59,15 @@ export class MoneyPushBlockedError extends Error {
   }
 }
 
+/**
+ * Whether the edit can go later by itself: once the sync has read the store's
+ * currency, or the link was saved again. A price in the wrong currency can't:
+ * a person must change it, and that queues a new edit. Pure.
+ */
+export function waitsForCurrency(code: MoneyPushBlockCode): boolean {
+  return code !== "push-currency-mismatch";
+}
+
 const BLOCK_CODES: ReadonlySet<string> = new Set<MoneyPushBlockCode>([
   "push-currency-unknown",
   "push-store-currency-changed",

@@ -237,8 +237,6 @@ export async function callTool(
           client,
         );
       }
-      case "create_shipment":
-        return ok(await callApi(client, "POST", "/v1/shipments", input), client);
       case "refund":
         return ok(
           await callApi(

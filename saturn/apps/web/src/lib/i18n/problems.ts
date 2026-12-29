@@ -269,6 +269,26 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "A Bosta tracking number is digits only, e.g. 5141234567.",
   ],
   [
+    "bosta-parcel-exists",
+    "Bosta عندها شحنة لهذا الطلب بالفعل، واتربطت به. لا تنشئ شحنة أخرى.",
+    "Bosta already has a parcel for this order, and it is linked now. Don't make another one.",
+  ],
+  [
+    "bosta-parcel-doubtful",
+    "عند Bosta شحنة قد تكون لهذا الطلب. راجعها في المطابقة مع Bosta أولًا.",
+    "Bosta has a parcel that may be this order's. Decide it in Bosta matching first.",
+  ],
+  [
+    "bosta-too-early",
+    "قد تظهر الشحنة عند Bosta متأخرة. يمكنك القرار بعد 30 دقيقة من الإرسال.",
+    "Bosta may still list the parcel. You can decide 30 minutes after it was sent.",
+  ],
+  [
+    "settlement-import-blocked",
+    "استيراد كشوف هذه الشركة متوقف حتى نتأكد من معنى أعمدة الكشف. لم يُحفظ شيء.",
+    "Statement imports are off for this courier until the meaning of its columns is confirmed. Nothing was saved.",
+  ],
+  [
     "settlement-unreadable",
     "في الكشف مبالغ أو عملات غير مقروءة أو أكبر من المسموح ({count} صف، أرقام الصفوف: {rows}). لم يُحفظ شيء. صحّحها ثم استورد الملف مرة أخرى.",
     "Some amounts or currencies in the file can't be read or are too large ({count} rows; row numbers: {rows}). Nothing was saved. Correct them and import the file again.",

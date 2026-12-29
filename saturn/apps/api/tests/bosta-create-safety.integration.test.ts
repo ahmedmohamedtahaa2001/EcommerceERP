@@ -1,0 +1,330 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { PgShipmentStore } from "../src/contexts/fulfillment/shipments/pg-store";
+import { BostaClient } from "../src/contexts/integration/integrations/bosta/client";
+import { BostaService } from "../src/contexts/integration/integrations/bosta/service";
+import { ExceptionService } from "../src/contexts/sales/orders/exception-service";
+import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { OperixPool } from "../src/infrastructure/supabase/pool";
+
+/**
+ * One order, one parcel. A real HTTP server plays Bosta, so connections are
+ * really cut and answers really late. The services share no lock: only the
+ * database may keep them apart, as with two servers or a lost lock.
+ * This proves SATURN's side. How the real Bosta behaves is in
+ * docs/integrations/BOSTA_CREATE_GUARANTEES.md.
+ */
+const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
+type Mode = "ok" | "cut-after" | "slow" | "500-after" | "refuse" | "no-tracking" | "html-200";
+
+describe.skipIf(process.env.RUN_DB_TESTS !== "1")("creating Bosta parcels, whatever goes wrong", () => {
+  const org = randomUUID();
+  const userId = randomUUID();
+  const pool = new OperixPool({ connectionString: databaseUrl });
+  const db = new Client({ connectionString: databaseUrl });
+  let bosta: Server;
+  let base = "";
+  let mode: Mode = "ok";
+  let listDown = false;
+  let listed = true;
+  /** Whether Bosta's search by reference finds new parcels. */
+  let findable = false;
+  let references: string[] = [];
+  let parcels: { _id: string; trackingNumber: string; businessReference: string; createdAt: string; state: { code: number; value: string } }[] = [];
+  let next = 100000;
+  let orderId = "";
+  let number = "";
+
+  const readBody = (req: IncomingMessage) => new Promise<Record<string, unknown>>((resolve) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => resolve(JSON.parse(raw || "{}")));
+  });
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  const make = (ref: string, code = 10) => {
+    const p = { _id: `b${next}`, trackingNumber: String(next++), businessReference: ref, createdAt: new Date().toISOString(), state: { code, value: "x" } };
+    parcels.unshift(p);
+    return p;
+  };
+  /** A SATURN server: its own service object, client and (missing) locks. */
+  const server = (url = base) =>
+    new BostaService(
+      pool, new PgShipmentStore(pool),
+      { transition: (t: string, id: string, status: string) => db.query("update orders set status = $3 where organization_id = $1 and id = $2", [t, id, status]) } as never,
+      (key) => new BostaClient(key, url, ((u: string, init: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(400) })) as typeof fetch),
+    );
+  const create = (s = server(), ids = [orderId]) => s.createDeliveries(org, ids, { type: "user", id: userId }, () => "Cairo");
+  const atBosta = (ref = number) => parcels.filter((p) => p.businessReference === ref).length;
+  const requests = async () => (await db.query("select status from shipment_requests where order_id = $1 order by created_at", [orderId])).rows.map((r) => r.status);
+  const age = (interval: string) => db.query("update shipment_requests set created_at = now() - $2::interval where order_id = $1", [orderId, interval]);
+  const open = async () => (await db.query("select reason_code from exceptions where order_id = $1 and status = 'open'", [orderId])).rows.map((r) => r.reason_code);
+  const newOrder = async (status = "confirmed") => {
+    const [id, customer, address] = [randomUUID(), randomUUID(), randomUUID()];
+    const ref = `CS-${id.slice(0, 8)}`;
+    await db.query("insert into customers (id, organization_id, phone) values ($1, $2, $3)", [customer, org, `+2010${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`]);
+    await db.query("insert into addresses (id, organization_id, customer_id, line1, governorate_code, city) values ($1, $2, $3, '12 Some Street', 'CAI', 'Cairo')", [address, org, customer]);
+    await db.query(
+      `insert into orders (id, organization_id, order_number, customer_id, address_id, status, currency, subtotal_minor, total_minor)
+       values ($1, $2, $3, $4, $5, $6, 'EGP', 10000, 10000)`, [id, org, ref, customer, address, status]);
+    return { id, ref };
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+    await db.query("insert into organizations (id, slug, name) values ($1, $2, 'Create safety')", [org, `cs-${org}`]);
+    await db.query("insert into users (id, email) values ($1, $2)", [userId, `${userId}@create-safety.test`]);
+    bosta = createServer((req, res) => void (async () => {
+      const body = await readBody(req);
+      if (req.url?.startsWith("/api/v2/deliveries/search")) {
+        if (listDown) return req.socket.destroy();
+        const ref = body.businessReference;
+        const hits = ref === undefined ? (listed ? parcels.slice(0, 50) : []) : findable ? parcels.filter((p) => p.businessReference === ref) : [];
+        return send(res, 200, { success: true, data: { deliveries: hits } });
+      }
+      if (req.method === "POST") {
+        references.push(String(body.uniqueBusinessReference));
+        if (mode === "refuse") return send(res, 400, { success: false, message: "City Not Found" });
+        const p = make(String(body.businessReference));
+        if (mode === "cut-after") return req.socket.destroy();
+        if (mode === "500-after") return send(res, 500, { message: "oops" });
+        if (mode === "no-tracking") return send(res, 200, { success: true, data: {} });
+        if (mode === "html-200") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<html>"); }
+        if (mode === "slow") await new Promise((r) => setTimeout(r, 900));
+        return send(res, 200, { success: true, data: p });
+      }
+      const p = parcels.find((x) => req.url?.endsWith(x.trackingNumber));
+      return p ? send(res, 200, { success: true, data: p }) : send(res, 400, { success: false, message: "Delivery not found." });
+    })());
+    await new Promise<void>((r) => bosta.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(bosta.address() as AddressInfo).port}`;
+    await db.query("insert into bosta_connections (organization_id, api_key, webhook_secret, active) values ($1, 'k', 's', true)", [org]);
+  });
+  beforeEach(async () => {
+    mode = "ok"; listDown = false; listed = true; findable = false; parcels = []; references = [];
+    ({ id: orderId, ref: number } = await newOrder());
+  });
+  afterAll(async () => {
+    await db.query("delete from organizations where id = $1", [org]);
+    await db.query("delete from users where id = $1", [userId]);
+    await db.end();
+    await pool.end();
+    bosta.close();
+  });
+
+  it.each<Mode>(["cut-after", "slow", "500-after", "no-tracking", "html-200"])("%s: never sent twice, however long people wait and click", async (bad) => {
+    mode = bad;
+    listed = false; // and Bosta's list doesn't show the parcel yet
+    expect((await create())[0]).toMatchObject({ ok: false });
+    expect(await requests()).toEqual(["unknown"]);
+    expect(await open()).toEqual(["SHIPMENT_CREATE_UNCLEAR"]);
+    mode = "ok";
+    for (const waited of ["1 minute", "31 minutes", "3 days", "1 year"]) {
+      await age(waited);
+      const again = (await create())[0]!;
+      expect(again).toMatchObject({ ok: false });
+      expect(again.error).toContain(number);
+    }
+    expect(atBosta()).toBe(1);
+    expect((await server().toShip(org, 1, orderId))[0]!.unclearSince).not.toBeNull();
+    // Bosta lists it at last: the next click links it instead of sending.
+    listed = true;
+    expect((await create())[0]).toMatchObject({ ok: true, trackingNumber: parcels[0]!.trackingNumber });
+    expect(await requests()).toEqual(["succeeded"]);
+    expect(await open()).toEqual([]);
+    expect(atBosta()).toBe(1);
+  });
+
+  it("twenty clicks at once on several servers without a shared lock make one parcel", async () => {
+    listed = false;
+    const results = (await Promise.all(Array.from({ length: 20 }, () => create()))).flat();
+    expect(atBosta()).toBe(1);
+    expect(results.filter((r) => r.ok).length).toBeGreaterThanOrEqual(1);
+    expect((await db.query("select count(*)::int n from shipments where order_id = $1", [orderId])).rows[0].n).toBe(1);
+  });
+
+  it("the same while the first answer is late", async () => {
+    mode = "slow"; listed = false;
+    await Promise.all([create(), create(), create()]);
+    await create();
+    expect(atBosta()).toBe(1);
+  });
+
+  it("the database refuses a second open request even without the code's checks", async () => {
+    const add = () => db.query("insert into shipment_requests (organization_id, idempotency_key, order_id, status) values ($1, $2, $3, 'pending')", [org, `bosta-create:${orderId}`, orderId]);
+    await add();
+    await expect(add()).rejects.toThrow("shipment_requests_one_open");
+  });
+
+  it("a server that died after sending leaves a request nobody repeats; the sync finds the parcel", async () => {
+    // The process stopped between Bosta's work and saving the answer.
+    await db.query("insert into shipment_requests (organization_id, idempotency_key, order_id, status) values ($1, $2, $3, 'pending')", [org, `bosta-create:${orderId}`, orderId]);
+    make(number); listed = false;
+    expect((await create())[0]!.error).toContain("being sent");
+    await age("10 minutes");
+    expect((await create())[0]!.ok).toBe(false);
+    await server().sync(org);
+    expect(await open()).toEqual(["SHIPMENT_CREATE_UNCLEAR"]);
+    listed = true;
+    await server().sync(org);
+    expect(await open()).toEqual([]);
+    expect(await requests()).toEqual(["succeeded"]);
+    expect(atBosta()).toBe(1);
+  });
+
+  it("a server that died after saving Bosta's answer: the parcel is recorded, not made again", async () => {
+    const p = make(number); listed = false;
+    await db.query("insert into shipment_requests (organization_id, idempotency_key, order_id, status, response_body) values ($1, $2, $3, 'succeeded', $4)",
+      [org, `bosta-create:${orderId}`, orderId, JSON.stringify({ id: p._id, trackingNumber: p.trackingNumber })]);
+    expect((await create())[0]).toMatchObject({ ok: true, trackingNumber: p.trackingNumber });
+    expect(atBosta()).toBe(1);
+  });
+
+  it("a clear refusal, or no connection at all, may be tried again", async () => {
+    mode = "refuse";
+    expect((await create())[0]!.error).toContain("City Not Found");
+    expect(await requests()).toEqual(["failed"]);
+    mode = "ok";
+    expect((await create())[0]!.ok).toBe(true);
+    const nobody = new BostaClient("k", "http://127.0.0.1:65431");
+    await expect(nobody.getDelivery("1")).rejects.toMatchObject({ outcomeUnknown: false });
+    const cut = new BostaClient("k", base, (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } }); }) as typeof fetch);
+    await expect(cut.getDelivery("1")).rejects.toMatchObject({ outcomeUnknown: true });
+  });
+
+  it.each([408, 409, 425, 500, 504, 302])("an answer of %i to a create is not a refusal", async (status) => {
+    const c = new BostaClient("k", base, (async () => new Response("{}", { status })) as typeof fetch);
+    await expect(c.getDelivery("1")).rejects.toMatchObject({ outcomeUnknown: true });
+  });
+
+  it("links a parcel made outside SATURN (Bosta's Shopify app) instead of making another", async () => {
+    make(`my-store:${number}`);
+    make(number);
+    parcels.splice(0, 1);
+    expect((await create())[0]).toMatchObject({ ok: true, trackingNumber: parcels[0]!.trackingNumber });
+    expect(atBosta()).toBe(0);
+    expect(parcels).toHaveLength(1);
+  });
+
+  it("finds a lost parcel by its reference, although Bosta's newest list doesn't show it", async () => {
+    mode = "cut-after"; listed = false;
+    await create();
+    findable = true;
+    expect(await server().recheckCreate(org, orderId)).toEqual({ trackingNumber: parcels[0]!.trackingNumber, doubtful: false });
+    expect(await requests()).toEqual(["succeeded"]);
+    expect(atBosta()).toBe(1);
+  });
+
+  it("a refusal after an unclear try is not 'no parcel': Bosta may be refusing the repeated reference", async () => {
+    mode = "cut-after"; listed = false;
+    await create();
+    await age("31 minutes");
+    await server().allowResend(org, orderId, userId);
+    mode = "refuse";
+    expect((await create())[0]!.ok).toBe(false);
+    expect(await requests()).toEqual(["released", "unknown"]);
+    // The same reference both times, so Bosta can recognise it.
+    expect(new Set(references)).toEqual(new Set([`SATURN-${orderId}-1`]));
+  });
+
+  it("a cancelled order whose parcel still travels, or may exist, stays visible", async () => {
+    await create();
+    await db.query("update orders set status = 'cancelled' where id = $1", [orderId]);
+    await server().sync(org);
+    expect(await open()).toEqual(["SHIPMENT_OF_CANCELLED_ORDER"]);
+    const lost = await newOrder();
+    mode = "cut-after"; listed = false;
+    await create(server(), [lost.id]);
+    await db.query("update orders set status = 'cancelled' where id = $1", [lost.id]);
+    expect((await server().toShip(org)).map((o) => o.orderId)).toContain(lost.id);
+    expect((await server().toShip(org)).map((o) => o.orderId)).not.toContain(orderId);
+    mode = "ok";
+    expect((await create(server(), [lost.id]))[0]!.ok).toBe(false);
+  });
+
+  it("sends nothing when Bosta can't be asked first", async () => {
+    listDown = true;
+    expect((await create())[0]!.error).toContain("Nothing was sent");
+    expect(parcels).toHaveLength(0);
+    expect(await requests()).toEqual([]);
+  });
+
+  it("stops the batch after an unclear answer", async () => {
+    const second = await newOrder();
+    mode = "cut-after"; listed = false;
+    const r = await create(server(), [orderId, second.id]);
+    expect(r[1]!.error).toContain("Not sent");
+    expect(parcels).toHaveLength(1);
+  });
+
+  it("doesn't send an order that was cancelled while the batch was running, or that Shopify shows with a number", async () => {
+    await db.query("update orders set status = 'cancelled' where id = $1", [orderId]);
+    expect((await create())[0]!.ok).toBe(false);
+    const other = await newOrder();
+    await db.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, tracking_number) values ($1, $2, 'imported', '{}', $3, '555000111')", [org, other.id, other.id]);
+    expect((await create(server(), [other.id]))[0]!.error).toContain("555000111");
+    expect(parcels).toHaveLength(0);
+    await server().allowResend(org, other.id, userId);
+    expect((await create(server(), [other.id]))[0]!.ok).toBe(true);
+  });
+
+  describe("a person decides", () => {
+    it("not too early, and never over a parcel Bosta shows", async () => {
+      mode = "cut-after"; listed = false;
+      await create();
+      mode = "ok";
+      await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-too-early" });
+      await age("31 minutes");
+      listed = true;
+      await expect(server().allowResend(org, orderId, userId)).rejects.toMatchObject({ code: "bosta-parcel-exists" });
+      expect((await create())[0]!.ok).toBe(true);
+      expect(atBosta()).toBe(1);
+    });
+
+    it("allows exactly one more, and is recorded", async () => {
+      mode = "cut-after"; listed = false;
+      await create();
+      parcels = []; // Bosta really has nothing
+      mode = "ok";
+      await age("31 minutes");
+      await server().allowResend(org, orderId, userId);
+      expect(await open()).toEqual([]);
+      const row = (await db.query("select decided_by, decided_at from shipment_requests where order_id = $1", [orderId])).rows[0];
+      expect(row.decided_by).toBe(userId);
+      expect(row.decided_at).not.toBeNull();
+      await Promise.all([create(), create(), create()]);
+      expect(atBosta()).toBe(1);
+    });
+
+    it("can't close the problem without deciding it", async () => {
+      mode = "cut-after"; listed = false;
+      await create();
+      const { id } = (await db.query("select id from exceptions where order_id = $1 and status = 'open'", [orderId])).rows[0];
+      const service = new ExceptionService({ store: new PgExceptionStore(pool), clock: { now: () => new Date() } });
+      await expect(service.resolve(org, id, "done", { outcome: "other", by: userId })).rejects.toThrow("To ship");
+    });
+  });
+
+  it("two parcels on their way for one order raise an alarm", async () => {
+    await create();
+    make(number, 30);
+    parcels[1]!.state.code = 30;
+    await server().sync(org);
+    expect(await open()).toContain("SHIPMENT_DUPLICATE");
+  });
+
+  it("after a parcel is cancelled at Bosta a new one may be made, once", async () => {
+    await create();
+    parcels[0]!.state.code = 49;
+    await server().sync(org);
+    await Promise.all([create(), create()]);
+    expect(parcels.filter((p) => p.state.code !== 49)).toHaveLength(1);
+  });
+});

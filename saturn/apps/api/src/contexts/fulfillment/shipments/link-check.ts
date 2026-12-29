@@ -20,6 +20,12 @@ export const SHIPMENT_REVIEW_CODES = [
   "DELIVERY_RESULT_CONFLICT",
   /** Linked, but the courier has reported nothing for 30 days. */
   "FINAL_RESULT_UNKNOWN",
+  /** SATURN asked Bosta for a parcel and got no clear answer. Only a found parcel or a person's decision closes it. */
+  "SHIPMENT_CREATE_UNCLEAR",
+  /** Two parcels of one order are on their way: one may be a mistake, with its own cash to collect. */
+  "SHIPMENT_DUPLICATE",
+  /** The order was cancelled here, but its parcel wasn't: the courier may still deliver it and collect cash. */
+  "SHIPMENT_OF_CANCELLED_ORDER",
 ] as const;
 
 /** An order this old is history: listed for review, without alarms to the team. */
@@ -72,6 +78,26 @@ export async function checkShipmentLinks(pool: Pool, tenantId: string): Promise<
              or (o.status in ('confirmed', 'allocated', 'label_created') and o.created_at < now() - interval '60 days'
                  and (select s.status from shipments s where s.organization_id = $1 and s.order_id = o.id and s.status <> 'cancelled'
                        order by s.sequence desc, s.created_at desc limit 1) <> 'label_created'))
+        union all
+        select o.id, 'SHIPMENT_CREATE_UNCLEAR', q.id::text,
+               jsonb_build_object('reference', o.order_number, 'requestedAt', q.created_at), false
+          from shipment_requests q join orders o on o.organization_id = q.organization_id and o.id = q.order_id
+         where q.organization_id = $1
+           and (q.status = 'unknown' or (q.status = 'pending' and q.created_at < now() - interval '5 minutes'))
+        union all
+        select o.id, 'SHIPMENT_DUPLICATE', string_agg(s.tracking_number, ',' order by s.tracking_number),
+               jsonb_build_object('trackingNumbers', jsonb_agg(s.tracking_number order by s.tracking_number)), false
+          from shipments s join orders o on o.organization_id = s.organization_id and o.id = s.order_id
+         where s.organization_id = $1 and nullif(btrim(s.tracking_number), '') is not null
+           and s.status not in ('cancelled', 'delivered', 'returned_to_sender', 'lost_claim_required')
+         group by o.id having count(*) > 1
+        union all
+        select o.id, 'SHIPMENT_OF_CANCELLED_ORDER', o.status, jsonb_build_object('orderStatus', o.status), false
+          from orders o
+         where o.organization_id = $1 and o.status = 'cancelled'
+           and exists (select 1 from shipments s where s.organization_id = $1 and s.order_id = o.id
+                        and nullif(btrim(s.tracking_number), '') is not null
+                        and s.status not in ('cancelled', 'delivered', 'returned_to_sender', 'lost_claim_required'))
         union all
         select o.id, 'FINAL_RESULT_UNKNOWN', o.status, jsonb_build_object('orderStatus', o.status), true
           from orders o

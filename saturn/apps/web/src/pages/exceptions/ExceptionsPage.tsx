@@ -36,6 +36,7 @@ const SKELETON_ROWS = 6;
 /** Problems about where a parcel is; the server asks for an outcome. */
 const PARCEL_REASONS = new Set([
   "SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN",
+  "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER",
 ]);
 
 function isOverdue(dueAt: string): boolean {

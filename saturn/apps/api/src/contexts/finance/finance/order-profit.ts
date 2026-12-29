@@ -10,7 +10,7 @@ export interface OrderProfit {
   customerName: string | null;
   currency: string;
   paymentMethod: string | null;
-  /** What the customer was charged. */
+  /** What the customer was charged, before refunds. */
   revenueMinor: number;
   /** Money given back (SATURN refunds and Shopify refunds, whichever is larger). */
   refundsMinor: number;
@@ -46,11 +46,38 @@ interface Row {
   handed_over: boolean;
   saturn_refunds: string;
   shopify_refunds: string;
+  shopify_original: string | null;
   cogs: string;
   missing: string;
   shipping_actual: string;
   cod_actual: string;
   has_settlement: boolean;
+}
+
+/**
+ * The one place a refund is taken off an order. Shopify's current total, kept
+ * as the order's total, already leaves out refunded items and shipping, but
+ * not an amount refunded with no item. So the part of the refunds the total
+ * already lost is added back to what was charged, and
+ * `revenue − refunds` takes every refund off once.
+ *
+ * A refund approved in SATURN and the same one made in Shopify can't be told
+ * apart, so the larger of the two sums counts. With no original total known,
+ * Shopify's refunds are taken as already in the total: never subtracted twice.
+ * Evidence: docs/architecture/SHOPIFY_REFUND_ACCOUNTING.md.
+ */
+export function splitRefunds(o: {
+  /** The order's total now (Shopify's current total). */
+  totalMinor: number;
+  /** Shopify's total before returns and refunds; null when not known. */
+  originalTotalMinor: number | null;
+  shopifyRefundedMinor: number;
+  saturnRefundsMinor: number;
+}): { revenueMinor: number; refundsMinor: number } {
+  const refundsMinor = Math.max(o.saturnRefundsMinor, o.shopifyRefundedMinor);
+  const lostFromTotal =
+    o.originalTotalMinor === null ? o.shopifyRefundedMinor : Math.max(o.originalTotalMinor - o.totalMinor, 0);
+  return { revenueMinor: o.totalMinor + Math.min(refundsMinor, lostFromTotal), refundsMinor };
 }
 
 /** Profit from the parts (pure, so it can be tested on its own). */
@@ -124,6 +151,10 @@ export async function loadOrderProfits(
                          and r.status not in ('rejected', 'cancelled')), 0) as saturn_refunds,
             coalesce((select i.refunded_minor from shopify_order_imports i
                        where i.organization_id = o.organization_id and i.order_id = o.id), 0) as shopify_refunds,
+            (select case when i.payload ->> 'total_price' ~ '^[0-9]+(\\.[0-9]+)?$'
+                         then round((i.payload ->> 'total_price')::numeric * 100) end
+               from shopify_order_imports i
+              where i.organization_id = o.organization_id and i.order_id = o.id) as shopify_original,
             coalesce((select sum(ol.quantity * coalesce(
                         ol.unit_cost_minor,
                         (select vc.unit_cost_minor from variant_costs vc
@@ -158,8 +189,12 @@ export async function loadOrderProfits(
     params,
   );
   return rows.map((r) => {
-    const revenueMinor = Number(r.total_minor);
-    const refundsMinor = Math.max(Number(r.saturn_refunds), Number(r.shopify_refunds));
+    const { revenueMinor, refundsMinor } = splitRefunds({
+      totalMinor: Number(r.total_minor),
+      originalTotalMinor: r.shopify_original === null ? null : Number(r.shopify_original),
+      shopifyRefundedMinor: Number(r.shopify_refunds),
+      saturnRefundsMinor: Number(r.saturn_refunds),
+    });
     const productCostMinor = Number(r.cogs);
     const parts = computeProfit(
       {

@@ -7,7 +7,7 @@ import type { AuditWriter } from "../../platform/audit/types";
 import { ExchangeService } from "./exchange-service";
 import type { FastifyInstance } from "fastify";
 import type { RequestAuthenticator } from "../../platform/auth/context";
-import { ReturnsService, type InspectionResult } from "./service";
+import { ReturnsError, ReturnsService, type InspectionResult } from "./service";
 import { ScorecardService } from "../../analytics/scorecards/service";
 
 export interface ReturnsRouteDeps {
@@ -197,7 +197,7 @@ export function registerReturnsRoutes(
           returnId: typeof body.returnId === "string" ? body.returnId : null,
           amountMinor: Number(body.amountMinor ?? 0),
         },
-        who.id,
+        who.type === "user" ? who.id : null,
       );
       await recordAudit(request, audit, {
         action: "refund.requested",
@@ -216,6 +216,7 @@ export function registerReturnsRoutes(
     async (request) => {
       const { id } = request.params as { id: string };
       const { tenantId, actor: who } = actor(request);
+      if (who.type !== "user") throw new ReturnsError("Only a signed-in person can approve a refund.", 403);
       const result = await returns.approveRefund(tenantId, id, who.id);
       await recordAudit(request, audit, {
         action: "refund.approved",

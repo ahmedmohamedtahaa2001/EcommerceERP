@@ -7,6 +7,7 @@ import { FinanceService } from "../src/contexts/finance/finance/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, asUser, removeTestMembers } from "./helpers/act-as";
+import { approveStatements } from "./helpers/statements";
 
 /**
  * Money views on a known fixture:
@@ -73,6 +74,7 @@ describe.skipIf(!runDbTests)("finance views", () => {
     await client.connect();
     await client.query("delete from organizations where id = $1", [ORG]);
     await client.query("insert into organizations (id, slug, name) values ($1, 'fin-test', 'Fin')", [ORG]);
+    await approveStatements(client, ORG);
     owner = await addTestMember(client, ORG, "owner");
     sales = await addTestMember(client, ORG, "sales_agent");
     const product = randomUUID();

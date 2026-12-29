@@ -973,13 +973,6 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
 
   // Shipments
   {
-    method: "post",
-    path: "/v1/shipments",
-    summary: "Create a shipment",
-    tag: "Shipments",
-    scope: "orders:write",
-  },
-  {
     method: "get",
     path: "/v1/shipments",
     summary: "List shipments",
@@ -2130,6 +2123,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     summary: "Create Bosta deliveries for many orders at once",
     tag: "Shipping",
     scope: "orders:write",
+  },
+  {
+    method: "post",
+    path: "/v1/shipping/bosta/recheck",
+    summary: "Ask Bosta again about a parcel request without a clear answer; links the parcel if found",
+    tag: "Shipping",
+    scope: "orders:write",
+  },
+  {
+    method: "post",
+    path: "/v1/shipping/bosta/allow-resend",
+    summary: "A signed-in person confirms Bosta has no parcel for the order, so it may be sent once more",
+    tag: "Shipping",
+    scope: "shipments:write",
   },
   {
     method: "post",

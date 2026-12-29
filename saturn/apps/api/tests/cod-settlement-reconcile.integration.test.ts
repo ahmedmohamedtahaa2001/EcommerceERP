@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { csvSettlementParser, SettlementService } from "../src/contexts/finance/settlements/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { approveStatements } from "./helpers/statements";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://saturn:saturn@localhost:5432/saturn";
 
@@ -19,6 +20,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("settlements: one currency a d
     const [org, customer, order] = [randomUUID(), randomUUID(), randomUUID()];
     orgs.push(org);
     await client.query("insert into organizations (id, slug, name, default_currency) values ($1, $2, 'S', 'EGP')", [org, `st-${org}`]);
+    await approveStatements(client, org);
     await client.query("insert into customers (id, organization_id, phone) values ($1, $2, '+201012345678')", [customer, org]);
     await client.query(
       `insert into orders (id, organization_id, order_number, customer_id, status, total_minor, currency)

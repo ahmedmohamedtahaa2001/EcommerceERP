@@ -207,6 +207,9 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       if (pages) return pages(page);
       return page === 1 ? [...bosta.values()].filter((d) => !hiddenFromList.has(d.trackingNumber)) : [];
     },
+    async searchByReference(ref: string) {
+      return [...bosta.values()].filter((d) => d.businessReference === ref);
+    },
     async createDelivery(input: { businessReference: string; city: string; codAmount: number; receiverPhone: string }) {
       created.push(input);
       if (timeoutAfterCreate) {
@@ -652,27 +655,16 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     expect(pdf.toString()).toContain(results[0]!.trackingNumber!);
   });
 
-  it("never makes a second parcel after a timeout: holds, then the sync links the parcel Bosta made", async () => {
+  it("never makes a second parcel after a timeout: the next click links the one Bosta made", async () => {
     await service.saveConnection(tenantId, { apiKey: "real-key" });
     const order = await newValidatedOrder("01012300009");
     await client.query("update orders set status = 'confirmed' where id = $1", [order.id]);
     timeoutAfterCreate = true;
     const first = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
     expect(first[0]).toMatchObject({ ok: false });
-    // A second click right away does not call Bosta again.
-    const second = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
-    expect(second[0]!.ok).toBe(false);
-    expect(second[0]!.error).toContain(order.number);
-    expect(created.filter((c) => c.businessReference === order.number)).toHaveLength(1);
-    // The Bosta sync finds the parcel by its reference and links it.
-    await service.sync(tenantId);
-    const linked = await client.query(
-      "select tracking_number from shipments where organization_id = $1 and order_id = $2",
-      [tenantId, order.id],
-    );
-    expect(linked.rows).toHaveLength(1);
+    // The next click asks Bosta first, finds the parcel by its reference and links it.
     const third = await service.createDeliveries(tenantId, [order.id], null, () => "Cairo");
-    expect(third[0]).toMatchObject({ ok: true, trackingNumber: linked.rows[0].tracking_number });
+    expect(third[0]).toMatchObject({ ok: true, trackingNumber: [...bosta.values()].find((d) => d.businessReference === order.number)!.trackingNumber });
     expect(created.filter((c) => c.businessReference === order.number)).toHaveLength(1);
   });
 

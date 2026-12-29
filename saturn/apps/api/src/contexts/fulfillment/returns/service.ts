@@ -800,6 +800,7 @@ export class ReturnsService {
   async requestRefund(
     tenantId: string,
     input: { orderId: string; returnId?: string | null; amountMinor: number },
+    /** The signed-in person; null for an API key, whose request always waits for a person. */
     requestedBy: string | null,
   ): Promise<{
     id: string;
@@ -807,8 +808,11 @@ export class ReturnsService {
     amountMinor: number;
     needsApproval: boolean;
   }> {
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+      throw new ReturnsError("The refund amount must be more than zero.");
+    }
     const threshold = this.deps.refundApprovalThresholdMinor ?? 0;
-    const needsApproval = input.amountMinor > threshold;
+    const needsApproval = requestedBy === null || input.amountMinor > threshold;
     const id = randomUUID();
     await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(

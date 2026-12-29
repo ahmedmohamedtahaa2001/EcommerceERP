@@ -26,7 +26,6 @@ describe("MCP tool catalog", () => {
       "get_shipment_status",
       "draft_customer_reply",
       "generate_daily_report",
-      "create_shipment",
       "refund",
       "cancel_order",
     ]) {

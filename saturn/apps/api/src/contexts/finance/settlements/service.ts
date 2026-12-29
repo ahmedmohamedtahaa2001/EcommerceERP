@@ -351,6 +351,13 @@ export class SettlementError extends Error {
   }
 }
 
+/** Couriers whose statement columns were confirmed for this business; none by default. */
+async function approvedCarriers(client: PoolClient, tenantId: string): Promise<string[]> {
+  const { rows } = await client.query<{ carrier: string }>(
+    `select carrier from courier_statement_approvals where organization_id = $1 and revoked_at is null order by carrier`, [tenantId]);
+  return rows.map((r) => r.carrier);
+}
+
 export class SettlementService {
   constructor(
     private readonly deps: {
@@ -378,6 +385,15 @@ export class SettlementService {
       throw new SettlementError(
         `No settlement parser for ${input.carrier}.`,
         400,
+      );
+    }
+    // Before reading the file: nobody has confirmed what the courier's columns
+    // mean. The database refuses too (migration 20261230000200).
+    if (!(await withOrg(this.deps.pool, tenantId, (client) => approvedCarriers(client, tenantId))).includes(input.carrier)) {
+      throw new SettlementError(
+        "Statement imports are off for this courier until the meaning of its columns is confirmed. Nothing was saved.",
+        409,
+        "settlement-import-blocked",
       );
     }
     const statement = parser.read(input.content);
@@ -760,6 +776,7 @@ export class SettlementService {
       );
       const others = [...new Set(orders.map((o) => o.currency))].filter((c) => c !== currency).sort();
       return {
+        importsAllowedFor: await approvedCarriers(client, tenantId),
         summary: summarize(currency, orders),
         otherCurrencies: others.map((c) => summarize(c, orders)),
         orders,
@@ -863,4 +880,6 @@ export interface CodReport {
   otherCurrencies: CodSummary[];
   orders: CodOrderRow[];
   unmatched: Array<{ trackingNumber: string; currency: string; amountMinor: number; feeMinor: number; importedAt: string }>;
+  /** Couriers whose statements may be imported; none until their columns are confirmed. */
+  importsAllowedFor: string[];
 }

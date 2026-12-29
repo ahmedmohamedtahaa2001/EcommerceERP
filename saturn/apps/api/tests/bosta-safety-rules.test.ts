@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createDecision, UNCERTAIN_HOLD_MS } from "../src/contexts/integration/integrations/bosta/create-guard";
+import { createDecision, IN_FLIGHT_MS } from "../src/contexts/integration/integrations/bosta/create-guard";
 import { mayChangeStatus } from "../src/contexts/integration/integrations/bosta/status";
 
 const t = (iso: string) => new Date(iso);
@@ -55,14 +55,19 @@ describe("createDecision (never two Bosta parcels for one order)", () => {
     expect(createDecision({ status: "succeeded", createdAt: ago(1000), delivery }, now)).toEqual({ kind: "reuse", delivery });
   });
 
-  it("holds after a timeout (outcome unknown) or a request still in flight", () => {
-    for (const status of ["unknown", "pending"] as const) {
-      const d = createDecision({ status, createdAt: ago(60_000), delivery: null }, now);
-      expect(d.kind).toBe("hold");
-    }
+  it("a request just sent is still in flight", () => {
+    expect(createDecision({ status: "pending", createdAt: ago(60_000), delivery: null }, now).kind).toBe("in_flight");
   });
 
-  it("allows sending again once the hold has passed (the Bosta sync would have linked a parcel by then)", () => {
-    expect(createDecision({ status: "unknown", createdAt: ago(UNCERTAIN_HOLD_MS + 1), delivery: null }, now)).toEqual({ kind: "send" });
+  it("an unanswered request stays unclear however long ago it was: time proves nothing", () => {
+    for (const age of [60_000, IN_FLIGHT_MS + 1, 31 * 60_000, 365 * 86_400_000]) {
+      expect(createDecision({ status: "unknown", createdAt: ago(age), delivery: null }, now).kind).toBe("unclear");
+    }
+    expect(createDecision({ status: "pending", createdAt: ago(IN_FLIGHT_MS + 1), delivery: null }, now).kind).toBe("unclear");
+    expect(createDecision({ status: "succeeded", createdAt: ago(1000), delivery: null }, now).kind).toBe("unclear");
+  });
+
+  it("sends again after a person released it", () => {
+    expect(createDecision({ status: "released", createdAt: ago(1000), delivery: null }, now)).toEqual({ kind: "send" });
   });
 });

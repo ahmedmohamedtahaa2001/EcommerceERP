@@ -12,8 +12,17 @@ export interface ToShipRow {
   currency: string;
   items: number;
   trackingNumber: string | null;
+  /** Bosta gave no clear answer to a request sent at this time. */
+  unclearSince: string | null;
   createdAt: string;
 }
+
+/** A person may decide "no parcel" this long after the request. */
+export const DECIDE_AFTER_MS = 30 * 60_000;
+export const recheckBostaCreate = (orderId: string) =>
+  apiFetch<{ trackingNumber: string | null; doubtful: boolean }>("/v1/shipping/bosta/recheck", { method: "POST", body: { orderId } });
+export const allowBostaResend = (orderId: string) =>
+  apiFetch<{ allowed: boolean }>("/v1/shipping/bosta/allow-resend", { method: "POST", body: { orderId, checkedBosta: true } });
 
 export const listToShip = () => apiFetch<{ orders: ToShipRow[] }>("/v1/shipping/to-ship");
 export const bulkCreateBosta = (orderIds: string[]) =>

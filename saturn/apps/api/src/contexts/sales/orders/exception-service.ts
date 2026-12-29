@@ -6,7 +6,7 @@ import { OrderValidationError } from "./errors";
 import type { ExceptionRecord, ExceptionStore } from "./types";
 
 /** Problems about where a parcel is; closing one records what the person found. */
-const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN"];
+const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN", "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER"];
 export const isShipmentReview = (code: string): boolean => SHIPMENT_REVIEWS.includes(code);
 
 /**
@@ -78,6 +78,10 @@ export class ExceptionService {
       throw new OrderValidationError("resolution is required.");
     }
     const current = await this.getById(tenantId, id);
+    if (current.reasonCode === "SHIPMENT_CREATE_UNCLEAR") {
+      // Closing the note would hide that the order still can't be sent.
+      throw new OrderValidationError("Decide this one on the To ship page: check Bosta, link the parcel, or say there is none.");
+    }
     const outcome = decision?.outcome;
     if (isShipmentReview(current.reasonCode)) {
       // The answer is kept as data, so the 71st order can be counted like the first.

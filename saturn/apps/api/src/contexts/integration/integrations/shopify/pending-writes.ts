@@ -4,7 +4,7 @@ import { runAsServer } from "../../../../infrastructure/supabase/request-context
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
-import { isMoneyPushBlockCode, MoneyPushBlockedError } from "./currency-guard";
+import { isMoneyPushBlockCode, MoneyPushBlockedError, waitsForCurrency } from "./currency-guard";
 import type { ShopifyCustomerSync } from "./customer-sync";
 import type { ShopifyOrderEdits } from "./order-edits";
 import type { ShopifyOrderSync } from "./order-sync";
@@ -156,6 +156,19 @@ export class ShopifyPendingWrites {
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
+        if (error instanceof MoneyPushBlockedError && waitsForCurrency(error.code)) {
+          // Kept, without using up a try: the next sync sends it once the
+          // store's currency is known and agrees with the business.
+          report.skipped += 1;
+          await withOrg(this.pool, tenantId, (client) =>
+            client.query(
+              `update shopify_pending_writes set last_error = $3, last_attempt_at = now(), next_attempt_at = null
+                where organization_id = $1 and id = $2 and (kind <> 'product' or xmin::text = $4)`,
+              [tenantId, row.id, error.message.slice(0, 500), row.version],
+            ),
+          );
+          continue;
+        }
         if (error instanceof MoneyPushBlockedError) {
           // Not a failure to retry: sending it would put a price in the wrong
           // currency on the store. The reason says how to put it right.

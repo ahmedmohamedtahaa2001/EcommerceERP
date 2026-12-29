@@ -303,6 +303,44 @@ export function registerBostaRoutes(
     },
   );
 
+  /** Asks Bosta again whether it made the parcel of a request without a clear answer. */
+  app.post(
+    "/v1/shipping/bosta/recheck",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request, reply) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const { orderId } = (request.body ?? {}) as { orderId?: unknown };
+      if (typeof orderId !== "string" || !UUID_PATTERN.test(orderId)) {
+        reply.status(422);
+        return { error: "orderId must be an order id." };
+      }
+      const result = await service.recheckCreate(tenantId, orderId);
+      await recordAudit(request, audit, { action: "bosta.create_rechecked", objectType: "order", objectId: orderId, after: result });
+      return result;
+    },
+  );
+
+  /** A person checked Bosta and says there is no parcel: the order may be sent once more. */
+  app.post(
+    "/v1/shipping/bosta/allow-resend",
+    { preHandler: requirePermission(requestAuth, "shipments:write") },
+    async (request, reply) => {
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const { orderId, checkedBosta } = (request.body ?? {}) as { orderId?: unknown; checkedBosta?: unknown };
+      if (actor.kind !== "user") {
+        reply.status(403);
+        return { error: "Only a signed-in person can decide this." };
+      }
+      if (typeof orderId !== "string" || !UUID_PATTERN.test(orderId) || checkedBosta !== true) {
+        reply.status(422);
+        return { error: "An order id is required, and checkedBosta must be true." };
+      }
+      await service.allowResend(tenantId, orderId, actor.id);
+      await recordAudit(request, audit, { action: "bosta.resend_allowed", objectType: "order", objectId: orderId, after: { checkedBosta: true } });
+      return { allowed: true };
+    },
+  );
+
   /** One PDF with the airway bills of up to 50 deliveries. */
   app.post(
     "/v1/shipping/bosta/labels",

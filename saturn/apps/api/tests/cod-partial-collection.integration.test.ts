@@ -8,6 +8,7 @@ import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { runWithUser } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
+import { approveStatements } from "./helpers/statements";
 
 /**
  * A COD payment is 'collected' only when courier statements report at least
@@ -83,6 +84,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("COD partial collection (DB)",
     await client.connect();
     for (const tenant of [org, other]) {
       await client.query("insert into organizations (id, slug, name) values ($1, $2, 'COD')", [tenant, `cod-${tenant}`]);
+      await approveStatements(client, tenant);
       customers.set(tenant, (await client.query<{ id: string }>(
         "insert into customers (organization_id, phone) values ($1, '+201000000100') returning id", [tenant])).rows[0]!.id);
     }

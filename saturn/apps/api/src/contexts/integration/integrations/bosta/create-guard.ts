@@ -1,11 +1,13 @@
 /**
- * Bosta has no documented idempotency key or "find by our reference" lookup
- * (docs.bosta.co, checked 2026-12-17), so SATURN keeps its own record of each
- * "create delivery" request in `shipment_requests`, keyed per order, and
- * decides from it whether sending again is safe. Pure: unit-tested.
+ * Decides whether an order may be sent to Bosta. SATURN keeps its own record
+ * of each "create delivery" request in `shipment_requests`. A request without
+ * a clear answer (timeout, cut connection, 5xx, a crash) may have made a real
+ * parcel, and time passing proves nothing: it stays unclear until its parcel
+ * is found or a signed-in person decides. Pure: unit-tested.
+ * Design: docs/integrations/BOSTA_CREATE_GUARANTEES.md
  */
 
-export type CreateRequestStatus = "pending" | "succeeded" | "failed" | "unknown";
+export type CreateRequestStatus = "pending" | "succeeded" | "failed" | "unknown" | "released" | "superseded";
 
 export interface CreateRequestRecord {
   status: CreateRequestStatus;
@@ -14,22 +16,24 @@ export interface CreateRequestRecord {
   delivery: { id: string; trackingNumber: string } | null;
 }
 
-/** After this long, an unanswered request is assumed not to have made a parcel: the Bosta sync would have linked it by then. */
-export const UNCERTAIN_HOLD_MS = 30 * 60_000;
+/** Longer than one request can take, with its waits for Bosta's rate limit. */
+export const IN_FLIGHT_MS = 5 * 60_000;
+/** A person may say "there is no parcel" only after this long: Bosta may list a new one late. */
+export const DECIDE_AFTER_MS = 30 * 60_000;
 
 export type CreateDecision =
   | { kind: "send" }
   /** Bosta already made the parcel; record it instead of making another one. */
   | { kind: "reuse"; delivery: { id: string; trackingNumber: string } }
-  /** A request may be in flight or may have gone through: don't send again yet. */
-  | { kind: "hold"; until: Date };
+  | { kind: "in_flight" }
+  /** The parcel may exist. Never sent again without a found parcel or a person's decision. */
+  | { kind: "unclear"; since: Date };
 
 export function createDecision(last: CreateRequestRecord | null, now: Date): CreateDecision {
-  if (!last || last.status === "failed") return { kind: "send" };
+  if (!last || last.status === "failed" || last.status === "released") return { kind: "send" };
   if (last.status === "succeeded" && last.delivery) return { kind: "reuse", delivery: last.delivery };
-  const until = new Date(last.createdAt.getTime() + UNCERTAIN_HOLD_MS);
-  if (now.getTime() < until.getTime()) return { kind: "hold", until };
-  return { kind: "send" };
+  if (last.status === "pending" && now.getTime() - last.createdAt.getTime() < IN_FLIGHT_MS) return { kind: "in_flight" };
+  return { kind: "unclear", since: last.createdAt };
 }
 
 export function createRequestKey(orderId: string): string {

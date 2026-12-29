@@ -260,6 +260,7 @@ export interface CodReport {
   otherCurrencies: CodSummary[];
   orders: CodOrderRow[];
   unmatched: Array<{ trackingNumber: string; currency: string; amountMinor: number; feeMinor: number; importedAt: string }>;
+  importsAllowedFor: string[];
 }
 export const getCodReport = (r: { from?: string; to?: string }) =>
   apiFetch<CodReport>(`/v1/settlements/report${range(r)}`);

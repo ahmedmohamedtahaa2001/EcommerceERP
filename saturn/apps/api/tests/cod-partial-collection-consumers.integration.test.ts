@@ -24,6 +24,7 @@ import type { Principal } from "../src/contexts/platform/auth/context";
 import { ModuleAnalyticsService } from "../src/contexts/platform/observability/module-analytics";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
+import { approveStatements } from "./helpers/statements";
 
 /**
  * What every screen and number shows once a courier has collected only part
@@ -50,6 +51,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("COD partial collection: consu
     const org = randomUUID();
     orgs.push(org);
     await client.query("insert into organizations (id, slug, name) values ($1, $2, 'COD')", [org, `codc-${org}`]);
+    await approveStatements(client, org);
     const customer = (await client.query<{ id: string }>(
       "insert into customers (organization_id, phone, full_name) values ($1, '+201000000200', 'Mona') returning id", [org])).rows[0]!.id;
     const address = (await client.query<{ id: string }>(

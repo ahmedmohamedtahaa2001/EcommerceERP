@@ -6,9 +6,7 @@ import {
   requirePrincipal,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
-import { recordAudit } from "../../platform/audit/record";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
-import type { AuditWriter } from "../../platform/audit/types";
 import type { ShipmentService } from "./service";
 
 export function registerShipmentRoutes(
@@ -16,54 +14,12 @@ export function registerShipmentRoutes(
   options: {
     service: ShipmentService;
     requestAuth: RequestAuthenticator;
-    audit: AuditWriter;
   },
 ): void {
-  const { service, requestAuth, audit } = options;
+  const { service, requestAuth } = options;
 
-  app.post(
-    "/v1/shipments",
-    { preHandler: requirePermission(requestAuth, "orders:write") },
-    async (request, reply) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const shipment = await service.createShipment(tenantId, {
-        orderId: String(body.orderId),
-        sequence: typeof body.sequence === "number" ? body.sequence : 1,
-        ...(typeof body.carrier === "string" ? { carrier: body.carrier } : {}),
-        ...(typeof body.serviceLevel === "string"
-          ? { serviceLevel: body.serviceLevel }
-          : {}),
-        recipient: (body.recipient as { name?: string; phone: string }) ?? {
-          phone: "",
-        },
-        address: (body.address as {
-          line1: string;
-          governorateCode?: string;
-        }) ?? {
-          line1: "",
-        },
-        items: (body.items as { sku: string; quantity: number }[]) ?? [],
-        ...(body.codAmount
-          ? {
-              codAmount: body.codAmount as {
-                amountMinor: number;
-                currency: string;
-              },
-            }
-          : {}),
-      });
-      await recordAudit(request, audit, {
-        action: "shipment.created",
-        objectType: "shipment",
-        objectId: shipment.id,
-        after: shipment,
-      });
-      reply.status(201);
-      return shipment;
-    },
-  );
-
+  // Parcels are created in one place only, /v1/shipping/bosta/bulk-create,
+  // which can't make two for one order.
   app.get(
     "/v1/shipments",
     { preHandler: requirePermission(requestAuth, "orders:read") },

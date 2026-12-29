@@ -88,6 +88,7 @@ export function CodReconciliationPage() {
       showToast("error", problemMessage(e, t("codr.importFailed")));
     },
   });
+  const allowed = q.data?.importsAllowedFor.includes(carrier) ?? false;
   const s = q.data?.summary;
   const cur = s?.currency ?? "EGP";
   const rows = (q.data?.orders ?? []).filter((o) => filter === "all" || o.status === filter);
@@ -116,8 +117,12 @@ export function CodReconciliationPage() {
             e.target.value = "";
           }}
         />
-        <Button loading={upload.isPending} onClick={() => fileRef.current?.click()}>{t("codr.import")}</Button>
-        <p className="max-w-xl text-caption text-ink-600">{t("codr.importHelp")}</p>
+        <Button loading={upload.isPending} disabled={!allowed} onClick={() => fileRef.current?.click()}>{t("codr.import")}</Button>
+        {q.data && !allowed ? (
+          <p className="max-w-xl rounded-md border border-warning/30 bg-warning-light/60 px-3 py-2 text-body2 text-ink-800" role="note">{t("codr.importBlocked")}</p>
+        ) : (
+          <p className="max-w-xl text-caption text-ink-600">{t("codr.importHelp")}</p>
+        )}
         <label className="ms-auto flex flex-col gap-1 text-body2">
           <span className="font-semibold">{t("codr.period")}</span>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 rounded border border-ink-300 bg-surface px-2">
