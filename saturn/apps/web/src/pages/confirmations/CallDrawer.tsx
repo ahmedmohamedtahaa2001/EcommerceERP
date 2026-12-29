@@ -88,10 +88,17 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
     && (!needsNote || note.trim() !== "") && (result !== "cancelled" || reason !== "")
     && (result !== "call_back" || (when !== "" && new Date(when).getTime() > Date.now()));
 
+  // Nothing typed is lost by a stray click, and a call being saved is waited for.
+  const close = () => {
+    if (save.isPending) return;
+    if ((note.trim() !== "" || reply.trim() !== "") && !window.confirm(t("call.discard"))) return;
+    onClose();
+  };
+
   return (
     <Drawer
       open
-      onClose={onClose}
+      onClose={close}
       title={t("call.title", { order: row.orderNumber })}
       footer={canWrite ? (
         <>

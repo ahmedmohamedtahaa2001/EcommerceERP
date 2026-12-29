@@ -262,7 +262,7 @@ export const REPORTS: readonly ReportDefinition[] = [
                  count(*) filter (where t.outcome = 'confirmed' and ${orderHandedOver("o")}) as delivered
             from cod_tasks t join orders o on o.id = t.order_id
             left join users u on u.id = t.confirmed_by
-           where ${IN_RANGE("t")} and t.status = 'resolved'
+           where ${IN_RANGE("t")} and t.status = 'resolved' and t.outcome <> 'closed_elsewhere'
            group by 1 order by confirmed desc`,
   },
   {

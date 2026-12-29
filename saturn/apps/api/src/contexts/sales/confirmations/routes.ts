@@ -54,7 +54,7 @@ export function registerConfirmationRoutes(
     const page = Math.min(1000, Math.max(1, Math.trunc(Number(query.page)) || 1));
     const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(query.pageSize)) || 25));
     const result = await queue.list(tenantId, actor.kind === "user" ? actor.id : null,
-      { filter: filter as QueueFilter, page, pageSize, ...(query.q ? { q: query.q.slice(0, 100) } : {}) });
+      { filter: filter as QueueFilter, page, pageSize, ...(typeof query.q === "string" ? { q: query.q.replaceAll("\0", "").slice(0, 100) } : {}) });
     return { ...result, page, pageSize };
   });
 
@@ -108,7 +108,7 @@ export function registerConfirmationRoutes(
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (!(CALL_RESULTS as readonly unknown[]).includes(body.result)) throw new CodError(`result must be one of: ${CALL_RESULTS.join(", ")}.`);
     const result = body.result as CallResult;
-    const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+    const note = typeof body.note === "string" ? body.note.replaceAll("\0", "").trim().slice(0, 500) : "";
     if (result === "cancelled") {
       if (!isCancelReason(body.cancelReason)) throw new CodError(`cancelReason must be one of: ${CANCEL_REASONS.join(", ")}.`);
       if (body.cancelReason === "other" && !note) throw new CodError("Write the reason in the note.");

@@ -205,16 +205,16 @@ export class ConfirmationService {
     try {
       due = (
         await client.query(
-          // Only while the order still waits for an answer, and nobody here is calling.
+          // Only orders a "yes" can confirm, and only while nobody here is calling.
           `select t.id, t.organization_id, t.sends from cod_tasks t
-             join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = any($3::text[])
+             join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
             where t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null
               -- An old order validated in a clean-up must not message its customer.
-              and o.created_at > now() - make_interval(days => $4)
+              and o.created_at > now() - make_interval(days => $3)
               and ((t.sends = 0 and t.created_at < now() - make_interval(mins => $1))
                 or (t.sends > 0 and t.last_sent_at < now() - make_interval(hours => $2)))
             order by t.created_at limit 500`,
-          [firstDelay, gap, AWAITING_ANSWER, options.maxOrderAgeDays ?? 14],
+          [firstDelay, gap, options.maxOrderAgeDays ?? 14],
         )
       ).rows;
     } finally {
@@ -230,6 +230,8 @@ export class ConfirmationService {
       }
       if (!reachable.get(task.organization_id)) continue;
       try {
+        // The batch takes a while to send: someone may have taken or answered this one meanwhile.
+        if (!(await this.stillAutomatic(task.organization_id, task.id))) continue;
         if (task.sends >= max) {
           await withOrg(this.deps.pool, task.organization_id, (c) =>
             c.query(
@@ -247,6 +249,14 @@ export class ConfirmationService {
       }
     }
     return { sent, escalated, failed };
+  }
+
+  private async stillAutomatic(tenantId: string, taskId: string): Promise<boolean> {
+    return withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query(
+        `select 1 from cod_tasks t join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
+          where t.organization_id = $1 and t.id = $2 and t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null`,
+        [tenantId, taskId])).rowCount! > 0);
   }
 
   /**
@@ -322,7 +332,9 @@ export class ConfirmationService {
   ): Promise<AnswerResult> {
     const { result } = input;
     const task = await this.taskWithOrder(tenantId, taskId);
-    if (input.requestId && (await this.alreadySaved(tenantId, taskId, input.requestId))) {
+    if (input.requestId && (await this.alreadySaved(tenantId, taskId, input.requestId, result))) {
+      // The first try may have stopped between saving the call and opening the problem.
+      if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);
       return { taskId, outcome: result, orderStatus: task.order_status, status: task.status, nextCallAt: task.next_attempt_at?.toISOString() ?? null };
     }
     if (task.status === "resolved") throw new CodError("This order is already answered.");
@@ -344,23 +356,31 @@ export class ConfirmationService {
         { ...event, ...(cancelReason ? { cancelReason } : {}) })).to;
     }
     const saved = await this.saveCall(tenantId, task.order_id, taskId, input);
-    if (result === "changed") {
-      const open = (await this.deps.exceptions.list(tenantId, { status: "open", orderId: task.order_id }))
-        .some((e) => e.reasonCode === "CONFIRMATION_CHANGE_REQUESTED");
-      if (!open) {
-        await this.deps.exceptions.create(
-          tenantId, task.order_id, "CONFIRMATION_CHANGE_REQUESTED", defaultDueAt(this.deps.clock.now()),
-          input.response ? { reply: input.response } : undefined,
-        );
-      }
-    }
+    if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);
     return { taskId, outcome: result, orderStatus, ...saved };
   }
 
-  private async alreadySaved(tenantId: string, taskId: string, requestId: string): Promise<boolean> {
-    return withOrg(this.deps.pool, tenantId, async (c) =>
-      (await c.query(`select 1 from cod_attempts where organization_id = $1 and task_id = $2 and request_id = $3`,
-        [tenantId, taskId, requestId])).rowCount! > 0);
+  /** One open problem per order, for whoever edits it. */
+  private async askForChange(tenantId: string, orderId: string, wish: string | undefined): Promise<void> {
+    const open = (await this.deps.exceptions.list(tenantId, { status: "open", orderId }))
+      .some((e) => e.reasonCode === "CONFIRMATION_CHANGE_REQUESTED");
+    if (!open) {
+      await this.deps.exceptions.create(
+        tenantId, orderId, "CONFIRMATION_CHANGE_REQUESTED", defaultDueAt(this.deps.clock.now()),
+        wish ? { reply: wish } : undefined,
+      );
+    }
+  }
+
+  /** Whether this press was saved. The same id for another customer or answer is a mistake, never a repeat. */
+  private async alreadySaved(tenantId: string, taskId: string, requestId: string, result: CallResult): Promise<boolean> {
+    const saved = await withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query<{ task_id: string; outcome: string }>(
+        `select task_id, outcome from cod_attempts where organization_id = $1 and request_id = $2`, [tenantId, requestId])).rows[0]);
+    if (saved && (saved.task_id !== taskId || saved.outcome !== result)) {
+      throw new CodError("This requestId was already used for another call.", 409);
+    }
+    return saved !== undefined;
   }
 
   /** Saves the call, plans the next one, and shows it on the order's timeline. */

@@ -14,7 +14,7 @@ It extends the Confirmations module that SATURN already had (`sales/confirmation
 | --- | --- | --- |
 | Confirmed | `confirmed` (only from `validated`) | Closed |
 | Cancelled, with a reason | `cancelled`, stock freed | Closed |
-| Wants a change, with a note | Stays, with one open problem on Exceptions | Closed |
+| Wants a change, with a note | Stays, with one open problem on Exceptions | "Needs a decision" |
 | No answer, busy, switched off | Stays | Next call planned; after 6 unanswered calls "Needs a decision" |
 | Call back later, with a time | Stays | Next call at that time |
 | Wrong number | Stays | "Needs a decision" |
@@ -29,6 +29,9 @@ Planned calls fall between 10:00 and 21:00 Cairo time. The rules are pure functi
 - The same answer sent twice (a lost connection) is saved once: each call has a request id.
 - While a colleague has the customer open, nobody else can save a result.
 - Every cancellation in the console needs a reason from one fixed list; "Other" needs a note.
+- Automatic WhatsApp requests go only to validated orders that nobody has taken and that have no planned call.
+- When a person leaves the team, their open customers go back to everyone.
+- Calls are never changed or deleted by the app.
 - Each call is on the order's timeline with who, when, how it ended and when the next one is.
 
 ## Access
@@ -50,7 +53,8 @@ Migration `20270102000100_call_queue.sql`: new columns only, one trigger on `ord
 
 ## Known limits
 
-- If the server stops between changing the order and saving the call, the order is right but that call is missing from the history.
+- If the server stops between changing the order and saving the call, the order is right but that call is missing from the history, and trying again says "already answered".
+- The problem opened by "wants a change" is closed by a person, also when the order is confirmed or cancelled later.
 - A customer's WhatsApp reply has no request id, and applies to their oldest open task.
 - An order that needs a change cannot have its items edited while its stock is reserved.
 - "Over a day old" is fixed at 24 hours; there is no setting for it.

@@ -54,13 +54,15 @@ export function registerOrderRoutes(
         if (body.cancelReason !== undefined && !isCancelReason(body.cancelReason)) {
           throw new OrderValidationError(`cancelReason must be one of: ${CANCEL_REASONS.join(", ")}.`);
         }
+        const cancelReason = body.to === "cancelled" ? body.cancelReason : undefined;
+        if (cancelReason === "other" && !note) throw new OrderValidationError("Write the reason in the note.");
         const result = await lifecycle.transition(
           tenantId,
           id,
           body.to,
           { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
           note,
-          body.cancelReason ? { cancelReason: body.cancelReason } : undefined,
+          cancelReason ? { cancelReason } : undefined,
         );
         await recordAudit(request, audit, {
           action: "order.transitioned",
@@ -71,7 +73,7 @@ export function registerOrderRoutes(
             status: result.to,
             releasedReservations: result.releasedReservations,
             note,
-            ...(body.cancelReason ? { cancelReason: body.cancelReason } : {}),
+            ...(cancelReason ? { cancelReason } : {}),
           },
         });
         return result;

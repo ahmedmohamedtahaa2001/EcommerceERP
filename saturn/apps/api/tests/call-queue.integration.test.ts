@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { ConfirmationService } from "../src/contexts/sales/confirmations/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { buildFullApp } from "../src/wiring";
 
@@ -258,6 +259,70 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Call queue", () => {
     await call("omar", "POST", `/v1/work-locks/cod_task/${o.taskId}`);
     expect((await record("sara", o.taskId, { result: "confirmed" })).statusCode).toBe(409);
     expect(await next("sara")).toBeNull();
+  });
+
+  it("someone who leaves gives their customers back; the call history can't be changed", async () => {
+    const o = await place();
+    expect((await next("omar"))!.taskId).toBe(o.taskId);
+    await db.query("update memberships set active = false where user_id = $1", [ids.omar]);
+    try {
+      expect(await task(o.taskId)).toMatchObject({ assigned_to: null });
+      expect((await next("sara"))!.taskId).toBe(o.taskId);
+    } finally {
+      await db.query("update memberships set active = true where user_id = $1", [ids.omar]);
+    }
+    const right = await db.query("select has_table_privilege('ops_app', 'cod_attempts', 'update') u, has_table_privilege('ops_app', 'cod_attempts', 'delete') d, has_table_privilege('ops_app', 'cod_attempts', 'insert') i");
+    expect(right.rows[0]).toEqual({ u: false, d: false, i: true });
+  });
+
+  it("a request id used for another customer or answer is refused before anything moves", async () => {
+    const [a, b] = [await place(), await place()];
+    const requestId = randomUUID();
+    expect((await record("sara", a.taskId, { result: "no_answer", requestId })).statusCode).toBe(200);
+    expect((await record("sara", b.taskId, { result: "confirmed", requestId })).statusCode).toBe(409);
+    expect((await record("sara", a.taskId, { result: "confirmed", requestId })).statusCode).toBe(409);
+    expect([(await status(a.orderId)).status, (await status(b.orderId)).status]).toEqual(["validated", "validated"]);
+  });
+
+  it("a change request whose problem could not be opened opens it when tried again", async () => {
+    const o = await place();
+    const requestId = randomUUID();
+    const body = { result: "changed", note: "Size L", requestId };
+    await db.query(`create or replace function zz_fail() returns trigger language plpgsql as $$ begin if new.order_id = '${o.orderId}' then raise exception 'down'; end if; return new; end $$`);
+    await db.query("create trigger zz_fail before insert on exceptions for each row execute function zz_fail()");
+    try {
+      expect((await record("sara", o.taskId, body)).statusCode).toBe(500);
+    } finally {
+      await db.query("drop trigger zz_fail on exceptions");
+      await db.query("drop function zz_fail()");
+    }
+    for (let i = 0; i < 2; i++) expect((await record("sara", o.taskId, body)).statusCode).toBe(200);
+    expect((await db.query("select metadata->>'reply' as wish from exceptions where order_id = $1 and status = 'open'", [o.orderId])).rows).toEqual([{ wish: "Size L" }]);
+  });
+
+  it("automatic messages skip what was taken or planned while the batch was sending, and orders a yes can't confirm", async () => {
+    const [first, taken, planned, held] = [await place(), await place(), await place(), await place()];
+    await db.query("update orders set status = 'on_hold' where id = $1", [held.orderId]);
+    const to: string[] = [];
+    const messenger = {
+      canReach: async (org: string) => org === ORG,
+      send: async (_org: string, m: { to: string }) => {
+        to.push(m.to);
+        await db.query("update cod_tasks set assigned_to = $2 where id = $1", [taken.taskId, ids.sara]);
+        await db.query("update cod_tasks set next_attempt_at = now() + interval '1 hour' where id = $1", [planned.taskId]);
+        return { channel: "whatsapp" as const };
+      },
+    };
+    const service = new ConfirmationService({ pool, messenger, clock: { now: () => new Date() } } as never);
+    expect(await service.runFollowUps()).toMatchObject({ sent: 1, failed: 0 });
+    expect(to).toEqual([first.phone]);
+  });
+
+  it("odd input is refused or cleaned, never a server error", async () => {
+    const o = await place();
+    expect((await call("sara", "GET", "/v1/confirmations/queue?q=a&q=b")).statusCode).toBe(200);
+    expect((await call("sara", "GET", "/v1/confirmations/queue?q=%00")).statusCode).toBe(200);
+    expect((await record("sara", o.taskId, { result: "busy", note: "a\0b" })).statusCode).toBe(200);
   });
 
   it("validating an order twice at once opens one question", async () => {

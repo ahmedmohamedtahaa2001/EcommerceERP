@@ -50,3 +50,20 @@ update cod_tasks t
   from orders o
  where o.organization_id = t.organization_id and o.id = t.order_id
    and t.status in ('pending', 'needs_agent') and o.status not in ('pending', 'on_hold', 'validated');
+
+-- Someone who leaves takes no customers with them: theirs go back to everyone.
+create or replace function trg_release_confirmation_tasks() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update cod_tasks set assigned_to = null, assigned_at = null
+   where organization_id = old.organization_id and assigned_to = old.user_id and status in ('pending', 'needs_agent');
+  return null;
+end $$;
+revoke all on function trg_release_confirmation_tasks() from public, anon, authenticated;
+create or replace trigger release_confirmation_tasks_left after delete on memberships
+  for each row execute function trg_release_confirmation_tasks();
+create or replace trigger release_confirmation_tasks_off after update of active on memberships
+  for each row when (old.active and not new.active) execute function trg_release_confirmation_tasks();
+
+-- The call history is a record of people's work: added to, never changed.
+revoke update, delete on cod_attempts from ops_app;

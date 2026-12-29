@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -90,7 +90,7 @@ export function ConfirmationsPage() {
     onError,
   });
   const bulk = useMutation({
-    mutationFn: () => bulkSendConfirmations([...selected]),
+    mutationFn: () => bulkSendConfirmations(chosen),
     onSuccess: (r) => {
       setSelected(new Set());
       refresh();
@@ -102,6 +102,13 @@ export function ConfirmationsPage() {
   });
 
   const rows = queue.data?.rows ?? [];
+  // Rows leave the list as they are answered: never stay on a page that is gone.
+  const lastPage = Math.max(1, Math.ceil((queue.data?.total ?? 0) / PAGE_SIZE));
+  useEffect(() => {
+    if (queue.data && !queue.isPlaceholderData && page > lastPage) setPage(lastPage);
+  }, [queue.data, queue.isPlaceholderData, page, lastPage]);
+  // Only what is on the screen: a chosen row may have left the list.
+  const chosen = rows.filter((x) => selected.has(x.taskId)).map((x) => x.taskId);
   const counts = queue.data?.counts;
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.taskId));
   const r = report.data;
@@ -114,8 +121,8 @@ export function ConfirmationsPage() {
         description={t("confirm.description")}
         actions={canWrite ? (
           <div className="flex flex-wrap gap-2">
-            {selected.size > 0 ? (
-              <Button variant="outlined" loading={bulk.isPending} onClick={() => bulk.mutate()}>{t("confirm.sendSelected", { n: formatNumber(selected.size) })}</Button>
+            {open && chosen.length > 0 ? (
+              <Button variant="outlined" loading={bulk.isPending} onClick={() => bulk.mutate()}>{t("confirm.sendSelected", { n: formatNumber(chosen.length) })}</Button>
             ) : null}
             <Button loading={next.isPending} onClick={() => next.mutate()}>{t("call.next")}</Button>
           </div>
@@ -298,7 +305,7 @@ export function ConfirmationsPage() {
       {open && queue.data ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-caption text-ink-600">{t("call.total", { n: formatNumber(queue.data.total) })}</span>
-          <Pagination page={page} totalPages={Math.ceil(queue.data.total / PAGE_SIZE)} onPageChange={(p) => { setSelected(new Set()); setPage(p); }} />
+          <Pagination page={page} totalPages={lastPage} onPageChange={(p) => { setSelected(new Set()); setPage(p); }} />
         </div>
       ) : null}
 
@@ -334,8 +341,9 @@ export function ConfirmationsPage() {
           canWrite={canWrite}
           onClose={() => { setCurrent(null); refresh(); }}
           onSaved={(more) => {
-            setCurrent(null);
             refresh();
+            // A slow save must not close the customer opened meanwhile.
+            setCurrent((c) => (c?.taskId === current.taskId ? null : c));
             if (more) next.mutate();
           }}
         />
