@@ -285,12 +285,16 @@ export class ReturnsService {
     reasonCode: string;
     disposition: Disposition | null;
     amountMinor: number;
+    /** Shopify shows a refund. It may have put the units back in stock already. */
+    refundedInShopify: boolean;
     lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
     inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: Date }[];
   }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
-        `select * from returns where organization_id=$1 and id=$2`,
+        `select r.*, exists (select 1 from shopify_order_imports i
+                              where i.organization_id = r.organization_id and i.order_id = r.order_id and i.refunded_minor > 0) as refunded
+           from returns r where r.organization_id=$1 and r.id=$2`,
         [tenantId, returnId],
       );
       const row = r.rows[0];
@@ -319,6 +323,7 @@ export class ReturnsService {
         reasonCode: String(row.reason_code),
         disposition: (row.disposition as Disposition | null) ?? null,
         amountMinor: lines.rows.reduce((sum, l) => sum + l.amount_minor, 0),
+        refundedInShopify: row.refunded === true,
         lines: lines.rows.map((l) => ({
           orderLineId: l.order_line_id,
           quantity: l.quantity,
@@ -755,20 +760,23 @@ export class ReturnsService {
 
   /**
    * A refused parcel is back in the warehouse: opens its return, already
-   * received, with every unit of the order. No refund: the customer never
-   * paid for it. One per order.
+   * received, with every unit that isn't on another return of the order. No
+   * refund: the customer never paid for it. One per order. An order someone
+   * already closed counts too, if its delivery was refused before.
    */
   async receiveRefused(tenantId: string, orderId: string): Promise<{ id: string; status: ReturnStatus }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`return:${orderId}`]);
-      const order = (await client.query<{ status: string }>(
-        `select status from orders where organization_id=$1 and id=$2`, [tenantId, orderId])).rows[0];
+      const order = (await client.query<{ refused: boolean }>(
+        `select o.status = 'returned_to_sender' or (o.status = 'closed' and exists (
+                  select 1 from order_events e where e.organization_id = $1 and e.order_id = o.id and e.to_status = 'returned_to_sender')) as refused
+           from orders o where o.organization_id=$1 and o.id=$2`, [tenantId, orderId])).rows[0];
       if (!order) throw new ReturnsError("Order not found.", 404);
-      if (order.status !== "returned_to_sender") {
+      if (!order.refused) {
         throw new ReturnsError("Only an order whose delivery was refused can be received this way.");
       }
-      const earlier = await client.query(`select 1 from returns where organization_id=$1 and order_id=$2 limit 1`, [tenantId, orderId]);
-      if (earlier.rows.length > 0) throw new ReturnsError("This order already has a return.", 409);
+      const earlier = await client.query(`select 1 from returns where organization_id=$1 and order_id=$2 and kind='refused' limit 1`, [tenantId, orderId]);
+      if (earlier.rows.length > 0) throw new ReturnsError("This parcel was already received.", 409);
       const id = randomUUID();
       await client.query(
         `insert into returns (id, organization_id, order_id, status, reason_code, kind) values ($1,$2,$3,'received','refused','refused')`,
@@ -776,10 +784,14 @@ export class ReturnsService {
       );
       const lines = await client.query(
         `insert into return_lines (organization_id, return_id, order_line_id, quantity, amount_minor, currency)
-         select organization_id, $2, id, quantity, 0, currency from order_lines where organization_id=$1 and order_id=$3`,
+         select organization_id, $2, id, open, 0, currency from (
+           select l.*, l.quantity - coalesce((select sum(rl.quantity) from return_lines rl
+                                               where rl.organization_id = $1 and rl.order_line_id = l.id), 0)::int as open
+             from order_lines l where l.organization_id=$1 and l.order_id=$3) l
+          where open > 0`,
         [tenantId, id, orderId],
       );
-      if (!lines.rowCount) throw new ReturnsError("This order has no items to receive.");
+      if (!lines.rowCount) throw new ReturnsError("Every item of this order is already on a return.", 409);
       return { id, status: "received" as ReturnStatus };
     });
   }

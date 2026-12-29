@@ -29,6 +29,14 @@ describe("which order a Bosta parcel belongs to", () => {
     expect(decideMatch({ ...none, byTracking: [order("a", "shipped", 500)] }, now)).toEqual({ kind: "historical", orderId: "a" });
     expect(decideMatch({ ...none, byTracking: [order("a", "shipped", 5)] }, now)).toMatchObject({ kind: "match" });
   });
+
+  it.each(["pending", "on_hold", "validated", "confirmed", "allocated", "label_created", "out_for_delivery"])("an old %s order waits too", (status) => {
+    expect(decideMatch({ ...none, byReference: [order("a", status, 61)] }, now)).toEqual({ kind: "historical", orderId: "a" });
+  });
+
+  it("an old order that already has its result can be linked", () => {
+    expect(decideMatch({ ...none, byReference: [order("a", "delivered", 200)] }, now)).toMatchObject({ kind: "match" });
+  });
 });
 
 describe("Bosta's list answer", () => {

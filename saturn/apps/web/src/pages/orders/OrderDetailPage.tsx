@@ -209,7 +209,8 @@ export function OrderDetailPage() {
         actions={
           detail ? (
             <div className="flex flex-wrap items-center gap-2">
-              {canStock && detail.order.status === "returned_to_sender" ? (
+              {canStock && (detail.order.status === "returned_to_sender" ||
+                (detail.order.status === "closed" && (eventsQuery.data?.events ?? []).some((e) => e.toStatus === "returned_to_sender"))) ? (
                 <Button variant="outlined" loading={refused.isPending} onClick={() => refused.mutate()}>
                   {t("returns.refusedAction")}
                 </Button>

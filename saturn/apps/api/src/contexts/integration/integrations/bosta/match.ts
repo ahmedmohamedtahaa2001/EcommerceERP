@@ -17,7 +17,7 @@ export type MatchResult =
   | { kind: "match"; orderId: string; method: ShipmentLinkMethod }
   /** More than one possible order, or one that contradicts the parcel: a person chooses. */
   | { kind: "conflict"; orderIds: string[]; reason: string }
-  /** The right order, but an old one still marked as sent: changing it needs a person. */
+  /** The right order, but an old one with no final result: changing it (and its stock) needs a person. */
   | { kind: "historical"; orderId: string }
   | { kind: "none" };
 
@@ -49,7 +49,7 @@ export function decideMatch(
   }
   if (chosen.status === "cancelled") return { kind: "conflict", orderIds: [chosen.id], reason: "order_cancelled" };
   const old = now.getTime() - chosen.createdAt.getTime() > HISTORICAL_DAYS * 86_400_000;
-  if (old && ["shipped", "out_for_delivery"].includes(chosen.status)) return { kind: "historical", orderId: chosen.id };
+  if (old && !["delivered", "returned_to_sender", "closed"].includes(chosen.status)) return { kind: "historical", orderId: chosen.id };
   return { kind: "match", orderId: chosen.id, method };
 }
 

@@ -23,6 +23,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
   const [counts, setCounts] = useState<Record<string, Partial<Record<InspectionOutcome, number>>>>({});
   const [chosen, setChosen] = useState("");
   const [note, setNote] = useState("");
+  const [notRestocked, setNotRestocked] = useState(false);
 
   const places = locations.data?.locations ?? [];
   const locationId = chosen || (places.length === 1 ? places[0]!.id : "");
@@ -38,6 +39,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
       .map((r) => ({ ...r, locationId: r.outcome === "sellable" ? locationId : null, note: note.trim() || null })),
   );
   const sellable = results.filter((r) => r.outcome === "sellable").reduce((s, r) => s + r.quantity, 0);
+  const mustConfirm = sellable > 0 && query.data?.refundedInShopify === true;
   const complete = lines.length > 0 && lines.every((l) => given(l.orderLineId) === l.open);
 
   const save = useMutation({
@@ -60,7 +62,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
       onClose={onClose}
       title={t("inspect.title", { order: orderNumber })}
       footer={
-        <Button loading={save.isPending} disabled={!complete || (sellable > 0 && !locationId)} onClick={() => save.mutate()}>
+        <Button loading={save.isPending} disabled={!complete || (sellable > 0 && !locationId) || (mustConfirm && !notRestocked)} onClick={() => save.mutate()}>
           {t("inspect.save")}
         </Button>
       }
@@ -116,6 +118,12 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
               {locations.isSuccess && places.length === 0 ? <p role="alert" className="text-caption text-alert">{t("inspect.noLocation")}</p> : null}
               {place?.code?.startsWith("SHOPIFY-") ? <p className="text-caption text-ink-600">{t("inspect.shopify")}</p> : null}
             </>
+          ) : null}
+          {mustConfirm ? (
+            <label className="flex items-start gap-2 rounded-lg border border-alert p-3 text-body2 text-ink-900">
+              <input type="checkbox" className="mt-1" checked={notRestocked} onChange={(e) => setNotRestocked(e.target.checked)} />
+              {t("inspect.refunded")}
+            </label>
           ) : null}
           <label className="flex flex-col gap-1 text-body2 text-ink-800">
             {t("inspect.note")}

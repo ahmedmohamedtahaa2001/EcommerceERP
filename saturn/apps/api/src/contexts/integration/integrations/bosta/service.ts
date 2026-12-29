@@ -612,16 +612,21 @@ export class BostaService {
     const target = orderTargetFor(status);
     if (!target) return false;
     const current = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ status: OrderState; newest: string | null }>(
+      const r = await client.query<{ status: OrderState; newest: string | null; historical: boolean }>(
+        // Linked by the sync when the order was already old: a person decides
+        // (link-check.ts asks). A parcel linked in time, or by a person, is followed.
         `select o.status,
+                coalesce((select l.created_at > o.created_at + make_interval(days => $4)
+                             and coalesce(l.link_method, '') not in ('manual', 'created')
+                            from shipments l where l.organization_id = $1 and l.id = $3), false) as historical,
                 (select s.id from shipments s where s.organization_id = $1 and s.order_id = o.id and s.status <> 'cancelled'
                   order by s.sequence desc, s.created_at desc limit 1) as newest
            from orders o where o.organization_id = $1 and o.id = $2`,
-        [tenantId, shipment.orderId],
+        [tenantId, shipment.orderId, shipment.id, HISTORICAL_DAYS],
       );
       return r.rows[0] ?? null;
     });
-    if (!current || (current.newest !== null && current.newest !== shipment.id)) return false;
+    if (!current || current.historical || (current.newest !== null && current.newest !== shipment.id)) return false;
     // The state machine walks every step up to Bosta's state; only the last
     // one is what Bosta reported. The ones before it (e.g. "confirmed" for an
     // order that was only validated) are marked as implied, so the timeline
@@ -707,7 +712,14 @@ export class BostaService {
     const delivery = await this.clientFor(row.api_key).getDelivery(
       trackingNumber.trim(),
     );
-    const { shipment } = await this.shipmentFor(tenantId, orderId, delivery, "manual");
+    const { shipment, created } = await this.shipmentFor(tenantId, orderId, delivery, "manual");
+    if (!created) {
+      // The sync had linked it; now a person confirmed it.
+      await withOrg(this.pool, tenantId, (client) =>
+        client.query(
+          `update shipments set link_method = 'manual' where organization_id = $1 and id = $2 and link_method is distinct from 'created'`,
+          [tenantId, shipment.id]));
+    }
     // The person chose the parcel; what it says is the courier's word, so it
     // is recorded as the courier's update and not sent on as a person's edit.
     await runAsServer(async () => {
@@ -946,7 +958,12 @@ export class BostaService {
       // The newest pages every time, then older history from where the last
       // sync stopped, within a time budget (newest first, like orders).
       const deadline = Date.now() + HISTORY_BUDGET_MS;
-      let historyPage = Math.max(row.history_page, RECENT_PAGES + 1);
+      const resumedAt = Math.max(row.history_page, RECENT_PAGES + 1);
+      let historyPage = resumedAt;
+      /** The first older page with a delivery that couldn't be saved: read again next time. */
+      let failedPage: number | null = null;
+      /** The last page was short. Only an empty page after it proves it was the last one. */
+      let confirming = false;
       const pages = (function* () {
         for (let p = 1; p <= RECENT_PAGES; p++) yield { page: p, history: false };
         if (row.history_status !== "complete") {
@@ -954,7 +971,7 @@ export class BostaService {
         }
       })();
       for (const { page, history } of pages) {
-        if (history && Date.now() >= deadline) break;
+        if (history && !confirming && Date.now() >= deadline) break;
         if (page > 1) await new Promise((r) => setTimeout(r, PAGE_PAUSE_MS));
         let deliveries: BostaDelivery[];
         try {
@@ -962,16 +979,27 @@ export class BostaService {
         } catch (error) {
           // Older history can wait: keep what this run read and continue
           // from the same page next sync (the newest pages are still required).
-          if (history) {
-            summary.historyStatus = "failed";
+          if (history || confirming) {
+            if (summary.historyStatus !== "complete") summary.historyStatus = "failed";
             break;
           }
           throw error;
         }
+        if (deliveries.length === 0) {
+          if (history && page === resumedAt && page > RECENT_PAGES + 1 && !confirming) {
+            // The saved place is past the end: it proves nothing about what
+            // was read before it. Start the older pages again next time.
+            summary.historyStatus = "partial";
+            historyPage = RECENT_PAGES + 1;
+          } else {
+            summary.historyStatus = "complete";
+          }
+          break;
+        }
         if (history) {
           historyPage = page + 1;
         }
-        if (page > 1 && deliveries.length > 0 && !pageBringsNew(deliveries, seen)) {
+        if (page > 1 && !pageBringsNew(deliveries, seen)) {
           // The page repeats deliveries already read in this run: Bosta did
           // not move on. That says nothing about older deliveries, so the
           // history is partial, never complete, and stays on this page.
@@ -993,15 +1021,15 @@ export class BostaService {
             }
           } catch (error) {
             if (summary.failed++ === 0) firstFailure = error instanceof Error ? error.message : String(error);
+            if (history) failedPage ??= page;
           }
         }
-        if (deliveries.length < 50) {
-          // A short page is the oldest delivery: everything has been read.
-          summary.historyStatus = "complete";
-          if (!history) historyPage = page + 1;
-          break;
-        }
+        confirming = deliveries.length < 50;
       }
+      // Not everything was saved, so it isn't complete, and the page with the
+      // failure is read again. "Partial" waits for the next normal sync.
+      if (failedPage !== null) historyPage = failedPage;
+      if (summary.failed > 0 && row.history_status !== "complete" && summary.historyStatus !== "failed") summary.historyStatus = "partial";
       summary.historyComplete = summary.historyStatus === "complete";
       await withOrg(this.pool, tenantId, (c) =>
         c.query(
@@ -1009,33 +1037,37 @@ export class BostaService {
           [tenantId, historyPage, summary.historyComplete, summary.historyStatus],
         ),
       );
-      firstFailure = (await this.lookUpSavedNumbers(tenantId, client, summary)) ?? firstFailure;
+      try {
+        firstFailure = (await this.lookUpSavedNumbers(tenantId, client, summary)) ?? firstFailure;
 
-      // Parcels still on their way that the list didn't show, the longest
-      // unchecked first, so every one of them gets its turn.
-      const active = await withOrg(this.pool, tenantId, async (c) =>
-        (await c.query<{ id: string; tracking_number: string }>(
-          `select id, tracking_number from shipments
-            where organization_id = $1 and carrier = 'bosta' and tracking_number is not null
-              and tracking_number <> all($2::text[]) and status <> all($3::text[])
-            order by checked_at asc nulls first, created_at desc limit $4`,
-          [tenantId, [...seen], TERMINAL, REFRESH_LIMIT],
-        )).rows);
-      for (const shipment of active) {
-        try {
-          const delivery = await client.getDelivery(shipment.tracking_number);
-          summary.checked++;
-          if (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date())) summary.updated++;
-        } catch (error) {
-          if (error instanceof BostaApiError && error.code !== "bosta-not-found") throw error;
-          if (!(error instanceof BostaApiError) && summary.failed++ === 0) {
-            firstFailure = error instanceof Error ? error.message : String(error);
+        // Parcels still on their way that the list didn't show, the longest
+        // unchecked first, so every one of them gets its turn.
+        const active = await withOrg(this.pool, tenantId, async (c) =>
+          (await c.query<{ id: string; tracking_number: string }>(
+            `select id, tracking_number from shipments
+              where organization_id = $1 and carrier = 'bosta' and tracking_number is not null
+                and tracking_number <> all($2::text[]) and status <> all($3::text[])
+              order by checked_at asc nulls first, created_at desc limit $4`,
+            [tenantId, [...seen], TERMINAL, REFRESH_LIMIT],
+          )).rows);
+        for (const shipment of active) {
+          try {
+            const delivery = await client.getDelivery(shipment.tracking_number);
+            summary.checked++;
+            if (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date())) summary.updated++;
+          } catch (error) {
+            if (error instanceof BostaApiError && !error.refused) throw error;
+            if (!(error instanceof BostaApiError && error.code === "bosta-not-found") && summary.failed++ === 0) {
+              firstFailure = error instanceof Error ? error.message : String(error);
+            }
           }
+          await withOrg(this.pool, tenantId, (c) =>
+            c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
         }
-        await withOrg(this.pool, tenantId, (c) =>
-          c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
+      } finally {
+        // Needs nothing from Bosta: people see what to check even when Bosta stops answering.
+        await checkShipmentLinks(this.pool, tenantId);
       }
-      await checkShipmentLinks(this.pool, tenantId);
       await this.recordSync(tenantId, summary.failed > 0 ? `${summary.failed} deliveries could not be saved: ${firstFailure}` : null);
       return summary;
     } catch (error) {
@@ -1073,7 +1105,8 @@ export class BostaService {
       )).rows);
     let failure: string | null = null;
     for (const row of rows) {
-      let check: "linked" | "not_found" | "conflict";
+      /** Null: Bosta refused the number without saying it doesn't exist. Asked again tomorrow. */
+      let check: "linked" | "not_found" | "conflict" | null;
       try {
         const delivery = await client.getDelivery(row.tracking_number);
         summary.checked++;
@@ -1081,13 +1114,13 @@ export class BostaService {
         if (shipment && (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date()))) summary.updated++;
         check = shipment ? "linked" : "conflict";
       } catch (error) {
-        if (error instanceof BostaApiError && error.code !== "bosta-not-found") throw error;
-        if (!(error instanceof BostaApiError)) {
+        // A key or connection problem stops the run; one refused number must not.
+        if (error instanceof BostaApiError && !error.refused) throw error;
+        check = error instanceof BostaApiError && error.code === "bosta-not-found" ? "not_found" : null;
+        if (check === null) {
           summary.failed++;
           failure ??= error instanceof Error ? error.message : String(error);
-          continue;
         }
-        check = "not_found";
       }
       await withOrg(this.pool, tenantId, (c) =>
         c.query(

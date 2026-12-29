@@ -24,8 +24,9 @@ alter table bosta_connections add column if not exists history_status text not n
 alter table bosta_connections drop constraint if exists bosta_connections_history_status_check;
 alter table bosta_connections add constraint bosta_connections_history_status_check
   check (history_status in ('not_started', 'running', 'partial', 'complete', 'failed'));
--- What was saved as done may only mean that Bosta repeated a page.
-update bosta_connections set history_status = 'partial', history_done = false
+-- What was saved as done may only mean that Bosta repeated a page, and the
+-- saved page number once ran far past the end: read again from the start.
+update bosta_connections set history_status = 'partial', history_done = false, history_page = 1
  where history_status = 'not_started' and (history_done or history_page > 1);
 
 -- The answer when a tracking number saved from Shopify was looked up at Bosta.

@@ -10,7 +10,7 @@
 | `20261228000300` repair payment amounts | `payments` | **yes**: open payments whose amount differs from the order total, one payment only, no statement line | row locks | **No old values are kept.** Export them first |
 | `20261228000400` release order stock | function | none | none | drop function |
 | `20261229000100` part collection | `payments`, `settlement_*` | `collected_minor` filled from statement lines; a payment marked collected on too little cash is reopened, with an audit entry | settlement tables, 5 s limit | needs the audit entries |
-| `20261229000200` delivery evidence | `shipments`, `bosta_connections`, `shopify_order_imports`, `exceptions` | Bosta history marked "partial" so it is read again | brief, 5 s limit | drop columns; the page position is kept |
+| `20261229000200` delivery evidence | `shipments`, `bosta_connections`, `shopify_order_imports`, `exceptions` | Bosta history marked "partial" and set to page 1, so it is read again | brief, 5 s limit | drop columns; the saved page number is lost and not needed |
 | `20261229000300` return inspections | `returns.kind`, new table `return_inspections` | none (`kind` takes a default) | brief, 5 s limit | drop table; inspections would be lost |
 
 `20261229000100` stops by itself if a statement file was imported twice.

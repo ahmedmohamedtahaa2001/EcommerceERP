@@ -324,7 +324,7 @@ export function buildFullApp(
     stock: reservations,
     shipments: {
       hasShipment: async (tenantId, orderId) =>
-        (await shipmentStore.list(tenantId, { orderId, limit: 1 })).length > 0,
+        (await shipmentStore.list(tenantId, { orderId })).some((s) => s.status !== "cancelled"),
     },
   });
 

@@ -13,6 +13,8 @@ export class BostaApiError extends DomainError {
      * create that ends like this must not be sent again blindly.
      */
     readonly outcomeUnknown = false,
+    /** Bosta answered and refused this one request: asking about another parcel can still work. */
+    readonly refused = code === "bosta-not-found",
   ) {
     super(code, message);
     this.statusCode =
@@ -191,6 +193,7 @@ export class BostaClient {
         `Bosta answered ${response.status}${payload?.message ? `: ${payload.message}` : ""}.`,
         // A 5xx or an unreadable 2xx may still have been applied; a 4xx was refused.
         response.status >= 500 || (response.ok && !payload),
+        response.status < 500 && payload !== null,
       );
     }
     return payload.data as T;

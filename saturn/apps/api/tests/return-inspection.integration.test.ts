@@ -132,4 +132,16 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Return inspection (DB)", () =
     await returns.inspect(org, id, [found("sellable", 3)], null);
     expect(await onHand()).toBe(before + 3);
   });
+
+  it("receives what isn't on another return, also after the order was closed", async () => {
+    await returns.createReturn(org, { orderId, reasonCode: "quality", lines: [{ orderLineId: line, quantity: 1 }] });
+    await client.query("update orders set status = 'closed' where id = $1", [orderId]);
+    await expect(returns.receiveRefused(org, orderId)).rejects.toThrow("refused");
+    await client.query("insert into order_events (organization_id, order_id, event_type, from_status, to_status) values ($1, $2, 'status_changed', 'shipped', 'returned_to_sender')", [org, orderId]);
+    const { id } = await returns.receiveRefused(org, orderId);
+    expect(await returns.getReturn(org, id)).toMatchObject({ refundedInShopify: false, lines: [{ quantity: 2 }] });
+    await expect(returns.receiveRefused(org, orderId)).rejects.toThrow("already received");
+    await client.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, refunded_minor) values ($1, $2, 'imported', '{}', $3, 500)", [org, `R-${orderId}`, orderId]);
+    expect((await returns.getReturn(org, id)).refundedInShopify).toBe(true);
+  });
 });

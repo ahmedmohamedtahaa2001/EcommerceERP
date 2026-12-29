@@ -109,6 +109,7 @@ export interface ReturnDetail {
   id: string;
   orderId: string;
   status: ReturnStatus;
+  refundedInShopify: boolean;
   lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
   inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: string }[];
 }
