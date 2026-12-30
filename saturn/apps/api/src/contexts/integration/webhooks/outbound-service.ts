@@ -2,8 +2,17 @@ import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { fetchWithTimeout } from "../integrations/fetch-timeout";
 import { assertPublicUrl, readCapped, type Resolve } from "../../../infrastructure/net/public-url";
 import { keysetClause, type KeysetFilter } from "../../platform/platform/service";
+import { DomainError } from "@saturn/shared";
 import crypto from "node:crypto";
 import type { Pool } from "pg";
+
+/** SATURN does not send webhooks yet: say so rather than accept a subscription nothing will ever serve. */
+export class WebhooksNotAvailableError extends DomainError {
+  readonly statusCode = 409;
+  constructor() {
+    super("webhooks-not-available", "SATURN does not send webhooks yet, so nothing would arrive at this address.");
+  }
+}
 
 export interface WebhookSubscription {
   id: string;

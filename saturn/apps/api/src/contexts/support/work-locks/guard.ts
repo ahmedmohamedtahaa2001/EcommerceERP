@@ -14,6 +14,7 @@ export const GUARDED_ROUTES: Record<string, { type: WorkLockType; param: string 
   "POST /v1/tickets/:id/assign": { type: "ticket", param: "id" },
   "POST /v1/tickets/:id/reply": { type: "ticket", param: "id" },
   "POST /v1/exceptions/:id/assign": { type: "exception", param: "id" },
+  "POST /v1/exceptions/:id/waiting": { type: "exception", param: "id" },
   "POST /v1/exceptions/:id/resolve": { type: "exception", param: "id" },
   "POST /v1/cod-tasks/:id/attempt": { type: "cod_task", param: "id" },
   "POST /v1/confirmations/:taskId/send": { type: "cod_task", param: "taskId" },

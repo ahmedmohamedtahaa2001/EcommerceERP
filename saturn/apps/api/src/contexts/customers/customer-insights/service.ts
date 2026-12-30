@@ -236,6 +236,13 @@ export class CustomerInsightsService {
         "delete from customer_profiles where organization_id = $1 and customer_id = $2",
         `delete from consents s where s.organization_id = $1 and s.customer_id = $2
            and exists (select 1 from consents t where t.customer_id = $3 and t.channel = s.channel and t.purpose = s.purpose)`,
+        // Every number is kept (the main one too); one the target already has is not written twice.
+        `insert into customer_phones (organization_id, customer_id, phone, source)
+         select organization_id, id, phone, 'merge' from customers where organization_id = $1 and id = $2 and $3::uuid is not null
+         on conflict (customer_id, phone) do nothing`,
+        `delete from customer_phones s where s.organization_id = $1 and s.customer_id = $2
+           and (exists (select 1 from customer_phones t where t.customer_id = $3 and t.phone = s.phone)
+                or exists (select 1 from customers k where k.id = $3 and k.phone = s.phone))`,
       ]) {
         await c.query(sql, sql.includes("$3") ? [tenantId, sourceId, targetId] : [tenantId, sourceId]);
       }

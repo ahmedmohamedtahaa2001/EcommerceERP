@@ -39,6 +39,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import type { MemberRole, TeamMember } from "../../lib/api/users";
 import { formatDate, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { useRoleName } from "../../lib/role-name";
 import { EditMemberModal } from "../users/EditMemberModal";
 import { MIN_PASSWORD_LENGTH, validateInvite } from "../users/member-form";
 import { STORES_QUERY_KEY } from "./PlatformPage";
@@ -440,6 +441,7 @@ function InstantUpdatesCard({ storeId }: { storeId: string }) {
 }
 
 function AccountsCard({ store }: { store: StoreDetail }) {
+  const roleName = useRoleName();
   const t = useT();
   const toast = useToast();
   const refresh = useRefreshStore(store.id);
@@ -525,6 +527,10 @@ function AccountsCard({ store }: { store: StoreDetail }) {
                     }
                     className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
                   >
+                    {/* A role only the business's owner gives; shown, not offered. */}
+                    {(ROLES as string[]).includes(member.role) ? null : (
+                      <option value={member.role} disabled>{roleName({ role: member.role, nameAr: member.roleNameAr, nameEn: member.roleNameEn })}</option>
+                    )}
                     {ROLES.map((role) => (
                       <option key={role} value={role}>
                         {t(`role.${role}`)}

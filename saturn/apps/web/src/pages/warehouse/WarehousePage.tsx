@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Link } from "react-router-dom";
@@ -7,17 +7,22 @@ import {
   createBatch,
   getWarehouseMetrics,
   getWarehouseQueue,
-  handover,
+  checkPack,
+  type PackCheck,
   packOrder,
+  PACK_PROBLEM_REASONS,
+  reportPackProblem,
   pickLine,
   type WarehouseProgress,
 } from "../../lib/api/warehouse";
+import { playScanSound } from "../../lib/media/scan-sound";
 import { photoToDataUrl } from "../../lib/media/photo";
 import { BarcodeScanner, cameraScanSupported } from "../../components/BarcodeScanner";
 import { problemMessage } from "../../lib/api/problem-message";
+import { useCan } from "../../lib/auth/use-can";
 import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
-import { Button, Card, EmptyState, Input, PageHeader, Skeleton, useToast, ErrorState } from "../../components/ui";
+import { Button, Card, EmptyState, Input, Modal, PageHeader, Select, Skeleton, useToast, ErrorState } from "../../components/ui";
 
 function pct(v: number | null): string {
   return v === null ? "—" : `${formatNumber(Math.round(v * 1000) / 10)}%`;
@@ -39,7 +44,6 @@ export function WarehousePage() {
   const [barcodes, setBarcodes] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [handoverIds, setHandoverIds] = useState("");
 
   const ids = (text: string) => text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
   const onError = (e: unknown) => toast.showToast("error", problemMessage(e, t("warehouse.actionFailed")));
@@ -91,19 +95,76 @@ export function WarehousePage() {
     mutationFn: () => packOrder(packOrderId, ids(barcodes), photoUrl),
     onSuccess: () => {
       setPackOrderId("");
-      setBarcodes("");
+      writeCodes("");
       setPhotoUrl("");
+      setLeft(null);
       onOk(t("warehouse.packed"))();
     },
     onError,
   });
-  const hand = useMutation({
-    mutationFn: () => handover(ids(handoverIds)),
-    onSuccess: (r) => onOk(t("warehouse.handedOver", { count: r.handedOver }))(),
+  const [cannot, setCannot] = useState<{ reason: string; note: string } | null>(null);
+  const report = useMutation({
+    mutationFn: () => reportPackProblem(packOrderId, cannot!),
+    onSuccess: () => {
+      setCannot(null);
+      setPackOrderId("");
+      writeCodes("");
+      setPhotoUrl("");
+      setLeft(null);
+      onOk(t("warehouse.cannot.saved"))();
+      void queryClient.invalidateQueries({ queryKey: ["exceptions"] });
+    },
     onError,
   });
+  // Each item is answered at once; sealing checks the whole list again.
+  const [item, setItem] = useState("");
+  const [left, setLeft] = useState<PackCheck["missing"] | null>(null);
+  const [checking, setChecking] = useState(0);
+  // What is on the screen now, for checks that wait their turn.
+  const now = useRef({ order: packOrderId, codes: barcodes });
+  now.current.order = packOrderId;
+  /** One check after the other: a scanner is faster than the network, and no piece may be lost or counted twice. */
+  const checks = useRef<Promise<void>>(Promise.resolve());
+  const writeCodes = (text: string) => {
+    now.current.codes = text;
+    setBarcodes(text);
+  };
+  const check = (raw: string) => {
+    const code = raw.trim();
+    const order = packOrderId;
+    setItem("");
+    setChecking((n) => n + 1);
+    checks.current = checks.current.then(async () => {
+      try {
+        if (now.current.order !== order) return;
+        const before = now.current.codes;
+        const list = code ? [...ids(before), code] : ids(before);
+        const result = await checkPack(order, list);
+        if (now.current.order !== order) return;
+        const extra = code === "" ? undefined : result.unexpected.find((u) => u.barcode === code);
+        if (extra) {
+          const known = list.filter((c) => c === code).length > extra.quantity;
+          playScanSound(known ? "again" : "wrong");
+          toast.showToast("error", t(known ? "warehouse.itemExtra" : "warehouse.itemWrong", { code }));
+          return;
+        }
+        if (code) {
+          playScanSound("ok");
+          // Typed in the list meanwhile: that stays too.
+          writeCodes([...ids(now.current.codes), code].join("\n"));
+        }
+        setLeft(result.missing);
+      } catch (e) {
+        playScanSound("wrong");
+        onError(e);
+      } finally {
+        setChecking((n) => n - 1);
+      }
+    });
+  };
 
-  const metrics = useQuery({ queryKey: ["warehouse-metrics"], queryFn: () => getWarehouseMetrics({}) });
+  const seesResults = useCan("reports:read");
+  const metrics = useQuery({ queryKey: ["warehouse-metrics"], queryFn: () => getWarehouseMetrics({}), enabled: seesResults });
 
   return (
     <div className="space-y-6">
@@ -160,7 +221,7 @@ export function WarehousePage() {
                   <td className="p-3">{progressLabel(o)}</td>
                   <td className="p-3 text-end">
                     {o.inBatch && !o.packedAt ? (
-                      <Button size="sm" variant="outlined" onClick={() => setPackOrderId(o.orderNumber)}>
+                      <Button size="sm" variant="outlined" onClick={() => { setPackOrderId(o.orderNumber); writeCodes(""); setLeft(null); }}>
                         {t("warehouse.packThis")}
                       </Button>
                     ) : null}
@@ -215,14 +276,14 @@ export function WarehousePage() {
         </Card>
         <Card className="space-y-3 p-4">
           <h2 className="font-semibold">{t("warehouse.handoverTitle")}</h2>
-          <Input label={t("warehouse.orderIds")} value={handoverIds} onChange={(e) => setHandoverIds(e.target.value)} />
-          <Button variant="outlined" loading={hand.isPending} onClick={() => hand.mutate()}>{t("warehouse.handoverAction")}</Button>
+          <p className="text-body2 text-ink-600">{t("warehouse.handoverHint")}</p>
+          <Link className="font-semibold text-primary hover:underline" to="/warehouse/handovers">{t("warehouse.handoverOpen")}</Link>
         </Card>
         </div>
 
         <Card className="space-y-3 p-4">
           <h2 className="font-semibold">{t("warehouse.packTitle")}</h2>
-          <Input label={t("warehouse.orderId")} value={packOrderId} onChange={(e) => setPackOrderId(e.target.value)} />
+          <Input label={t("warehouse.orderId")} value={packOrderId} onChange={(e) => { setPackOrderId(e.target.value); setLeft(null); }} />
           <div className="flex items-center justify-between gap-2">
             <span className="text-body2 font-semibold">{t("warehouse.barcodes")}</span>
             <Button
@@ -236,11 +297,20 @@ export function WarehousePage() {
           <BarcodeScanner
             open={scanning}
             onClose={() => setScanning(false)}
-            onScan={(code) => setBarcodes((b) => (b.trim() ? `${b.trim()}\n${code}` : code))}
+            onScan={(code) => (packOrderId.trim() ? check(code) : writeCodes([...ids(now.current.codes), code].join("\n")))}
           />
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); check(item); }}>
+            <Input dir="ltr" label={t("warehouse.scanItem")} value={item} onChange={(e) => setItem(e.target.value)} />
+            <Button type="submit" variant="outlined" disabled={!packOrderId.trim()}>{t("warehouse.check")}</Button>
+          </form>
+          {left ? (
+            <p aria-live="polite" className={left.length === 0 ? "font-semibold text-success" : "text-ink-700"}>
+              {left.length === 0 ? t("warehouse.allScanned") : t("warehouse.left", { list: left.map((m) => `${m.barcode} ×${formatNumber(m.quantity)}`).join(" · ") })}
+            </p>
+          ) : null}
           <label className="block text-body2">
             <span className="sr-only">{t("warehouse.barcodes")}</span>
-            <textarea value={barcodes} onChange={(e) => setBarcodes(e.target.value)} rows={3} className="mt-1 w-full rounded border border-ink-300 p-2 font-mono" />
+            <textarea value={barcodes} onChange={(e) => writeCodes(e.target.value)} rows={3} className="mt-1 w-full rounded border border-ink-300 p-2 font-mono" />
           </label>
           <label className="block text-body2">
             <span className="font-semibold">{t("warehouse.photo")}</span>
@@ -257,10 +327,40 @@ export function WarehousePage() {
           ) : (
             <Input label={t("warehouse.photoUrl")} value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} />
           )}
-          <Button loading={pack.isPending} onClick={() => pack.mutate()}>{t("warehouse.packAction")}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={pack.isPending} disabled={checking > 0} onClick={() => pack.mutate()}>{t("warehouse.packAction")}</Button>
+            <Button variant="outlined" disabled={!packOrderId.trim()} onClick={() => setCannot({ reason: "", note: "" })}>{t("warehouse.cannot.open")}</Button>
+          </div>
         </Card>
       </div>
 
+      <Modal
+        open={cannot !== null}
+        onClose={() => setCannot(null)}
+        title={t("warehouse.cannot.title", { order: packOrderId })}
+        footer={
+          <Button
+            loading={report.isPending}
+            disabled={!cannot?.reason || (cannot.reason === "other" && cannot.note.trim().length < 3)}
+            onClick={() => report.mutate()}
+          >
+            {t("warehouse.cannot.save")}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Select
+            label={t("warehouse.cannot.reason")}
+            value={cannot?.reason ?? ""}
+            onChange={(e) => setCannot((c) => c && { ...c, reason: e.target.value })}
+            options={[{ value: "", label: t("form.choose") }, ...PACK_PROBLEM_REASONS.map((r) => ({ value: r, label: t(`warehouse.cannot.${r}`) }))]}
+          />
+          <Input label={t("warehouse.cannot.note")} value={cannot?.note ?? ""} maxLength={500} onChange={(e) => setCannot((c) => c && { ...c, note: e.target.value })} />
+          <p className="text-body2 text-ink-600">{t("warehouse.cannot.hint")}</p>
+        </div>
+      </Modal>
+
+      {seesResults ? (
       <Card className="p-0">
         <h2 className="p-4 font-semibold">{t("warehouse.metricsTitle")}{metrics.data ? ` · ${t("warehouse.cutoff")} ${metrics.data.cutoff}` : ""}</h2>
         {metrics.isError && metrics.data === undefined ? (
@@ -296,6 +396,7 @@ export function WarehousePage() {
           </table></div>
         )}
       </Card>
+      ) : null}
     </div>
   );
 }

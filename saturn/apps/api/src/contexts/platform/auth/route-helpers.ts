@@ -16,3 +16,9 @@ export function routeActor(request: Parameters<typeof requirePrincipal>[0]) {
     },
   };
 }
+
+/** The caller's `Idempotency-Key`: a repeat with the same key is the same request. */
+export function requestKeyOf(request: { headers: Record<string, unknown> }): string | null {
+  const key = request.headers["idempotency-key"];
+  return typeof key === "string" && key.trim() !== "" && key.length <= 200 ? key.trim() : null;
+}

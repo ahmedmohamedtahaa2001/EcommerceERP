@@ -63,6 +63,15 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Call queue", () => {
     return { orderId, taskId, number: `CQ-${n}`, phone: `+2010${String(10_000_000 + n)}` };
   }
 
+  /** Another order of the customer behind `orderId`, ended as `status`. */
+  async function another(orderId: string, status: string, cameBack = false) {
+    const { rows } = await db.query(
+      `insert into orders (organization_id, order_number, customer_id, address_id, status, currency, subtotal_minor, total_minor)
+       select organization_id, $2, customer_id, address_id, $3, 'EGP', 100, 100 from orders where id = $1 returning id`,
+      [orderId, `CQ-X${(seq += 1)}`, status]);
+    if (cameBack) await db.query("insert into order_events (organization_id, order_id, event_type, to_status) values ($1, $2, 'status_changed', 'returned_to_sender')", [ORG, rows[0].id]);
+  }
+
   beforeAll(async () => {
     await db.connect();
     hash = await argon2Hasher.hash(PASSWORD);
@@ -84,6 +93,19 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Call queue", () => {
     await db.end();
     await pool.end();
     redis?.disconnect();
+  });
+
+  it("shows the caller how the customer's other orders ended, and nobody else's", async () => {
+    const mine = await place();
+    const stranger = await place();
+    const buyer = async (who: string, taskId = mine.taskId) => (await call(who, "GET", `/v1/confirmations/${taskId}/calls`)).json<{ buyer: unknown }>().buyer;
+    expect(await buyer("sara")).toMatchObject({ orders: 0, delivered: 0, returned: 0, lastOrderAt: null });
+
+    for (const s of ["delivered", "closed", "returned_to_sender", "cancelled", "shipped"]) await another(mine.orderId, s);
+    await another(mine.orderId, "closed", true);
+    expect(await buyer("sara")).toMatchObject({ orders: 6, delivered: 2, returned: 2, cancelled: 1, open: 1 });
+    expect(await buyer("sara", stranger.taskId)).toMatchObject({ orders: 0 });
+    expect(await buyer("stranger")).toBeNull();
   });
 
   it("the whole way: take, no answer, call back, confirmed; everything on the timeline and in the audit", async () => {
@@ -239,7 +261,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Call queue", () => {
     expect((await record("stranger", o.taskId, { result: "confirmed" })).statusCode).toBe(404);
     expect((await call("stranger", "POST", `/v1/confirmations/${o.taskId}/assign`, { to: ids.stranger, from: null })).statusCode).toBe(404);
     expect(await next("stranger")).toBeNull();
-    expect((await call("stranger", "GET", `/v1/confirmations/${o.taskId}/calls`)).json()).toEqual({ calls: [] });
+    expect((await call("stranger", "GET", `/v1/confirmations/${o.taskId}/calls`)).json()).toEqual({ calls: [], buyer: null });
     expect((await status(o.orderId)).status).toBe("validated");
   });
 

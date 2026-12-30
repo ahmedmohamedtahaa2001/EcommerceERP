@@ -81,6 +81,9 @@ export class StockService {
     actor: MovementActor | null,
   ): Promise<{ movement: StockMovementRecord; balance: StockBalanceRecord }> {
     const record = this.toRecord(request, tenantId, actor);
+    if (record.bucket === "incoming") {
+      throw new StockValidationError("Incoming goods change only by receiving, shelving or undoing a receipt.");
+    }
     // A malformed id is refused by the database (22P02) and answered as bad input.
     if (!isText(record.variantId) || !isText(record.locationId)) {
       throw new StockValidationError("variantId and locationId are required.");

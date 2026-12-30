@@ -1,8 +1,10 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../../platform/auth/context";
+import { allowed, phoneAccess } from "../../platform/auth/access";
+import { ForbiddenError } from "../../platform/auth/errors";
 import { resolveRange } from "../../finance/finance/service";
 import { toCsv, type FulfillmentService } from "./service";
 
@@ -20,6 +22,12 @@ export function registerFulfillmentRoutes(
   };
   const wantsCsv = (q: unknown) => (q as { format?: string } | undefined)?.format === "csv";
 
+  /** Rows of single orders in a file are an order download. */
+  const file = async (request: FastifyRequest, resource: string, rowCount: number) => {
+    if (!allowed(requirePrincipal(request), "orders:export", "orders:read")) throw new ForbiddenError("orders:export");
+    await recordAudit(request, audit, { action: "export.created", objectType: "export", objectId: null, after: { resource, rowCount } });
+  };
+
   app.get("/v1/orders/board", read, async (request) => {
     const { channel } = (request.query ?? {}) as { channel?: string };
     return fulfillment.board(tenant(request), { channel });
@@ -32,6 +40,7 @@ export function registerFulfillmentRoutes(
   app.get("/v1/fulfillment/breaches", read, async (request, reply) => {
     const rows = await fulfillment.breaches(tenant(request));
     if (!wantsCsv(request.query)) return { orders: rows };
+    await file(request, "sla-breaches", rows.length);
     const lang = (request.query as { lang?: string }).lang === "en" ? "en" : "ar";
     reply.header("content-type", "text/csv; charset=utf-8");
     reply.header("content-disposition", 'attachment; filename="sla-breaches.csv"');
@@ -46,11 +55,14 @@ export function registerFulfillmentRoutes(
   app.get("/v1/fulfillment/transitions", read, async (request, reply) => {
     const rows = await fulfillment.transitions(tenant(request), range(request.query));
     if (!wantsCsv(request.query)) return { transitions: rows };
+    await file(request, "order-transitions", rows.length);
+    // Notes are free text about customers.
+    const notes = phoneAccess(requirePrincipal(request)) === "full";
     reply.header("content-type", "text/csv; charset=utf-8");
     reply.header("content-disposition", 'attachment; filename="order-transitions.csv"');
     return toCsv(
-      ["order", "from", "to", "by", "role", "source", "at", "dwell_seconds", "note"],
-      rows.map((t) => [t.orderNumber, t.from, t.to, t.by, t.role, t.source, new Date(t.at).toISOString(), t.dwellSeconds, t.note]),
+      ["order", "from", "to", "by", "role", "source", "at", "dwell_seconds", ...(notes ? ["note"] : [])],
+      rows.map((t) => [t.orderNumber, t.from, t.to, t.by, t.role, t.source, new Date(t.at).toISOString(), t.dwellSeconds, ...(notes ? [t.note] : [])]),
     );
   });
 

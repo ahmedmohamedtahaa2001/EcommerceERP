@@ -1,3 +1,5 @@
+import { ForbiddenError } from "../../../platform/auth/errors";
+import { allowed } from "../../../platform/auth/access";
 import { GOVERNORATES } from "@saturn/domain";
 import type { FastifyInstance } from "fastify";
 
@@ -346,6 +348,8 @@ export function registerBostaRoutes(
     "/v1/shipping/bosta/labels",
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request, reply) => {
+      // A label shows the customer's whole phone and address; it is for who sends the parcels.
+      if (!allowed(requirePrincipal(request), "shipments:write", "orders:read")) throw new ForbiddenError("shipments:write");
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       const { trackingNumbers, lang } = (request.body ?? {}) as { trackingNumbers?: unknown; lang?: unknown };
       if (!Array.isArray(trackingNumbers) || trackingNumbers.length === 0 || trackingNumbers.length > 50

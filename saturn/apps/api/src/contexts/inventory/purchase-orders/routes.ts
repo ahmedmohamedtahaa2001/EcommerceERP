@@ -1,7 +1,7 @@
-import { actorAndTenant, requirePermission, requirePrincipal } from "../../platform/auth/context";
+import { actorAndTenant, principalCan, requirePermission, requirePrincipal } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
-import { routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
+import { requestKeyOf, routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { FastifyInstance } from "fastify";
 import type { RequestAuthenticator } from "../../platform/auth/context";
@@ -14,8 +14,7 @@ export interface PurchasingRouteDeps {
   audit: AuditWriter;
   sourcing: SourcingService;
   scorecards: ScorecardService;
-  /** When present, received goods are booked into stock (quarantine) through a receipt. */
-  receiving?: ReceivingService;
+  receiving: ReceivingService;
 }
 
 export function registerPurchasingRoutes(
@@ -52,7 +51,7 @@ export function registerPurchasingRoutes(
 
   app.get(
     "/v1/suppliers",
-    { preHandler: requirePermission(requestAuth, "settings:write") },
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
     async (request) => {
       const tenantId = tenantOf(request);
       const { limit, cursor } = paginationOf(request);
@@ -61,7 +60,13 @@ export function registerPurchasingRoutes(
         cursor,
       });
       const page = toPage(rows, limit);
-      return { suppliers: page.items, nextCursor: page.nextCursor };
+      // Whoever works with purchase orders needs the names; contacts and terms
+      // stay with those who manage suppliers.
+      const full = principalCan(requirePrincipal(request), "settings:write");
+      return {
+        suppliers: full ? page.items : page.items.map(({ id, name }) => ({ id, name })),
+        nextCursor: page.nextCursor,
+      };
     },
   );
 
@@ -189,42 +194,31 @@ export function registerPurchasingRoutes(
       const body = (request.body ?? {}) as Record<string, unknown>;
       const quantity = Number(body.quantity ?? 0);
       const locationId = typeof body.locationId === "string" ? body.locationId : "";
-      if (deps.receiving && !locationId) {
+      if (!locationId) {
         reply.status(422);
         return { error: "Choose the location the goods arrived at." };
       }
-      const detail = await sourcing.getPurchaseOrder(tenantId, id);
-      const line = detail.lines.find((l) => l.id === lineId);
-      // Count it on the PO first: this refuses receiving more than was ordered.
-      const po = await sourcing.receiveLine(tenantId, { poId: id, poLineId: lineId, quantity });
-      // Then book the goods: a receipt puts them in quarantine at the location,
-      // where they're released to sellable stock by scanning SKU and shelf.
-      let receiptId: string | null = null;
-      if (deps.receiving && line) {
-        const receipt = await deps.receiving.createReceipt(
-          tenantId,
-          {
-            locationId,
-            poId: id,
-            lines: [{ variantId: line.variantId, sku: line.sku ?? "", expectedQty: line.quantity, receivedQty: quantity }],
-          },
-          { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
-        );
-        receiptId = receipt.receipt.id;
+      const { order, receiptId, replayed } = await deps.receiving.receivePurchaseOrderLine(
+        tenantId,
+        { poId: id, poLineId: lineId, quantity, locationId },
+        { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
+        requestKeyOf(request),
+      );
+      if (!replayed) {
+        await recordAudit(request, audit, {
+          action: "purchase_order.received",
+          objectType: "purchase_order",
+          objectId: id,
+          after: { ...order, receiptId, quantity, locationId },
+        });
       }
-      await recordAudit(request, audit, {
-        action: "purchase_order.received",
-        objectType: "purchase_order",
-        objectId: id,
-        after: { ...po, receiptId, quantity, locationId },
-      });
-      return { ...po, receiptId };
+      return { ...order, receiptId, replayed };
     },
   );
 
   app.post(
     "/v1/purchase-orders/:id/landed-cost",
-    { preHandler: requirePermission(requestAuth, "reports:read") },
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
     async (request) => {
       const { id } = request.params as { id: string };
       const tenantId = tenantOf(request);

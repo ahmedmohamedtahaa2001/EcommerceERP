@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -18,7 +19,8 @@ export function ApprovalsPage() {
   const qc = useQueryClient();
   const { showToast } = useToast();
   const { session } = useSession();
-  const canDecide = session?.user.permissions?.includes("approvals:decide") ?? false;
+  const may = (right: string) => session?.user.permissions?.includes(right) ?? false;
+  const canDecide = (a: ApprovalRequest) => may(a.kind === "order.cancel" ? "orders:approve_cancel" : "approvals:decide");
   const [view, setView] = useState<"pending" | "decided">("pending");
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const list = useQuery({
@@ -30,7 +32,8 @@ export function ApprovalsPage() {
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["quotes"] });
-      showToast("success", t(`ap.done.${r.status}`));
+      if (r.cancellation && r.cancellation.status !== "done") showToast("warning", t(`cancel.saved.${r.cancellation.status}`));
+      else showToast("success", t(`ap.done.${r.status}`));
     },
     onError: (e) => showToast("error", problemMessage(e, t("ap.error"))),
   });
@@ -69,9 +72,15 @@ export function ApprovalsPage() {
                   {t("ap.by", { name: a.requestedByName ?? "—", when: formatRelative(a.createdAt) })}
                   {a.amountMinor !== null ? ` · ${formatMoney(a.amountMinor)}` : ""}
                 </p>
+                {a.kind === "order.cancel" && a.subjectId ? (
+                  <p className="mt-1 text-caption text-ink-700">
+                    {a.status === "pending" ? `${t("ap.cancelNote")} ` : ""}
+                    <Link className="text-primary hover:underline" to={`/orders/${encodeURIComponent(a.subjectId)}`}>{t("ap.openOrder")}</Link>
+                  </p>
+                ) : null}
                 {a.decisionReason ? <p className="mt-1 text-body2">“{a.decisionReason}” — {a.decidedByName}</p> : null}
               </div>
-              {a.status === "pending" && canDecide ? (
+              {a.status === "pending" && canDecide(a) ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     aria-label={t("ap.reason")}

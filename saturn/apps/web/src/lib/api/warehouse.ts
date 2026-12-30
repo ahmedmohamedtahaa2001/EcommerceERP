@@ -37,11 +37,19 @@ export function packOrder(orderId: string, scannedBarcodes: string[], photoUrl: 
   });
 }
 
-export function handover(orderIds: string[]) {
-  return apiFetch<{ handedOver: number; notPacked: string[] }>("/v1/warehouse/handover", {
-    method: "POST",
-    body: { orderIds },
-  });
+export interface PackCheck {
+  ok: boolean;
+  missing: { barcode: string; quantity: number }[];
+  unexpected: { barcode: string; quantity: number }[];
+}
+export const PACK_PROBLEM_REASONS = ["item_missing", "item_damaged", "wrong_item", "other"] as const;
+/** The order can't be packed: opens a problem; the order itself stays as it is. */
+export const reportPackProblem = (orderId: string, body: { reason: string; note: string }) =>
+  apiFetch<{ problemId: string; orderId: string }>(`/v1/warehouse/orders/${encodeURIComponent(orderId)}/pack-problem`, { method: "POST", body });
+
+/** Compares what was scanned so far with the order; saves nothing. */
+export function checkPack(orderId: string, scannedBarcodes: string[]) {
+  return apiFetch<PackCheck>(`/v1/warehouse/orders/${encodeURIComponent(orderId)}/pack-check`, { method: "POST", body: { scannedBarcodes } });
 }
 
 export function getWarehouseMetrics(params: { from?: string; to?: string }) {

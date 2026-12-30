@@ -1,3 +1,4 @@
+import { useApprovedPolicy, useCan } from "../../lib/auth/use-can";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -93,6 +94,7 @@ function Bottlenecks({ onOpen }: { onOpen: (s: SlaStage) => void }) {
   const { locale } = useLocale();
   const { showToast } = useToast();
   const q = useQuery({ queryKey: ["ff-bottlenecks"], queryFn: getBottlenecks, refetchInterval: 60_000 });
+  const mayExport = [useCan("orders:export"), !useApprovedPolicy()].includes(true);
   const csv = useMutation({ mutationFn: () => downloadBreaches(locale), onSuccess: (f) => save(f, "sla-breaches.csv"),
     onError: (e) => showToast("error", problemMessage(e, t("ff.error"))) });
   if (q.isError && !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
@@ -102,7 +104,7 @@ function Bottlenecks({ onOpen }: { onOpen: (s: SlaStage) => void }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-body2 text-ink-700">{t("ff.breachedTotal", { n: formatNumber(breached) })}</p>
-        <Button size="sm" variant="outlined" disabled={csv.isPending} onClick={() => csv.mutate()}>{t("ff.breachesCsv")}</Button>
+        {mayExport ? <Button size="sm" variant="outlined" disabled={csv.isPending} onClick={() => csv.mutate()}>{t("ff.breachesCsv")}</Button> : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {q.data.cards.map((c) => (
@@ -255,13 +257,14 @@ function Transitions({ range }: { range: { from: string; to: string } }) {
   const t = useT();
   const { showToast } = useToast();
   const q = useQuery({ queryKey: ["ff-transitions", range], queryFn: () => getTransitions(range) });
+  const mayExport = [useCan("orders:export"), !useApprovedPolicy()].includes(true);
   const csv = useMutation({ mutationFn: () => downloadTransitions(range), onSuccess: (f) => save(f, "order-transitions.csv"),
     onError: (e) => showToast("error", problemMessage(e, t("ff.error"))) });
   if (q.isLoading || !q.data) return <Skeleton className="h-60" />;
   return (
     <Card className="p-0">
       <div className="flex justify-end p-3">
-        <Button size="sm" variant="outlined" disabled={csv.isPending} onClick={() => csv.mutate()}>CSV</Button>
+        {mayExport ? <Button size="sm" variant="outlined" disabled={csv.isPending} onClick={() => csv.mutate()}>CSV</Button> : null}
       </div>
       {q.data.transitions.length === 0 ? <EmptyState title={t("ff.noTransitions")} /> : (
         <Table ariaLabel={t("ff.tab.transitions")}>

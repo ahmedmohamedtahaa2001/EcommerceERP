@@ -1,3 +1,4 @@
+import type { AddressProblem } from "./call-queue";
 import { apiFetch, downloadFile } from "./client";
 
 export interface ToShipRow {
@@ -8,6 +9,7 @@ export interface ToShipRow {
   phone: string;
   governorateCode: string | null;
   city: string | null;
+  addressProblems: AddressProblem[];
   codMinor: number;
   currency: string;
   items: number;

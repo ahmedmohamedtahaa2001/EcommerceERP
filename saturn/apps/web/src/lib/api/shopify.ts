@@ -65,6 +65,11 @@ export function listShopifyImports(
   });
 }
 
+/** Store orders that did not enter SATURN, oldest first; `total` is exact, the list is capped. */
+export function listHeldShopifyOrders(): Promise<{ imports: ShopifyOrderImport[]; total: number }> {
+  return apiFetch("/v1/integrations/shopify/imports/held");
+}
+
 export function retryShopifyImport(id: string): Promise<ShopifyOrderImport> {
   return apiFetch(
     `/v1/integrations/shopify/imports/${encodeURIComponent(id)}/retry`,

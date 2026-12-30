@@ -5,6 +5,61 @@ and what was not.
 
 ---
 
+## 2026-12-30: warehouse, money, claims and daily work
+
+API, console and **seventeen migrations** (`20270103000100` to `20270103001700`). Released together with the two sections below; the live data was backed up and the migrations rehearsed on a copy of it first.
+
+- **New access rules, switched off.** Team → Access rules shows what each role would gain or lose; only the owner switches, and can go back. After the switch: cancelling needs a customer's refusal or an approval, a paid order waits until the money is settled, phones are hidden from those who don't need them, downloads need their own right, and supplier bills go from entered to reviewed to approved. Four new roles: Customer Service, Supervisor, Finance Manager, Procurement. Nobody is moved. Tried on a local copy only; Shopify was not called.
+- **Your own roles:** Team → Roles. Make, copy, edit, switch off or delete a role with exact rights, and see what changes before saving. Owner only; given to people after the switch.
+- **Fixed after independent reviews:** a customer's typed "cancel" could reach another of their orders; an order could be cancelled while Bosta was making its parcel; a reminder could go to somebody who had refused messages on an older number; a broken WhatsApp account made reminders be given up; the camera could count one piece twice; undoing a receipt could lower a purchase order that never counted it.
+- **Download the orders you see:** the Orders page saves exactly the filtered list.
+- **Receiving is saved whole or not at all.** Goods waiting for a shelf no longer lower what can be sold, and a receipt entered by mistake can be undone.
+- **Handover sheets:** each parcel scanned, closed with a count and a name, printable. **Packing** checks every scan, with sounds.
+- **Address warnings** in the call screen and the to-ship list. They never stop an order.
+- **Profit is honest:** a missing cost gives "Unknown" instead of a profit that is too high; discounts and refunds are in every figure; currencies are never added together. Figures will change on release day.
+- **Payouts from couriers** written down by hand, on the COD page.
+- **Cash accounts:** where the money is (box, bank, wallet, staff), with transfers and counts. They do not change profit.
+- **Supplier balances:** bills, payments, returns, credit notes and corrections, and what is still owed. They change no stock, product cost or profit.
+- **Automatic messages say what really happened:** accepted, delivered, failed with the reason, or "not sure". Outages are tried again up to five times; an unclear answer is never repeated by itself. Fixed: a failing confirmation request was retried without end, and the notifications route said "sent" with no channel connected.
+- **Customers can pick another day or say why they cancel**, by message. Off until you switch it on under Automatic messages. Fixed: a tap on "cancel" could cancel the customer's older order instead of the one in the message.
+- **WhatsApp templates:** the Credentials page shows what Meta says about each template and whether the ones SATURN uses can be sent. Tried with invented answers only; Meta was not called.
+- **Several phones per customer**, found by every search and shown in the call screen. Fixed: merging two customers lost the second one's phone.
+- **Fixed:** opening an unknown shipment or supplier gave a server error, and a supplier's damage rate counted every supplier's goods.
+- **Change history on products:** what changed in the last 90 days, from what to what, and by whom or from where.
+- **Stock counts** have a screen. Fixed: two approvals could correct the stock twice, the counter was not recorded, and every item was opened each time.
+- **Tags and saved views** on Orders. Tags stay in SATURN; they are not sent to Shopify.
+- **Alerts run by themselves** every 10 minutes from saved limits, and close when the number is back to normal.
+- **Returns ask who caused the damage**, and a new Claims tab follows what you ask a courier to pay. SATURN sends nothing to the courier. Fixed: reading a slow courier's scorecard opened a "lost" claim each time.
+- **Exceptions show whom they wait for**, and the owner's name instead of an id. A packer can say "can't pack it" with a reason.
+- **The product sync says how many variants it left out** because Shopify has no SKU for them.
+- **Changed for programs:** `/v1/recipes/runs` rows have `state` instead of `status`. `/v1/cycle-counts` rows have `stockQty` instead of `expectedQty`, empty while the count is open. `/v1/alerts/evaluate` uses the saved limits and needs settings rights. Inspecting damaged or rejected units needs a `cause`. `/v1/claims/:id/close` is replaced by `/v1/claims/:id/step`. `/v1/receipts` refuses a `poId`: use the purchase order's own receive route. Naming something that does not exist answers 400 instead of 500.
+- **Checked:** types, lint, focused tests with a local database, the whole test suite, 13 roles through their menu in the browser with invented data, three independent reviews, the migrations on an invented filled database. **Not checked:** a real camera or scanner, printing, daily work on the live data, a real WhatsApp or SMS message. See the final QA checklist.
+
+## 2026-12-30: store orders that did not enter, and screens that say what is true
+
+API and console, **no migration**.
+
+- **Orders shows how many store orders did not enter**, and a new page `/orders/held` gives each one's reason, where to fix it, and retry for one or all. Until now only people with settings rights could find them.
+- **Fixed: a corrected order kept failing.** Every retry used the first copy Shopify sent, so a phone added later was never seen. The newest copy is now kept and used.
+- **Fixed:** a slow failing try could mark an order as failed after another try had entered it; an order whose import stopped halfway could not be linked; an amount too large to store left no reason; the saved reason could contain the customer's phone.
+- **The call screen shows how the customer's other orders ended:** delivered, came back, cancelled, still open. Only for people who may read customers.
+- **Support says that it does not send.** The button is "Record my reply", with a line that the customer must be answered by WhatsApp or phone.
+- **Removed what looked finished and did nothing:** the Agents page (its automations never ran; `/agents` opens Automations), new webhook subscriptions (refused, because nothing sends them), and "replayed" for a failed job that nothing runs again. The list of old subscriptions no longer returns their signing secrets.
+- **Checked:** all API and console tests with a local database, and the screens in a browser with invented data, in Arabic and English, on desktop and phone. **Not checked:** the real store, the live n8n server.
+
+---
+
+## 2026-12-30: landed cost, suppliers and exchanges
+
+API only, **no migration**.
+
+- **Fixed: landed cost.** The first line of a purchase order always got 0 and its share went to the largest line. Saving twice counted the cost twice; now the latest figures replace the earlier ones. It is refused when nothing has been received. Old rows are not changed.
+- **Rights:** saving a landed cost needs the right to change inventory; reading reports was enough before. Managers and warehouse supervisors can read supplier names (not contacts), so a purchase order shows its supplier. Adding suppliers still needs settings rights.
+- **The one-step exchange (`POST /v1/exchanges`) is refused.** It held no stock, charged the purchase cost and could answer "done" with nothing saved. No screen used it.
+- **Checked:** all tests with a local database, among them three saves at the same moment. **Not checked:** whether the live data has old landed costs or exchanges.
+
+---
+
 ## v2.1
 
 2026-12-29. Everything in the sections marked v2.1, with 11 database migrations. Before it, the live data was backed up and the migrations were rehearsed on a copy. 6,556 unpaid amounts now follow the order's total; every old amount is in the audit log. The 71 orders marked shipped without a shipment were not changed.

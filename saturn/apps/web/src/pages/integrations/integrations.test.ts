@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { translate } from "../../lib/i18n";
-import { importProblem, webhookUrl, buildAdminAuth } from "./IntegrationsPage";
+import { importProblem } from "../../lib/held-orders";
+import { webhookUrl, buildAdminAuth } from "./IntegrationsPage";
 
 const ar = (key: string, params?: Record<string, string | number>) =>
   translate("ar", key, params);

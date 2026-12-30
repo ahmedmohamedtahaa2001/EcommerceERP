@@ -95,4 +95,4 @@ Each domain owns its routes in `apps/api/src/<domain>/routes*.ts`. `apps/api/src
 | Playbooks and agent safety | `playbooks/routes.ts` | 4 |
 | Sandbox | `sandbox/routes.ts` | 1 |
 
-Shared route helpers (`routeActor`, `routeTenantId`) live in `auth/route-helpers.ts`. Service classes split out of the old `phase2/extra-services.ts` now live in `risk/gate-service.ts`, `returns/exchange-service.ts`, `reconciliation/reconciler-service.ts`, and `inventory/cycle-count-generator.ts`.
+Shared route helpers (`routeActor`, `routeTenantId`) live in `auth/route-helpers.ts`. Service classes split out of the old `phase2/extra-services.ts` now live in `risk/gate-service.ts`, `returns/exchange-service.ts`, `reconciliation/reconciler-service.ts`, and `inventory/count-service.ts`.

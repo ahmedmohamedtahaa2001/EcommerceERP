@@ -35,6 +35,7 @@ import {
 } from "../../components/ui";
 import { AvailabilityBuckets, InfoIcon } from "./AvailabilityBuckets";
 import { parseImageUrls, parseTags } from "./product-attributes";
+import { ProductHistory } from "./ProductHistory";
 import { ProductSalesPanel } from "./ProductSalesPanel";
 import { ShopifyEditNotice, useSavedToast } from "./ShopifyEditNotice";
 import { VariantFormModal } from "./VariantFormModal";
@@ -574,6 +575,7 @@ export function ProductDetailPage() {
         open={variantForm !== null}
         onClose={() => setVariantForm(null)}
       />
+      <ProductHistory productId={product.id} />
       <ConfirmDialog
         open={deletingVariant !== null}
         onClose={() => setDeletingVariant(null)}

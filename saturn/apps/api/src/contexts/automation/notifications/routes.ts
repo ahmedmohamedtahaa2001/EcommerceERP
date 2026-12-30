@@ -42,7 +42,7 @@ export function registerNotificationRoutes(
       });
       if (audit) {
         await recordAudit(request, audit, {
-          action: "notification.sent",
+          action: result.sent ? "notification.sent" : "notification.not_sent",
           objectType: "notification",
           objectId: `${body.orderId ?? ""}:${body.templateKey ?? ""}`,
           after: result,

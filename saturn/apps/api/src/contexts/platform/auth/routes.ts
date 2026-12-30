@@ -1,4 +1,4 @@
-import { permissionsFor, type Role } from "@saturn/domain";
+import { type AccessPolicy, APPROVED_ONLY, permissionsFor, type Role } from "@saturn/domain";
 import type { FastifyInstance } from "fastify";
 
 import { recordAudit } from "../audit/record";
@@ -14,13 +14,13 @@ import type { Workspace, WorkspaceLookup } from "./workspace";
  * Supabase backend it comes from the user's database permissions.
  */
 function withPermissions<
-  T extends { role: Role | null; permissions?: readonly string[] },
+  T extends { role: Role | null; permissions?: readonly string[]; accessPolicy?: AccessPolicy },
 >(user: T): Omit<T, "permissions"> & { permissions: string[] } {
   const permissions =
     user.permissions !== undefined
       ? legacyPermissionsFrom(user.permissions)
       : permissionsFor(user.role);
-  return { ...user, permissions };
+  return { ...user, permissions: user.accessPolicy === "approved" ? permissions : permissions.filter((p) => !APPROVED_ONLY.has(p)) };
 }
 
 export function registerAuthRoutes(

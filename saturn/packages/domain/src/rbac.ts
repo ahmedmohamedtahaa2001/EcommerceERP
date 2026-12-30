@@ -28,7 +28,31 @@ export const PERMISSIONS = [
   "manufacturing:approve",
   "manufacturing:execute",
   "manufacturing:materials",
+  // The approved access policy (2026-12-30). They count only where the business has switched to it.
+  "customers:phones",
+  "customers:phones_masked",
+  "customers:export",
+  "carts:contacts",
+  "orders:export",
+  "orders:cancel",
+  "orders:record_refusal",
+  "orders:request_cancel",
+  "orders:approve_cancel",
+  "supplier_bills:submit",
+  "supplier_bills:review",
+  "supplier_bills:approve",
+  "supplier_bills:override",
+  "supplier_payments:record",
+  "supplier_bills:read",
+  // Making roles and switching the access rules: the owner, always.
+  "roles:manage",
 ] as const;
+
+/** Rights that count only under the approved policy; the console leaves them out before that. */
+export const APPROVED_ONLY: ReadonlySet<string> = new Set([
+  "orders:record_refusal", "orders:request_cancel", "orders:approve_cancel", "supplier_bills:read", "supplier_bills:submit",
+  "supplier_bills:review", "supplier_bills:approve", "supplier_bills:override", "supplier_payments:record",
+]);
 
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -44,9 +68,32 @@ export const ROLES = [
   "production_manager",
   "production_supervisor",
   "production_operator",
+  // Templates of the approved policy; nobody is moved to them automatically.
+  "customer_service",
+  "supervisor",
+  "finance_manager",
+  "procurement",
 ] as const;
 
 export type Role = (typeof ROLES)[number];
+
+/** Which access rules count for a business: today's, or the ones approved on 2026-12-30. */
+export type AccessPolicy = "current" | "approved";
+
+const SALES_AND_SUPPORT = [
+  "products:read",
+  "inventory:read",
+  "orders:read",
+  "orders:write",
+  "shipments:read",
+  "refunds:read",
+  "customers:read",
+  "customers:write",
+  "customers:phones",
+  "carts:contacts",
+  "reports:read",
+  "settings:read",
+] as const satisfies readonly Permission[];
 
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
@@ -168,6 +215,42 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "manufacturing:execute",
     "products:read",
     "settings:read",
+  ],
+  customer_service: [
+    ...SALES_AND_SUPPORT,
+    "orders:record_refusal",
+    "orders:request_cancel",
+  ],
+  supervisor: [
+    ...SALES_AND_SUPPORT,
+    "orders:record_refusal",
+    "orders:request_cancel",
+    "orders:approve_cancel",
+  ],
+  finance_manager: [
+    "approvals:decide",
+    "finance:read",
+    "finance:write",
+    "orders:read",
+    "orders:export",
+    "refunds:read",
+    "refunds:approve",
+    "customers:read",
+    "customers:phones_masked",
+    "inventory:read",
+    "reports:read",
+    "audit:read",
+    "settings:read",
+    "supplier_bills:read",
+    "supplier_bills:approve",
+    "supplier_payments:record",
+  ],
+  procurement: [
+    "products:read",
+    "inventory:read",
+    "settings:read",
+    "supplier_bills:read",
+    "supplier_bills:submit",
   ],
 };
 

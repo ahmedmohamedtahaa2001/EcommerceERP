@@ -34,18 +34,22 @@ says otherwise.
 ## Money
 
 All money is integer minor units (piastres) plus an ISO currency code.
-`cod_expected_minor` and `cod_collected_minor` are in the order's currency
-(`EGP` unless the tenant says otherwise); the percentage metrics are
-currency-independent.
+Every `*_minor` metric, and the collection rate, covers the business currency
+only: money in another currency is never added to it.
 
-## Related thresholds
+## Related alerts
 
-`POST /v1/alerts/evaluate` turns some of these into alerts. It fires once per
-kind per 24-hour window:
+SATURN counts these every 10 minutes (`analytics/kpis/watch-service.ts`). A
+count above its limit raises one alert, which closes by itself when the count
+is back within the limit. Limits: `GET` / `PUT /v1/alerts/checks`.
 
-| Alert kind            | Trigger                                                        |
-| --------------------- | -------------------------------------------------------------- |
-| `OVERSOLD`            | `oversold_skus` above the threshold                            |
-| `OPEN_EXCEPTIONS`     | `open_exceptions` above the threshold                          |
-| `COD_UNMATCHED`       | `cod_expected_minor − cod_collected_minor` above the threshold |
-| `COD_COLLECTION_RATE` | `cod_collection_rate_percent` below the threshold              |
+| Alert kind          | Counts                                                                       | At the start |
+| ------------------- | ---------------------------------------------------------------------------- | ------------ |
+| `OVERSOLD`          | `oversold_skus`                                                              | on, above 0  |
+| `ORDERS_HELD`       | Store orders that did not enter SATURN                                       | on, above 0  |
+| `PROBLEMS_LATE`     | Open order problems past their due time                                      | on, above 0  |
+| `TICKETS_LATE`      | Open tickets past their due time                                             | on, above 0  |
+| `PARCELS_UNSCANNED` | Parcels on a closed handover sheet that the courier has not scanned in time  | off          |
+
+There is no alert on collected cash. The old one compared cash with orders
+placed the same day, which are never paid yet.

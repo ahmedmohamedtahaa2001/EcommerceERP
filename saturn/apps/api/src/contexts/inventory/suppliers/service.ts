@@ -3,7 +3,7 @@ import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/com
 import { keysetClause, type KeysetFilter } from "../../platform/platform/service";
 import { randomUUID } from "node:crypto";
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 export type PoStatus =
   | "draft"
@@ -614,77 +614,121 @@ export class SourcingService {
   }
 
   /** Records a receipt against a PO line and moves the PO's status. */
-  async receiveLine(
+  /**
+   * Counts arrived units on an order line, inside the caller's transaction
+   * (the receipt and the stock belong to it too). `onlyRead` answers a
+   * repeated request: nothing is checked or counted again.
+   */
+  async receiveLineWith(
+    client: PoolClient,
     tenantId: string,
     input: { poId: string; poLineId: string; quantity: number },
-  ): Promise<PurchaseOrderRecord> {
+    options: { onlyRead?: boolean } = {},
+  ): Promise<{ order: PurchaseOrderRecord; line: { variantId: string; quantity: number } }> {
     if (!Number.isInteger(input.quantity) || input.quantity < 1) {
       throw new SourcingError("Enter how many arrived: a whole number of at least 1.");
     }
-    return withOrg(this.deps.pool, tenantId, async (client) => {
-      const po = await client.query<{ status: PoStatus }>(
-        `select status from purchase_orders where organization_id=$1 and id=$2 for update`,
-        [tenantId, input.poId],
+    const po = await client.query<Record<string, unknown> & { status: PoStatus }>(
+      `select * from purchase_orders where organization_id=$1 and id=$2 for update`,
+      [tenantId, input.poId],
+    );
+    const order = po.rows[0];
+    if (!order) throw new SourcingError("Purchase order not found.", 404);
+    const found = await client.query<{ variant_id: string; quantity: number; received_qty: number }>(
+      `select variant_id, quantity, received_qty from po_lines where organization_id=$1 and id=$2 and po_id=$3`,
+      [tenantId, input.poLineId, input.poId],
+    );
+    const row = found.rows[0];
+    if (!row) throw new SourcingError("PO line not found.", 404);
+    const line = { variantId: row.variant_id, quantity: row.quantity };
+    if (options.onlyRead) return { order: this.toPurchaseOrder(order), line };
+    if (NOT_RECEIVABLE.has(order.status)) {
+      throw new SourcingError(
+        `Goods can't be received on a purchase order that is ${order.status.replace("_", " ")}.`,
+        409,
       );
-      if (!po.rows[0]) throw new SourcingError("Purchase order not found.", 404);
-      if (NOT_RECEIVABLE.has(po.rows[0].status)) {
-        throw new SourcingError(
-          `Goods can't be received on a purchase order that is ${po.rows[0].status.replace("_", " ")}.`,
-          409,
-        );
-      }
-      const line = await client.query<{
-        quantity: number;
-        received_qty: number;
-      }>(
-        `select quantity, received_qty from po_lines where organization_id=$1 and id=$2 and po_id=$3`,
-        [tenantId, input.poLineId, input.poId],
+    }
+    const received = row.received_qty + input.quantity;
+    if (received > row.quantity) {
+      throw new SourcingError(
+        `Receiving ${received} unit(s) would exceed the ${row.quantity} ordered on this line.`,
       );
-      const row = line.rows[0];
-      if (!row) throw new SourcingError("PO line not found.", 404);
-      const total = row.quantity;
-      const received = row.received_qty + input.quantity;
-      if (received > total) {
-        throw new SourcingError(
-          `Receiving ${received} unit(s) would exceed the ${total} ordered on this line.`,
-        );
-      }
-      await client.query(
-        `update po_lines set received_qty=$3 where organization_id=$1 and id=$2`,
-        [tenantId, input.poLineId, received],
-      );
-      await client.query(
-        `insert into po_events (organization_id, po_id, event, payload)
-         values ($1,$2,'received',$3)`,
-        [
-          tenantId,
-          input.poId,
-          JSON.stringify({
-            poLineId: input.poLineId,
-            quantity: input.quantity,
-          }),
-        ],
-      );
-      const all = await client.query<{ total: string; received: string }>(
-        `select coalesce(sum(quantity),0)::text as total,
-                coalesce(sum(received_qty),0)::text as received
-           from po_lines where organization_id=$1 and po_id=$2`,
-        [tenantId, input.poId],
-      );
-      const summary = all.rows[0]!;
-      const next: PoStatus =
-        Number(summary.received) >= Number(summary.total)
-          ? "received"
-          : Number(summary.received) > 0
-            ? "partially_received"
-            : "confirmed";
-      const updated = await client.query<Record<string, unknown>>(
-        `update purchase_orders set status=$3, updated_at=now()
-          where organization_id=$1 and id=$2 returning *`,
-        [tenantId, input.poId, next],
-      );
-      return this.toPurchaseOrder(updated.rows[0]!);
+    }
+    await client.query(
+      `update po_lines set received_qty=$3 where organization_id=$1 and id=$2`,
+      [tenantId, input.poLineId, received],
+    );
+    await this.poEvent(client, tenantId, input.poId, "received", {
+      poLineId: input.poLineId,
+      quantity: input.quantity,
+      fromStatus: order.status,
     });
+    return { order: await this.countArrivals(client, tenantId, input.poId, order.status), line };
+  }
+
+  /** The opposite of receiving, for a receipt that is being undone. */
+  async undoReceiveWith(
+    client: PoolClient,
+    tenantId: string,
+    input: { poId: string; poLineId: string | null; variantId: string; quantity: number; receiptId: string },
+  ): Promise<void> {
+    const po = await client.query<{ status: PoStatus }>(
+      `select status from purchase_orders where organization_id=$1 and id=$2 for update`,
+      [tenantId, input.poId],
+    );
+    const status = po.rows[0]?.status;
+    if (!status) throw new SourcingError("Purchase order not found.", 404);
+    if (status === "closed" || status === "cancelled") {
+      throw new SourcingError(`This purchase order is ${status}: its receipts can't be undone.`, 409);
+    }
+    // Receipts from before the link was kept have only the product.
+    const lines = await client.query<{ id: string; received_qty: number }>(
+      `select id, received_qty from po_lines
+        where organization_id=$1 and po_id=$2 and ($3::uuid is null or id=$3) and variant_id=$4 order by id`,
+      [tenantId, input.poId, input.poLineId, input.variantId],
+    );
+    const line = lines.rows[0];
+    if (lines.rows.length !== 1 || !line || line.received_qty < input.quantity) {
+      throw new SourcingError("The purchase order no longer matches this receipt, so it can't be undone.", 409);
+    }
+    await client.query(
+      `update po_lines set received_qty = received_qty - $3 where organization_id=$1 and id=$2`,
+      [tenantId, line.id, input.quantity],
+    );
+    await this.poEvent(client, tenantId, input.poId, "receipt_voided", {
+      poLineId: line.id,
+      quantity: input.quantity,
+      receiptId: input.receiptId,
+    });
+    const before = await client.query<{ status: PoStatus }>(
+      `select payload->>'fromStatus' as status from po_events
+        where organization_id=$1 and po_id=$2 and event='received'
+          and payload->>'fromStatus' not in ('partially_received', 'received')
+        order by created_at desc limit 1`,
+      [tenantId, input.poId],
+    );
+    await this.countArrivals(client, tenantId, input.poId, before.rows[0]?.status ?? "arrived");
+  }
+
+  private async poEvent(client: PoolClient, tenantId: string, poId: string, event: string, payload: object): Promise<void> {
+    await client.query(
+      `insert into po_events (organization_id, po_id, event, payload) values ($1,$2,$3,$4)`,
+      [tenantId, poId, event, JSON.stringify(payload)],
+    );
+  }
+
+  /** Sets the order's status from what its lines received; `none` when nothing did. */
+  private async countArrivals(client: PoolClient, tenantId: string, poId: string, none: PoStatus): Promise<PurchaseOrderRecord> {
+    const updated = await client.query<Record<string, unknown>>(
+      `update purchase_orders set updated_at=now(), status = (
+          select case when sum(received_qty) >= sum(quantity) then 'received'
+                      when sum(received_qty) > 0 then 'partially_received' else $3 end
+            from po_lines where organization_id=$1 and po_id=$2)
+        where organization_id=$1 and id=$2 returning *`,
+      [tenantId, poId, none],
+    );
+    if (!updated.rows[0]) throw new SourcingError("You can't change this purchase order.", 403);
+    return this.toPurchaseOrder(updated.rows[0]);
   }
 
   private toSupplier(row: Record<string, unknown>): SupplierRecord {

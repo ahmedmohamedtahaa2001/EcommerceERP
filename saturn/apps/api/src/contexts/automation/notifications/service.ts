@@ -3,7 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 
 import type { Pool } from "pg";
 
-import type { OrgMessenger } from "../../integration/connections/messaging";
+import { MessagingError, type OrgMessenger } from "../../integration/connections/messaging";
 import { NOTIFICATION_TEMPLATES, renderTemplate } from "./templates";
 
 export interface NotificationSender {
@@ -13,7 +13,7 @@ export interface NotificationSender {
     to: string;
     subject?: string;
     body: string;
-  }): Promise<void>;
+  }): Promise<void | "not_connected">;
 }
 
 export class NotificationError extends Error {
@@ -85,15 +85,16 @@ export class WhatsAppStubSender implements NotificationSender {
 
 /**
  * Real WhatsApp delivery through the business's own connection (WhatsApp
- * Cloud, then Twilio SMS as fallback; simulated when none is connected).
+ * Cloud, then Twilio SMS as fallback; says so when none is connected).
  */
 export class MessengerWhatsAppSender implements NotificationSender {
   readonly channel = "whatsapp" as const;
 
   constructor(private readonly messenger: OrgMessenger) {}
 
-  async send(input: { tenantId: string; to: string; body: string }): Promise<void> {
-    await this.messenger.send(input.tenantId, { to: input.to, body: input.body });
+  async send(input: { tenantId: string; to: string; body: string }): Promise<void | "not_connected"> {
+    const r = await this.messenger.send(input.tenantId, { to: input.to, body: input.body });
+    return r.channel === "simulated" ? "not_connected" : undefined;
   }
 }
 
@@ -167,6 +168,14 @@ export class NotificationService {
       return { sent: false, reason: "already sent" };
     }
 
+    const release = () =>
+      withOrg(this.deps.pool, tenantId, (client) =>
+        client.query(
+          `delete from notifications
+            where organization_id = $1 and order_id = $2 and template_key = $3`,
+          [tenantId, input.orderId, input.templateKey],
+        ),
+      );
     const sender = this.deps.senders.find((s) => s.channel === channel);
     try {
       if (!sender) {
@@ -174,22 +183,21 @@ export class NotificationService {
           `No sender configured for channel "${channel}".`,
         );
       }
-      await sender.send({
+      const result = await sender.send({
         tenantId,
         to: input.to,
         body,
         subject: template.en,
       });
+      if (result === "not_connected") {
+        await release();
+        return { sent: false, reason: "no channel connected" };
+      }
     } catch (error) {
       // Release the claim so a retry can send it; otherwise a failed send
-      // would be reported as "already sent" forever.
-      await withOrg(this.deps.pool, tenantId, (client) =>
-        client.query(
-          `delete from notifications
-            where organization_id = $1 and order_id = $2 and template_key = $3`,
-          [tenantId, input.orderId, input.templateKey],
-        ),
-      );
+      // would be reported as "already sent" forever. When the provider gave no
+      // clear answer the claim stays: a retry could reach the customer twice.
+      if (!(error instanceof MessagingError && error.failure === "uncertain")) await release();
       throw error;
     }
     return { sent: true };

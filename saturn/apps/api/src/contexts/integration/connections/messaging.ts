@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { defaultProviderFetch, type ProviderFetch } from "./providers";
+import type { MessageLog } from "./message-log";
 import type { ConnectionService, Credentials } from "./service";
 import { smtpTransport } from "./service";
 import { redactSecrets } from "./vault";
@@ -14,6 +15,7 @@ import { redactSecrets } from "./vault";
 
 export type Channel = "whatsapp" | "sms" | "simulated";
 
+/** `providerMessageId` set means the provider took the message, not that it arrived. */
 export interface SendResult {
   channel: Channel;
   providerMessageId: string | null;
@@ -30,14 +32,50 @@ export interface OutboundMessage {
    * "cart_recovery_template" for abandoned-cart reminders.
    */
   templateConfigKey?: string;
+  /** An approved template by name, instead of one of the connection's settings. */
+  templateName?: string;
   /** WhatsApp quick-reply buttons (max 3, titles up to 20 characters); SMS shows the text only. */
   buttons?: { id: string; title: string }[];
+  /** A WhatsApp list (max 10 rows, titles up to 24 characters), for more than three choices. */
+  list?: { open: string; rows: { id: string; title: string }[] };
 }
+
+/**
+ * What a failed send means for trying again:
+ *  - `temporary`: the provider clearly did not take it, and may take it later;
+ *  - `refused`: it said no to this message, and will say no again;
+ *  - `account`: it takes nothing from this account or template until someone
+ *    fixes it (expired access, paused template). Nothing was sent, and it is
+ *    not this customer's fault, so messages wait instead of being given up;
+ *  - `uncertain`: no clear answer. It may have been sent, so it must not be
+ *    sent again by itself.
+ */
+export type SendFailure = "temporary" | "refused" | "account" | "uncertain";
 
 export class MessagingError extends Error {
   readonly statusCode = 502;
   readonly code = "provider-failed";
+  constructor(message: string, readonly failure: SendFailure = "refused", readonly providerCode: string | null = null) {
+    super(message);
+  }
 }
+
+/** Minutes to wait before the 2nd, 3rd, 4th and 5th try. */
+const RETRY_MINUTES = [1, 5, 15, 60] as const;
+export const MAX_TRIES = RETRY_MINUTES.length + 1;
+/** Null: that was the last try. */
+export const retryAfterMinutes = (tries: number): number | null => RETRY_MINUTES[tries - 1] ?? null;
+
+export const failureOf = (error: unknown): SendFailure => (error instanceof MessagingError ? error.failure : "uncertain");
+
+/** Meta's codes for limits and outages that pass. 131048 (too many people blocked us) is not one: sending more makes it worse. */
+const META_TEMPORARY = new Set([4, 80007, 130429, 131000, 131016, 131056, 131057]);
+/** Access, account and template problems: the same for every customer. */
+const META_ACCOUNT = new Set([0, 3, 10, 190, 368, 131005, 131031, 131042, 131045, 131048, 132001, 132007, 132015, 132016, 133010]);
+/** Wait this long before trying an account again. */
+export const ACCOUNT_WAIT_MINUTES = 60;
+/** The connection was never made, so nothing was sent. */
+const NOT_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
@@ -51,15 +89,52 @@ export class OrgMessenger {
   constructor(
     private readonly connections: ConnectionService,
     private readonly fetch: ProviderFetch = defaultProviderFetch,
+    private readonly log?: Pick<MessageLog, "accepted">,
   ) {}
+
+  /** A provider call whose failure says whether trying again is safe. */
+  private async call(
+    who: string, url: string, init: RequestInit, creds: Credentials,
+    read: (body: Record<string, unknown>) => { code?: number | undefined; text?: string | undefined },
+  ): Promise<Record<string, unknown>> {
+    let res: Response;
+    try {
+      res = await this.fetch(url, init);
+    } catch (error) {
+      const e = error as Error & { code?: string; cause?: { code?: string } };
+      const code = e.cause?.code ?? e.code ?? null;
+      const never = code !== null && NOT_CONNECTED.has(code);
+      throw new MessagingError(redactSecrets(`${who} did not answer: ${e.message}`, creds.secrets), never ? "temporary" : "uncertain", code);
+    }
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.ok && body !== null) return body;
+    if (res.ok) throw new MessagingError(`${who} gave an answer that can't be read.`, "uncertain");
+    const error = body === null ? {} : read(body);
+    const failure: SendFailure =
+      res.status === 429 || (error.code !== undefined && META_TEMPORARY.has(error.code)) ? "temporary"
+        : res.status === 401 || res.status === 403 || (error.code !== undefined && META_ACCOUNT.has(error.code)) ? "account"
+        : res.status < 500 ? "refused"
+          // Its own error text means it did not take the message; a bare 502 or 504 says nothing.
+          : error.text !== undefined ? "temporary" : "uncertain";
+    throw new MessagingError(redactSecrets(`${who} refused the message: ${error.text ?? res.status}`, creds.secrets), failure, error.code === undefined ? String(res.status) : String(error.code));
+  }
+
+  /** The message is out: a log that can't be written must not make it look failed. */
+  private async taken(tenantId: string, channel: "whatsapp" | "sms", id: unknown): Promise<SendResult> {
+    if (typeof id !== "string" || id === "") throw new MessagingError("The provider answered without a message number.", "uncertain");
+    await this.log?.accepted(tenantId, channel, id).catch(() => undefined);
+    return { channel, providerMessageId: id };
+  }
 
   async send(tenantId: string, message: OutboundMessage): Promise<SendResult> {
     const whatsapp = await this.connections.credentialsFor(tenantId, "whatsapp_cloud");
     if (whatsapp) {
       try {
-        return await this.sendWhatsApp(whatsapp, message);
+        return await this.sendWhatsApp(tenantId, whatsapp, message);
       } catch (error) {
         await this.connections.reportFailure(tenantId, whatsapp.connectionId, redactSecrets((error as Error).message, whatsapp.secrets));
+        // Perhaps it did arrive on WhatsApp: an SMS too would be the same message twice.
+        if (failureOf(error) === "uncertain") throw error;
         const sms = await this.connections.credentialsFor(tenantId, "twilio_sms");
         if (!sms) throw error;
       }
@@ -67,7 +142,7 @@ export class OrgMessenger {
     const sms = await this.connections.credentialsFor(tenantId, "twilio_sms");
     if (sms) {
       try {
-        return await this.sendSms(sms, message);
+        return await this.sendSms(tenantId, sms, message);
       } catch (error) {
         await this.connections.reportFailure(tenantId, sms.connectionId, redactSecrets((error as Error).message, sms.secrets));
         throw error;
@@ -85,25 +160,31 @@ export class OrgMessenger {
     );
   }
 
+  async canAlertTeam(tenantId: string): Promise<boolean> {
+    return (await this.connections.credentialsFor(tenantId, "telegram")) !== null;
+  }
+
   /** A message to the business's Telegram chat; false when Telegram isn't connected. */
   async sendTelegram(tenantId: string, text: string): Promise<boolean> {
     const tg = await this.connections.credentialsFor(tenantId, "telegram");
     if (!tg) return false;
-    const res = await this.fetch(
-      `https://api.telegram.org/bot${encodeURIComponent(tg.secrets.bot_token ?? "")}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: tg.config.chat_id, text: text.slice(0, 4000), disable_web_page_preview: true }),
-      },
-    );
-    if (!res.ok) {
-      const body = (await res.json().catch(() => ({}))) as { description?: string };
-      const message = redactSecrets(`Telegram refused the message: ${body.description ?? res.status}`, tg.secrets);
-      await this.connections.reportFailure(tenantId, tg.connectionId, message);
-      throw new MessagingError(message);
+    try {
+      await this.call(
+        "Telegram",
+        `https://api.telegram.org/bot${encodeURIComponent(tg.secrets.bot_token ?? "")}/sendMessage`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chat_id: tg.config.chat_id, text: text.slice(0, 4000), disable_web_page_preview: true }),
+        },
+        tg,
+        (b) => ({ text: b.description as string | undefined }),
+      );
+      return true;
+    } catch (error) {
+      await this.connections.reportFailure(tenantId, tg.connectionId, (error as Error).message);
+      throw error;
     }
-    return true;
   }
 
   /** Email through the business's own SMTP account; false when none is connected. */
@@ -133,8 +214,8 @@ export class OrgMessenger {
     }
   }
 
-  private async sendWhatsApp(creds: Credentials, message: OutboundMessage): Promise<SendResult> {
-    const template = creds.config[message.templateConfigKey ?? "confirmation_template"];
+  private async sendWhatsApp(tenantId: string, creds: Credentials, message: OutboundMessage): Promise<SendResult> {
+    const template = message.templateName ?? creds.config[message.templateConfigKey ?? "confirmation_template"];
     const payload =
       template && message.templateParams
         ? {
@@ -152,6 +233,20 @@ export class OrgMessenger {
               ],
             },
           }
+        : message.list
+          ? {
+              messaging_product: "whatsapp",
+              to: digitsOnly(message.to),
+              type: "interactive",
+              interactive: {
+                type: "list",
+                body: { text: message.body.slice(0, 1024) },
+                action: {
+                  button: message.list.open.slice(0, 20),
+                  sections: [{ rows: message.list.rows.slice(0, 10).map((r) => ({ id: r.id, title: r.title.slice(0, 24) })) }],
+                },
+              },
+            }
         : message.buttons
           ? {
               messaging_product: "whatsapp",
@@ -174,30 +269,26 @@ export class OrgMessenger {
               type: "text",
               text: { body: message.body, preview_url: false },
             };
-    const res = await this.fetch(`${GRAPH}/${encodeURIComponent(creds.config.phone_number_id ?? "")}/messages`, {
+    const body = await this.call("WhatsApp", `${GRAPH}/${encodeURIComponent(creds.config.phone_number_id ?? "")}/messages`, {
       method: "POST",
       headers: { authorization: `Bearer ${creds.secrets.access_token}`, "content-type": "application/json" },
       body: JSON.stringify(payload),
+    }, creds, (b) => {
+      const error = b.error as { message?: string; code?: number } | undefined;
+      return { code: error?.code, text: error?.message };
     });
-    const body = (await res.json().catch(() => ({}))) as {
-      messages?: { id: string }[];
-      error?: { message?: string };
-    };
-    if (!res.ok) throw new MessagingError(`WhatsApp refused the message: ${body.error?.message ?? res.status}`);
-    return { channel: "whatsapp", providerMessageId: body.messages?.[0]?.id ?? null };
+    return this.taken(tenantId, "whatsapp", (body.messages as { id?: unknown }[] | undefined)?.[0]?.id);
   }
 
-  private async sendSms(creds: Credentials, message: OutboundMessage): Promise<SendResult> {
+  private async sendSms(tenantId: string, creds: Credentials, message: OutboundMessage): Promise<SendResult> {
     const sid = creds.config.account_sid ?? "";
     const auth = Buffer.from(`${sid}:${creds.secrets.auth_token}`).toString("base64");
-    const res = await this.fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
+    const body = await this.call("SMS", `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
       method: "POST",
       headers: { authorization: `Basic ${auth}`, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ To: message.to, From: creds.config.from_number ?? "", Body: message.body }).toString(),
-    });
-    const body = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
-    if (!res.ok) throw new MessagingError(`SMS refused: ${body.message ?? res.status}`);
-    return { channel: "sms", providerMessageId: body.sid ?? null };
+    }, creds, (b) => ({ text: b.message as string | undefined }));
+    return this.taken(tenantId, "sms", body.sid);
   }
 }
 
@@ -213,6 +304,10 @@ export interface InboundText {
   from: string;
   text: string;
   messageId: string;
+  /** The id we gave the button or list row that was tapped. */
+  choiceId?: string;
+  /** Our message it answers, by the provider's number. */
+  answersTo?: string;
 }
 
 /** Customer messages in a WhatsApp Cloud API webhook (text, button, list replies). */
@@ -223,15 +318,21 @@ export function inboundWhatsAppTexts(body: unknown): InboundText[] {
     for (const change of (entry as { changes?: unknown[] }).changes ?? []) {
       const messages = (change as { value?: { messages?: unknown[] } }).value?.messages ?? [];
       for (const m of messages as Record<string, unknown>[]) {
-        const buttonId = (m.interactive as { button_reply?: { id?: string } } | undefined)?.button_reply?.id;
+        const interactive = m.interactive as { button_reply?: { id?: string }; list_reply?: { id?: string } } | undefined;
+        const buttonId = interactive?.button_reply?.id ?? interactive?.list_reply?.id;
+        const answersTo = (m.context as { id?: unknown } | undefined)?.id;
         const text =
-          (buttonId === "cod_confirm" ? "1" : buttonId === "cod_cancel" ? "2" : undefined) ??
+          (/^cod_confirm\b/.test(buttonId ?? "") ? "1" : /^cod_cancel\b/.test(buttonId ?? "") ? "2" : undefined) ??
           (m.text as { body?: string } | undefined)?.body ??
           (m.button as { text?: string } | undefined)?.text ??
           (m.interactive as { button_reply?: { title?: string } } | undefined)?.button_reply?.title ??
           (m.interactive as { list_reply?: { title?: string } } | undefined)?.list_reply?.title;
         if (typeof m.from === "string" && typeof text === "string" && typeof m.id === "string") {
-          out.push({ from: m.from, text, messageId: m.id });
+          out.push({
+            from: m.from, text, messageId: m.id,
+            ...(buttonId ? { choiceId: buttonId } : {}),
+            ...(typeof answersTo === "string" ? { answersTo } : {}),
+          });
         }
       }
     }

@@ -10,6 +10,8 @@ import {
   userCan,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
+import { ForbiddenError } from "../../platform/auth/errors";
+import type { CancellationService } from "../orders/cancellation-service";
 import type { QuoteService } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,11 +22,12 @@ export function registerQuoteAndApprovalRoutes(
   options: {
     quotes: QuoteService;
     approvals: ApprovalService;
+    cancellations?: CancellationService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
 ): void {
-  const { quotes, approvals, requestAuth, audit } = options;
+  const { quotes, approvals, cancellations, requestAuth, audit } = options;
   const read = { preHandler: requirePermission(requestAuth, "orders:read") };
   const write = { preHandler: requirePermission(requestAuth, "orders:write") };
   const id = (request: { params: unknown }) => {
@@ -96,6 +99,7 @@ export function registerQuoteAndApprovalRoutes(
     const { tenantId } = actorAndTenant(requirePrincipal(request));
     const lang = (request.query as { lang?: string } | undefined)?.lang === "en" ? "en" : "ar";
     const { quote, file } = await quotes.toExcel(tenantId, id(request), lang);
+    await recordAudit(request, audit, { action: "export.created", objectType: "quote", objectId: quote.id, after: { resource: "quote", quoteNumber: quote.quoteNumber } });
     reply.header("content-type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     reply.header("content-disposition", `attachment; filename="${quote.quoteNumber}.xlsx"`);
     return reply.send(file);
@@ -109,13 +113,15 @@ export function registerQuoteAndApprovalRoutes(
 
   app.post(
     "/v1/approvals/:id/decide",
-    { preHandler: requirePermission(requestAuth, "approvals:decide") },
+    { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request, reply) => {
       const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
       if (actor.kind !== "user" || !request.currentUser) {
         reply.status(403);
         return { error: "Only a person can decide an approval." };
       }
+      const needs = approvals.rightFor[(await approvals.get(tenantId, id(request))).kind] ?? "approvals:decide";
+      if (!userCan(request.currentUser, needs)) throw new ForbiddenError(needs);
       const isOwner = request.currentUser.role === "owner" || userCan(request.currentUser, "settings:write");
       const decided = await approvals.decide(
         tenantId,
@@ -129,6 +135,13 @@ export function registerQuoteAndApprovalRoutes(
         objectId: decided.id,
         after: { kind: decided.kind, subjectId: decided.subjectId, reason: decided.decisionReason },
       });
+      // Approved and saved first; then looked at again and carried out, or shown as blocked.
+      if (cancellations && decided.kind === "order.cancel" && decided.status === "approved") {
+        const row = await cancellations.byApproval(tenantId, decided.id);
+        const done = row && (await cancellations.carryOut(tenantId, row.id, { type: "user", id: actor.id }));
+        if (done) await recordAudit(request, audit, { action: "order.cancellation_carried_out", objectType: "order", objectId: done.orderId, after: done });
+        return { ...decided, cancellation: done };
+      }
       return decided;
     },
   );

@@ -19,6 +19,7 @@ export const STOCK_BUCKETS = [
   "quarantined",
   "damaged",
   "in_transit",
+  "incoming",
 ] as const;
 export type StockBucket = (typeof STOCK_BUCKETS)[number];
 
@@ -119,6 +120,7 @@ export interface LocationAvailability {
   reserved: number;
   quarantined: number;
   damaged: number;
+  incoming: number;
   availableToPromise: number;
 }
 
@@ -132,6 +134,7 @@ export interface Availability {
     reserved: number;
     quarantined: number;
     damaged: number;
+    incoming: number;
     availableToPromise: number;
   };
 }

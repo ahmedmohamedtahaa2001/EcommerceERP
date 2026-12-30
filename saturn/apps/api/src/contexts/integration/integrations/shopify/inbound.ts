@@ -43,6 +43,7 @@ export interface ShopifyOrderPayload {
   phone?: string | null;
   currency?: string | null;
   financial_status?: string | null;
+  updated_at?: string | null;
   line_items?: Array<{
     sku?: string | null;
     title?: string | null;
@@ -87,6 +88,20 @@ export function verifyShopifyHmac(
   return (
     given.length === expected.length && crypto.timingSafeEqual(given, expected)
   );
+}
+
+/**
+ * Which copy of a Shopify order to import: the one kept from an earlier try,
+ * or the one that just arrived. The new one, unless both say when they were
+ * changed and the new one is older (webhooks can arrive out of order).
+ */
+export function fresherPayload(
+  stored: ShopifyOrderPayload,
+  incoming: ShopifyOrderPayload,
+): ShopifyOrderPayload {
+  const kept = Date.parse(stored.updated_at ?? "");
+  const arrived = Date.parse(incoming.updated_at ?? "");
+  return arrived < kept ? stored : incoming;
 }
 
 /** "149.5" → 14950, without floating point. */

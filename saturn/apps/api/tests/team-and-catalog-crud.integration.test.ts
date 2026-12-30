@@ -140,13 +140,13 @@ describe.skipIf(!runDbTests)("stores, team and catalog CRUD (DB)", () => {
     const manager = await login(email("manager"));
     const list = await app.inject({ method: "GET", url: "/v1/users", headers: auth(manager) });
     expect(list.statusCode).toBe(200);
-    const body = list.json<{ members: Array<{ id: string; email: string; role: string }>; assignableRoles: string[] }>();
-    expect(body.assignableRoles).toEqual(
+    const body = list.json<{ members: Array<{ id: string; email: string; role: string }>; assignableRoles: { role: string }[] }>();
+    expect(body.assignableRoles.map((r) => r.role)).toEqual(
       expect.arrayContaining(["manager", "warehouse", "sales_agent", "support", "viewer"]),
     );
-    expect(body.assignableRoles).not.toContain("owner");
-    expect(body.assignableRoles).not.toContain("finance");
-    expect(body.assignableRoles).not.toContain("warehouse_supervisor");
+    expect(body.assignableRoles.map((r) => r.role)).not.toContain("owner");
+    expect(body.assignableRoles.map((r) => r.role)).not.toContain("finance");
+    expect(body.assignableRoles.map((r) => r.role)).not.toContain("warehouse_supervisor");
 
     const added = await app.inject({
       method: "POST",
@@ -207,8 +207,8 @@ describe.skipIf(!runDbTests)("stores, team and catalog CRUD (DB)", () => {
   it("lets an owner remove a finance member but never the last owner", async () => {
     const owner = await login(email("owner"));
     const list = await app.inject({ method: "GET", url: "/v1/users", headers: auth(owner) });
-    const members = list.json<{ members: Array<{ id: string; role: string }>; assignableRoles: string[] }>();
-    expect(members.assignableRoles).toContain("owner");
+    const members = list.json<{ members: Array<{ id: string; role: string }>; assignableRoles: { role: string }[] }>();
+    expect(members.assignableRoles.map((r) => r.role)).toContain("owner");
     const finance = members.members.find((m) => m.role === "finance")!;
     const r = await app.inject({ method: "DELETE", url: `/v1/users/${finance.id}`, headers: auth(owner) });
     expect(r.statusCode).toBe(204);

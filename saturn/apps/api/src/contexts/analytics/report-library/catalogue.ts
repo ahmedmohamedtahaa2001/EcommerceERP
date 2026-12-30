@@ -6,6 +6,7 @@
  */
 
 import { codOutstanding, courierOwes, orderHandedOver } from "../../finance/payments/collection-sql";
+import { deliveredMoney } from "../../finance/finance/money-sql";
 
 export type ColumnType = "text" | "number" | "money" | "percent" | "date";
 
@@ -18,6 +19,8 @@ export interface ReportColumn {
 export interface ReportDefinition {
   id: string;
   category: "sales" | "delivery" | "customers" | "stock" | "team" | "money";
+  /** Rows about single orders or customers: a file of them needs this right too. */
+  exportRight?: "orders:export" | "customers:export";
   question: { ar: string; en: string };
   /** Route-guard permission (legacy names, mapped to DB keys). */
   permission: "reports:read" | "finance:read";
@@ -34,6 +37,13 @@ const c = (key: string, en: string, ar: string, type: ColumnType = "text"): Repo
 const IN_RANGE = (alias: string) =>
   `${alias}.organization_id = $1 and ${alias}.created_at >= $2::date and ${alias}.created_at < ($3::date + 1)`;
 
+/**
+ * Money is never added across currencies: a report with money covers the
+ * business currency, and says which one in its last column.
+ */
+const BUSINESS_CURRENCY = "(select default_currency from organizations where id = $1)";
+const CURRENCY = c("currency", "Currency", "العملة");
+
 export const REPORTS: readonly ReportDefinition[] = [
   {
     id: "daily-orders",
@@ -47,8 +57,10 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("cancelled", "Cancelled", "اتلغت", "number"),
       c("delivered", "Delivered", "اتسلمت", "number"),
       c("refused", "Refused at door", "اترفضت", "number"),
+      CURRENCY,
     ],
-    sql: `select o.created_at::date as day, count(*) as orders, sum(o.total_minor) as value,
+    sql: `select o.created_at::date as day, count(*) as orders,
+                 coalesce(sum(o.total_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0) as value, ${BUSINESS_CURRENCY} as currency,
                  count(*) filter (where o.status = 'cancelled') as cancelled,
                  count(*) filter (where ${orderHandedOver("o")}) as delivered,
                  count(*) filter (where o.status = 'returned_to_sender') as refused
@@ -65,12 +77,13 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("sku", "SKU", "SKU"),
       c("orders", "Orders", "الطلبات", "number"),
       c("units", "Units", "القطع", "number"),
-      c("sales", "Sales", "المبيعات", "money"),
+      c("sales", "Sales before discounts", "المبيعات قبل الخصم", "money"),
       c("delivered_units", "Units delivered", "قطع اتسلمت", "number"),
+      CURRENCY,
     ],
     sql: `select coalesce(nullif(p.name_ar, ''), p.name_en) as product, ol.sku,
                  count(distinct o.id) as orders, sum(ol.quantity) as units,
-                 sum(ol.quantity * ol.unit_price_minor) as sales,
+                 coalesce(sum(ol.quantity * ol.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0) as sales, ${BUSINESS_CURRENCY} as currency,
                  coalesce(sum(ol.quantity) filter (where ${orderHandedOver("o")}), 0) as delivered_units
             from order_lines ol
             join orders o on o.id = ol.order_id
@@ -102,6 +115,7 @@ export const REPORTS: readonly ReportDefinition[] = [
   },
   {
     id: "repeat-refusers",
+    exportRight: "customers:export",
     category: "customers",
     question: { en: "Which customers keep refusing or cancelling?", ar: "مين العملاء اللي بيرفضوا أو بيلغوا كتير؟" },
     permission: "reports:read",
@@ -125,6 +139,7 @@ export const REPORTS: readonly ReportDefinition[] = [
   },
   {
     id: "best-customers",
+    exportRight: "customers:export",
     category: "customers",
     question: { en: "Who are my best customers?", ar: "مين أحسن عملائي؟" },
     permission: "reports:read",
@@ -134,9 +149,11 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("delivered", "Delivered orders", "طلبات اتسلمت", "number"),
       c("spent", "Spent", "إجمالي الشراء", "money"),
       c("last_order", "Last order", "آخر طلب", "date"),
+      CURRENCY,
     ],
     sql: `select coalesce(cu.full_name, '—') as customer, cu.phone,
-                 count(*) as delivered, sum(o.total_minor) as spent, max(o.created_at)::date as last_order
+                 count(*) as delivered,
+                 coalesce(sum(o.total_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0) as spent, ${BUSINESS_CURRENCY} as currency, max(o.created_at)::date as last_order
             from orders o left join customers cu on cu.id = o.customer_id
            where ${IN_RANGE("o")} and ${orderHandedOver("o")}
            group by cu.id, cu.full_name, cu.phone
@@ -144,6 +161,7 @@ export const REPORTS: readonly ReportDefinition[] = [
   },
   {
     id: "stuck-orders",
+    exportRight: "orders:export",
     category: "delivery",
     question: { en: "Which orders are stuck (no change in 2+ days)?", ar: "إيه الطلبات الواقفة (من غير تغيير يومين أو أكتر)؟" },
     permission: "reports:read",
@@ -154,10 +172,11 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("days", "Days", "أيام", "number"),
       c("customer", "Customer", "العميل"),
       c("total", "Total", "الإجمالي", "money"),
+      CURRENCY,
     ],
     sql: `select o.order_number, o.status, x.since::date as since,
                  floor(extract(epoch from (now() - x.since)) / 86400) as days,
-                 coalesce(cu.full_name, cu.phone) as customer, o.total_minor as total
+                 coalesce(cu.full_name, cu.phone) as customer, o.total_minor as total, o.currency
             from orders o
             left join customers cu on cu.id = o.customer_id
             cross join lateral (
@@ -316,6 +335,7 @@ export const REPORTS: readonly ReportDefinition[] = [
   },
   {
     id: "stalled-leads",
+    exportRight: "customers:export",
     category: "team",
     question: { en: "Which inquiries are stalled, and who holds them?", ar: "إيه الاستفسارات الواقفة، ومع مين؟" },
     permission: "reports:read",
@@ -348,8 +368,11 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("quotes", "Quotes", "العروض", "number"),
       c("value", "Value", "القيمة", "money"),
       c("discount", "Discounts given", "الخصومات", "money"),
+      CURRENCY,
     ],
-    sql: `select q.status, count(*) as quotes, sum(q.total_minor) as value, sum(q.discount_minor) as discount
+    sql: `select q.status, count(*) as quotes,
+                 coalesce(sum(q.total_minor) filter (where q.currency = ${BUSINESS_CURRENCY}), 0) as value,
+                 coalesce(sum(q.discount_minor) filter (where q.currency = ${BUSINESS_CURRENCY}), 0) as discount, ${BUSINESS_CURRENCY} as currency
             from quotes q where ${IN_RANGE("q")}
            group by 1 order by quotes desc`,
   },
@@ -365,6 +388,7 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("sold", "Sold in period", "اتباع في الفترة", "number"),
       c("days_since_sale", "Days since last sale", "أيام من آخر بيع", "number"),
       c("stock_value", "Stock value at cost", "قيمة المخزون بالتكلفة", "money"),
+      CURRENCY,
     ],
     sql: `with stock as (
             select variant_id, sum(quantity) as on_hand from stock_balances
@@ -379,12 +403,13 @@ export const REPORTS: readonly ReportDefinition[] = [
           select coalesce(nullif(p.name_ar, ''), p.name_en) as product, v.sku, s.on_hand,
                  coalesce(sa.sold, 0) as sold,
                  case when sa.last_sale is null then null else floor(extract(epoch from now() - sa.last_sale) / 86400) end as days_since_sale,
-                 s.on_hand * coalesce((select vc.unit_cost_minor from variant_costs vc where vc.variant_id = v.id
-                                        order by vc.effective_from desc limit 1), 0) as stock_value
+                 s.on_hand * (select vc.unit_cost_minor from variant_costs vc
+                               where vc.variant_id = v.id and vc.currency = ${BUSINESS_CURRENCY}
+                               order by vc.effective_from desc limit 1) as stock_value, ${BUSINESS_CURRENCY} as currency
             from stock s join variants v on v.id = s.variant_id join products p on p.id = v.product_id
             left join sales sa on sa.variant_id = v.id
            where coalesce(sa.sold, 0) <= greatest(s.on_hand / 10, 1)
-           order by stock_value desc, s.on_hand desc limit 500`,
+           order by stock_value desc nulls last, s.on_hand desc limit 500`,
   },
   {
     id: "sales-forecast",
@@ -435,25 +460,32 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("roas_placed", "ROAS on placed", "العائد على الطلبات", "number"),
       c("roas_delivered", "True ROAS (delivered)", "العائد الحقيقي (المُسلّم)", "number"),
       c("gross_profit_after_ads", "Gross profit after ads", "الربح بعد الإعلانات", "money"),
+      c("missing_cost_units", "Units without a cost", "قطع من غير تكلفة", "number"),
+      CURRENCY,
     ],
-    sql: `with months as (
+    sql: `with ${deliveredMoney(BUSINESS_CURRENCY)}, months as (
             select generate_series(date_trunc('month', $2::date), date_trunc('month', $3::date), interval '1 month')::date as m
           ), ads as (
             select period_month as m, sum(amount_minor) as spend from business_costs
-             where organization_id = $1 and category = 'ads' group by 1
+             where organization_id = $1 and category = 'ads' and currency = ${BUSINESS_CURRENCY} group by 1
           ), ord as (
             select date_trunc('month', o.created_at)::date as m,
                    sum(o.total_minor) filter (where o.status <> 'cancelled') as placed,
-                   sum(o.total_minor) filter (where ${orderHandedOver("o")}) as delivered,
-                   sum(o.total_minor - coalesce((select sum(ol.quantity * coalesce(ol.unit_cost_minor, 0)) from order_lines ol where ol.order_id = o.id), 0))
-                     filter (where ${orderHandedOver("o")}) as gross
-              from orders o where o.organization_id = $1 group by 1
+                   sum(m.kept) as delivered,
+                   sum(m.kept - coalesce(lc.cost, 0)) as gross, coalesce(sum(lc.missing), 0) as missing
+              from orders o
+              left join money_orders m on m.id = o.id
+              left join (select l.order_id, sum(l.quantity * l.unit_cost) as cost,
+                                sum(l.quantity) filter (where l.unit_cost is null) as missing
+                           from money_lines l group by l.order_id) lc on lc.order_id = m.id
+             where ${IN_RANGE("o")} and o.currency = ${BUSINESS_CURRENCY} group by 1
           )
           select to_char(mo.m, 'YYYY-MM') as month, coalesce(a.spend, 0) as ad_spend,
                  coalesce(o.placed, 0) as placed_value, coalesce(o.delivered, 0) as delivered_value,
                  round(coalesce(o.placed, 0)::numeric / nullif(a.spend, 0), 2) as roas_placed,
                  round(coalesce(o.delivered, 0)::numeric / nullif(a.spend, 0), 2) as roas_delivered,
-                 coalesce(o.gross, 0) - coalesce(a.spend, 0) as gross_profit_after_ads
+                 case when coalesce(o.missing, 0) = 0 then coalesce(o.gross, 0) - coalesce(a.spend, 0) end as gross_profit_after_ads,
+                 coalesce(o.missing, 0) as missing_cost_units, ${BUSINESS_CURRENCY} as currency
             from months mo left join ads a on a.m = mo.m left join ord o on o.m = mo.m
            order by mo.m`,
   },
@@ -462,6 +494,7 @@ export const REPORTS: readonly ReportDefinition[] = [
     category: "money",
     question: { en: "Which delivered orders haven't been reported collected in full by the courier?", ar: "إيه الطلبات اللي اتسلمت وتحصيلها لسه ما ظهرش كامل في كشف شركة الشحن؟" },
     permission: "finance:read",
+    exportRight: "orders:export",
     columns: [
       c("order_number", "Order", "الطلب"),
       c("tracking", "Tracking", "رقم الشحنة"),
@@ -469,11 +502,12 @@ export const REPORTS: readonly ReportDefinition[] = [
       c("days_waiting", "Days waiting", "أيام الانتظار", "number"),
       c("collected", "Collected so far", "اتحصّل لحد دلوقتي", "money"),
       c("amount", "Still to collect", "المتبقي", "money"),
+      CURRENCY,
     ],
     sql: `select o.order_number,
                  (select s.tracking_number from shipments s where s.order_id = o.id order by s.created_at desc limit 1) as tracking,
                  d.at::date as delivered_on, floor(extract(epoch from (now() - d.at)) / 86400) as days_waiting,
-                 greatest(p.collected_minor, 0) as collected, ${codOutstanding("p")} as amount
+                 greatest(p.collected_minor, 0) as collected, ${codOutstanding("p")} as amount, o.currency
             from orders o
             join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
             cross join lateral (select coalesce(max(e.created_at), o.updated_at) as at
@@ -490,21 +524,27 @@ export const REPORTS: readonly ReportDefinition[] = [
     columns: [
       c("product", "Product", "المنتج"),
       c("units", "Units delivered", "قطع اتسلمت", "number"),
-      c("sales", "Sales", "المبيعات", "money"),
+      c("sales", "Sales after discounts and refunds", "المبيعات بعد الخصم والمرتجع", "money"),
       c("cost", "Product cost", "التكلفة", "money"),
       c("profit", "Gross profit", "الربح", "money"),
       c("margin", "Margin", "هامش الربح", "percent"),
+      c("missing_cost_units", "Units without a cost", "قطع من غير تكلفة", "number"),
+      CURRENCY,
     ],
-    sql: `select coalesce(nullif(p.name_ar, ''), p.name_en) as product, sum(ol.quantity) as units,
-                 sum(ol.quantity * ol.unit_price_minor) as sales,
-                 sum(ol.quantity * coalesce(ol.unit_cost_minor, 0)) as cost,
-                 sum(ol.quantity * (ol.unit_price_minor - coalesce(ol.unit_cost_minor, 0))) as profit,
-                 round(100.0 * sum(ol.quantity * (ol.unit_price_minor - coalesce(ol.unit_cost_minor, 0)))
-                   / nullif(sum(ol.quantity * ol.unit_price_minor), 0), 1) as margin
-            from order_lines ol join orders o on o.id = ol.order_id
-            join variants v on v.id = ol.variant_id join products p on p.id = v.product_id
-           where ${IN_RANGE("o")} and ${orderHandedOver("o")}
-           group by p.id, 1 order by profit desc limit 500`,
+    // A product with a unit of unknown cost has an unknown profit, listed last.
+    sql: `with ${deliveredMoney(BUSINESS_CURRENCY)}, products_sold as (
+            select p.id, coalesce(nullif(p.name_ar, ''), p.name_en) as product,
+                   sum(l.quantity) as units, sum(l.net) as sales, sum(l.quantity * l.unit_cost) as cost,
+                   coalesce(sum(l.quantity) filter (where l.unit_cost is null), 0) as missing_cost_units
+              from money_lines l
+              join variants v on v.id = l.variant_id join products p on p.id = v.product_id
+             group by p.id
+          )
+          select product, units, sales, missing_cost_units, ${BUSINESS_CURRENCY} as currency,
+                 case when missing_cost_units = 0 then cost end as cost,
+                 case when missing_cost_units = 0 then sales - cost end as profit,
+                 case when missing_cost_units = 0 then round(100.0 * (sales - cost) / nullif(sales, 0), 1) end as margin
+            from products_sold order by profit desc nulls last, sales desc limit 500`,
   },
 ];
 

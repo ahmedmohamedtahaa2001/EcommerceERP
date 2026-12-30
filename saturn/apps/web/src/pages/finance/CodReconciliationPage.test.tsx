@@ -8,7 +8,7 @@ import { ToastProvider } from "../../components/ui";
 import { CodReconciliationPage } from "./CodReconciliationPage";
 
 const summary = {
-  currency: "EGP", orders: 1, expectedMinor: 50_000, paidMinor: 30_000, feesMinor: 5_000, netMinor: 25_000,
+  currency: "EGP", orders: 1, expectedMinor: 50_000, paidMinor: 30_000, feesMinor: 5_000, feesUnknownOrders: 0, netMinor: 25_000,
   unpaidOrders: 0, unpaidMinor: 0, shortOrders: 1, shortMinor: 20_000, overOrders: 0, overMinor: 0,
 };
 const report = {

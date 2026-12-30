@@ -368,4 +368,11 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
     expect(second.ok).toBe(false);
     expect(second.status).toBe("replayed");
   });
+
+  it("does not call a job replayed when nothing can run it again", async () => {
+    const { DlqService } = await import("../src/contexts/platform/dlq/service");
+    const service = new DlqService({ pool, clock: { now: () => new Date() } });
+    const entry = await service.push(tenantId, { source: "outbox", payload: { id: "y" }, error: "boom" });
+    expect(await service.replay(tenantId, entry.id)).toMatchObject({ ok: false, status: "dead" });
+  });
 });

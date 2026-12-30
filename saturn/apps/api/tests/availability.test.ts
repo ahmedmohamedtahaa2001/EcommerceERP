@@ -55,7 +55,7 @@ describe("AvailabilityService", () => {
       onHand: 0,
       reserved: 0,
       quarantined: 0,
-      damaged: 0,
+      damaged: 0, incoming: 0,
       availableToPromise: 0,
     });
   });
@@ -72,7 +72,7 @@ describe("AvailabilityService", () => {
         onHand: 10,
         reserved: 0,
         quarantined: 0,
-        damaged: 0,
+        damaged: 0, incoming: 0,
         availableToPromise: 10,
       },
     ]);

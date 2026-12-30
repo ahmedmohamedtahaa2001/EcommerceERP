@@ -1,6 +1,7 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
 import { codCovered } from "../../finance/payments/collection-sql";
+import { businessCurrencyOf } from "../../platform/company/business-currency";
 
 export interface KpiValue {
   metric: string;
@@ -159,14 +160,17 @@ export class KpiService {
       );
       push("wismo_tickets", Number(wismo.rows[0]?.count ?? 0), "count");
 
+      // Money is never added across currencies: these are in the business currency.
+      const currency = await businessCurrencyOf(client, tenantId);
+
       // ---- COD --------------------------------------------------------------
       const cod = await client.query<{ expected: string; collected: string }>(
         `select coalesce(sum(p.amount_minor),0)::text as expected,
                 coalesce(sum(${codCovered("p")}),0)::text as collected
            from payments p join orders o on o.organization_id=p.organization_id and o.id=p.order_id
-          where p.organization_id=$1 and p.method='cod'
+          where p.organization_id=$1 and p.method='cod' and o.currency=$4
             and o.created_at >= $2 and o.created_at < $3`,
-        [tenantId, dayStart, dayEnd],
+        [tenantId, dayStart, dayEnd, currency],
       );
       const expected = Number(cod.rows[0]?.expected ?? 0);
       const collected = Number(cod.rows[0]?.collected ?? 0);
@@ -180,11 +184,11 @@ export class KpiService {
 
       const unmatched = await client.query<{ total: string; amount: string }>(
         `select count(*)::text as total,
-                coalesce(sum(sl.amount_minor),0)::text as amount
+                coalesce(sum(sl.amount_minor) filter (where sl.currency=$4),0)::text as amount
            from settlement_lines sl join settlement_files f on f.id=sl.file_id
           where sl.organization_id=$1 and sl.order_id is null
             and f.imported_at >= $2 and f.imported_at < $3`,
-        [tenantId, dayStart, dayEnd],
+        [tenantId, dayStart, dayEnd, currency],
       );
       push(
         "cod_unmatched_lines",

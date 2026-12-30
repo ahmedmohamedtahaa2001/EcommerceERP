@@ -1,9 +1,13 @@
+import type { Cancellation } from "./cancellations";
 import type { CallResult, CancelReason } from "../call-queue";
 import { apiFetch } from "./client";
 
 /** Wire shapes of apps/api/src/contexts/sales/confirmations/queue-service.ts. */
 export const QUEUE_FILTERS = ["due", "mine", "free", "later", "decide", "overdue", "all"] as const;
 export type QueueFilter = (typeof QUEUE_FILTERS)[number];
+
+/** The same list as packages/domain/src/address.ts. */
+export type AddressProblem = "no_governorate" | "too_short" | "no_area" | "no_street_or_landmark";
 
 export interface QueueRow {
   taskId: string;
@@ -14,6 +18,8 @@ export interface QueueRow {
   phone: string;
   governorateCode: string | null;
   city: string | null;
+  address: string | null;
+  addressProblems: AddressProblem[];
   amountMinor: number;
   currency: string;
   items: { name: string; sku: string; quantity: number }[];
@@ -23,6 +29,9 @@ export interface QueueRow {
   unanswered: number;
   sends: number;
   lastSentAt: string | null;
+  otherPhones: { phone: string; label: string | null }[];
+  messageStatus: string | null;
+  messageProblem: string | null;
   assignedTo: string | null;
   assignedName: string | null;
   nextCallAt: string | null;
@@ -37,6 +46,15 @@ export interface CallRecord {
   by: string | null;
   nextCallAt: string | null;
   createdAt: string;
+}
+/** What became of the customer's other orders. */
+export interface BuyerRecord {
+  orders: number;
+  delivered: number;
+  returned: number;
+  cancelled: number;
+  open: number;
+  lastOrderAt: string | null;
 }
 export interface CallInput {
   result: CallResult;
@@ -54,6 +72,6 @@ export const takeNextCustomer = () => apiFetch<{ task: QueueRow | null }>("/v1/c
 export const assignCustomer = (taskId: string, to: string | null, from: string | null) =>
   apiFetch<{ taskId: string }>(`${one(taskId)}/assign`, { method: "POST", body: { to, from } });
 export const listCallers = () => apiFetch<{ callers: { userId: string; name: string | null; open: number }[] }>("/v1/confirmations/callers");
-export const listCalls = (taskId: string) => apiFetch<{ calls: CallRecord[] }>(`${one(taskId)}/calls`);
+export const listCalls = (taskId: string) => apiFetch<{ calls: CallRecord[]; buyer: BuyerRecord | null }>(`${one(taskId)}/calls`);
 export const recordCall = (taskId: string, input: CallInput) =>
-  apiFetch<{ orderStatus: string; status: string; nextCallAt: string | null }>(`${one(taskId)}/calls`, { method: "POST", body: input });
+  apiFetch<{ orderStatus: string; status: string; nextCallAt: string | null; cancellation?: Cancellation }>(`${one(taskId)}/calls`, { method: "POST", body: input });

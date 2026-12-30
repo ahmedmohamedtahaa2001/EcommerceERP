@@ -70,3 +70,6 @@ export class RoleAboveYouError extends UserAdminError {
     );
   }
 }
+
+/** The role exists but can't be given now, or not by this person. */
+export class RoleNotOfferedError extends UserAdminError {}

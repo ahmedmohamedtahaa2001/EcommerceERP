@@ -1,5 +1,7 @@
-import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES, type OrderWindowFilter } from "./types";
-import { CANCEL_REASONS, canStartReturn, isCancelReason, nextStates, type OrderState } from "@saturn/domain";
+import { windowFromQuery, type WindowQuery } from "./window";
+import { type CancelReason, CANCEL_REASONS, canStartReturn, isCancelReason, nextStates, type OrderState } from "@saturn/domain";
+import { askerOf } from "./cancellation-routes";
+import type { CancellationService } from "./cancellation-service";
 import type { OrderLifecycleService } from "./lifecycle-service";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
@@ -25,6 +27,7 @@ export function registerOrderRoutes(
     validation: OrderValidationService;
     duplicateDetection: DuplicateDetectionService;
     lifecycle?: OrderLifecycleService;
+    cancellations?: CancellationService;
     /** Editing an order's address and items (sent to Shopify for imported orders). */
     edits?: OrderEditService;
     requestAuth: RequestAuthenticator;
@@ -56,6 +59,13 @@ export function registerOrderRoutes(
         }
         const cancelReason = body.to === "cancelled" ? body.cancelReason : undefined;
         if (cancelReason === "other" && !note) throw new OrderValidationError("Write the reason in the note.");
+        if (body.to === "cancelled" && (await options.cancellations?.approved(tenantId))) {
+          if (!cancelReason) throw new OrderValidationError("Choose why the order is cancelled (cancelReason).");
+          const cancellation = await options.cancellations!.ask(tenantId, id, askerOf(requirePrincipal(request)),
+            { reason: cancelReason as CancelReason, source: actor.kind === "user" ? "console" : "program", note });
+          await recordAudit(request, audit, { action: "order.cancellation_asked", objectType: "order", objectId: id, after: cancellation });
+          return { to: cancellation.orderStatus, cancellation };
+        }
         const result = await lifecycle.transition(
           tenantId,
           id,
@@ -324,7 +334,7 @@ export function registerOrderRoutes(
       const result = await duplicateDetection.review(tenantId, id, body.action, {
         type: actor.kind === "user" ? "user" : "api_key",
         id: actor.id,
-      });
+      }, askerOf(requirePrincipal(request)));
 
       await recordAudit(request, audit, {
         action: "order.duplicate_reviewed",
@@ -338,78 +348,9 @@ export function registerOrderRoutes(
   );
 }
 
-/** Query-string form of the orders window filter. */
-interface WindowQuery {
-  since?: string;
-  /** Comma-separated statuses. */
-  statuses?: string;
-  channel?: string;
-  q?: string;
-  until?: string;
-  governorate?: string;
-  payment?: string;
-  /** Order total range in minor units. */
-  minTotal?: string;
-  maxTotal?: string;
-  /** SKU or product name. */
-  product?: string;
-  /** Comma-separated Shopify payment statuses. */
-  financial?: string;
-  courier?: string;
-  /** "yes" | "no" */
-  notes?: string;
-}
 
-function minorFromQuery(value: string | undefined, name: string): number | undefined {
-  if (value === undefined || value === "") return undefined;
-  const n = Number(value);
-  if (!Number.isSafeInteger(n) || n < 0) {
-    throw new OrderValidationError(`${name} must be a whole number of minor units, 0 or more.`);
-  }
-  return n;
-}
 
-function financialFromQuery(value: string | undefined): { financialStatuses?: string[] } {
-  const list = value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
-  if (list.length === 0) return {};
-  const bad = list.filter((s) => !(ORDER_FINANCIAL_STATUSES as readonly string[]).includes(s));
-  if (bad.length > 0) {
-    throw new OrderValidationError(`financial must be among: ${ORDER_FINANCIAL_STATUSES.join(", ")}.`);
-  }
-  return { financialStatuses: list };
-}
 
-function paymentFromQuery(value: string): "cod" | "prepaid" {
-  if (value !== "cod" && value !== "prepaid") {
-    throw new OrderValidationError("payment must be one of: cod, prepaid.");
-  }
-  return value;
-}
 
-function courierFromQuery(value: string): "bosta" | "other" | "none" {
-  if (!(ORDER_COURIER_FILTERS as readonly string[]).includes(value)) {
-    throw new OrderValidationError(`courier must be one of: ${ORDER_COURIER_FILTERS.join(", ")}.`);
-  }
-  return value as "bosta" | "other" | "none";
-}
 
-function windowFromQuery(query: WindowQuery): OrderWindowFilter {
-  const statuses = query.statuses?.split(",").map((s) => s.trim()).filter(Boolean);
-  const minTotalMinor = minorFromQuery(query.minTotal, "minTotal");
-  const maxTotalMinor = minorFromQuery(query.maxTotal, "maxTotal");
-  return {
-    ...(query.since ? { since: query.since } : {}),
-    ...(statuses && statuses.length > 0 ? { statuses } : {}),
-    ...(query.channel ? { channel: query.channel } : {}),
-    ...(query.q ? { search: query.q } : {}),
-    ...(query.until ? { until: query.until } : {}),
-    ...(query.governorate ? { governorate: query.governorate } : {}),
-    ...(query.payment ? { paymentMethod: paymentFromQuery(query.payment) } : {}),
-    ...(minTotalMinor !== undefined ? { minTotalMinor } : {}),
-    ...(maxTotalMinor !== undefined ? { maxTotalMinor } : {}),
-    ...(query.product ? { product: query.product } : {}),
-    ...financialFromQuery(query.financial),
-    ...(query.courier ? { courier: courierFromQuery(query.courier) } : {}),
-    ...(query.notes === "yes" ? { hasNote: true } : query.notes === "no" ? { hasNote: false } : {}),
-  };
-}
+

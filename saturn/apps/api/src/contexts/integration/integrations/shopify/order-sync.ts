@@ -158,6 +158,29 @@ export interface OrderPushReport {
   errors: string[];
 }
 
+export interface ShopifyOrderFacts {
+  cancelled: boolean;
+  fulfilled: boolean;
+  /** Money the customer paid, or promised with a card, and did not get back. */
+  paid: boolean;
+  /** Shopify says there is no money of the customer's any more. */
+  settled: boolean;
+}
+
+/** What Shopify's words mean for a cancellation. A word it does not know is no answer: it throws, and nothing is cancelled. */
+export function orderFacts(order: { cancelledAt: string | null; displayFulfillmentStatus: string; displayFinancialStatus: string | null; fulfillments: { status: string }[] }): ShopifyOrderFacts {
+  const money = order.displayFinancialStatus ?? "";
+  const paid = ["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED", "AUTHORIZED"].includes(money);
+  const settled = ["REFUNDED", "VOIDED", "EXPIRED"].includes(money);
+  if (!paid && !settled && money !== "PENDING") throw new Error(`Shopify's payment status "${money}" is not known.`);
+  return {
+    cancelled: order.cancelledAt !== null,
+    // Started, partly or fully sent: anything but untouched, waiting or planned.
+    fulfilled: !["UNFULFILLED", "ON_HOLD", "SCHEDULED"].includes(order.displayFulfillmentStatus) || order.fulfillments.some((f) => f.status !== "CANCELLED"),
+    paid, settled,
+  };
+}
+
 /**
  * Keeps order status in step with Shopify in both directions:
  *
@@ -326,6 +349,22 @@ export class ShopifyOrderSync {
       }
     }
     return report;
+  }
+
+  /** The order in Shopify right now, before a cancellation. Null when it isn't from the linked store. Throws when Shopify doesn't answer. */
+  async now(tenantId: string, orderId: string): Promise<ShopifyOrderFacts | null> {
+    const row = await withOrg(this.pool, tenantId, async (c) => (await c.query<{ shop: string | null; id: string }>(
+      `select s.shop_domain as shop, i.shopify_order_id as id from shopify_order_imports i
+         left join shopify_connections s on s.organization_id = i.organization_id and s.active
+        where i.organization_id = $1 and i.order_id = $2 limit 1`, [tenantId, orderId])).rows[0]);
+    if (!row) return null;
+    if (!row.shop) throw new Error("The store is not connected, so its order can't be checked.");
+    const { order } = await this.graphql<{ order: { cancelledAt: string | null; displayFulfillmentStatus: string; displayFinancialStatus: string | null; fulfillments: { status: string }[] } | null }>(
+      row.shop, await this.tokens.getAccessToken(tenantId),
+      `query orderNow($id: ID!) { order(id: $id) { cancelledAt displayFulfillmentStatus displayFinancialStatus fulfillments(first: 10) { status } } }`,
+      { id: `gid://shopify/Order/${row.id}` });
+    if (!order) throw new Error("Shopify does not find this order.");
+    return orderFacts(order);
   }
 
   private async cancel(shop: string, token: string, orderGid: string): Promise<void> {

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { OutboundMessage } from "../src/contexts/integration/connections/messaging";
+import { MessagingError, type OutboundMessage, type SendFailure } from "../src/contexts/integration/connections/messaging";
 import {
   CartRecoveryService,
   itemsText,
@@ -46,6 +46,8 @@ describe.skipIf(!runDbTests)("Cart recovery against Postgres", () => {
   let now = new Date();
   let checkouts: AbandonedCheckout[] = [];
   let failSends = false;
+  let failure: SendFailure | null = null;
+  let tried = 0;
   const sent: OutboundMessage[] = [];
   const service = new CartRecoveryService({
     pool,
@@ -53,6 +55,8 @@ describe.skipIf(!runDbTests)("Cart recovery against Postgres", () => {
     source: { fetchAbandoned: async () => checkouts },
     messenger: {
       async send(_tenant, message) {
+        tried++;
+        if (failure) throw new MessagingError("no", failure, "1");
         if (failSends) throw new Error("WhatsApp down");
         sent.push(message);
         return { channel: "whatsapp", providerMessageId: "wamid.1" };
@@ -83,6 +87,8 @@ describe.skipIf(!runDbTests)("Cart recovery against Postgres", () => {
     await client.query("delete from cart_recoveries where organization_id=$1", [tenantId]);
     sent.length = 0;
     failSends = false;
+    failure = null;
+    tried = 0;
     now = new Date();
   });
 
@@ -146,6 +152,32 @@ describe.skipIf(!runDbTests)("Cart recovery against Postgres", () => {
     expect((await service.list(tenantId))[0]).toMatchObject({ status: "pending", sends: 0, lastError: "WhatsApp down" });
     failSends = false;
     expect((await service.run(tenantId)).sent).toBe(1);
+  });
+
+  it("keeps every cart when the WhatsApp account is the problem", async () => {
+    checkouts = [1, 2, 3].map((n) => cart({ id: `acc${n}`, ageHours: 2, phone: `+20100000001${n}` }));
+    failure = "account";
+    expect(await service.run(tenantId)).toMatchObject({ sent: 0, failed: 1 });
+    expect(tried).toBe(1);
+    expect((await service.list(tenantId)).map((r) => r.status)).toEqual(["pending", "pending", "pending"]);
+    failure = null;
+    expect((await service.run(tenantId)).sent).toBe(3);
+    // A refusal of the second reminder ends the cart; it can still count as won back.
+    now = new Date(Date.now() + 25 * HOUR);
+    checkouts = [];
+    failure = "refused";
+    await service.run(tenantId);
+    expect((await service.list(tenantId)).map((r) => r.status)).toEqual(["expired", "expired", "expired"]);
+  });
+
+  it("respects a refusal given on a number that is no longer the main one", async () => {
+    const id = randomUUID();
+    await client.query("insert into customers (id, organization_id, phone) values ($1, $2, '+201000000021')", [id, tenantId]);
+    await client.query("insert into customer_phones (organization_id, customer_id, phone, source) values ($1, $2, '+201000000020', 'person')", [tenantId, id]);
+    await client.query("insert into consents (organization_id, customer_id, channel, purpose, granted, granted_at, source) values ($1, $2, 'whatsapp', 'marketing', false, now(), 'test')", [tenantId, id]);
+    checkouts = [cart({ id: "oldnumber", ageHours: 2, phone: "+201000000020" })];
+    expect(await service.run(tenantId)).toMatchObject({ sent: 0, skipped: 1 });
+    await client.query("delete from customers where organization_id = $1", [tenantId]);
   });
 
   it("marks a cart recovered when the same phone orders, and reports it", async () => {

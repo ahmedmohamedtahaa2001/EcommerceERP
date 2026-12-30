@@ -38,6 +38,20 @@ export interface CustomerDetail {
   addresses: Address[];
 }
 
+/** A number beside the main one. */
+export interface CustomerPhone {
+  id: string;
+  phone: string;
+  label: string | null;
+  source: "person" | "merge" | "was_main";
+  sharedWith: { id: string; name: string | null }[];
+}
+const phonesPath = (id: string) => `/v1/customers/${encodeURIComponent(id)}/phones`;
+export const getCustomerPhones = (id: string) => apiFetch<{ phones: CustomerPhone[] }>(phonesPath(id));
+export const addCustomerPhone = (id: string, body: { phone: string; label: string }) => apiFetch<{ added: boolean }>(phonesPath(id), { method: "POST", body });
+export const removeCustomerPhone = (id: string, phoneId: string) => apiFetch(`${phonesPath(id)}/${encodeURIComponent(phoneId)}`, { method: "DELETE" });
+export const makeMainPhone = (id: string, phoneId: string) => apiFetch(`${phonesPath(id)}/${encodeURIComponent(phoneId)}/main`, { method: "POST", body: {} });
+
 export interface CreateCustomerRequest {
   phone: string;
   fullName?: string | null;

@@ -3,7 +3,7 @@ import {
   ExceptionNotFoundError,
 } from "./duplicate-errors";
 import { OrderValidationError } from "./errors";
-import type { ExceptionRecord, ExceptionStore } from "./types";
+import { WAITING_FOR, type ExceptionRecord, type ExceptionStore, type WaitingFor } from "./types";
 
 /** Problems about where a parcel is; closing one records what the person found. */
 const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN", "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER"];
@@ -19,6 +19,8 @@ export const PARCEL_OUTCOMES = [
   "not_this_order",
 ] as const;
 
+export const isWaitingFor = (v: unknown): v is WaitingFor => (WAITING_FOR as readonly unknown[]).includes(v);
+
 export interface ExceptionServiceDeps {
   store: ExceptionStore;
   clock: { now(): Date };
@@ -32,6 +34,7 @@ export class ExceptionService {
     filter: {
       status?: string;
       orderId?: string;
+      waitingFor?: WaitingFor | "none";
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
     },
@@ -68,6 +71,17 @@ export class ExceptionService {
       throw new ExceptionNotFoundError();
     }
     return updated;
+  }
+
+  /** Says whom an open problem waits for; null takes the answer away. The limit is untouched. */
+  async setWaiting(tenantId: string, id: string, waitingFor: unknown): Promise<ExceptionRecord> {
+    if (waitingFor !== null && !isWaitingFor(waitingFor)) {
+      throw new OrderValidationError(`waitingFor must be null or one of: ${WAITING_FOR.join(", ")}.`);
+    }
+    const updated = await this.deps.store.setWaiting?.(tenantId, id, waitingFor, this.deps.clock.now());
+    if (updated) return updated;
+    await this.getById(tenantId, id);
+    throw new ExceptionAlreadyResolvedError();
   }
 
   async resolve(

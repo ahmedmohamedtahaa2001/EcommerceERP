@@ -5,8 +5,8 @@ import type { MoneyChain, MoneyChainLine } from "../../lib/api/finance";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 
-const STEPS: ReadonlyArray<MoneyChainLine["key"]> = ["collected", "courier_fees", "product_cost", "business_costs", "real_profit"];
-const OUT = new Set<MoneyChainLine["key"]>(["courier_fees", "product_cost", "business_costs"]);
+const STEPS: ReadonlyArray<MoneyChainLine["key"]> = ["collected", "courier_fees", "refunds", "product_cost", "business_costs", "real_profit"];
+const OUT = new Set<MoneyChainLine["key"]>(["courier_fees", "refunds", "product_cost", "business_costs"]);
 
 /**
  * The Money page's focal panel: real profit for the period as one figure,
@@ -26,6 +26,8 @@ export function ProfitWaterfall({
   const t = useT();
   const currency = chain?.currency ?? "EGP";
   const amount = (key: MoneyChainLine["key"]) => Math.abs(chain?.lines.find((l) => l.key === key)?.amountMinor ?? 0);
+  const known = (key: MoneyChainLine["key"]) => (chain?.lines.find((l) => l.key === key)?.amountMinor ?? null) !== null;
+  const profitKnown = known("real_profit");
   const profit = chain?.lines.find((l) => l.key === "real_profit")?.amountMinor ?? 0;
   const collected = amount("collected");
   const scale = Math.max(collected, Math.abs(profit), 1);
@@ -48,6 +50,15 @@ export function ProfitWaterfall({
         <h2 className="eyebrow">{t(waiting > 0 ? "money.hero.eyebrow_partial" : "money.hero.eyebrow", { days: formatNumber(days) })}</h2>
         {loading || !chain ? (
           <Skeleton className="mt-3 h-10 w-56" />
+        ) : !profitKnown ? (
+          <>
+            <p className="figure mt-2 text-heading3 text-ink-900 sm:text-display">{t("money.unknown")}</p>
+            {chain.profitBeforeMissingCostsMinor !== null ? (
+              <p className="mt-1 text-small text-ink-700">
+                {t("money.warn.beforeMissing", { amount: formatMoney(chain.profitBeforeMissingCostsMinor, currency) })}
+              </p>
+            ) : null}
+          </>
         ) : (
           <p className={`figure mt-2 text-heading3 sm:text-display ${profit < 0 ? "text-alert-dark" : "text-ink-900"}`} dir="ltr">
             <AnimatedNumber value={profit} format={(v) => formatMoney(v, currency)} />
@@ -58,7 +69,7 @@ export function ProfitWaterfall({
           {missing > 0 ? (
             <span className="inline-flex flex-wrap items-center gap-1.5 text-warning-dark">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
-              {t("money.warn.missingCost", { n: formatNumber(missing) })}{" "}
+              {t("money.warn.missingCost", { n: formatNumber(missing), of: formatNumber(chain?.deliveredLines ?? 0) })}{" "}
               <Link className="font-medium text-primary underline-offset-2 hover:underline" to="/finance/costs">
                 {t("money.warn.addCosts")}
               </Link>
@@ -95,8 +106,7 @@ export function ProfitWaterfall({
                   className={`text-end text-small tabular-nums ${bar.key === "real_profit" ? "font-semibold text-ink-900" : bar.out && bar.value > 0 ? "text-alert-dark" : bar.value === 0 ? "text-ink-500" : "text-ink-800"}`}
                   dir="ltr"
                 >
-                  {bar.out && bar.value > 0 ? "−" : ""}
-                  {formatMoney(bar.value, currency)}
+                  {known(bar.key) ? `${bar.out && bar.value > 0 ? "−" : ""}${formatMoney(bar.value, currency)}` : t("money.unknown")}
                 </span>
               </li>
             ))}

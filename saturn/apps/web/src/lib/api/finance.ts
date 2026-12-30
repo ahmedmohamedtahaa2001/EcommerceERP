@@ -4,8 +4,9 @@ import { apiFetch } from "./client";
 
 export type MoneySource = "orders" | "courier" | "your_costs" | "calculated";
 export interface MoneyChainLine {
-  key: "placed" | "delivered" | "collected" | "courier_fees" | "due_to_you" | "product_cost" | "business_costs" | "real_profit";
-  amountMinor: number;
+  key: "placed" | "delivered" | "collected" | "courier_fees" | "due_to_you" | "refunds" | "product_cost" | "business_costs" | "real_profit";
+  /** Null: can't be known until every product cost is entered. */
+  amountMinor: number | null;
   count: number | null;
   source: MoneySource;
 }
@@ -16,6 +17,9 @@ export interface MoneyChain {
   currencies: string[];
   lines: MoneyChainLine[];
   linesMissingCost: number;
+  deliveredLines: number;
+  /** The profit without the missing costs: the real one is lower. */
+  profitBeforeMissingCostsMinor: number | null;
   deliveredNotSettled: number;
 }
 export interface CashPosition {
@@ -40,8 +44,8 @@ export interface ProductProfitRow {
   nameEn: string;
   unitsDelivered: number;
   revenueMinor: number;
-  productCostMinor: number;
-  grossProfitMinor: number;
+  productCostMinor: number | null;
+  grossProfitMinor: number | null;
   unitsReturned: number;
   missingCostUnits: number;
 }
@@ -53,9 +57,10 @@ export interface GovernorateRow {
   cancelled: number;
   rtoRate: number | null;
   revenueMinor: number;
-  productCostMinor: number;
+  productCostMinor: number | null;
   courierFeesMinor: number;
-  grossProfitMinor: number;
+  grossProfitMinor: number | null;
+  missingCostUnits: number;
 }
 export const COST_CATEGORIES = [
   "salaries", "rent", "ads", "packaging", "return_shipping", "courier_fee", "cod_fee", "software", "other",
@@ -197,10 +202,10 @@ export interface OrderProfit {
   paymentMethod: string | null;
   revenueMinor: number;
   refundsMinor: number;
-  productCostMinor: number;
+  productCostMinor: number | null;
   shippingMinor: number;
   codFeeMinor: number;
-  profitMinor: number;
+  profitMinor: number | null;
   marginPercent: number | null;
   feesEstimated: boolean;
   linesMissingCost: number;
@@ -210,7 +215,7 @@ export interface FeeEstimates {
   codFeePercent: number;
 }
 export const getOrderProfits = (r: Range) =>
-  apiFetch<{ orders: OrderProfit[]; estimates: FeeEstimates }>(`/v1/finance/profit/by-order${range(r)}`);
+  apiFetch<{ orders: OrderProfit[]; estimates: FeeEstimates; hasMore: boolean }>(`/v1/finance/profit/by-order${range(r)}`);
 export const getOrderProfit = (orderId: string) => apiFetch<OrderProfit>(`/v1/orders/${orderId}/profit`);
 export const importUnitCosts = (csv: string) =>
   apiFetch<{ updated: number; unchanged: number; unknownSkus: string[]; invalidRows: number[] }>(
@@ -234,7 +239,8 @@ export interface CodOrderRow {
   daysWaiting: number;
   expectedMinor: number;
   paidMinor: number;
-  feesMinor: number;
+  /** Null: no statement gives this order's fee. */
+  feesMinor: number | null;
   differenceMinor: number;
   outstandingMinor: number;
   overMinor: number;
@@ -248,6 +254,7 @@ export interface CodSummary {
   expectedMinor: number;
   paidMinor: number;
   feesMinor: number;
+  feesUnknownOrders: number;
   netMinor: number;
   unpaidOrders: number;
   unpaidMinor: number;

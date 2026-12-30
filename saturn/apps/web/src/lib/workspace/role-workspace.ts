@@ -20,6 +20,10 @@ export const WORKSPACE_ROLES = [
   "production_manager",
   "production_supervisor",
   "production_operator",
+  "customer_service",
+  "supervisor",
+  "finance_manager",
+  "procurement",
 ] as const;
 
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
@@ -142,6 +146,30 @@ export const ROLE_WORKSPACES: Readonly<Record<WorkspaceRole, RoleWorkspace>> = {
     focus: ["/manufacturing/floor", "/manufacturing/scan", "/manufacturing/lines"],
     quickActions: ["shopFloor"],
     layout: "floor",
+  },
+  customer_service: {
+    home: "work",
+    focus: ["/confirmations", "/orders", "/support", "/customers", "/returns", "/exceptions"],
+    quickActions: ["findCustomer", "newOrder", "openTickets"],
+    layout: "desk",
+  },
+  supervisor: {
+    home: "work",
+    focus: ["/orders", "/confirmations", "/exceptions", "/approvals", "/support", "/shipping"],
+    quickActions: ["findCustomer", "newOrder", "openTickets"],
+    layout: "desk",
+  },
+  finance_manager: {
+    home: "work",
+    focus: ["/supplier-bills", "/finance/suppliers", "/finance/cod", "/finance/money", "/finance/costs", "/reports"],
+    quickActions: ["codReconcile"],
+    layout: "desk",
+  },
+  procurement: {
+    home: "work",
+    focus: ["/supplier-bills", "/purchasing", "/inventory/availability", "/products"],
+    quickActions: ["receiveStock"],
+    layout: "desk",
   },
 };
 

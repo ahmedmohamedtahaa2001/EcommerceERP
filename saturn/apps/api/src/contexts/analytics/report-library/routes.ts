@@ -7,6 +7,10 @@ import {
   userCan,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
+import { recordAudit } from "../../platform/audit/record";
+import type { AuditWriter } from "../../platform/audit/types";
+import { allowed as mayDo, phoneAccess } from "../../platform/auth/access";
+import { ForbiddenError } from "../../platform/auth/errors";
 import { REPORTS, type ReportDefinition } from "./catalogue";
 import type { ReportLibraryService } from "./service";
 
@@ -19,9 +23,9 @@ function allowed(request: FastifyRequest, def: ReportDefinition): boolean {
 
 export function registerReportLibraryRoutes(
   app: FastifyInstance,
-  options: { library: ReportLibraryService; requestAuth: RequestAuthenticator },
+  options: { library: ReportLibraryService; requestAuth: RequestAuthenticator; audit: AuditWriter },
 ): void {
-  const { library, requestAuth } = options;
+  const { library, requestAuth, audit } = options;
   const read = { preHandler: requirePermission(requestAuth, "reports:read") };
 
   app.get("/v1/report-library", read, async (request) => ({
@@ -48,10 +52,19 @@ export function registerReportLibraryRoutes(
       reply.status(403);
       return { error: "This report needs finance access." };
     }
+    // Rows of single orders or customers are an order or customer download, whatever the report is called.
+    if (def.exportRight && !mayDo(requirePrincipal(request), def.exportRight, "reports:read")) throw new ForbiddenError(def.exportRight);
+    // Like the other files: no names or phones for who may not see them in full.
+    const personal = phoneAccess(requirePrincipal(request)) === "full";
+    const shown = personal ? def : { ...def, columns: def.columns.filter((c) => !["customer", "phone"].includes(c.key)) };
     const q = (request.query ?? {}) as { from?: unknown; to?: unknown; format?: unknown; lang?: unknown };
     const format = q.format === "csv" ? "csv" : "xlsx";
     const result = await library.run(tenantId, id, q.from, q.to);
-    const file = library.export(result, def, format, q.lang === "en" ? "en" : "ar");
+    const file = library.export(result, shown, format, q.lang === "en" ? "en" : "ar");
+    await recordAudit(request, audit, {
+      action: "export.created", objectType: "export", objectId: null,
+      after: { resource: `report-${id}`, rowCount: result.rows.length, from: result.from, to: result.to, format, columns: shown.columns.map((c) => c.key) },
+    });
     reply.header(
       "content-type",
       format === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

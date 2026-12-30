@@ -19,13 +19,16 @@ export function cameraScanSupported(): boolean {
 /**
  * Scans barcodes with the device camera (back camera on phones). Each new
  * code is handed to `onScan` once, with a short beep-free flash so packers
- * see it was read; the same code again is ignored for 1.5 s.
+ * see it was read; a code that stays in view counts once, until it was away for 1.5 s.
  */
 export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClose: () => void; onScan: (code: string) => void }) {
   const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<string | null>(null);
+  // Kept aside: a new function on each render must not restart the camera and forget what was just read.
+  const latest = useRef({ onScan, t });
+  latest.current = { onScan, t };
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +38,7 @@ export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClo
     const recent = new Map<string, number>();
     const Detector = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
     if (!Detector) {
-      setError(t("scan.unsupported"));
+      setError(latest.current.t("scan.unsupported"));
       return;
     }
     const detector = new Detector({ formats: ["code_128", "ean_13", "ean_8", "upc_a", "upc_e", "code_39", "qr_code"] });
@@ -50,10 +53,11 @@ export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClo
           try {
             for (const code of await detector.detect(videoRef.current)) {
               const now = Date.now();
-              if (now - (recent.get(code.rawValue) ?? 0) > 1500) {
-                recent.set(code.rawValue, now);
+              const seen = recent.get(code.rawValue) ?? 0;
+              recent.set(code.rawValue, now);
+              if (now - seen > 1500) {
                 setLast(code.rawValue);
-                onScan(code.rawValue);
+                latest.current.onScan(code.rawValue);
               }
             }
           } catch {
@@ -63,7 +67,7 @@ export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClo
         };
         void tick();
       } catch {
-        setError(t("scan.noCamera"));
+        setError(latest.current.t("scan.noCamera"));
       }
     })();
     return () => {
@@ -71,7 +75,7 @@ export function BarcodeScanner({ open, onClose, onScan }: { open: boolean; onClo
       if (timer) window.clearTimeout(timer);
       stream?.getTracks().forEach((track) => track.stop());
     };
-  }, [open, onScan, t]);
+  }, [open]);
 
   return (
     <Modal open={open} onClose={onClose} title={t("scan.title")} footer={<Button onClick={onClose}>{t("scan.done")}</Button>}>

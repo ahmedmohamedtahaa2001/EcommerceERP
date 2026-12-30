@@ -7,6 +7,9 @@ import {
   listExceptions,
   assignException,
   resolveException,
+  setExceptionWaiting,
+  WAITING_FOR,
+  type WaitingFor,
   type OrderException,
   type ParcelOutcome,
 } from "../../lib/api/orders";
@@ -16,6 +19,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  Select,
   Skeleton,
   Table,
   TD,
@@ -26,6 +30,7 @@ import {
   Tag,
 } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
+import { useCan } from "../../lib/auth/use-can";
 import { problemMessage } from "../../lib/api/problem-message";
 import { WorkLockControl } from "../../components/work-lock/WorkLockControl";
 import { useWorkLocks, type WorkLocks } from "../../lib/work-locks/useWorkLocks";
@@ -54,11 +59,14 @@ function ExceptionRow({
   locks,
   onAssign,
   onResolve,
+  onWaiting,
 }: {
   exception: OrderException;
   locks: WorkLocks;
   onAssign: (exception: OrderException) => void;
   onResolve: (exception: OrderException) => void;
+  /** Absent: the person may only read. */
+  onWaiting?: ((id: string, waitingFor: WaitingFor | null) => void) | undefined;
 }) {
   const t = useT();
   const overdue = isOverdue(exception.dueAt);
@@ -85,13 +93,37 @@ function ExceptionRow({
         <Tag tone={duplicate ? "secondary" : "warning"}>
           {reasonLabel(exception.reasonCode, t)}
         </Tag>
+        {exception.reasonCode === "PACKING_PROBLEM" ? (
+          <span className="mt-1 block text-caption text-ink-600">
+            {[t(`warehouse.cannot.${String(exception.metadata?.reason)}`), exception.metadata?.note].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
       </TD>
       <TD>
         {exception.ownerId ? (
-          <span className="text-body2 text-ink-800">{exception.ownerId}</span>
+          <span className="text-body2 text-ink-800">{exception.ownerName ?? exception.ownerId}</span>
         ) : (
           <span className="text-ink-500">{t("exceptions.noOwner")}</span>
         )}
+      </TD>
+      <TD>
+        {exception.status === "open" && onWaiting ? (
+          <Select
+            label={t("exceptions.waiting.label")}
+            hideLabel
+            value={exception.waitingFor ?? ""}
+            disabled={blocked}
+            onChange={(e) => onWaiting(exception.id, (e.target.value || null) as WaitingFor | null)}
+            options={[{ value: "", label: t("exceptions.waiting.none") }, ...WAITING_FOR.map((w) => ({ value: w, label: t(`exceptions.waiting.${w}`) }))]}
+          />
+        ) : exception.waitingFor ? (
+          <Tag tone="info">{t(`exceptions.waiting.${exception.waitingFor}`)}</Tag>
+        ) : (
+          <span className="text-ink-500">—</span>
+        )}
+        {exception.waitingFor && exception.waitingSince ? (
+          <span className="mt-1 block text-caption text-ink-600">{formatRelative(exception.waitingSince)}</span>
+        ) : null}
       </TD>
       <TD>
         <div
@@ -161,6 +193,8 @@ export function ExceptionsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("open");
+  const [waiting, setWaiting] = useState("");
+  const canWrite = useCan("orders:write");
   const locks = useWorkLocks("exception");
   const [assignTarget, setAssignTarget] = useState<OrderException | null>(null);
   const [resolveTarget, setResolveTarget] = useState<OrderException | null>(
@@ -168,8 +202,8 @@ export function ExceptionsPage() {
   );
 
   const query = useQuery({
-    queryKey: ["exceptions", tab],
-    queryFn: () => listExceptions({ status: tab }),
+    queryKey: ["exceptions", tab, waiting],
+    queryFn: () => listExceptions({ status: tab, ...(waiting ? { waitingFor: waiting } : {}) }),
   });
 
   const invalidate = (): void => {
@@ -186,6 +220,15 @@ export function ExceptionsPage() {
         "success",
         t("exceptions.toast.assigned", { owner: exception.ownerId ?? "" }),
       );
+    },
+    onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
+  });
+
+  const waitingMutation = useMutation({
+    mutationFn: ({ id, waitingFor }: { id: string; waitingFor: WaitingFor | null }) => setExceptionWaiting(id, waitingFor),
+    onSuccess: () => {
+      invalidate();
+      toast.showToast("success", t("exceptions.waiting.saved"));
     },
     onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
   });
@@ -218,6 +261,18 @@ export function ExceptionsPage() {
         value={tab}
         onChange={setTab}
       >
+        <div className="mb-3 max-w-xs">
+          <Select
+            label={t("exceptions.waiting.label")}
+            value={waiting}
+            onChange={(e) => setWaiting(e.target.value)}
+            options={[
+              { value: "", label: t("exceptions.waiting.all") },
+              ...WAITING_FOR.map((w) => ({ value: w, label: t(`exceptions.waiting.${w}`) })),
+              { value: "none", label: t("exceptions.waiting.none") },
+            ]}
+          />
+        </div>
         {query.isLoading ? (
           <div
             role="status"
@@ -230,6 +285,7 @@ export function ExceptionsPage() {
                   <TH>{t("exceptions.columns.order")}</TH>
                   <TH>{t("exceptions.columns.reason")}</TH>
                   <TH>{t("exceptions.columns.owner")}</TH>
+                  <TH>{t("exceptions.waiting.label")}</TH>
                   <TH>{t("exceptions.columns.due")}</TH>
                   <TH>{t("exceptions.columns.actions")}</TH>
                 </tr>
@@ -237,7 +293,7 @@ export function ExceptionsPage() {
               <tbody>
                 {Array.from({ length: SKELETON_ROWS }, (_, index) => (
                   <tr key={index} className="border-b border-ink-200">
-                    {Array.from({ length: 5 }, (_, cell) => (
+                    {Array.from({ length: 6 }, (_, cell) => (
                       <TD key={cell}>
                         <Skeleton className="h-4 w-full min-w-16" />
                       </TD>
@@ -255,12 +311,12 @@ export function ExceptionsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             title={
-              tab === "open"
+              waiting ? t("exceptions.waiting.empty") : tab === "open"
                 ? t("exceptions.empty.open.title")
                 : t("exceptions.empty.resolved.title")
             }
             description={
-              tab === "open"
+              waiting ? t("exceptions.waiting.emptyHint") : tab === "open"
                 ? t("exceptions.empty.open.hint")
                 : t("exceptions.empty.resolved.hint")
             }
@@ -273,6 +329,7 @@ export function ExceptionsPage() {
                   <TH>{t("exceptions.columns.order")}</TH>
                   <TH>{t("exceptions.columns.reason")}</TH>
                   <TH>{t("exceptions.columns.owner")}</TH>
+                  <TH>{t("exceptions.waiting.label")}</TH>
                   <TH>{t("exceptions.columns.due")}</TH>
                   <TH>{t("exceptions.columns.actions")}</TH>
                 </tr>
@@ -285,6 +342,7 @@ export function ExceptionsPage() {
                     locks={locks}
                     onAssign={setAssignTarget}
                     onResolve={setResolveTarget}
+                    onWaiting={canWrite ? (id, waitingFor) => waitingMutation.mutate({ id, waitingFor }) : undefined}
                   />
                 ))}
               </tbody>

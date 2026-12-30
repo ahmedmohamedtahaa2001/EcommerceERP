@@ -33,12 +33,6 @@ export class CrmService {
       pool: Pool;
       clock: { now(): Date };
       kpis: KpiService;
-      /** Delivers an alert (email, WhatsApp). */
-      deliver?: (alert: {
-        kind: string;
-        message: string;
-        severity: string;
-      }) => Promise<void>;
     },
   ) {}
 
@@ -516,98 +510,6 @@ export class CrmService {
     return this.deps.kpis.compute(tenantId, date);
   }
 
-  /** Fires a threshold alert once per breach window. */
-  async evaluateAlerts(
-    tenantId: string,
-    thresholds: {
-      oversold?: number;
-      openExceptions?: number;
-      unmatchedCodMinor?: number;
-      codCollectionRate?: number;
-    },
-  ): Promise<{ fired: { kind: string; message: string }[] }> {
-    const kpis = await this.kpis(tenantId, this.deps.clock.now());
-    const byMetric = new Map(kpis.map((k) => [k.metric, k.value]));
-    const fired: { kind: string; message: string }[] = [];
-
-    const checks: {
-      kind: string;
-      value: number;
-      limit: number;
-      message: string;
-    }[] = [];
-    if (thresholds.oversold !== undefined) {
-      checks.push({
-        kind: "OVERSOLD",
-        value: byMetric.get("oversold_skus") ?? 0,
-        limit: thresholds.oversold,
-        message: `${byMetric.get("oversold_skus") ?? 0} SKU(s) are oversold`,
-      });
-    }
-    if (thresholds.openExceptions !== undefined) {
-      checks.push({
-        kind: "OPEN_EXCEPTIONS",
-        value: byMetric.get("open_exceptions") ?? 0,
-        limit: thresholds.openExceptions,
-        message: `${byMetric.get("open_exceptions") ?? 0} exception(s) are still open`,
-      });
-    }
-    if (thresholds.unmatchedCodMinor !== undefined) {
-      const unmatched =
-        (byMetric.get("cod_expected_minor") ?? 0) -
-        (byMetric.get("cod_collected_minor") ?? 0);
-      checks.push({
-        kind: "COD_UNMATCHED",
-        value: unmatched,
-        limit: thresholds.unmatchedCodMinor,
-        message: `Uncollected COD is ${unmatched} minor units`,
-      });
-    }
-    if (thresholds.codCollectionRate !== undefined) {
-      const rate = byMetric.get("cod_collection_rate") ?? 100;
-      checks.push({
-        kind: "COD_COLLECTION_RATE",
-        value: 100 - rate,
-        limit: 100 - thresholds.codCollectionRate,
-        message: `COD collection rate is ${rate}%`,
-      });
-    }
-
-    for (const check of checks) {
-      if (check.value <= check.limit) continue;
-      const existing = await withOrg(
-        this.deps.pool,
-        tenantId,
-        async (client) => {
-          const r = await client.query<{ count: string }>(
-            `select count(*)::text as count from alerts
-            where organization_id=$1 and kind=$2 and triggered_at > now() - interval '24 hours'`,
-            [tenantId, check.kind],
-          );
-          return Number(r.rows[0]?.count ?? 0);
-        },
-      );
-      if (existing > 0) continue;
-
-      await withOrg(this.deps.pool, tenantId, async (client) => {
-        await client.query(
-          `insert into alerts (organization_id, kind, severity, message)
-           values ($1,$2,'warning',$3)`,
-          [tenantId, check.kind, check.message],
-        );
-      });
-      if (this.deps.deliver) {
-        await this.deps.deliver({
-          kind: check.kind,
-          message: check.message,
-          severity: "warning",
-        });
-      }
-      fired.push({ kind: check.kind, message: check.message });
-    }
-    return { fired };
-  }
-
   // ---- Team alerts (posted by automations such as n8n) ---------------------
 
   /**
@@ -675,7 +577,7 @@ export class CrmService {
       const r = await client.query<AlertRow>(
         `select ${ALERT_COLUMNS}
            from alerts
-          where organization_id = $1 ${filter.open ? "and acknowledged_at is null" : ""}
+          where organization_id = $1 ${filter.open ? "and acknowledged_at is null and resolved_at is null" : ""}
           order by triggered_at desc
           limit ${limit}`,
         [tenantId],
@@ -699,7 +601,7 @@ export class CrmService {
 }
 
 const ALERT_COLUMNS =
-  "id, kind, severity, message, source, dedupe_key, triggered_at, acknowledged_at";
+  "id, kind, severity, message, source, dedupe_key, triggered_at, acknowledged_at, resolved_at, params";
 
 export const ALERT_SEVERITIES = ["info", "warning", "critical"] as const;
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
@@ -713,6 +615,10 @@ export interface AlertRecord {
   dedupeKey: string | null;
   triggeredAt: string;
   acknowledgedAt: string | null;
+  /** When the problem was gone, for alerts SATURN raises itself. */
+  resolvedAt: string | null;
+  /** The message's numbers, for alerts SATURN raises itself. */
+  params: Record<string, number> | null;
 }
 
 interface AlertRow {
@@ -724,6 +630,8 @@ interface AlertRow {
   dedupe_key: string | null;
   triggered_at: Date | string;
   acknowledged_at: Date | string | null;
+  resolved_at: Date | string | null;
+  params: Record<string, number> | null;
 }
 
 const iso = (v: Date | string) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
@@ -738,5 +646,7 @@ function toAlert(row: AlertRow): AlertRecord {
     dedupeKey: row.dedupe_key,
     triggeredAt: iso(row.triggered_at),
     acknowledgedAt: row.acknowledged_at ? iso(row.acknowledged_at) : null,
+    resolvedAt: row.resolved_at ? iso(row.resolved_at) : null,
+    params: row.params,
   };
 }

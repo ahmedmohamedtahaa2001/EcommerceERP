@@ -325,6 +325,7 @@ export function AvailabilityPage() {
                   <TH>{t("bucket.reserved")}</TH>
                   <TH>{t("bucket.quarantined")}</TH>
                   <TH>{t("bucket.damaged")}</TH>
+                  <TH>{t("bucket.incoming")}</TH>
                   <TH>{t("bucket.availableToPromise")}</TH>
                 </tr>
               </THead>
@@ -348,6 +349,9 @@ export function AvailabilityPage() {
                     </TD>
                     <TD>
                       <BucketCell value={location.damaged} />
+                    </TD>
+                    <TD>
+                      <BucketCell value={location.incoming} />
                     </TD>
                     <TD>
                       <Tag tone={availabilityTone(location.availableToPromise)}>
@@ -389,6 +393,11 @@ export function AvailabilityPage() {
                     <TD>
                       <span className="font-mono">
                         {formatNumber(total.damaged)}
+                      </span>
+                    </TD>
+                    <TD>
+                      <span className="font-mono">
+                        {formatNumber(total.incoming)}
                       </span>
                     </TD>
                     <TD>

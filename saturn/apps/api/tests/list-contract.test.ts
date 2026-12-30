@@ -108,6 +108,22 @@ describe.skipIf(!runDbTests)(
       redis.disconnect();
     });
 
+    it("refuses a webhook subscription it would never serve, and never shows a stored signing secret", async () => {
+      const headers = { authorization: `Bearer ${token}` };
+      const made = await app.inject({
+        method: "POST", url: "/v1/webhook-subscriptions", headers,
+        payload: { name: "n8n", url: "https://example.com/hook", events: ["order.created"] },
+      });
+      expect(made.statusCode).toBe(409);
+      expect(made.json<{ type: string }>().type).toContain("webhooks-not-available");
+      await client.query(
+        `insert into webhook_subscriptions (organization_id, name, url, events, secret)
+         values ($1, 'old one', 'https://example.com/old', 'order.created', 'very-secret')`, [tenantId]);
+      const list = await app.inject({ method: "GET", url: "/v1/webhook-subscriptions", headers });
+      expect(list.json<{ subscriptions: unknown[] }>().subscriptions).toHaveLength(1);
+      expect(list.body).not.toContain("very-secret");
+    });
+
     it("rejects an invalid cursor with 400 on every list route", async () => {
       for (const route of LIST_ROUTES) {
         const response = await app.inject({

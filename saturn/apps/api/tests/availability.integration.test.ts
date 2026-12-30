@@ -114,7 +114,7 @@ describe.skipIf(!runDbTests)("Availability against Postgres", () => {
         onHand: 20,
         reserved: 6,
         quarantined: 0,
-        damaged: 0,
+        damaged: 0, incoming: 0,
         availableToPromise: 14,
       },
     ]);

@@ -31,7 +31,8 @@ function requirePerson(principal: Principal): void {
 
 /** API keys are never owners: they cannot mint or change owners. */
 function isOwner(principal: Principal): boolean {
-  return principal.kind === "user" && principal.user.role === "owner";
+  // The right as well: signed in through Supabase, a person has no role name here.
+  return principal.kind === "user" && (principal.user.role === "owner" || principalCan(principal, "roles:manage"));
 }
 
 export function registerUserRoutes(
@@ -106,6 +107,7 @@ export function registerUserRoutes(
         {
           role: body.role,
           active: body.active,
+          ...(body.seen !== undefined ? { seen: body.seen } : {}),
           ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
           ...(body.email !== undefined ? { email: body.email } : {}),
         },
@@ -127,6 +129,17 @@ export function registerUserRoutes(
         });
       }
       return after;
+    },
+  );
+
+  app.get(
+    "/v1/users/:id/role-change",
+    { preHandler: requirePermission(requestAuth, "users:write") },
+    async (request) => {
+      const principal = requirePrincipal(request);
+      requirePerson(principal);
+      return service.roleChange(actorAndTenant(principal).tenantId, (request.params as { id: string }).id,
+        (request.query as { role?: string }).role, { actorIsOwner: isOwner(principal) });
     },
   );
 

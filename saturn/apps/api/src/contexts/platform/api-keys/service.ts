@@ -122,6 +122,7 @@ export class ApiKeyService {
       tenantId: record.tenantId,
       name: record.name,
       scopes: record.scopes as Permission[],
+      ...(record.accessPolicy ? { accessPolicy: record.accessPolicy } : {}),
     };
   }
 

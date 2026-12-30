@@ -1,4 +1,4 @@
-import type { Role } from "@saturn/domain";
+import type { AccessPolicy, Role } from "@saturn/domain";
 import type { Clock } from "@saturn/shared";
 
 /**
@@ -22,6 +22,8 @@ export interface AuthUser {
    * `role_permissions`. When set, route guards use these instead of `role`.
    */
   permissions?: readonly string[];
+  /** Which access rules count in their business; absent means "current". */
+  accessPolicy?: AccessPolicy;
   /**
    * Platform administrator (super admin): belongs to no business, creates
    * businesses, their accounts and their store links (`/v1/platform/*`).

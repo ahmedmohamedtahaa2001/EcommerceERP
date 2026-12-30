@@ -72,6 +72,13 @@ is validated.
 **How it helps:** two customers can never buy the last unit. Every order's
 status is in one place, not spread across chats and spreadsheets.
 
+### Orders that did not enter
+**What it is:** store orders SATURN could not record, with the reason, where to
+fix each one, and retry for one or all. A notice on the Orders page shows them
+to everyone who may read orders.
+**How it helps:** an order missing a phone number is fixed the same hour instead
+of being found when the customer complains.
+
 ### Orders board
 **What it is:** a board with lanes: New, Preparing, Shipping and Delivered.
 Orders with an **item problem** (out of stock, unknown product) or an
@@ -99,7 +106,11 @@ one of the biggest losses. Cancelled orders release their stock immediately.
 different customer. Each call is saved with how it ended, a note and the next
 call time; every cancellation in the console asks for a reason. A manager can
 move customers between people and sees calls per person and why orders are
-cancelled. Rules: `docs/product/saturn-v2/CALL_QUEUE.md`.
+cancelled. The call screen also shows how the customer's other orders ended.
+Rules: `docs/product/saturn-v2/CALL_QUEUE.md`.
+
+### Answers by message (optional)
+- The customer can pick another day for the call, and say why they cancel.
 
 ### Quotations (wholesale / B2B)
 **What it is:** build a price offer from your catalogue, with a discount and a
@@ -156,6 +167,10 @@ who need it.
 place.
 **How it helps:** sales and support answer faster with the full picture.
 
+### Several phones
+- One main phone, and others with a note such as "work". Every search finds them.
+- Merging two customers keeps all their phones.
+
 ### Customer lifecycle
 **What it is:** every customer is placed in a stage: Never bought, First-time,
 Repeat, VIP, At risk, Lost, or Recovered. Stages count delivered orders only,
@@ -211,6 +226,9 @@ English names, codes (SKUs), prices and variants (size, color). It can be
 imported from a spreadsheet and kept in sync with Shopify.
 **How it helps:** stock, orders and reports all talk about the same products.
 
+### Change history
+- What changed on a product in the last 90 days, from what to what, and by whom: a person, Shopify or a program.
+
 ### Product costs
 **What it is:** what each product costs you. A new cost applies to new orders
 only, so past profit never changes.
@@ -235,7 +253,8 @@ every order.
 **What it is:**
 - Move stock between locations with a send and receive step.
 - Correct stock with a reason, approved when needed.
-- Run counts to check the records against the shelves.
+- Count the shelves without seeing the system's number. Another person approves
+  the difference, and the stock is corrected once.
 
 **How it helps:** stock moves are controlled and explained, so they don't
 just "disappear".
@@ -257,7 +276,8 @@ guided to a sensible place, preferably where the same product already sits.
 **What it is:**
 - Pick lists group orders into batches.
 - Packing checks each item by scanning it, so the wrong item can't go in the box.
-- At courier handover, parcels are scanned out.
+- At courier handover, parcels are scanned onto a sheet that is closed with the
+  counted number and the receiver's name, and can be printed.
 
 **How it helps:** fewer wrong items sent, and fewer returns and complaints
 because of it.
@@ -301,6 +321,7 @@ order number and phone.
 **What it is:**
 - Return requests have standard reasons, and an exchange is offered first.
 - Returned and refused items are inspected one by one; only sellable units go back to stock.
+- Each damaged item records who caused it, and claims to couriers are followed until their answer.
 - Refunds above a set amount need approval.
 
 **How it helps:** returns are controlled, and stock and money stay accurate.
@@ -319,8 +340,9 @@ order number and phone.
 
 ### Money and profit
 **What it is:** one chain from **orders placed → delivered → collected →
-courier fees → due to you → product cost → business costs → real profit**.
-Each line says where its number comes from.
+courier fees → due to you → refunds → product cost → business costs → real
+profit**. Each line says where its number comes from. When a product's cost is
+missing, the profit says *Unknown* instead of a number that is too high.
 **How it helps:** you see the real profit, not the sales total, and can
 explain any gap with the courier's or the store's numbers.
 
@@ -329,6 +351,28 @@ explain any gap with the courier's or the store's numbers.
 delivery, and which delivered orders haven't been paid out yet.
 **How it helps:** in COD, cash stuck with the courier is your cash. This keeps
 it visible.
+
+### Payouts from couriers
+**What it is:** each amount a courier really paid you, written down by hand and
+shown beside what the statements say. Mistakes are taken back, never edited.
+**How it helps:** you see what reached you, not only what is due.
+
+### Cash accounts
+- One balance for each box, bank account, wallet or person holding cash.
+- Movements can't be edited or deleted; a mistake is taken back with a reason.
+
+### Own roles
+- Team → Roles (owner only): make, copy, edit, switch off and delete roles with exact rights. The screen shows what is added and removed, and for whom, before saving. A role in use can't be removed. Every change is in the audit log.
+- Own roles and the four new ones are given to people only under the new access rules, after looking at what changes for that person.
+
+### Access rules (off until the owner switches)
+- Shows each role before and after, then switches the whole business; can go back.
+- Cancelling by refusal or approval, hidden phones, download rights, supplier bill steps.
+
+### Supplier balances
+- What you owe each supplier, as the sum of bills, payments, returns and credits.
+- Entries can't be edited; a mistake is reversed with a reason.
+- Bills are matched to what arrived. Stock, product cost and profit do not change.
 
 ### Business costs
 **What it is:** monthly costs by category: salaries, rent, ads, packaging,
@@ -362,7 +406,7 @@ order in one click.
 ### Purchase orders and receiving
 **What it is:** purchase orders move from draft to sent, confirmed, shipped,
 arrived and received. Large orders need approval. Goods are received line by
-line.
+line, and a receipt entered by mistake can be undone.
 **How it helps:** you always know what's ordered, what's on the way and what
 arrived.
 
@@ -500,8 +544,11 @@ what your ads really earn.
 - Out for delivery → "please have the cash ready" (cash-on-delivery orders only).
 - Refused at the door or return requested → alert to the team on Telegram.
 
-You edit the text in Arabic and English. Each message is sent once, and a
-run log shows what happened.
+You edit the text in Arabic and English, and may name an approved WhatsApp
+template. SATURN reads each template's status from Meta and shows whether it can
+be sent. The run log shows whether the provider accepted the message, whether
+it arrived, or why it failed. Outages are tried again; when the answer is not
+clear, a person decides.
 **How it helps:** customers stay informed without anyone typing messages,
 and the team hears about problems immediately.
 

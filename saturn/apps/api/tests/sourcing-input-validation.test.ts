@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { SourcingError, SourcingService } from "../src/contexts/inventory/suppliers/service";
@@ -39,7 +40,7 @@ describe("purchase order lines", () => {
 describe("receiving on a purchase order", () => {
   it("refuses a quantity below 1 or not whole, before anything is read", async () => {
     for (const quantity of [0, -1, 1.5, Number.NaN]) {
-      await expect(service.receiveLine(tenant, { poId: "p", poLineId: "l", quantity })).rejects.toThrow("at least 1");
+      await expect(service.receiveLineWith({} as PoolClient, tenant, { poId: "p", poLineId: "l", quantity })).rejects.toThrow("at least 1");
     }
   });
 });

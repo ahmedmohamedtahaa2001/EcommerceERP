@@ -9,10 +9,12 @@ import {
   type RequestAuthenticator,
 } from "../../platform/auth/context";
 import type { ConfirmationService } from "../../sales/confirmations/service";
+import { deliveryReports, type MessageLog } from "./message-log";
 import { inboundWhatsAppTexts, verifyMetaSignature } from "./messaging";
 import type { ChannelImportService } from "../../sales/channels/service";
 import { verifyEasyOrders, verifySalla } from "../../sales/channels/mappers";
 import type { ConnectionService } from "./service";
+import type { TemplateRegistry } from "./templates";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,6 +29,8 @@ export function registerConnectionRoutes(
     connections: ConnectionService;
     confirmations?: ConfirmationService;
     channels?: ChannelImportService;
+    messageLog?: MessageLog;
+    templates?: TemplateRegistry;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
@@ -106,6 +110,20 @@ export function registerConnectionRoutes(
     });
     return result;
   });
+
+  if (options.templates) {
+    const templates = options.templates;
+    app.get("/v1/message-templates", manage, async (request) =>
+      templates.overview(actorAndTenant(requirePrincipal(request)).tenantId));
+
+    /** Reads Meta's list; nothing is written at Meta and no message is sent. */
+    app.post("/v1/message-templates/check", manage, async (request) => {
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const result = await templates.check(tenantId, actor.kind === "user" ? actor.id : null);
+      await recordAudit(request, audit, { action: "message_templates.checked", objectType: "message_templates", objectId: tenantId, after: result });
+      return templates.overview(tenantId);
+    });
+  }
 
   app.get(
     "/v1/channel-imports",
@@ -201,10 +219,12 @@ export function registerConnectionRoutes(
       reply.status(401);
       return { error: "invalid signature" };
     }
+    // What became of messages we sent. Kept as the provider's word, in its own table.
+    await options.messageLog?.report(conn.organizationId, deliveryReports(request.body));
     let processed = 0;
     for (const message of inboundWhatsAppTexts(request.body)) {
       const result = await options.confirmations
-        ?.replyFromPhone(conn.organizationId, message.from, message.text)
+        ?.replyFromPhone(conn.organizationId, message.from, message.text, message)
         .catch((error: unknown) => {
           request.log.warn({ err: error, connectionId: id }, "whatsapp reply not applied");
           return null;

@@ -1,3 +1,5 @@
+import { useApprovedPolicy } from "../../lib/auth/use-can";
+import { CancellationCard } from "./CancellationCard";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +34,7 @@ import { OrderProgress, reachedSteps } from "./OrderProgress";
 import { timelineEntries } from "./order-timeline";
 import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
 import type { CancelReason } from "../../lib/call-queue";
+import { OrderTagsRow } from "./OrderTags";
 import { OrderDetailsCard } from "./OrderDetailsCard";
 import { receiveRefused } from "../../lib/api/returns";
 import { useCan } from "../../lib/auth/use-can";
@@ -81,6 +84,7 @@ export function OrderDetailPage() {
     enabled: id !== "",
   });
 
+  const approvedPolicy = useApprovedPolicy();
   const transitionMutation = useMutation({
     mutationFn: (input: { to: string; note?: string; cancelReason?: CancelReason }) =>
       transitionOrder(id, input),
@@ -91,6 +95,11 @@ export function OrderDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["order", id] });
       void queryClient.invalidateQueries({ queryKey: ["order-events", id] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["cancellations", id] });
+      if (result.cancellation && result.cancellation.status !== "done") {
+        toast.showToast("warning", t(`cancel.saved.${result.cancellation.status}`));
+        return;
+      }
       toast.showToast(
         "success",
         t("orders.toast.moved", { status: t(`orderStatus.${result.to}`) }),
@@ -271,6 +280,9 @@ export function OrderDetailPage() {
         }
       />
 
+      {detail ? <OrderTagsRow orderId={id} /> : null}
+      {detail && approvedPolicy ? <CancellationCard orderId={id} /> : null}
+
       {detail ? (
         <OrderProgress
           status={detail.order.status}
@@ -353,6 +365,7 @@ export function OrderDetailPage() {
         body={
           <div className="flex flex-col gap-3">
             <p>{t("orders.cancel.body")}</p>
+            {approvedPolicy ? <p>{t("cancel.how")}</p> : null}
             <CancelReasonSelect value={cancelReason} onChange={setCancelReason} />
             <Input
               label={t(cancelReason === "other" ? "call.note.other" : "call.note")}

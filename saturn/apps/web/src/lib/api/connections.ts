@@ -69,3 +69,15 @@ export interface ChannelImport {
 export const listChannelImports = () => apiFetch<{ imports: ChannelImport[] }>("/v1/channel-imports");
 export const retryChannelImport = (id: string) =>
   apiFetch<ChannelImport>(`/v1/channel-imports/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} });
+
+export type TemplateState = "ready" | "not_checked" | "old" | "missing" | "other_language" | "not_approved" | "wrong_values" | "needs_more";
+export interface TemplateOverview {
+  connected: boolean;
+  hasAccount: boolean;
+  language: string;
+  checkedAt: string | null;
+  templates: { name: string; language: string; status: string; category: string | null; body: string | null; values: number; needsMore: boolean }[];
+  uses: { place: string; name: string; values: number; on: boolean | null; state: TemplateState; status: string | null }[];
+}
+export const getTemplates = () => apiFetch<TemplateOverview>("/v1/message-templates");
+export const checkTemplates = () => apiFetch<TemplateOverview>("/v1/message-templates/check", { method: "POST", body: {} });

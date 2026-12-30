@@ -1,4 +1,4 @@
-import { isRole } from "@saturn/domain";
+import { type AccessPolicy, isRole } from "@saturn/domain";
 import type { Pool } from "pg";
 
 import type { UserDirectory, UserRecord } from "./types";
@@ -11,6 +11,7 @@ interface UserRow {
   organization_id: string | null;
   role: string | null;
   permissions: string[];
+  access_policy: AccessPolicy | null;
   platform_admin: boolean;
 }
 
@@ -35,6 +36,7 @@ export class PgUserDirectory implements UserDirectory {
                           from roles r join role_permissions rp on rp.role_id = r.id
                          where r.organization_id = m.organization_id and r.name = m.role),
                        '{}') as permissions,
+              (select o.access_policy from organizations o where o.id = m.organization_id) as access_policy,
               exists(select 1 from platform_admins pa where pa.user_id = u.id) as platform_admin
          from users u
          left join lateral (
@@ -62,7 +64,7 @@ export class PgUserDirectory implements UserDirectory {
       tenantId: row.organization_id,
       role: isRole(row.role) ? row.role : null,
       // The role's permissions from the database: route guards use these.
-      ...(row.organization_id !== null ? { permissions: row.permissions } : {}),
+      ...(row.organization_id !== null ? { permissions: row.permissions, accessPolicy: row.access_policy ?? "current" } : {}),
       ...(row.platform_admin ? { platformAdmin: true } : {}),
       passwordHash: row.password_hash,
     };

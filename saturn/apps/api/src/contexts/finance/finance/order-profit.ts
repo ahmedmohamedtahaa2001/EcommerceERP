@@ -1,6 +1,8 @@
 import type { PoolClient } from "pg";
 
 import { orderHandedOver } from "../payments/collection-sql";
+import { lineUnitCost, saturnRefunds, shopifyOriginalTotal, shopifyRefunds } from "./money-sql";
+
 /** One order's real profit, with how each part was obtained. */
 export interface OrderProfit {
   orderId: string;
@@ -14,18 +16,19 @@ export interface OrderProfit {
   revenueMinor: number;
   /** Money given back (SATURN refunds and Shopify refunds, whichever is larger). */
   refundsMinor: number;
-  /** Product cost of the units sold. */
-  productCostMinor: number;
+  /** Product cost of the units sold; null when a line's cost was never entered. */
+  productCostMinor: number | null;
   /** Courier delivery/return fees. */
   shippingMinor: number;
   /** Cash-on-delivery commission. */
   codFeeMinor: number;
-  profitMinor: number;
+  /** Null when a product cost is missing: unknown, never too high. */
+  profitMinor: number | null;
   /** Profit as a share of what was kept (revenue − refunds), in percent. */
   marginPercent: number | null;
   /** True when shipping and COD fees are estimates (no courier statement yet). */
   feesEstimated: boolean;
-  /** Order lines with no product cost recorded: profit is overstated. */
+  /** Order lines with no product cost recorded: the profit is unknown until they have one. */
   linesMissingCost: number;
 }
 
@@ -85,13 +88,14 @@ export function computeProfit(
   parts: {
     revenueMinor: number;
     refundsMinor: number;
-    productCostMinor: number;
+    /** Null when a line's cost is not known. */
+    productCostMinor: number | null;
     status: string;
     paymentMethod: string | null;
     settled: { shippingMinor: number; codFeeMinor: number } | null;
   },
   estimates: FeeEstimates,
-): { shippingMinor: number; codFeeMinor: number; profitMinor: number; marginPercent: number | null; feesEstimated: boolean } {
+): { shippingMinor: number; codFeeMinor: number; profitMinor: number | null; marginPercent: number | null; feesEstimated: boolean } {
   const shipped = !["pending", "validated", "on_hold", "confirmed", "allocated", "cancelled"].includes(parts.status);
   let shippingMinor = 0;
   let codFeeMinor = 0;
@@ -110,22 +114,23 @@ export function computeProfit(
   const returned = parts.status === "returned_to_sender";
   const kept = returned ? 0 : parts.revenueMinor - parts.refundsMinor;
   const productCost = returned ? 0 : parts.productCostMinor;
-  const profitMinor = kept - productCost - shippingMinor - codFeeMinor;
-  const marginPercent = kept > 0 ? Math.round((profitMinor / kept) * 1000) / 10 : null;
+  const profitMinor = productCost === null ? null : kept - productCost - shippingMinor - codFeeMinor;
+  const marginPercent = profitMinor !== null && kept > 0 ? Math.round((profitMinor / kept) * 1000) / 10 : null;
   return { shippingMinor, codFeeMinor, profitMinor, marginPercent, feesEstimated };
 }
 
 /**
  * Real profit per order: revenue − refunds − product cost − courier fees −
  * COD commission. Product cost is the cost recorded on the order line, else
- * the cost in force on the order date, else the latest one. Fees come from
+ * the cost in force on the order date, else the latest one; with none of them
+ * the profit is unknown (null), not higher. Fees come from
  * the courier's settlement statement when imported, else from the business's
  * estimates (flagged). Cancelled orders are left out.
  */
 export async function loadOrderProfits(
   c: PoolClient,
   tenantId: string,
-  filter: { from?: string; to?: string; orderId?: string; limit: number },
+  filter: { from?: string; to?: string; orderId?: string; currency?: string; limit: number },
   estimates: FeeEstimates,
 ): Promise<OrderProfit[]> {
   const params: unknown[] = [tenantId];
@@ -133,6 +138,10 @@ export async function loadOrderProfits(
   if (filter.orderId) {
     params.push(filter.orderId);
     where.push(`o.id = $${params.length}`);
+  }
+  if (filter.currency) {
+    params.push(filter.currency);
+    where.push(`o.currency = $${params.length}`);
   }
   if (filter.from) {
     params.push(filter.from);
@@ -146,30 +155,10 @@ export async function loadOrderProfits(
   const { rows } = await c.query<Row>(
     `select o.id, o.order_number, o.status, ${orderHandedOver("o")} as handed_over, o.created_at, o.currency, o.total_minor,
             cu.full_name, p.method,
-            coalesce((select sum(r.amount_minor) from refunds r
-                       where r.organization_id = o.organization_id and r.order_id = o.id
-                         and r.status not in ('rejected', 'cancelled')), 0) as saturn_refunds,
-            coalesce((select i.refunded_minor from shopify_order_imports i
-                       where i.organization_id = o.organization_id and i.order_id = o.id), 0) as shopify_refunds,
-            (select case when i.payload ->> 'total_price' ~ '^[0-9]+(\\.[0-9]+)?$'
-                         then round((i.payload ->> 'total_price')::numeric * 100) end
-               from shopify_order_imports i
-              where i.organization_id = o.organization_id and i.order_id = o.id) as shopify_original,
-            coalesce((select sum(ol.quantity * coalesce(
-                        ol.unit_cost_minor,
-                        (select vc.unit_cost_minor from variant_costs vc
-                          where vc.organization_id = o.organization_id and vc.variant_id = ol.variant_id
-                            and vc.effective_from <= o.created_at
-                          order by vc.effective_from desc limit 1),
-                        (select vc.unit_cost_minor from variant_costs vc
-                          where vc.organization_id = o.organization_id and vc.variant_id = ol.variant_id
-                          order by vc.effective_from desc limit 1),
-                        0))
-                       from order_lines ol where ol.organization_id = o.organization_id and ol.order_id = o.id), 0) as cogs,
-            (select count(*) from order_lines ol
-              where ol.organization_id = o.organization_id and ol.order_id = o.id and ol.unit_cost_minor is null
-                and not exists (select 1 from variant_costs vc
-                                 where vc.organization_id = o.organization_id and vc.variant_id = ol.variant_id)) as missing,
+            ${saturnRefunds("o")} as saturn_refunds,
+            ${shopifyRefunds("o")} as shopify_refunds,
+            ${shopifyOriginalTotal("o")} as shopify_original,
+            coalesce(costs.cogs, 0) as cogs, coalesce(costs.missing, 0) as missing,
             coalesce((select sum(sl.deduction_minor) from settlement_lines sl
                        where sl.organization_id = o.organization_id and sl.order_id = o.id
                          and coalesce(sl.deduction_type, 'delivery_fee') <> 'cod_commission'), 0) as shipping_actual,
@@ -183,6 +172,9 @@ export async function loadOrderProfits(
        left join lateral (select method from payments pa
                            where pa.organization_id = o.organization_id and pa.order_id = o.id
                            order by pa.created_at limit 1) p on true
+       left join lateral (select sum(x.quantity * x.unit_cost) as cogs, count(*) filter (where x.unit_cost is null) as missing
+                            from (select ol.quantity, ${lineUnitCost("ol", "o")} as unit_cost from order_lines ol
+                                   where ol.organization_id = o.organization_id and ol.order_id = o.id) x) costs on true
       where ${where.join(" and ")}
       order by o.created_at desc
       limit $${params.length}`,
@@ -195,14 +187,16 @@ export async function loadOrderProfits(
       shopifyRefundedMinor: Number(r.shopify_refunds),
       saturnRefundsMinor: Number(r.saturn_refunds),
     });
-    const productCostMinor = Number(r.cogs);
+    const linesMissingCost = Number(r.missing);
+    const productCostMinor = linesMissingCost > 0 ? null : Number(r.cogs);
+    // Closed after a refusal counts as refused: the customer never took it.
+    const refused = r.status === "returned_to_sender" || (r.status === "closed" && !r.handed_over);
     const parts = computeProfit(
       {
         revenueMinor,
         refundsMinor,
         productCostMinor,
-        // Closed after a refusal: the customer never took it.
-        status: r.status === "closed" && !r.handed_over ? "returned_to_sender" : r.status,
+        status: refused ? "returned_to_sender" : r.status,
         paymentMethod: r.method,
         settled: r.has_settlement ? { shippingMinor: Number(r.shipping_actual), codFeeMinor: Number(r.cod_actual) } : null,
       },
@@ -218,9 +212,9 @@ export async function loadOrderProfits(
       paymentMethod: r.method,
       revenueMinor,
       refundsMinor,
-      productCostMinor: r.status === "returned_to_sender" ? 0 : productCostMinor,
+      productCostMinor: refused ? 0 : productCostMinor,
       ...parts,
-      linesMissingCost: Number(r.missing),
+      linesMissingCost,
     };
   });
 }

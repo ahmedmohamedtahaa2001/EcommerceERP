@@ -131,14 +131,14 @@ export class DlqService {
       return { id, status: entry.status as DlqStatus, ok: false };
     }
 
-    let ok = true;
-    if (this.deps.handler) {
-      ok = await this.deps.handler(String(entry.source), entry.payload);
-    }
+    // Without something that runs the job again, it was not replayed.
+    const ok = this.deps.handler
+      ? await this.deps.handler(String(entry.source), entry.payload)
+      : false;
 
     await withOrg(this.deps.pool, tenantId, async (client) => {
       await client.query(
-        `update dlq_entries set status=$3, replayed_at=now() where organization_id=$1 and id=$2`,
+        `update dlq_entries set status=$3::text, replayed_at=case when $3::text = 'replayed' then now() else replayed_at end where organization_id=$1 and id=$2`,
         [tenantId, id, ok ? "replayed" : "dead"],
       );
     });

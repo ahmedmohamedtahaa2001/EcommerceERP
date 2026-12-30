@@ -56,7 +56,7 @@ export const setTicketStatus = (id: string, status: string) =>
 export const setTicketPriority = (id: string, priority: string) =>
   apiFetch(`/v1/support/tickets/${id}/priority`, { method: "POST", body: { priority } });
 export const replyTicket = (id: string, body: string, internal: boolean) =>
-  apiFetch(`/v1/tickets/${id}/reply`, { method: "POST", body: { body, internal, channel: internal ? "internal" : "whatsapp" } });
+  apiFetch<{ id: string; sent: boolean }>(`/v1/tickets/${id}/reply`, { method: "POST", body: { body, internal, channel: internal ? "internal" : "whatsapp" } });
 export const createTicket = (input: {
   subject: string;
   body: string;

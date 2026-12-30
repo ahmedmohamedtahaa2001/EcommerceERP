@@ -1,3 +1,4 @@
+import { useApprovedPolicy, useCan } from "../../lib/auth/use-can";
 import { useState } from "react";
 
 import { Button, Card, PageHeader, useToast } from "../../components/ui";
@@ -6,23 +7,17 @@ import {
   downloadExport,
   EXPORT_RESOURCES,
   type ExportResource,
+  saveBlob,
 } from "../../lib/api/exports";
 import { useT } from "../../lib/i18n";
 
-function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
 export function ExportsPage() {
   const t = useT();
   const toast = useToast();
+  const approved = useApprovedPolicy();
+  const mayCustomers = useCan("customers:export");
+  const mayOrders = useCan("orders:export");
   const [busy, setBusy] = useState<ExportResource | null>(null);
 
   const download = async (resource: ExportResource) => {
@@ -44,7 +39,7 @@ export function ExportsPage() {
         description={t("exports.description")}
       />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {EXPORT_RESOURCES.map((resource) => (
+        {EXPORT_RESOURCES.filter((r) => !approved || (r === "customers" ? mayCustomers : r === "orders" ? mayOrders : true)).map((resource) => (
           <Card key={resource}>
             <h2 className="text-subtitle1 font-semibold text-ink-900">
               {t(`exports.${resource}.title`)}

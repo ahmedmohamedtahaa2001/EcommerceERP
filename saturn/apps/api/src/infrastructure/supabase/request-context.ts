@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { PhoneAccess } from "@saturn/shared";
+
 interface RequestContext {
   userId: string | null;
+  /** How the caller may see customers' phones; absent (jobs, tests) means in full. */
+  phones?: PhoneAccess;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -36,6 +40,15 @@ export function bindUser(userId: string): void {
   }
 }
 
+/** Records how this request's caller may see customers' phones. */
+export function bindPhoneAccess(phones: PhoneAccess): void {
+  const store = storage.getStore();
+  if (store) store.phones = phones;
+}
+
+/** For searches and files: what the person asking may see. */
+export const currentPhoneAccess = (): PhoneAccess => storage.getStore()?.phones ?? "full";
+
 /** The signed-in user for the current async flow, or null (service context). */
 export function currentUserId(): string | null {
   return storage.getStore()?.userId ?? null;
@@ -48,5 +61,6 @@ export function currentUserId(): string | null {
  * must filter by organization itself.
  */
 export function runAsServer<T>(work: () => T): T {
-  return storage.run({ userId: null }, work);
+  const phones = storage.getStore()?.phones;
+  return storage.run({ userId: null, ...(phones ? { phones } : {}) }, work);
 }

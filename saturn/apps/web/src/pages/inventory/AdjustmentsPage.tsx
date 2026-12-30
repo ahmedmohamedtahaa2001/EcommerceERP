@@ -151,7 +151,7 @@ export function AdjustmentsPage() {
       label: t(`reason.${value}`),
     }),
   );
-  const bucketOptions = (enumsQuery.data?.stockBuckets ?? STOCK_BUCKETS).map(
+  const bucketOptions = (enumsQuery.data?.stockBuckets ?? STOCK_BUCKETS).filter((b) => b !== "incoming").map(
     (value) => ({
       value,
       label: t(`bucket.${value}`),

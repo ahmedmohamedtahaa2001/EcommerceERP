@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { AccessPolicy } from "@saturn/domain";
 import type { Clock } from "@saturn/shared";
 import type { Pool } from "pg";
 
@@ -20,6 +21,7 @@ export interface StaffProfile {
   orgId: string;
   roleName: string;
   permissions: string[];
+  accessPolicy?: AccessPolicy;
 }
 
 export interface ProfileLoader {
@@ -37,8 +39,10 @@ export class PgProfileLoader implements ProfileLoader {
       full_name: string | null;
       role_name: string;
       permissions: string[];
+      access_policy: AccessPolicy;
     }>(
       `select m.organization_id, u.full_name, m.role as role_name,
+              (select o.access_policy from organizations o where o.id = m.organization_id) as access_policy,
               coalesce(array_agg(rp.permission_key order by rp.permission_key)
                        filter (where rp.permission_key is not null), '{}') as permissions
          from memberships m
@@ -60,6 +64,7 @@ export class PgProfileLoader implements ProfileLoader {
       orgId: row.organization_id,
       roleName: row.role_name,
       permissions: row.permissions,
+      accessPolicy: row.access_policy,
     };
   }
 }
@@ -104,6 +109,7 @@ function toAuthUser(profile: StaffProfile): AuthUser {
     // saturn `Role`s. Guards use `permissions` instead.
     role: null,
     permissions: profile.permissions,
+    ...(profile.accessPolicy ? { accessPolicy: profile.accessPolicy } : {}),
   };
 }
 

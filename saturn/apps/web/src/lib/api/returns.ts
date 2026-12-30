@@ -105,20 +105,23 @@ export async function transitionReturn(
 export const INSPECTION_OUTCOMES = ["sellable", "damaged", "needs_repair", "rejected"] as const;
 export type InspectionOutcome = (typeof INSPECTION_OUTCOMES)[number];
 
+export const DAMAGE_CAUSES = ["courier", "warehouse", "customer", "supplier", "unknown"] as const;
+export type DamageCause = (typeof DAMAGE_CAUSES)[number];
+
 export interface ReturnDetail {
   id: string;
   orderId: string;
   status: ReturnStatus;
   refundedInShopify: boolean;
   lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
-  inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: string }[];
+  inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; cause: string | null; createdAt: string }[];
 }
 
 export const getReturn = (id: string) => apiFetch<ReturnDetail>(`/v1/returns/${encodeURIComponent(id)}`);
 
 export const inspectReturn = (
   id: string,
-  results: { orderLineId: string; outcome: InspectionOutcome; quantity: number; locationId: string | null; note: string | null }[],
+  results: { orderLineId: string; outcome: InspectionOutcome; quantity: number; locationId: string | null; note: string | null; cause: DamageCause | null }[],
 ) =>
   apiFetch<{ id: string; status: ReturnStatus; restocked: number; awaitingRepair: number }>(
     `/v1/returns/${encodeURIComponent(id)}/inspection`,
@@ -138,6 +141,7 @@ export async function approveRefund(refundId: string): Promise<unknown> {
 export async function getReturnSummary(): Promise<{
   byReason: { reasonCode: string; returns: number }[];
   bySku: { sku: string; units: number; returns: number }[];
+  byCause: { cause: string | null; units: number }[];
 }> {
   return apiFetch("/v1/returns/summary");
 }

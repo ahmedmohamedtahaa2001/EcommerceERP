@@ -48,6 +48,7 @@ function toPublicUser(user: UserRecord): AuthUser {
     tenantId: user.tenantId,
     role: user.role,
     ...(user.permissions !== undefined ? { permissions: user.permissions } : {}),
+    ...(user.accessPolicy !== undefined ? { accessPolicy: user.accessPolicy } : {}),
     ...(user.platformAdmin ? { platformAdmin: true } : {}),
   };
 }

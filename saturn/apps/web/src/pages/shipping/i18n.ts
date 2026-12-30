@@ -1,6 +1,7 @@
 /** "To ship" queue. Keys are global and unique. */
 export const dict = {
   ar: {
+    "ship.addressWeak": "العنوان ناقص",
     "match.col.placed": "تاريخ الطلب",
     "match.col.number": "رقم التتبع في Shopify",
     "match.col.result": "نتيجة المراجعة",
@@ -88,6 +89,7 @@ export const dict = {
     "match.noBosta": "اربط حساب بوسطة عشان نشوف شحناته.",
   },
   en: {
+    "ship.addressWeak": "Address incomplete",
     "match.col.placed": "Placed",
     "match.col.number": "Tracking in Shopify",
     "match.col.result": "Check result",

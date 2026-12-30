@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { callTool, isApproved, listTools, redactPii } from "../src/client";
-import { TOOLS } from "../src/tools";
+import { CANCEL_REASONS as SHARED } from "@saturn/domain";
+import { CANCEL_REASONS, TOOLS } from "../src/tools";
 
 const client = {
   apiUrl: "http://127.0.0.1:1",
@@ -15,6 +16,8 @@ function textOf(result: { content: unknown[] }): string {
 }
 
 describe("MCP tool catalog", () => {
+  it("offers the same cancel reasons as the API", () => expect(CANCEL_REASONS).toEqual(SHARED));
+
   it("exposes every curated tool from the roadmap", () => {
     const names = listTools().map((t) => t.name);
     for (const expected of [

@@ -1,9 +1,9 @@
 import { requirePermission } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";
-import { routeActor as actor } from "../../platform/auth/route-helpers";
+import { requestKeyOf, routeActor as actor } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { FastifyInstance } from "fastify";
-import { ReceivingService } from "./service";
+import { ReceivingError, ReceivingService } from "./service";
 import type { RequestAuthenticator } from "../../platform/auth/context";
 
 export interface ReceivingRouteDeps {
@@ -25,12 +25,16 @@ export function registerReceivingRoutes(
     async (request, reply) => {
       const { tenantId, actor: who } = actor(request);
       const body = (request.body ?? {}) as Record<string, unknown>;
+      if (!Array.isArray(body.lines)) throw new ReceivingError("lines must be a list.");
+      // Goods of a purchase order are received on its lines, where they are counted.
+      if (typeof body.poId === "string") {
+        throw new ReceivingError("Receive goods of a purchase order with POST /v1/purchase-orders/:id/lines/:lineId/receive, so the order counts them.", 422, "receipt-use-order");
+      }
       const result = await receiving.createReceipt(
         tenantId,
         {
           locationId: String(body.locationId),
-          poId: typeof body.poId === "string" ? body.poId : null,
-          lines: (body.lines ?? []) as {
+          lines: body.lines as {
             variantId: string;
             sku: string;
             expectedQty?: number;
@@ -40,14 +44,17 @@ export function registerReceivingRoutes(
           }[],
         },
         who,
+        requestKeyOf(request),
       );
-      await recordAudit(request, audit, {
-        action: "receipt.created",
-        objectType: "receipt",
-        objectId: result.receipt.id,
-        after: result,
-      });
-      reply.status(201);
+      if (!result.replayed) {
+        await recordAudit(request, audit, {
+          action: "receipt.created",
+          objectType: "receipt",
+          objectId: result.receipt.id,
+          after: result,
+        });
+      }
+      reply.status(result.replayed ? 200 : 201);
       return result;
     },
   );
@@ -87,14 +94,37 @@ export function registerReceivingRoutes(
           quantity: Number(body.quantity ?? 0),
         },
         who,
+        requestKeyOf(request),
       );
-      await recordAudit(request, audit, {
-        action: "receipt.released",
-        objectType: "receipt_line",
-        objectId: lineId,
-        after: line,
-      });
+      if (!line.replayed) {
+        await recordAudit(request, audit, {
+          action: "receipt.released",
+          objectType: "receipt_line",
+          objectId: lineId,
+          after: line,
+        });
+      }
       return line;
+    },
+  );
+
+  app.post(
+    "/v1/receipts/:id/void",
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { tenantId, actor: who } = actor(request);
+      const reason = String((request.body as { reason?: unknown } | null)?.reason ?? "");
+      const { receipt, replayed } = await receiving.voidReceipt(tenantId, id, reason, who);
+      if (!replayed) {
+        await recordAudit(request, audit, {
+          action: "receipt.voided",
+          objectType: "receipt",
+          objectId: id,
+          after: { ...receipt, reason: reason.trim() },
+        });
+      }
+      return receipt;
     },
   );
 

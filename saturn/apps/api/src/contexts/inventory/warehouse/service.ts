@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
 
-import { handoverMetCutoff, matchScans, ratePerHour } from "./rules";
+import { handoverMetCutoff, matchScans, ratePerHour, type ScanMatch } from "./rules";
 
 /** Statuses an order can be picked from: validated, or customer-confirmed / allocated. */
 const PICKABLE = ["validated", "confirmed", "allocated"];
@@ -31,6 +31,15 @@ export const PACKABLE_ORDER_STATES = [
   "allocated",
   "label_created",
 ] as const;
+
+export const PACK_PROBLEM_REASONS = ["item_missing", "item_damaged", "wrong_item", "other"] as const;
+export type PackProblemReason = (typeof PACK_PROBLEM_REASONS)[number];
+
+function problem(message: string, statusCode: number, code: string): WarehouseError {
+  const error = new WarehouseError(message, statusCode);
+  error.code = code;
+  return error;
+}
 
 /** Rejects ids that are not UUIDs, so a bad path is a 404 and not a database error. */
 export function assertUuid(value: string, what: string): void {
@@ -259,10 +268,6 @@ export class WarehouseService {
     });
   }
 
-  /**
-   * Packs an order from its scanned barcodes (MR-14). A mismatch is refused
-   * and logged; a photo is required before the order is sealed.
-   */
   /** Order numbers (OP-10005) or ids → ids; unknown references are returned as-is so they report "not found". */
   private async resolveOrders(tenantId: string, refs: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>();
@@ -284,6 +289,10 @@ export class WarehouseService {
     return map;
   }
 
+  /**
+   * Packs an order from its scanned barcodes (MR-14). A mismatch is refused
+   * and logged; a photo is required before the order is sealed.
+   */
   async packOrder(
     tenantId: string,
     orderRef: string,
@@ -304,24 +313,9 @@ export class WarehouseService {
         `An order in state "${order.status}" cannot be packed; it must be validated first.`,
       );
     }
-    const expected = await withOrg(this.pool, tenantId, async (client) => {
-      // Many stores label stock with the SKU instead of a barcode: a product
-      // without a barcode is scanned by its SKU. Every item is still checked.
-      const r = await client.query<{ barcode: string | null; quantity: number }>(
-        `select coalesce(nullif(v.barcode, ''), v.sku) as barcode, ol.quantity
-           from order_lines ol join variants v on v.id = ol.variant_id
-          where ol.organization_id=$1 and ol.order_id=$2`,
-        [tenantId, orderId],
-      );
-      return r.rows;
-    });
-    if (expected.length === 0) throw new WarehouseError("Order not found or has no lines.", 404);
-    if (expected.some((e) => !e.barcode)) {
-      throw new WarehouseError("A product on this order has no barcode or SKU, so it cannot be packed by scan.");
-    }
-
+    const expected = await this.expectedItems(tenantId, orderId);
     const match = matchScans(
-      expected.map((e) => ({ barcode: e.barcode!, quantity: e.quantity })),
+      expected,
       input.scannedBarcodes,
     );
     if (!match.ok) {
@@ -361,11 +355,79 @@ export class WarehouseService {
     return { packRecordId };
   }
 
+  /**
+   * A packer can't pack this order: opens a problem with the reason. The
+   * order, its stock and its reservation stay as they are; a person decides.
+   */
+  async packProblem(
+    tenantId: string,
+    orderRef: string,
+    input: { reason: string; note: string; workerId: string },
+  ): Promise<{ problemId: string; orderId: string }> {
+    const reason = input.reason as PackProblemReason;
+    if (!PACK_PROBLEM_REASONS.includes(reason)) {
+      throw new WarehouseError(`reason must be one of: ${PACK_PROBLEM_REASONS.join(", ")}.`);
+    }
+    const note = input.note.trim().slice(0, 500);
+    if (reason === "other" && note.length < 3) throw problem("Write what is wrong.", 422, "pack-problem-note");
+    const ref = orderRef.trim();
+    const orderId = (await this.resolveOrders(tenantId, [ref])).get(ref) ?? ref;
+    assertUuid(orderId, "Order");
+    return withOrg(this.pool, tenantId, async (client) => {
+      // One at a time per order, so two packers can't open the same problem twice.
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`pack-problem:${orderId}`]);
+      const order = (await client.query<{ status: string; packed: boolean }>(
+        `select o.status, exists (select 1 from pack_records p where p.organization_id = o.organization_id and p.order_id = o.id) as packed
+           from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, orderId])).rows[0];
+      if (!order) throw new WarehouseError("Order not found.", 404);
+      if (order.packed || !(PACKABLE_ORDER_STATES as readonly string[]).includes(order.status)) {
+        throw problem("This order is not waiting to be packed.", 409, "pack-problem-state");
+      }
+      const open = await client.query(
+        "select 1 from exceptions where organization_id = $1 and order_id = $2 and reason_code = 'PACKING_PROBLEM' and status = 'open'", [tenantId, orderId]);
+      if (open.rows.length > 0) throw problem("This order already has an open packing problem.", 409, "pack-problem-exists");
+      // A day to answer, like every other problem on an order.
+      const r = await client.query<{ id: string }>(
+        `insert into exceptions (organization_id, order_id, reason_code, status, metadata, due_at)
+         values ($1, $2, 'PACKING_PROBLEM', 'open', $3, now() + interval '24 hours') returning id`,
+        [tenantId, orderId, JSON.stringify({ reason, note: note || null, workerId: input.workerId })]);
+      return { problemId: r.rows[0]!.id, orderId };
+    });
+  }
+
+  /** What must be scanned to pack an order. */
+  private async expectedItems(tenantId: string, orderId: string): Promise<{ barcode: string; quantity: number }[]> {
+    const rows = await withOrg(this.pool, tenantId, async (client) => {
+      // Many stores label stock with the SKU instead of a barcode: a product
+      // without a barcode is scanned by its SKU. Every item is still checked.
+      const r = await client.query<{ barcode: string | null; quantity: number }>(
+        `select coalesce(nullif(v.barcode, ''), v.sku) as barcode, ol.quantity
+           from order_lines ol join variants v on v.id = ol.variant_id
+          where ol.organization_id=$1 and ol.order_id=$2`,
+        [tenantId, orderId],
+      );
+      return r.rows;
+    });
+    if (rows.length === 0) throw new WarehouseError("Order not found or has no lines.", 404);
+    if (rows.some((e) => !e.barcode)) {
+      throw new WarehouseError("A product on this order has no barcode or SKU, so it cannot be packed by scan.");
+    }
+    return rows.map((e) => ({ barcode: e.barcode!, quantity: e.quantity }));
+  }
+
+  /** Compares what was scanned so far, for an answer per scan. Saves nothing: sealing checks everything again. */
+  async packCheck(tenantId: string, orderRef: string, scannedBarcodes: string[]): Promise<ScanMatch> {
+    const ref = orderRef.trim();
+    const orderId = (await this.resolveOrders(tenantId, [ref])).get(ref) ?? ref;
+    assertUuid(orderId, "Order");
+    return matchScans(await this.expectedItems(tenantId, orderId), scannedBarcodes);
+  }
+
   /** Scans parcels at courier handover (MR-15). Packed orders are marked handed over. */
   async handover(
     tenantId: string,
     orderRefs: string[],
-  ): Promise<{ handedOver: number; notPacked: string[] }> {
+  ): Promise<{ handedOver: number; notPacked: string[]; cancelled: string[] }> {
     const resolved = await this.resolveOrders(tenantId, orderRefs);
     const orderIds = orderRefs.map((r) => resolved.get(r)).filter((id): id is string => !!id);
     const refOf = new Map([...resolved].map(([ref, id]) => [id, ref]));
@@ -373,6 +435,7 @@ export class WarehouseService {
       const updated = await client.query<{ order_id: string }>(
         `update pack_records set handed_over_at = now()
           where organization_id=$1 and order_id = any($2::uuid[]) and handed_over_at is null
+            and not exists (select 1 from orders o where o.id = order_id and o.status = 'cancelled')
           returning order_id`,
         [tenantId, orderIds],
       );
@@ -383,6 +446,8 @@ export class WarehouseService {
         [tenantId, orderIds],
       );
       const packed = new Set(already.rows.map((r) => r.order_id));
+      const cancelled = await client.query<{ id: string }>(
+        "select id from orders where organization_id = $1 and id = any($2::uuid[]) and status = 'cancelled'", [tenantId, orderIds]);
       return {
         handedOver: handed.size,
         // Reported the way the person typed them (order numbers stay order numbers).
@@ -390,6 +455,8 @@ export class WarehouseService {
           ...orderRefs.filter((r) => !resolved.has(r)),
           ...orderIds.filter((id) => !packed.has(id)).map((id) => refOf.get(id) ?? id),
         ],
+        // Packed, then cancelled: these stay here.
+        cancelled: cancelled.rows.map((r) => refOf.get(r.id) ?? r.id),
       };
     });
   }

@@ -1,7 +1,7 @@
 import { normalizePhone } from "@saturn/shared";
 import type { Pool } from "pg";
 
-import type { OutboundMessage, SendResult } from "../../integration/connections/messaging";
+import { MessagingError, type OutboundMessage, type SendResult } from "../../integration/connections/messaging";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 
 /**
@@ -120,6 +120,9 @@ export function itemsText(items: AbandonedCheckout["items"]): string {
   return text.length > 200 ? `${text.slice(0, 197)}...` : text;
 }
 
+/** WhatsApp takes nothing from this account now; the reminder was given back its turn. */
+class AccountProblem extends Error {}
+
 export class CartRecoveryService {
   constructor(
     private readonly deps: {
@@ -174,7 +177,16 @@ export class CartRecoveryService {
       const due = await this.due(tenantId, now, opts);
       for (const cart of due) {
         if (opts.dryRun) continue;
-        const outcome = await this.sendOne(tenantId, cart);
+        let outcome: Awaited<ReturnType<typeof this.sendOne>>;
+        try {
+          outcome = await this.sendOne(tenantId, cart);
+        } catch (error) {
+          if (!(error instanceof AccountProblem)) throw error;
+          // The same answer waits for every other cart: they keep their turn for when it is fixed.
+          report.failed += 1;
+          report.errors.push(error.message);
+          break;
+        }
         if (outcome === "sent") report.sent += 1;
         else if (outcome !== "raced") {
           report.failed += 1;
@@ -288,7 +300,10 @@ export class CartRecoveryService {
                           and k.channel = 'whatsapp' and k.purpose = 'marketing'
                         order by k.granted_at desc limit 1
                      ) last on true
-                    where c.organization_id = cr.organization_id and c.phone = cr.phone
+                    where c.organization_id = cr.organization_id
+                      -- Also a number that is no longer the main one.
+                      and (c.phone = cr.phone or exists (select 1 from customer_phones cp
+                            where cp.organization_id = c.organization_id and cp.customer_id = c.id and cp.phone = cr.phone))
                       and last.granted = false))`,
         [tenantId, now.toISOString(), maxAgeHours],
       );
@@ -371,6 +386,22 @@ export class CartRecoveryService {
       return "sent";
     } catch (error) {
       const message = (error as Error).message.slice(0, 500);
+      const failure = error instanceof MessagingError ? error.failure : "temporary";
+      if (failure === "refused" || failure === "uncertain") {
+        // Uncertain: it may have arrived, so it counts as sent. Refused: asking again gets the same no.
+        await withOrg(this.deps.pool, tenantId, (client) =>
+          client.query(
+            `update cart_recoveries set last_error = $3,
+                    sends = case when $4 then sends - 1 else sends end,
+                    -- After an earlier reminder it only ends: an order can still count as won back.
+                    status = case when not $4 then status when sends > 1 then 'expired' else 'skipped' end,
+                    skip_reason = case when $4 then 'message_refused' else skip_reason end
+              where organization_id = $1 and id = $2`,
+            [tenantId, cart.id, message, failure === "refused"],
+          ),
+        );
+        return `${cart.id}: ${message}`;
+      }
       // Release the claim so the next run retries this reminder.
       await withOrg(this.deps.pool, tenantId, (client) =>
         client.query(
@@ -382,6 +413,7 @@ export class CartRecoveryService {
           [tenantId, cart.id, message],
         ),
       );
+      if (failure === "account") throw new AccountProblem(`${cart.id}: ${message}`);
       return `${cart.id}: ${message}`;
     }
   }

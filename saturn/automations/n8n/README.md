@@ -53,18 +53,13 @@ curl -s -X POST -H "content-type: application/json" -d '{"productId":"<productId
 | File | Trigger | What it does |
 |---|---|---|
 | `04-chat-to-lead.json` | `POST /webhook/chat-to-lead` from your chat tool (header `x-token`) | Creates a lead with what to record from a chat: `channel`, `source`, `product`, `summary`, `quantity`, `nextStep`, `nextStepAt` (`POST /v1/leads`). Operix routes it: returning customer → same rep, otherwise round-robin; unanswered → reassigned. |
-| `05-overdue-problem-to-telegram.json` | Operix outbound webhook `exception.overdue` | Posts the overdue problem to a Telegram chat |
+| `05-overdue-problem-to-telegram.json` (**waits for SATURN webhooks**) | SATURN webhook `exception.overdue` | Would post the overdue problem to a Telegram chat |
 | `06-daily-stalled-work-to-telegram.json` | Workdays 09:00 | Sends the "stalled inquiries and who holds them" report (`GET /v1/report-library/stalled-leads`) to Telegram |
 
 Extra variables: `CHAT_WEBHOOK_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ERP_WEB_URL`.
 The API key needs `orders:write` (04) and `reports:read` (06). Create keys in the SATURN console → **API keys**.
 
-For 05, SATURN has no webhooks screen yet. Create the outbound webhook through the API with an owner key (`settings:write`):
-
-```bash
-curl -X POST "$ERP_API_URL/v1/webhook-subscriptions" -H "X-API-Key: <owner key>" -H 'content-type: application/json' \
-  -d '{"name":"n8n overdue","url":"https://<your-n8n-host>/webhook/erp-exception-overdue","events":["exception.overdue"],"secret":"<random>"}'
-```
+**Workflow 05 cannot start yet.** SATURN does not send webhooks: `POST /v1/webhook-subscriptions` answers `409 webhooks-not-available`. Until sending is built, use the morning report or workflow 06.
 
 Workflow 05 does not verify SATURN's `x-saturn-signature` header yet, so keep its URL private. Workflow 02 has no token check either.
 

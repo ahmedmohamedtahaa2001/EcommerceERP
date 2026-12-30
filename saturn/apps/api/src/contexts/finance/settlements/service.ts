@@ -717,7 +717,7 @@ export class SettlementService {
       // At most one COD payment per order (payments_order_cod_key).
       const r = await client.query<{
         id: string; order_number: string; currency: string; expected: number; paid: number; outstanding: number;
-        fees: string; other_currency_lines: string; delivered_at: Date; tracking: string | null; customer: string | null;
+        fees: string | null; other_currency_lines: string; delivered_at: Date; tracking: string | null; customer: string | null;
       }>(
         `with delivered as (
            select o.id, o.order_number, p.currency, cu.full_name as customer,
@@ -733,8 +733,10 @@ export class SettlementService {
               and not (p.amount_minor <= 0 and p.collected_minor = 0)
          )
          select d.*,
-                coalesce((select sum(sl.deduction_minor) from settlement_lines sl
-                           where sl.organization_id = $1 and sl.order_id = d.id and sl.currency = d.currency), 0) as fees,
+                -- No fee on any statement: not known, never 0.
+                (select sum(sl.deduction_minor) from settlement_lines sl
+                  where sl.organization_id = $1 and sl.order_id = d.id and sl.currency = d.currency
+                    and (sl.deduction_type is not null or sl.deduction_minor <> 0)) as fees,
                 (select count(*) from settlement_lines sl
                   where sl.organization_id = $1 and sl.order_id = d.id and sl.currency <> d.currency) as other_currency_lines,
                 (select s.tracking_number from shipments s where s.organization_id = $1 and s.order_id = d.id
@@ -759,7 +761,7 @@ export class SettlementService {
           daysWaiting: status === "unpaid" ? Math.floor((now - row.delivered_at.getTime()) / 86_400_000) : 0,
           expectedMinor: expected,
           paidMinor: paid,
-          feesMinor: Number(row.fees),
+          feesMinor: row.fees === null ? null : Number(row.fees),
           differenceMinor: paid - expected,
           outstandingMinor: row.outstanding,
           overMinor: Math.max(paid - Math.max(expected, 0), 0),
@@ -824,8 +826,9 @@ function summarize(currency: string, all: readonly CodOrderRow[]): CodSummary {
     orders: orders.length,
     expectedMinor: sum((o) => o.expectedMinor),
     paidMinor: sum((o) => o.paidMinor),
-    feesMinor: sum((o) => o.feesMinor),
-    netMinor: sum((o) => o.paidMinor - o.feesMinor),
+    feesMinor: sum((o) => o.feesMinor ?? 0),
+    feesUnknownOrders: orders.filter((o) => o.feesMinor === null).length,
+    netMinor: sum((o) => o.paidMinor - (o.feesMinor ?? 0)),
     unpaidOrders: of("unpaid").length,
     unpaidMinor: outstanding(of("unpaid")),
     shortOrders: of("short").length,
@@ -846,7 +849,8 @@ export interface CodOrderRow {
   expectedMinor: number;
   /** Reported collected by the courier's statements, in the payment's currency. */
   paidMinor: number;
-  feesMinor: number;
+  /** Null: no statement gives this order's fee. */
+  feesMinor: number | null;
   differenceMinor: number;
   /** Still to collect; never below zero. */
   outstandingMinor: number;
@@ -862,8 +866,10 @@ export interface CodSummary {
   orders: number;
   expectedMinor: number;
   paidMinor: number;
+  /** The fees that are known. */
   feesMinor: number;
-  /** Reported collected minus fees: what the courier should transfer, not what it did. */
+  feesUnknownOrders: number;
+  /** Reported collected minus known fees: what the courier should transfer, not what it did. */
   netMinor: number;
   unpaidOrders: number;
   unpaidMinor: number;

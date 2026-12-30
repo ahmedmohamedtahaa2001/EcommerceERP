@@ -5,6 +5,7 @@ import { DomainError } from "@saturn/shared";
 import type { Pool } from "pg";
 
 import { followStoreCurrency, type CurrencyChange } from "../../../platform/company/business-currency";
+import { IdempotencyConflictError } from "../../../sales/orders/errors";
 import type { OrderService } from "../../../sales/orders/service";
 import {
   fetchShopInfo,
@@ -13,6 +14,7 @@ import {
   verifyLegacyToken,
 } from "./admin-auth";
 import {
+  fresherPayload,
   mapShopifyOrder,
   orderLineItems,
   sameLines,
@@ -136,7 +138,8 @@ function toImport(row: ImportRow): ShopifyOrderImport {
     shopifyOrderName: row.shopify_order_name,
     status: row.status,
     errorCode: row.error_code,
-    errorDetail: row.error_detail,
+    // Never the customer's number: people without customer rights read this list.
+    errorDetail: row.error_detail?.replace(/(valid Egyptian mobile number): .*$/s, "$1") ?? null,
     orderId: row.order_id,
     attempts: row.attempts,
     receivedAt: row.received_at.toISOString(),
@@ -208,6 +211,17 @@ function validateAdminAuthInput(input: {
     );
   }
   return { authType: raw.authType, clientId, clientSecret, legacyToken };
+}
+
+/**
+ * The database refused a value of the order (an amount too large to store,
+ * say). Trying again cannot help, so it is kept as this order's reason rather
+ * than thrown, which would hide it and stop the orders after it.
+ */
+function refusedValue(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code !== "22003" && code !== "22P02") return null;
+  return { status: "failed" as const, orderId: null, code: "shopify-bad-value", detail: "A value in the order cannot be stored (for example, an amount that is too large)." };
 }
 
 export class ShopifyService {
@@ -769,28 +783,33 @@ export class ShopifyService {
 
   private async importOrder(
     tenantId: string,
-    payload: ShopifyOrderPayload,
+    incoming: ShopifyOrderPayload,
     retry = false,
   ): Promise<ShopifyOrderImport> {
-    const shopifyOrderId = String(payload.id);
+    const shopifyOrderId = String(incoming.id);
     const existing = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<ImportRow>(
+      const r = await client.query<ImportRow & { payload: ShopifyOrderPayload }>(
         `insert into shopify_order_imports
            (organization_id, shopify_order_id, shopify_order_name, status, payload)
          values ($1, $2, $3, 'failed', $4)
          on conflict (organization_id, shopify_order_id) do update
            set updated_at = shopify_order_imports.updated_at
-         returning ${IMPORT_COLUMNS}`,
+         returning ${IMPORT_COLUMNS}, payload`,
         [
           tenantId,
           shopifyOrderId,
-          payload.name ?? null,
-          JSON.stringify(payload),
+          incoming.name ?? null,
+          JSON.stringify(incoming),
         ],
       );
       return r.rows[0]!;
     });
     if (existing.status === "imported") return toImport(existing);
+    // Corrected in Shopify since the first try (a phone number added, say):
+    // that copy is the one to import, and to keep for the next try.
+    const payload = fresherPayload(existing.payload, incoming);
+    let linked = false;
+    const key = `shopify-${shopifyOrderId}`;
 
     let outcome: {
       status: "imported" | "failed";
@@ -803,7 +822,7 @@ export class ShopifyService {
       const placeholders = await this.ensureVariants(tenantId, payload);
       const created = await this.orders.createOrder(
         tenantId,
-        `shopify-${shopifyOrderId}`,
+        key,
         request,
         // Sold in Shopify: its prices and currency are kept as they were.
         { pricing: "source" },
@@ -828,21 +847,34 @@ export class ShopifyService {
         detail: null,
       };
     } catch (error) {
-      if (!(error instanceof DomainError)) throw error;
-      outcome = {
-        status: "failed",
-        orderId: null,
-        code: error.code,
-        detail: error.message,
-      };
+      const refused = refusedValue(error);
+      if (!(error instanceof DomainError) && !refused) throw error;
+      // The order was created by an earlier try that stopped before saying so,
+      // and was changed in Shopify since: link it. The copy first kept stays,
+      // so the next sync sees what changed.
+      const made = error instanceof IdempotencyConflictError ? await this.orderIdByKey(tenantId, key) : null;
+      linked = made !== null;
+      outcome = made
+        ? { status: "imported", orderId: made, code: null, detail: null }
+        : refused ?? { status: "failed", orderId: null, code: (error as DomainError).code, detail: (error as DomainError).message };
     }
 
     return withOrg(this.pool, tenantId, async (client) => {
+      // An order that entered keeps the copy it was made from, so the next sync
+      // sees what changed since. A failed one keeps the freshest: another try
+      // may have stored a newer copy while this one ran.
+      const now = await client.query<{ payload: ShopifyOrderPayload }>(
+        "select payload from shopify_order_imports where organization_id = $1 and id = $2 for update",
+        [tenantId, existing.id],
+      );
+      const kept = linked ? existing.payload
+        : outcome.status === "imported" ? payload
+        : fresherPayload(now.rows[0]?.payload ?? payload, payload);
       const r = await client.query<ImportRow>(
         `update shopify_order_imports
             set status = $3, order_id = $4, error_code = $5, error_detail = $6,
-                attempts = attempts + $7, updated_at = now()
-          where organization_id = $1 and id = $2
+                attempts = attempts + $7, payload = $8, updated_at = now()
+          where organization_id = $1 and id = $2 and status <> 'imported'
           returning ${IMPORT_COLUMNS}`,
         [
           tenantId,
@@ -852,9 +884,16 @@ export class ShopifyService {
           outcome.code,
           outcome.detail,
           retry ? 1 : 0,
+          JSON.stringify(kept),
         ],
       );
-      return toImport(r.rows[0]!);
+      if (r.rows[0]) return toImport(r.rows[0]);
+      // Another try imported it meanwhile: that result stands.
+      const done = await client.query<ImportRow>(
+        `select ${IMPORT_COLUMNS} from shopify_order_imports where organization_id = $1 and id = $2`,
+        [tenantId, existing.id],
+      );
+      return toImport(done.rows[0]!);
     });
   }
 
@@ -1020,6 +1059,37 @@ export class ShopifyService {
         }
       }
       return items.filter((i) => placeholders.has(i.sku)).map(({ sku, title }) => ({ sku, title }));
+    });
+  }
+
+  private async orderIdByKey(tenantId: string, key: string): Promise<string | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<{ id: string }>(
+        `select id from orders where organization_id = $1 and idempotency_key = $2`,
+        [tenantId, key],
+      );
+      return r.rows[0]?.id ?? null;
+    });
+  }
+
+  /**
+   * Shopify orders that did not become SATURN orders, oldest first, with their
+   * exact number. One being imported this minute is not counted as held.
+   */
+  async listHeld(
+    tenantId: string,
+    limit = 200,
+  ): Promise<{ imports: ShopifyOrderImport[]; total: number }> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const held = `from shopify_order_imports
+        where organization_id = $1 and status = 'failed'
+          and (error_code is not null or updated_at < now() - interval '5 minutes')`;
+      const total = await client.query<{ n: number }>(`select count(*)::int as n ${held}`, [tenantId]);
+      const r = await client.query<ImportRow>(
+        `select ${IMPORT_COLUMNS} ${held} order by received_at, id limit $2`,
+        [tenantId, limit],
+      );
+      return { imports: r.rows.map(toImport), total: total.rows[0]!.n };
     });
   }
 

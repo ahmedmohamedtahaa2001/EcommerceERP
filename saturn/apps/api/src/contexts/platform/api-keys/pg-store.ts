@@ -1,3 +1,4 @@
+import type { AccessPolicy } from "@saturn/domain";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { keysetClause, type KeysetFilter } from "../platform/service";
 import type { Pool } from "pg";
@@ -80,13 +81,16 @@ export class PgApiKeyStore implements ApiKeyStore {
    * which also stamps `last_used_at`. Any role can call it; every other
    * access path stays tenant-scoped by RLS.
    */
-  async findByHash(keyHash: string): Promise<ApiKeyRecord | null> {
+  async findByHash(keyHash: string): Promise<(ApiKeyRecord & { accessPolicy?: AccessPolicy }) | null> {
     const result = await this.pool.query<ApiKeyRow>(
       "select * from find_api_key_by_hash($1)",
       [keyHash],
     );
     const row = result.rows[0];
-    return row ? toRecord(row) : null;
+    if (!row) return null;
+    const policy = await this.pool.query<{ access_policy: AccessPolicy }>(
+      "select access_policy from organizations where id = $1", [toRecord(row).tenantId]);
+    return { ...toRecord(row), accessPolicy: policy.rows[0]?.access_policy ?? "current" };
   }
 
   async list(

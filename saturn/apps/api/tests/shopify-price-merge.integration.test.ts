@@ -164,6 +164,15 @@ describe.skipIf(!runDbTests)("Shopify prices merge field by field (DB)", () => {
     // The pull keeps the person's edit (it waits) but takes Shopify's prices.
     await sync.runFullSync(tenantId, { full: true });
     expect(await saturnPrices()).toEqual({ "MERGE-M": [22000, null], "MERGE-S": [20500, 26000] });
+    // The change history knows which side each value came from.
+    const history = await client.query(
+      "select sku, field, old_value, new_value, source from catalog_changes where organization_id = $1 and field like '%price_minor' order by id", [tenantId]);
+    expect(history.rows).toHaveLength(3);
+    expect(history.rows).toEqual(expect.arrayContaining([
+      { sku: "MERGE-S", field: "compare_at_price_minor", old_value: "25000", new_value: "26000", source: "program" },
+      { sku: "MERGE-S", field: "price_minor", old_value: "19999", new_value: "20500", source: "shopify" },
+      { sku: "MERGE-M", field: "price_minor", old_value: "21000", new_value: "22000", source: "shopify" },
+    ]));
 
     // Shopify changes MERGE-M again before the queued edit is sent: the send
     // reads it first, so it doesn't overwrite it with SATURN's older value.

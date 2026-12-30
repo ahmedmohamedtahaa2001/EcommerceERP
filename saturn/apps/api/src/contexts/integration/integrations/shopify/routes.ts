@@ -337,6 +337,16 @@ export function registerShopifyRoutes(
     },
   );
 
+  /** Store orders that need a person before they can enter SATURN. */
+  app.get(
+    "/v1/integrations/shopify/imports/held",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return service.listHeld(tenantId);
+    },
+  );
+
   app.post(
     "/v1/integrations/shopify/imports/:id/retry",
     { preHandler: requirePermission(requestAuth, "orders:write") },

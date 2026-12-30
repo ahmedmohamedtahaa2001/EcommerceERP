@@ -2,27 +2,31 @@ import { paginationOf, toPage } from "../../platform/platform/list-contract";
 import { principalCan, requirePermission, requirePrincipal } from "../../platform/auth/context";
 import { ForbiddenError } from "../../platform/auth/errors";
 import { recordAudit } from "../../platform/audit/record";
-import { routeActor as actor, routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
+import { routeActor as actor } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
-import { ExchangeService } from "./exchange-service";
+import { DomainError } from "@saturn/shared";
 import type { FastifyInstance } from "fastify";
 import type { RequestAuthenticator } from "../../platform/auth/context";
-import { ReturnsError, ReturnsService, type InspectionResult } from "./service";
-import { ScorecardService } from "../../analytics/scorecards/service";
+import { ReturnsError, ReturnsService, type DamageCause, type InspectionResult } from "./service";
 
 export interface ReturnsRouteDeps {
   requestAuth: RequestAuthenticator;
   audit: AuditWriter;
   returns: ReturnsService;
-  exchanges: ExchangeService;
-  scorecards: ScorecardService;
+}
+
+class ExchangesNotAvailableError extends DomainError {
+  readonly statusCode = 409;
+  constructor() {
+    super("exchanges-not-available", "SATURN cannot make an exchange here yet. Record a return for the order instead.");
+  }
 }
 
 export function registerReturnsRoutes(
   app: FastifyInstance,
   deps: ReturnsRouteDeps,
 ): void {
-  const { requestAuth, audit, returns, exchanges, scorecards } = deps;
+  const { requestAuth, audit, returns } = deps;
 
   // ---- Returns & refunds ---------------------------------------------------
   app.post(
@@ -153,6 +157,7 @@ export function registerReturnsRoutes(
         quantity: Number(r?.quantity),
         locationId: typeof r?.locationId === "string" && r.locationId !== "" ? r.locationId : null,
         note: typeof r?.note === "string" ? r.note : null,
+        cause: typeof r?.cause === "string" && r.cause !== "" ? (r.cause as DamageCause) : null,
       }));
       const result = await returns.inspect(tenantId, id, results, who);
       await recordAudit(request, audit, {
@@ -228,73 +233,19 @@ export function registerReturnsRoutes(
     },
   );
 
+  // Refused until exchanges are built as a linked order (G18): this one held no
+  // stock, charged the purchase cost and could answer "done" with nothing saved.
   app.post(
     "/v1/exchanges",
     { preHandler: requirePermission(requestAuth, "orders:write") },
-    async (request, reply) => {
-      const { tenantId } = actor(request);
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const result = await exchanges.exchange(tenantId, {
-        orderId: String(body.orderId ?? ""),
-        originalLineId: String(body.originalLineId ?? ""),
-        replacementVariantId: String(body.replacementVariantId ?? ""),
-        replacementQuantity: Number(body.replacementQuantity ?? 0),
-      });
+    async (request): Promise<never> => {
       await recordAudit(request, audit, {
-        action: "exchange.created",
+        action: "exchange.refused",
         objectType: "order",
-        objectId: String(body.orderId ?? ""),
-        after: result,
+        objectId: null,
+        after: { reason: "exchanges-not-available" },
       });
-      reply.status(201);
-      return result;
+      throw new ExchangesNotAvailableError();
     },
   );
-
-  app.post(
-    "/v1/claims",
-    { preHandler: requirePermission(requestAuth, "orders:write") },
-    async (request, reply) => {
-      const tenantId = tenantOf(request);
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const claim = await scorecards.createClaim(tenantId, {
-        carrier: String(body.carrier ?? ""),
-        shipmentId: (body.shipmentId as string) ?? null,
-        type: (body.type as "lost") ?? "lost",
-        description: String(body.description ?? ""),
-        evidence: (body.evidence as string[]) ?? [],
-      });
-      await recordAudit(request, audit, {
-        action: "claim.created",
-        objectType: "claim",
-        objectId: claim.id,
-        after: claim,
-      });
-      reply.status(201);
-      return claim;
-    },
-  );
-
-  app.post(
-    "/v1/claims/:id/close",
-    { preHandler: requirePermission(requestAuth, "orders:write") },
-    async (request) => {
-      const { id } = request.params as { id: string };
-      const tenantId = tenantOf(request);
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const result = await scorecards.closeClaim(tenantId, id, {
-        waived: body.waived === true,
-        evidence: (body.evidence as string[]) ?? [],
-      });
-      await recordAudit(request, audit, {
-        action: "claim.closed",
-        objectType: "claim",
-        objectId: id,
-        after: result,
-      });
-      return result;
-    },
-  );
-
-  // ---- Tickets and inbox ---------------------------------------------------
 }

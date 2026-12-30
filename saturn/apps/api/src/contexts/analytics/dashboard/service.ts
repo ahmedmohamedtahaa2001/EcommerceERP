@@ -84,7 +84,7 @@ export class DashboardService {
       const one = async <T extends Record<string, unknown>>(sql: string): Promise<T> =>
         (await c.query<T>(sql, [tenantId])).rows[0]!;
       const late = await one<{ n: number; minor: string; examples: Array<{ id: string; number: string; days: number }> | null }>(
-        `select count(*)::int as n, coalesce(sum(total_minor), 0) as minor,
+        `select count(*)::int as n, coalesce(sum(total_minor) filter (where currency = (select default_currency from organizations where id = $1)), 0) as minor,
                 (select json_agg(x) from (select id, order_number as number,
                         floor(extract(epoch from now() - created_at) / 86400)::int as days
                    from orders where organization_id = $1
@@ -124,14 +124,15 @@ export class DashboardService {
             and status not in ('resolved', 'closed') and first_response_at is null`,
       );
       const cod = await one<{ n: number; minor: string }>(
-        `select count(*)::int as n, coalesce(sum(${codOutstanding("p")}), 0) as minor
+        `select count(*)::int as n,
+                coalesce(sum(${codOutstanding("p")}) filter (where o.currency = (select default_currency from organizations where id = $1)), 0) as minor
            from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
           where o.organization_id = $1 and ${courierOwes("o", "p")}
             and o.updated_at < now() - interval '7 days'`,
       );
       const unconfirmed = await one<{ n: number; minor: string }>(
         `select count(*)::int as n,
-                coalesce(sum(${codOutstanding("p")}) filter (where ${codOpen("p")}), 0) as minor
+                coalesce(sum(${codOutstanding("p")}) filter (where ${codOpen("p")} and o.currency = (select default_currency from organizations where id = $1)), 0) as minor
            from orders o left join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
           where o.organization_id = $1 and ${sentNotConfirmed("o")}`,
       );

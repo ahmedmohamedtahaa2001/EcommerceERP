@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -28,29 +29,18 @@ import {
   removeMember,
   setMemberLocations,
   updateMember,
-  type MemberRole,
+  type AssignableRole,
   type TeamMember,
 } from "../../lib/api/users";
 import { listLocations } from "../../lib/api/inventory";
 import { formatDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { useCan } from "../../lib/auth/use-can";
 import { useSession } from "../../lib/auth/store";
+import { useRoleName } from "../../lib/role-name";
+import { RoleChangeDialog } from "./RoleChangeDialog";
 import { EditMemberModal } from "./EditMemberModal";
 import { MIN_PASSWORD_LENGTH, validateInvite } from "./member-form";
-
-const ROLES: MemberRole[] = [
-  "owner",
-  "manager",
-  "warehouse_supervisor",
-  "sales_agent",
-  "warehouse",
-  "finance",
-  "support",
-  "viewer",
-  "production_manager",
-  "production_supervisor",
-  "production_operator",
-];
 
 function problemDetail(error: unknown): string | undefined {
   return error instanceof ApiError
@@ -65,6 +55,9 @@ export function UsersPage() {
   const { session } = useSession();
   const me = session?.user.id ?? null;
   const canManage = (session?.user.permissions ?? []).includes("users:write");
+  const managesRoles = useCan("roles:manage");
+  const roleName = useRoleName();
+  const [giving, setGiving] = useState<{ member: TeamMember; role: string } | null>(null);
   const query = useQuery({ queryKey: ["users"], queryFn: listMembers });
   const [adding, setAdding] = useState(false);
   const [toggling, setToggling] = useState<TeamMember | null>(null);
@@ -72,20 +65,9 @@ export function UsersPage() {
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<MemberRole | "all">("all");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["users"] });
-
-  const roleMutation = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: MemberRole }) =>
-      updateMember(id, { role }),
-    onSuccess: async () => {
-      toast.showToast("success", t("users.saved"));
-      await refresh();
-    },
-    onError: (error) =>
-      toast.showToast("error", problemDetail(error) ?? t("users.saveFailed")),
-  });
 
   const activeMutation = useMutation({
     mutationFn: (member: TeamMember) =>
@@ -127,7 +109,7 @@ export function UsersPage() {
   const assignable = query.data?.assignableRoles ?? [];
   // A member is yours to manage when you may assign their current role.
   const manages = (member: TeamMember) =>
-    canManage && member.userId !== me && assignable.includes(member.role);
+    canManage && member.userId !== me && assignable.some((r) => r.role === member.role);
   const needle = search.trim().toLowerCase();
   const visible = members.filter(
     (m) =>
@@ -137,10 +119,9 @@ export function UsersPage() {
         (m.fullName ?? "").toLowerCase().includes(needle)),
   );
   const activeCount = members.filter((m) => m.active).length;
-  const roleCounts = ROLES.map((role) => ({
-    role,
-    count: members.filter((m) => m.role === role).length,
-  })).filter((r) => r.count > 0);
+  const nameOf = (m: TeamMember) => roleName({ role: m.role, nameAr: m.roleNameAr, nameEn: m.roleNameEn });
+  const roleCounts = [...new Map(members.map((m) => [m.role, nameOf(m)]))]
+    .map(([role, label]) => ({ role, label, count: members.filter((m) => m.role === role).length }));
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-4">
@@ -148,7 +129,18 @@ export function UsersPage() {
         title={t("users.title")}
         description={t("users.description")}
         actions={
-          canManage ? <Button onClick={() => setAdding(true)}>{t("users.add")}</Button> : null
+          canManage ? (
+            <div className="flex flex-wrap gap-2">
+              {/* Only the owner holds this right. */}
+              {managesRoles ? (
+                <>
+                  <Link to="/users/roles"><Button variant="outlined">{t("roles.title")}</Button></Link>
+                  <Link to="/users/access"><Button variant="outlined">{t("access.open")}</Button></Link>
+                </>
+              ) : null}
+              <Button onClick={() => setAdding(true)}>{t("users.add")}</Button>
+            </div>
+          ) : null
         }
       />
 
@@ -175,16 +167,16 @@ export function UsersPage() {
             <FilterChip active={roleFilter === "all"} onClick={() => setRoleFilter("all")}>
               {t("users.filter.all")} · {members.length}
             </FilterChip>
-            {roleCounts.map(({ role, count }) => (
+            {roleCounts.map(({ role, label, count }) => (
               <FilterChip key={role} active={roleFilter === role} onClick={() => setRoleFilter(role)}>
-                {t(`role.${role}`)} · {count}
+                {label} · {count}
               </FilterChip>
             ))}
           </div>
         </div>
       ) : null}
 
-      {canManage && !assignable.includes("owner") ? (
+      {canManage && !assignable.some((r) => r.role === "owner") ? (
         <p className="text-caption text-ink-600">{t("users.managerNote")}</p>
       ) : null}
 
@@ -235,21 +227,18 @@ export function UsersPage() {
                           aria-label={t("users.col.role")}
                           value={member.role}
                           onChange={(event) =>
-                            roleMutation.mutate({
-                              id: member.id,
-                              role: event.target.value as MemberRole,
-                            })
+                            setGiving({ member, role: event.target.value })
                           }
                           className="h-9 rounded-sm border border-ink-300 bg-surface px-2 text-body2"
                         >
-                          {ROLES.filter((role) => assignable.includes(role)).map((role) => (
-                            <option key={role} value={role}>
-                              {t(`role.${role}`)}
+                          {assignable.map((r) => (
+                            <option key={r.role} value={r.role}>
+                              {roleName(r)}
                             </option>
                           ))}
                         </select>
                       ) : (
-                        <Tag tone="neutral">{t(`role.${member.role}`)}</Tag>
+                        <Tag tone="neutral">{nameOf(member)}</Tag>
                       )}
                     </TD>
                     <TD>
@@ -317,9 +306,10 @@ export function UsersPage() {
         <AddMemberModal
           open
           onClose={() => setAdding(false)}
-          roles={ROLES.filter((role) => assignable.includes(role))}
+          roles={assignable}
         />
       ) : null}
+      {giving ? <RoleChangeDialog member={giving.member} role={giving.role} onClose={() => setGiving(null)} /> : null}
       {placing && (
         <LocationsModal member={placing} onClose={() => setPlacing(null)} />
       )}
@@ -395,7 +385,7 @@ function AddMemberModal({
   open: boolean;
   onClose: () => void;
   /** The roles the caller may hand out. */
-  roles: MemberRole[];
+  roles: AssignableRole[];
 }) {
   const t = useT();
   const toast = useToast();
@@ -406,6 +396,7 @@ function AddMemberModal({
     role: "",
     password: "",
   });
+  const roleName = useRoleName();
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const errors = validateInvite(values);
@@ -415,7 +406,7 @@ function AddMemberModal({
       inviteMember({
         email: values.email.trim(),
         fullName: values.fullName.trim() || undefined,
-        role: values.role as MemberRole,
+        role: values.role,
         password: values.password,
       }),
     onSuccess: async () => {
@@ -499,9 +490,9 @@ function AddMemberModal({
             <option value="" disabled>
               {t("users.form.chooseRole")}
             </option>
-            {roles.map((role) => (
-              <option key={role} value={role}>
-                {t(`role.${role}`)}
+            {roles.map((r) => (
+              <option key={r.role} value={r.role}>
+                {roleName(r)}
               </option>
             ))}
           </select>

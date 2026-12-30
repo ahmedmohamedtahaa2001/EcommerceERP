@@ -6,6 +6,10 @@ import { registerConfirmationRoutes } from "../contexts/sales/confirmations/rout
 import { registerCartRecoveryRoutes } from "../contexts/sales/cart-recovery/routes";
 import { registerConnectionRoutes } from "../contexts/integration/connections/routes";
 import { registerReportLibraryRoutes } from "../contexts/analytics/report-library/routes";
+import { registerRoleRoutes } from "../contexts/platform/roles/routes";
+import { RoleService } from "../contexts/platform/roles/service";
+import { registerAccessPolicyRoutes } from "../contexts/platform/auth/access-policy";
+import { registerCancellationRoutes } from "../contexts/sales/orders/cancellation-routes";
 import { registerQuoteAndApprovalRoutes } from "../contexts/sales/quotes/routes";
 import { registerDigestRoutes } from "../contexts/analytics/digest/routes";
 import { registerFulfillmentRoutes } from "../contexts/fulfillment/fulfillment/routes";
@@ -19,6 +23,11 @@ import { registerCycleCountRoutes, type CycleCountRouteDeps } from "../contexts/
 import { registerCodRoutes, type CodRouteDeps } from "../contexts/finance/cod/routes";
 import { registerRiskRoutes, type RiskRouteDeps } from "../contexts/sales/risk/routes";
 import { registerReturnsRoutes, type ReturnsRouteDeps } from "../contexts/fulfillment/returns/routes";
+import { registerClaimRoutes } from "../contexts/fulfillment/returns/claim-routes";
+import { registerOrderTagRoutes } from "../contexts/sales/orders/tag-routes";
+import { registerCashRoutes } from "../contexts/finance/cash/routes";
+import { registerSupplierAccountRoutes } from "../contexts/finance/supplier-accounts/routes";
+import { registerPayoutRoutes } from "../contexts/finance/settlements/payout-routes";
 import { registerSettlementRoutes, type SettlementsRouteDeps } from "../contexts/finance/settlements/routes";
 import { registerReconciliationRoutes, type ReconciliationRouteDeps } from "../contexts/finance/reconciliation/routes";
 import { registerDlqRoutes, type DlqRouteDeps } from "../contexts/platform/dlq/routes";
@@ -33,6 +42,7 @@ import { registerPlaybookRoutes, type PlaybookRouteDeps } from "../contexts/auto
 import { registerSandboxRoutes, type SandboxRouteDeps } from "../contexts/platform/sandbox/routes";
 import { registerLeadRoutes } from "../contexts/customers/leads/routes";
 import { registerTenantSettingsRoutes } from "../contexts/platform/settings/tenant-settings-routes";
+import { registerHandoverRoutes } from "../contexts/inventory/warehouse/handover-routes";
 import { registerWarehouseRoutes } from "../contexts/inventory/warehouse/routes";
 import { registerDeliveryAnalyticsRoutes } from "../contexts/fulfillment/delivery-analytics/routes";
 import { registerEngineeringRoutes } from "../contexts/manufacturing/engineering/routes";
@@ -69,6 +79,13 @@ export type OperationsServices = Omit<
   /** Optional modules: routes are registered only when provided. */
   leads?: Parameters<typeof registerLeadRoutes>[1]["leads"];
   settings?: Parameters<typeof registerTenantSettingsRoutes>[1]["settings"];
+  claims?: Parameters<typeof registerClaimRoutes>[1]["claims"];
+  orderTags?: Parameters<typeof registerOrderTagRoutes>[1]["tags"];
+  cash?: Parameters<typeof registerCashRoutes>[1]["cash"];
+  billSteps?: import("../contexts/finance/supplier-accounts/bill-steps-service").SupplierBillSteps;
+  supplierAccounts?: Parameters<typeof registerSupplierAccountRoutes>[1]["supplierAccounts"];
+  payouts?: Parameters<typeof registerPayoutRoutes>[1]["payouts"];
+  handovers?: Parameters<typeof registerHandoverRoutes>[1]["handovers"];
   warehouse?: Parameters<typeof registerWarehouseRoutes>[1]["warehouse"];
   deliveryAnalytics?: Parameters<typeof registerDeliveryAnalyticsRoutes>[1]["analytics"];
   finance?: Parameters<typeof registerFinanceRoutes>[1]["finance"];
@@ -77,9 +94,12 @@ export type OperationsServices = Omit<
   callQueue?: Parameters<typeof registerConfirmationRoutes>[1]["queue"];
   cartRecovery?: Parameters<typeof registerCartRecoveryRoutes>[1]["cartRecovery"];
   connections?: Parameters<typeof registerConnectionRoutes>[1]["connections"];
+  messageLog?: Parameters<typeof registerConnectionRoutes>[1]["messageLog"];
+  templates?: Parameters<typeof registerConnectionRoutes>[1]["templates"];
   reportLibrary?: Parameters<typeof registerReportLibraryRoutes>[1]["library"];
   quotes?: import("../contexts/sales/quotes/service").QuoteService;
   approvals?: import("../contexts/automation/approvals/service").ApprovalService;
+  cancellations?: import("../contexts/sales/orders/cancellation-service").CancellationService;
   digest?: import("../contexts/analytics/digest/service").DigestService;
   fulfillment?: import("../contexts/fulfillment/fulfillment/service").FulfillmentService;
   customerInsights?: import("../contexts/customers/customer-insights/service").CustomerInsightsService;
@@ -132,11 +152,33 @@ export function registerOperationRoutes(
   registerAutomationRoutes(app, deps);
   registerKpiRoutes(app, deps);
 
+  if (services.pool) {
+    registerAccessPolicyRoutes(app, { pool: services.pool, requestAuth, audit });
+    registerRoleRoutes(app, { roles: new RoleService(services.pool), requestAuth, audit });
+  }
   if (services.leads) {
     registerLeadRoutes(app, { leads: services.leads, requestAuth, audit });
   }
   if (services.settings) {
     registerTenantSettingsRoutes(app, { settings: services.settings, requestAuth, audit });
+  }
+  if (services.claims) {
+    registerClaimRoutes(app, { claims: services.claims, requestAuth, audit });
+  }
+  if (services.orderTags) {
+    registerOrderTagRoutes(app, { tags: services.orderTags, requestAuth, audit });
+  }
+  if (services.cash) {
+    registerCashRoutes(app, { cash: services.cash, requestAuth, audit });
+  }
+  if (services.supplierAccounts) {
+    registerSupplierAccountRoutes(app, { supplierAccounts: services.supplierAccounts, ...(services.billSteps ? { billSteps: services.billSteps } : {}), requestAuth, audit });
+  }
+  if (services.payouts) {
+    registerPayoutRoutes(app, { payouts: services.payouts, requestAuth, audit });
+  }
+  if (services.handovers) {
+    registerHandoverRoutes(app, { handovers: services.handovers, requestAuth, audit });
   }
   if (services.warehouse && services.settings) {
     registerWarehouseRoutes(app, {
@@ -150,7 +192,10 @@ export function registerOperationRoutes(
     registerDeliveryAnalyticsRoutes(app, { analytics: services.deliveryAnalytics, requestAuth });
   }
   if (services.quotes && services.approvals) {
-    registerQuoteAndApprovalRoutes(app, { quotes: services.quotes, approvals: services.approvals, requestAuth, audit });
+    registerQuoteAndApprovalRoutes(app, { quotes: services.quotes, approvals: services.approvals, ...(services.cancellations ? { cancellations: services.cancellations } : {}), requestAuth, audit });
+  }
+  if (services.cancellations) {
+    registerCancellationRoutes(app, { cancellations: services.cancellations, requestAuth, audit });
   }
   if (services.recipes) {
     registerRecipeRoutes(app, { recipes: services.recipes, requestAuth, audit });
@@ -168,11 +213,13 @@ export function registerOperationRoutes(
     registerDigestRoutes(app, { digest: services.digest, pool: services.pool, requestAuth, audit });
   }
   if (services.reportLibrary) {
-    registerReportLibraryRoutes(app, { library: services.reportLibrary, requestAuth });
+    registerReportLibraryRoutes(app, { library: services.reportLibrary, requestAuth, audit });
   }
   if (services.connections) {
     registerConnectionRoutes(app, {
       connections: services.connections,
+      ...(services.messageLog ? { messageLog: services.messageLog } : {}),
+      ...(services.templates ? { templates: services.templates } : {}),
       ...(services.confirmations ? { confirmations: services.confirmations } : {}),
       ...(services.channels ? { channels: services.channels } : {}),
       requestAuth,
@@ -187,6 +234,7 @@ export function registerOperationRoutes(
       confirmations: services.confirmations,
       queue: services.callQueue,
       ...(services.workLocks ? { workLocks: services.workLocks } : {}),
+      ...(services.settings ? { settings: services.settings } : {}),
       requestAuth,
       audit,
     });

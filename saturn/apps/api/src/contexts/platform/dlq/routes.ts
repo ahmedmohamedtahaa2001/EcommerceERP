@@ -47,7 +47,7 @@ export function registerDlqRoutes(
       const { tenantId } = actor(request);
       const result = await dlq.replay(tenantId, id);
       await recordAudit(request, audit, {
-        action: "dlq.replayed",
+        action: result.ok ? "dlq.replayed" : "dlq.replay_refused",
         objectType: "dlq_entry",
         objectId: id,
         after: result,

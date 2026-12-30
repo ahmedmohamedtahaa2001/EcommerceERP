@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../lib/api/client";
@@ -13,7 +13,8 @@ import {
 import { problemCode, problemMessage } from "../../lib/api/problem-message";
 import { formatDate, formatMoney, formatNumber, isoDay } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { Button, Card, EmptyState, ErrorState, Modal, PageHeader, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
+import { Button, Card, EmptyState, ErrorState, Modal, PageHeader, Segmented, Skeleton, StatCard, Tag, useToast } from "../../components/ui";
+import { PayoutsPanel } from "./PayoutsPanel";
 
 const DAY = 86_400_000;
 // Local calendar day: a UTC date is yesterday's after midnight in Cairo.
@@ -56,6 +57,29 @@ function ImportResult({ result }: { result: SettlementImportResult }) {
  */
 export function CodReconciliationPage() {
   const t = useT();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "payouts" ? "payouts" : "orders";
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={t("codr.title")}
+        description={t(tab === "payouts" ? "payout.description" : "codr.description")}
+        actions={
+          <Segmented
+            ariaLabel={t("codr.title")}
+            value={tab}
+            onChange={(next) => setParams(next === "payouts" ? { tab: next } : {}, { replace: true })}
+            options={[{ value: "orders", label: t("payout.tab.orders") }, { value: "payouts", label: t("payout.tab.payouts") }]}
+          />
+        }
+      />
+      {tab === "payouts" ? <PayoutsPanel /> : <CollectionsPanel />}
+    </div>
+  );
+}
+
+function CollectionsPanel() {
+  const t = useT();
   const qc = useQueryClient();
   const { showToast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -95,8 +119,6 @@ export function CodReconciliationPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("codr.title")} description={t("codr.description")} />
-
       <Card className="flex flex-wrap items-end gap-3 p-4">
         <label className="flex flex-col gap-1 text-body2">
           <span className="font-semibold">{t("codr.carrier")}</span>
@@ -136,7 +158,7 @@ export function CodReconciliationPage() {
       <section className="grid grid-cols-2 gap-3 md:grid-cols-3" aria-label={t("codr.summary")}>
         <StatCard loading={q.isLoading} label={t("codr.expected")} value={s ? formatMoney(s.expectedMinor, cur) : "—"} hint={s ? t("codr.ordersN", { n: formatNumber(s.orders) }) : undefined} />
         <StatCard loading={q.isLoading} label={t("codr.paid")} value={s ? formatMoney(s.paidMinor, cur) : "—"} />
-        <StatCard loading={q.isLoading} label={t("codr.fees")} value={s ? formatMoney(s.feesMinor, cur) : "—"} hint={s ? `${t("codr.net")}: ${formatMoney(s.netMinor, cur)}` : undefined} />
+        <StatCard loading={q.isLoading} label={t("codr.fees")} value={s ? formatMoney(s.feesMinor, cur) : "—"} hint={s ? (s.feesUnknownOrders > 0 ? t("codr.feesUnknown", { n: formatNumber(s.feesUnknownOrders) }) : `${t("codr.net")}: ${formatMoney(s.netMinor, cur)}`) : undefined} />
         <StatCard loading={q.isLoading} label={t("codr.unpaid")} value={s ? formatMoney(s.unpaidMinor, cur) : "—"} hint={s ? t("codr.ordersN", { n: formatNumber(s.unpaidOrders) }) : undefined} />
         <StatCard loading={q.isLoading} label={t("codr.short")} value={s ? formatMoney(s.shortMinor, cur) : "—"} hint={s ? t("codr.ordersN", { n: formatNumber(s.shortOrders) }) : undefined} />
         <StatCard loading={q.isLoading} label={t("codr.over")} value={s ? formatMoney(s.overMinor, cur) : "—"} hint={s ? t("codr.ordersN", { n: formatNumber(s.overOrders) }) : undefined} />
@@ -199,7 +221,7 @@ export function CodReconciliationPage() {
                     <td className="whitespace-nowrap px-4 py-2 text-ink-700">{formatDate(o.deliveredAt, undefined, { month: "short", day: "numeric" })}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end">{formatMoney(o.expectedMinor, o.currency)}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end">{o.paidMinor === 0 ? "—" : formatMoney(o.paidMinor, o.currency)}</td>
-                    <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">{o.feesMinor ? formatMoney(o.feesMinor, o.currency) : "—"}</td>
+                    <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">{o.feesMinor === null ? t("money.unknown") : formatMoney(o.feesMinor, o.currency)}</td>
                     <td className={`whitespace-nowrap px-4 py-2 text-end font-semibold ${o.status === "short" ? "text-alert" : ""}`}>
                       {o.outstandingMinor === 0 ? "—" : formatMoney(o.outstandingMinor, o.currency)}
                     </td>

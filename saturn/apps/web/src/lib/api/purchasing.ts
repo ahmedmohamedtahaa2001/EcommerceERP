@@ -68,20 +68,24 @@ export const createPurchaseOrder = (supplierId: string, lines: { variantId: stri
   apiFetch<PurchaseOrder>("/v1/purchase-orders", { method: "POST", body: { supplierId, lines } });
 export const transitionPurchaseOrder = (id: string, status: PoStatus) =>
   apiFetch<PurchaseOrder>(`/v1/purchase-orders/${id}/transition`, { method: "POST", body: { status } });
-export const receivePoLine = (id: string, lineId: string, quantity: number, locationId: string) =>
-  apiFetch(`/v1/purchase-orders/${id}/lines/${lineId}/receive`, { method: "POST", body: { quantity, locationId } });
+export const receivePoLine = (id: string, lineId: string, quantity: number, locationId: string, requestKey: string) =>
+  apiFetch(`/v1/purchase-orders/${id}/lines/${lineId}/receive`, { method: "POST", body: { quantity, locationId }, extraHeaders: { "Idempotency-Key": requestKey } });
 export interface PendingReceiptLine {
   receiptId: string;
   lineId: string;
   sku: string;
   waiting: number;
+  /** Units of the whole receipt already on a shelf: above 0 it can no longer be undone. */
+  shelved: number;
   locationName: string;
   poNumber: string | null;
   receivedAt: string;
 }
 export const listPendingReceipts = () => apiFetch<{ lines: PendingReceiptLine[] }>("/v1/receipts/pending-lines");
-export const releaseReceiptLine = (receiptId: string, lineId: string, input: { scannedSku: string; binCode: string; quantity: number }) =>
-  apiFetch(`/v1/receipts/${receiptId}/lines/${lineId}/release`, { method: "POST", body: input });
+export const releaseReceiptLine = (receiptId: string, lineId: string, input: { scannedSku: string; binCode: string; quantity: number }, requestKey: string) =>
+  apiFetch(`/v1/receipts/${receiptId}/lines/${lineId}/release`, { method: "POST", body: input, extraHeaders: { "Idempotency-Key": requestKey } });
+export const voidReceipt = (receiptId: string, reason: string) =>
+  apiFetch(`/v1/receipts/${receiptId}/void`, { method: "POST", body: { reason } });
 export const linkSupplierProducts = (supplierId: string, skus: string[]) =>
   apiFetch<{ linked: number; alreadyLinked: number; notFound: string[] }>(`/v1/suppliers/${supplierId}/products`, {
     method: "POST",

@@ -1,6 +1,5 @@
+import { splitByWeight } from "./landed-cost";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
-import { randomUUID } from "node:crypto";
-
 import type { Pool } from "pg";
 
 export class ScorecardError extends Error {
@@ -38,7 +37,7 @@ export interface CarrierScorecard {
 }
 
 /**
- * Supplier and carrier scorecards, landed cost and claims
+ * Supplier and carrier scorecards, and landed cost
  * (roadmap Sprint 10).
  */
 export class ScorecardService {
@@ -46,8 +45,6 @@ export class ScorecardService {
     private readonly deps: {
       pool: Pool;
       clock: { now(): Date };
-      /** Carrier on-time rate below this breaches the SLA. */
-      carrierSlaBreachRate?: number;
     },
   ) {}
 
@@ -59,6 +56,8 @@ export class ScorecardService {
     period: { start: Date; end: Date },
   ): Promise<SupplierScorecard> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
+      const known = await client.query("select 1 from suppliers where organization_id = $1 and id = $2", [tenantId, supplierId]);
+      if (known.rows.length === 0) throw new ScorecardError("Supplier not found.", 404);
       const pos = await client.query<{
         total: string;
         on_time: string;
@@ -100,17 +99,12 @@ export class ScorecardService {
         `select coalesce(sum(rl.damaged_qty),0)::text as damaged,
                 coalesce(sum(rl.received_qty),0)::text as total
            from receipt_lines rl join receipts r on r.id=rl.receipt_id and r.organization_id=rl.organization_id
-          where rl.organization_id=$1 and r.po_id is not null
-            and r.created_at >= $2 and r.created_at < $3`,
-        [tenantId, period.start, period.end],
+           join purchase_orders po on po.id=r.po_id and po.organization_id=r.organization_id
+          where rl.organization_id=$1 and po.supplier_id=$2
+            and r.created_at >= $3 and r.created_at < $4`,
+        [tenantId, supplierId, period.start, period.end],
       );
       const d = damage.rows[0]!;
-
-      const claims = await client.query<{ count: string }>(
-        `select count(*)::text as count from claims
-          where organization_id=$1 and status <> 'closed'`,
-        [tenantId],
-      );
 
       const ordered = Number(l.ordered);
       const received = Number(l.received);
@@ -135,7 +129,8 @@ export class ScorecardService {
         fillRate,
         damageRate,
         costVarianceMinor: Number(l.cost) - Number(l.value),
-        claimCount: Number(claims.rows[0]?.count ?? 0),
+        // Claims are made against couriers; none can be made against a supplier yet.
+        claimCount: 0,
       };
 
       await client.query(
@@ -162,8 +157,8 @@ export class ScorecardService {
 
   /**
    * Landed cost: PO cost + freight + duties + surcharges allocated to the
-   * received units. The allocated costs sum exactly to the total — the
-   * rounding remainder goes to the largest line.
+   * received units. The allocated costs sum exactly to the total. Saving
+   * again replaces the order's earlier allocation.
    */
   async allocateLandedCost(
     tenantId: string,
@@ -181,7 +176,12 @@ export class ScorecardService {
   > {
     const overhead =
       input.freightMinor + input.dutiesMinor + input.surchargesMinor;
+    if (![input.freightMinor, input.dutiesMinor, input.surchargesMinor].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+      throw new ScorecardError("Freight, duties and surcharges must be whole amounts, zero or more.", 400);
+    }
     return withOrg(this.deps.pool, tenantId, async (client) => {
+      // One at a time per purchase order, so two saves cannot both be kept.
+      await client.query("select 1 from purchase_orders where organization_id = $1 and id = $2 for update", [tenantId, input.poId]);
       const lines = await client.query<{
         id: string;
         variant_id: string;
@@ -190,7 +190,7 @@ export class ScorecardService {
         unit_cost_minor: number;
       }>(
         `select id, variant_id, quantity, received_qty, unit_cost_minor
-           from po_lines where organization_id=$1 and po_id=$2`,
+           from po_lines where organization_id=$1 and po_id=$2 order by id`,
         [tenantId, input.poId],
       );
       if (lines.rows.length === 0) {
@@ -204,39 +204,19 @@ export class ScorecardService {
         }
         return line.received_qty * line.unit_cost_minor;
       });
-      const totalWeight = weights.reduce((sum, w) => sum + w, 0);
-
-      const allocations: {
-        lineId: string;
-        variantId: string;
-        allocatedCostMinor: number;
-      }[] = [];
-      let allocated = 0;
-      const sorted = [...lines.rows].sort(
-        (a, b) =>
-          weights[lines.rows.indexOf(b)]! - weights[lines.rows.indexOf(a)]!,
-      );
-
-      lines.rows.forEach((line, index) => {
-        const share =
-          totalWeight === 0 ? 0 : overhead * (weights[index]! / totalWeight);
-        const rounded = index === 0 ? 0 : Math.round(share);
-        allocated += rounded;
-        allocations.push({
-          lineId: line.id,
-          variantId: line.variant_id,
-          allocatedCostMinor: rounded,
-        });
-      });
-
-      // The rounding remainder lands on the largest line so the sum is exact.
-      const remainder = overhead - allocated;
-      if (remainder !== 0 && allocations.length > 0) {
-        const largest = sorted[0]!;
-        const target = allocations.find((a) => a.lineId === largest.id);
-        if (target) target.allocatedCostMinor += remainder;
+      if (lines.rows.every((line) => line.received_qty <= 0)) {
+        throw new ScorecardError("Nothing of this purchase order has been received yet, so there is nothing to put the cost on.", 409);
       }
+      // Goods that cost nothing (samples, say) still take a share, by quantity.
+      const shares = splitByWeight(overhead, weights.some((w) => w > 0) ? weights : lines.rows.map((line) => line.received_qty));
+      const allocations = lines.rows.map((line, i) => ({
+        lineId: line.id,
+        variantId: line.variant_id,
+        allocatedCostMinor: shares[i]!,
+      }));
 
+      // The latest figures replace the earlier ones; the audit log keeps both.
+      await client.query("delete from landed_costs where organization_id = $1 and po_id = $2", [tenantId, input.poId]);
       for (const allocation of allocations) {
         await client.query(
           `insert into landed_costs
@@ -315,7 +295,10 @@ export class ScorecardService {
               : Math.round((Number(row.exceptions) / total) * 100),
           costPerShipmentMinor:
             total === 0 ? 0 : Math.round(Number(row.cost) / total),
-          claims: 0,
+          claims: Number((await client.query<{ n: string }>(
+            "select count(*)::text as n from claims where organization_id=$1 and carrier=$2 and order_id is not null and created_at >= $3 and created_at < $4",
+            [tenantId, input.carrier, input.period.start, input.period.end],
+          )).rows[0]!.n),
         };
         await client.query(
           `insert into carrier_scorecards
@@ -340,81 +323,7 @@ export class ScorecardService {
       },
     );
 
-    const breachRate = this.deps.carrierSlaBreachRate ?? 90;
-    if (scorecard.onTimeRate < breachRate) {
-      await this.createClaim(tenantId, {
-        carrier: scorecard.carrier,
-        type: "lost",
-        description: `Carrier ${scorecard.carrier} breached its on-time SLA (${scorecard.onTimeRate}% < ${breachRate}%).`,
-      });
-    }
     return scorecard;
-  }
-
-  /** A claim cannot close without evidence unless it is explicitly waived. */
-  async createClaim(
-    tenantId: string,
-    input: {
-      carrier: string;
-      shipmentId?: string | null;
-      type: "lost" | "damaged" | "false_delivered";
-      description: string;
-      evidence?: string[];
-    },
-  ): Promise<{ id: string; status: string }> {
-    const id = randomUUID();
-    await withOrg(this.deps.pool, tenantId, async (client) => {
-      await client.query(
-        `insert into claims
-           (id, organization_id, carrier, shipment_id, type, status, description, evidence)
-         values ($1,$2,$3,$4,$5,'open',$6,$7)`,
-        [
-          id,
-          tenantId,
-          input.carrier,
-          input.shipmentId ?? null,
-          input.type,
-          input.description,
-          JSON.stringify(input.evidence ?? []),
-        ],
-      );
-    });
-    return { id, status: "open" };
-  }
-
-  async closeClaim(
-    tenantId: string,
-    claimId: string,
-    input: { waived?: boolean; evidence?: string[] },
-  ): Promise<{ id: string; status: string }> {
-    return withOrg(this.deps.pool, tenantId, async (client) => {
-      const current = await client.query<{
-        evidence: string[];
-        waived: boolean;
-      }>(`select evidence, waived from claims where organization_id=$1 and id=$2`, [
-        tenantId,
-        claimId,
-      ]);
-      const row = current.rows[0];
-      if (!row) throw new ScorecardError("Claim not found.", 404);
-      const evidence = [...(row.evidence ?? []), ...(input.evidence ?? [])];
-      if (evidence.length === 0 && !input.waived && !row.waived) {
-        throw new ScorecardError(
-          "A claim needs evidence before it can close, or an explicit waiver.",
-        );
-      }
-      await client.query(
-        `update claims set status='closed', evidence=$3, waived=$4, closed_at=now()
-          where organization_id=$1 and id=$2`,
-        [
-          tenantId,
-          claimId,
-          JSON.stringify(evidence),
-          input.waived ?? row.waived,
-        ],
-      );
-      return { id: claimId, status: "closed" };
-    });
   }
 
   /** Compares a carrier invoice against the quoted rate per shipment and

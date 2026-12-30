@@ -1,8 +1,8 @@
+import { addressProblems, type AddressProblem, type OrderState } from "@saturn/domain";
 import { openField, sealField } from "../../connections/vault";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-import type { OrderState } from "@saturn/domain";
 import type { CarrierStatus } from "@saturn/integrations";
 import { DomainError, normalizePhone } from "@saturn/shared";
 import type { Pool, PoolClient } from "pg";
@@ -189,6 +189,8 @@ export interface ToShipRow {
   phone: string;
   governorateCode: string | null;
   city: string | null;
+  /** What a courier would miss in the address; a warning only. */
+  addressProblems: AddressProblem[];
   codMinor: number;
   currency: string;
   items: number;
@@ -249,7 +251,7 @@ export class BostaService {
   async toShip(tenantId: string, limit = 200, orderId: string | null = null): Promise<ToShipRow[]> {
     return withOrg(this.pool, tenantId, async (c) => {
       const { rows } = await c.query(
-        `select o.id, o.order_number, o.status, o.currency, cu.full_name, cu.phone, a.governorate_code, a.city,
+        `select o.id, o.order_number, o.status, o.currency, cu.full_name, cu.phone, a.governorate_code, a.city, a.id as address_id, a.line1, a.line2,
                 coalesce((select sum(${codOutstanding("p")}) from payments p
                            where p.organization_id = o.organization_id and p.order_id = o.id
                              and p.method = 'cod' and p.status <> 'collected'), 0) as cod,
@@ -282,6 +284,7 @@ export class BostaService {
         phone: r.phone ?? "",
         governorateCode: r.governorate_code,
         city: r.city,
+        addressProblems: r.address_id ? addressProblems({ governorateCode: r.governorate_code, city: r.city, line1: r.line1, line2: r.line2 }) : [],
         codMinor: Number(r.cod),
         currency: r.currency as string,
         items: Number(r.items),
@@ -547,6 +550,10 @@ export class BostaService {
         if (!order || !["confirmed", "allocated", "label_created"].includes(order.status)) {
           return { kind: "refused", why: "Order isn't confirmed or ready to ship." };
         }
+        // Both sides lock the order, so a parcel and a cancellation can't pass each other.
+        const cancelling = await c.query(
+          "select 1 from order_cancellations where organization_id = $1 and order_id = $2 and status in ('waiting_approval', 'blocked', 'authorized')", [tenantId, orderId]);
+        if (cancelling.rowCount) return { kind: "refused", why: "A cancellation of this order is waiting. Close it first, or say that the order goes on." };
         const parcels = (await c.query<{ tracking_number: string; status: string }>(
           `select tracking_number, status from shipments
             where organization_id = $1 and order_id = $2 and nullif(btrim(tracking_number), '') is not null`, [tenantId, orderId])).rows;

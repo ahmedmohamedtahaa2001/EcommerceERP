@@ -1,3 +1,4 @@
+import { windowOf } from "./window";
 import { resolveGovernorate } from "@saturn/domain";
 import { priceFromCatalog, priceFromSource, type OrderPricing, type PricedOrderRequest, type PricedVariant } from "./pricing";
 import {
@@ -14,7 +15,6 @@ import {
   UnknownSkuError,
 } from "./errors";
 import { hashRequestBody } from "./idempotency-hash";
-import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES } from "./types";
 import type {
   OrderEventRecord,
   OrderListItem,
@@ -225,50 +225,3 @@ export class OrderService {
   }
 }
 
-/** Keeps only the window filter's set fields, validated. */
-function windowOf(filter: OrderWindowFilter): OrderWindowFilter {
-  const out: OrderWindowFilter = {};
-  if (filter.since !== undefined) {
-    if (Number.isNaN(Date.parse(filter.since))) {
-      throw new OrderValidationError("since must be an ISO 8601 date-time.");
-    }
-    out.since = new Date(filter.since).toISOString();
-  }
-  if (filter.statuses && filter.statuses.length > 0) out.statuses = filter.statuses.slice(0, 20);
-  if (filter.channel) out.channel = filter.channel;
-  if (filter.search && filter.search.trim()) out.search = filter.search.trim().slice(0, 100);
-  if (filter.until !== undefined) {
-    if (Number.isNaN(Date.parse(filter.until))) {
-      throw new OrderValidationError("until must be an ISO 8601 date-time.");
-    }
-    out.until = new Date(filter.until).toISOString();
-  }
-  if (filter.governorate) out.governorate = filter.governorate.slice(0, 20);
-  if (filter.paymentMethod) out.paymentMethod = filter.paymentMethod.slice(0, 30);
-  for (const key of ["minTotalMinor", "maxTotalMinor"] as const) {
-    const value = filter[key];
-    if (value === undefined) continue;
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new OrderValidationError(`${key} must be a whole number of minor units, 0 or more.`);
-    }
-    out[key] = value;
-  }
-  if (filter.product && filter.product.trim()) out.product = filter.product.trim().slice(0, 100);
-  if (filter.financialStatuses && filter.financialStatuses.length > 0) {
-    const known = new Set<string>(ORDER_FINANCIAL_STATUSES);
-    for (const status of filter.financialStatuses) {
-      if (!known.has(status)) {
-        throw new OrderValidationError(`financial must be one of: ${ORDER_FINANCIAL_STATUSES.join(", ")}.`);
-      }
-    }
-    out.financialStatuses = [...new Set(filter.financialStatuses)];
-  }
-  if (filter.courier !== undefined) {
-    if (!(ORDER_COURIER_FILTERS as readonly string[]).includes(filter.courier)) {
-      throw new OrderValidationError(`courier must be one of: ${ORDER_COURIER_FILTERS.join(", ")}.`);
-    }
-    out.courier = filter.courier;
-  }
-  if (filter.hasNote !== undefined) out.hasNote = filter.hasNote;
-  return out;
-}

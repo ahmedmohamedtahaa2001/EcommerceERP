@@ -42,10 +42,11 @@ describe.skipIf(!runDbTests)("RBAC guards in the database", () => {
     owner = await addTestMember(client, ORG_A, "owner");
     staff = await addTestMember(client, ORG_A, "warehouse");
     ownerB = await addTestMember(client, ORG_B, "owner");
-    // A custom HR role: may manage users, holds nothing else.
+    // A custom HR role: may manage users, holds nothing else. Such roles are given under the approved rules only.
+    await client.query("update organizations set access_policy = 'approved' where id = $1", [ORG_A]);
     const { rows } = await client.query<{ id: string }>(
       `insert into roles (organization_id, name, display_name_ar, display_name_en)
-       values ($1, 'hr', 'موارد بشرية', 'HR') returning id`,
+       values ($1, 'custom_0000000000aa', 'موارد بشرية', 'HR') returning id`,
       [ORG_A],
     );
     await client.query(
@@ -53,7 +54,7 @@ describe.skipIf(!runDbTests)("RBAC guards in the database", () => {
        values ($1, $2, 'users:read'), ($1, $2, 'users:manage')`,
       [ORG_A, rows[0]!.id],
     );
-    hr = await addTestMember(client, ORG_A, "hr");
+    hr = await addTestMember(client, ORG_A, "custom_0000000000aa");
     const loc = await client.query<{ id: string }>(
       `insert into locations (organization_id, type, name, code)
        values ($1, 'warehouse', 'WH', $2), ($1, 'shop', 'Shop', $3) returning id`,
@@ -126,9 +127,17 @@ describe.skipIf(!runDbTests)("RBAC guards in the database", () => {
       `insert into roles (organization_id, name, display_name_ar, display_name_en, is_system)
        values ($1, 'fake', 'x', 'x', true)`, [ORG_A]))
       .toMatch(/system_role_is_read_only/);
+    // Not even the owner puts the reserved rights in a custom role, or changes a row in place.
+    const hrRole = (await client.query<{ id: string }>("select id from roles where organization_id = $1 and name like 'custom_%'", [ORG_A])).rows[0]!.id;
+    for (const right of ["roles:manage", "orders:cancel", "settings:manage", "supplier_bills:override"]) {
+      expect(await attempt(owner, "insert into role_permissions (organization_id, role_id, permission_key) values ($1, $2, $3)", [ORG_A, hrRole, right]), right)
+        .toMatch(/right_not_for_custom_roles/);
+    }
+    expect(await attempt(owner, "update role_permissions set permission_key = 'roles:manage' where role_id = $1", [hrRole])).toMatch(/permission denied/);
+    expect(await attempt(owner, "insert into roles (organization_id, name, display_name_ar, display_name_en) values ($1, 'boss', 'x', 'x')", [ORG_A])).toMatch(/custom_role_key/);
     // HR holds roles:manage? No: it can't even create roles.
     expect(await attempt(hr,
-      "insert into roles (organization_id, name, display_name_ar, display_name_en) values ($1, 'x', 'x', 'x')", [ORG_A]))
+      "insert into roles (organization_id, name, display_name_ar, display_name_en) values ($1, 'custom_0000000000bb', 'x', 'x')", [ORG_A]))
       .toMatch(/row-level security/);
   });
 

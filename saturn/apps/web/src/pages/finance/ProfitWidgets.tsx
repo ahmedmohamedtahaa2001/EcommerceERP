@@ -15,10 +15,12 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { formatMoney, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { Button, Card, EmptyState, ErrorState, Input, Skeleton, Tag, useToast } from "../../components/ui";
+import { UnknownAmount } from "./UnknownAmount";
 
 const money = (minor: number, currency: string) => formatMoney(minor, currency);
 
 function ProfitValue({ p }: { p: OrderProfit }) {
+  if (p.profitMinor === null) return <UnknownAmount />;
   return (
     <span className={`font-semibold ${p.profitMinor < 0 ? "text-alert" : "text-success"}`}>
       {money(p.profitMinor, p.currency)}
@@ -31,8 +33,11 @@ export function OrderProfitTable({ range }: { range: { from?: string; to?: strin
   const t = useT();
   const [losingOnly, setLosingOnly] = useState(false);
   const q = useQuery({ queryKey: ["profit-order", range], queryFn: () => getOrderProfits(range) });
-  const rows = (q.data?.orders ?? []).filter((o) => !losingOnly || o.profitMinor < 0);
-  const totals = rows.reduce(
+  const rows = (q.data?.orders ?? []).filter((o) => !losingOnly || (o.profitMinor !== null && o.profitMinor < 0));
+  // An order with an unknown cost is left out of the totals and counted beside them.
+  const priced = rows.filter((o): o is OrderProfit & { profitMinor: number } => o.profitMinor !== null);
+  const unknown = rows.length - priced.length;
+  const totals = priced.reduce(
     (s, o) => ({ revenue: s.revenue + o.revenueMinor - o.refundsMinor, profit: s.profit + o.profitMinor, currency: o.currency }),
     { revenue: 0, profit: 0, currency: rows[0]?.currency ?? "EGP" },
   );
@@ -61,6 +66,12 @@ export function OrderProfitTable({ range }: { range: { from?: string; to?: strin
             <span>{t("pp.profit")}: <strong className={totals.profit < 0 ? "text-alert" : "text-success"}>{money(totals.profit, totals.currency)}</strong></span>
             {totals.revenue > 0 ? <span>{t("pp.margin")}: <strong>{formatNumber(Math.round((totals.profit / totals.revenue) * 1000) / 10)}%</strong></span> : null}
           </div>
+          {unknown > 0 || q.data?.hasMore ? (
+            <p className="border-b border-ink-200 px-4 py-2 text-caption text-warning-dark">
+              {unknown > 0 ? t("pp.unknownCount", { n: formatNumber(unknown), of: formatNumber(rows.length) }) : null}{" "}
+              {q.data?.hasMore ? t("pp.latestOnly", { n: formatNumber(q.data.orders.length) }) : null}
+            </p>
+          ) : null}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[880px] text-body2">
               <thead className="bg-ink-100/60 text-caption font-semibold text-ink-600">
@@ -85,7 +96,7 @@ export function OrderProfitTable({ range }: { range: { from?: string; to?: strin
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-end">{money(o.revenueMinor, o.currency)}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">{o.refundsMinor ? `−${money(o.refundsMinor, o.currency)}` : "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">−{money(o.productCostMinor, o.currency)}</td>
+                    <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">{o.productCostMinor === null ? <UnknownAmount /> : `−${money(o.productCostMinor, o.currency)}`}</td>
                     <td className="whitespace-nowrap px-4 py-2 text-end text-ink-600">
                       {o.shippingMinor ? `−${money(o.shippingMinor, o.currency)}` : "—"}
                       {o.feesEstimated ? <span title={t("pp.estimated")} className="ms-1 text-warning-dark">*</span> : null}
@@ -137,7 +148,12 @@ export function OrderProfitCard({ orderId }: { orderId: string }) {
       <div className="mt-3 space-y-1.5">
         {line(t("pp.col.revenue"), p.revenueMinor, "")}
         {line(t("pp.col.refunds"), p.refundsMinor)}
-        {line(t("pp.col.productCost"), p.productCostMinor)}
+        {p.productCostMinor === null ? (
+          <div className="flex justify-between gap-2 text-body2">
+            <span className="text-ink-600">{t("pp.col.productCost")}</span>
+            <UnknownAmount />
+          </div>
+        ) : line(t("pp.col.productCost"), p.productCostMinor)}
         {line(`${t("pp.col.shipping")}${p.feesEstimated ? " *" : ""}`, p.shippingMinor)}
         {line(`${t("pp.col.cod")}${p.feesEstimated ? " *" : ""}`, p.codFeeMinor)}
         <div className="flex justify-between gap-2 border-t border-ink-200 pt-2 text-body1">

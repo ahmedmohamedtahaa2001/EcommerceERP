@@ -17,9 +17,10 @@ import { useT } from "../../lib/i18n";
 import { formatNumber } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast, ErrorState } from "../../components/ui";
 
+import { ClaimsPanel } from "./ClaimsPanel";
 import { InspectReturnDialog } from "./InspectReturnDialog";
 
-type Tab = "returns" | "refunds" | "summary";
+type Tab = "returns" | "refunds" | "claims" | "summary";
 
 /**
  * Returns and refunds (MR-01). Staff advance a return through its state
@@ -91,6 +92,7 @@ export function ReturnsPage() {
         items={[
           { id: "returns", label: t("returns.tabReturns") },
           { id: "refunds", label: t("returns.tabRefunds") },
+          { id: "claims", label: t("claims.title") },
           { id: "summary", label: t("returns.tabSummary") },
         ]}
       />
@@ -105,6 +107,21 @@ export function ReturnsPage() {
 
       {tab === "summary" ? (
         <div className="grid gap-4 lg:grid-cols-2">
+          {(summaryQuery.data?.byCause ?? []).length > 0 ? (
+            <Card className="overflow-x-auto p-0 lg:col-span-2">
+              <h2 className="p-4 font-semibold">{t("inspect.byCause")}</h2>
+              <table className="w-full text-start text-body2">
+                <tbody>
+                  {(summaryQuery.data?.byCause ?? []).map((row) => (
+                    <tr key={row.cause ?? "none"} className="border-t border-ink-100">
+                      <td className="p-3">{t(row.cause ? `inspect.cause.${row.cause}` : "inspect.causeOld")}</td>
+                      <td className="p-3">{formatNumber(row.units)} {t("returns.units")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          ) : null}
           <Card className="overflow-x-auto p-0">
             <h2 className="p-4 font-semibold">{t("returns.summaryByReason")}</h2>
             {(summaryQuery.data?.byReason ?? []).length === 0 ? (
@@ -141,6 +158,8 @@ export function ReturnsPage() {
           </Card>
         </div>
       ) : null}
+
+      {tab === "claims" ? <ClaimsPanel /> : null}
 
       {tab === "returns" ? (
         <Card className="overflow-x-auto p-0">
@@ -197,7 +216,7 @@ export function ReturnsPage() {
             </table>
           )}
         </Card>
-      ) : (
+      ) : tab === "refunds" ? (
         <Card className="overflow-x-auto p-0">
           {refundsQuery.isError && refundsQuery.data === undefined ? (
 <ErrorState error={refundsQuery.error} onRetry={() => void refundsQuery.refetch()} />
@@ -240,7 +259,7 @@ export function ReturnsPage() {
             </table>
           )}
         </Card>
-      )}
+      ) : null}
       {inspecting ? (
         <InspectReturnDialog returnId={inspecting.id} orderNumber={inspecting.orderNumber} onClose={() => setInspecting(null)} />
       ) : null}

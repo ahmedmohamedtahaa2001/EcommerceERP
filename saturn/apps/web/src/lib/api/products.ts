@@ -324,6 +324,21 @@ export function getSalesSummary(): Promise<{ products: ProductSalesSummary[] }> 
   return apiFetch<{ products: ProductSalesSummary[] }>("/v1/products/sales-summary");
 }
 
+/** `GET /v1/products/:id/changes` → 200. */
+export interface CatalogChange {
+  id: string;
+  sku: string | null;
+  field: string;
+  before: string | null;
+  after: string | null;
+  currency: string | null;
+  source: "person" | "shopify" | "program";
+  by: string | null;
+  createdAt: string;
+}
+export const getProductChanges = (id: string, before?: string) =>
+  apiFetch<{ changes: CatalogChange[]; next: string | null }>(`/v1/products/${encodeURIComponent(id)}/changes${before ? `?before=${before}` : ""}`);
+
 /** `GET /v1/products/:id/sales` → 200. */
 export function getProductSales(id: string, days = 30): Promise<ProductSales> {
   return apiFetch<ProductSales>(`/v1/products/${encodeURIComponent(id)}/sales`, {

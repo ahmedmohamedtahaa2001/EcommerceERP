@@ -15,12 +15,15 @@ import {
   listSuppliers,
   receivePoLine,
   transitionPurchaseOrder,
+  voidReceipt,
+  type PendingReceiptLine,
 } from "../../lib/api/purchasing";
+import { useRequestKey } from "../../lib/api/request-key";
 import { useSession } from "../../lib/auth/store";
 import { listLocations } from "../../lib/api/inventory";
 import { useT } from "../../lib/i18n";
 import { formatDate, formatMoney, formatNumber } from "../../lib/format";
-import { Button, Card, Drawer, EmptyState, Input, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
+import { Button, Card, ConfirmDialog, Drawer, EmptyState, Input, PageHeader, Skeleton, Table, Tabs, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 /**
  * Purchasing (Nexus comparison: "turn existing backends into screens"):
@@ -144,14 +147,18 @@ function PoPanel({ id, onClose }: { id: string; onClose: () => void }) {
   };
   const onError = (e: unknown) => showToast("error", problemMessage(e, t("po.error")));
   const move = useMutation({ mutationFn: (s: Parameters<typeof transitionPurchaseOrder>[1]) => transitionPurchaseOrder(id, s), onSuccess: refresh, onError });
+  const requestKey = useRequestKey();
   const receive = useMutation({
-    mutationFn: (a: { lineId: string; quantity: number }) =>
-      receivePoLine(id, a.lineId, a.quantity, locationId || locations.data?.locations[0]?.id || ""),
+    mutationFn: (a: { lineId: string; quantity: number }) => {
+      const place = locationId || locations.data?.locations[0]?.id || "";
+      return receivePoLine(id, a.lineId, a.quantity, place, requestKey.keyFor([id, a, place]));
+    },
     onSuccess: () => {
+      requestKey.saved();
       setQty({});
       refresh();
       void qc.invalidateQueries({ queryKey: ["pending-receipts"] });
-      showToast("success", t("po.receivedToQuarantine"));
+      showToast("success", t("po.receivedIncoming"));
     },
     onError,
   });
@@ -298,7 +305,7 @@ function LinkProducts({ supplierId }: { supplierId: string }) {
 }
 
 /**
- * Received goods wait in quarantine until someone scans the SKU and the shelf
+ * Received goods wait as "incoming" until someone scans the SKU and the shelf
  * they're put on; only then do they become sellable stock.
  */
 function Receiving() {
@@ -307,10 +314,25 @@ function Receiving() {
   const { showToast } = useToast();
   const q = useQuery({ queryKey: ["pending-receipts"], queryFn: listPendingReceipts });
   const [scan, setScan] = useState<Record<string, { sku: string; bin: string; qty: string }>>({});
+  const [undoing, setUndoing] = useState<PendingReceiptLine | null>(null);
+  const [reason, setReason] = useState("");
+  const undo = useMutation({
+    mutationFn: (receiptId: string) => voidReceipt(receiptId, reason.trim()),
+    onSuccess: () => {
+      setUndoing(null);
+      void qc.invalidateQueries({ queryKey: ["pending-receipts"] });
+      void qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+      void qc.invalidateQueries({ queryKey: ["purchase-order"] });
+      showToast("success", t("po.undone"));
+    },
+    onError: (e) => showToast("error", problemMessage(e, t("po.error"))),
+  });
+  const requestKey = useRequestKey();
   const release = useMutation({
     mutationFn: (l: { receiptId: string; lineId: string; sku: string; bin: string; qty: number }) =>
-      releaseReceiptLine(l.receiptId, l.lineId, { scannedSku: l.sku, binCode: l.bin, quantity: l.qty }),
+      releaseReceiptLine(l.receiptId, l.lineId, { scannedSku: l.sku, binCode: l.bin, quantity: l.qty }, requestKey.keyFor(l)),
     onSuccess: () => {
+      requestKey.saved();
       void qc.invalidateQueries({ queryKey: ["pending-receipts"] });
       showToast("success", t("po.released"));
     },
@@ -342,12 +364,30 @@ function Receiving() {
                     onClick={() => release.mutate({ receiptId: l.receiptId, lineId: l.lineId, sku: s.sku.trim(), bin: s.bin.trim(), qty: Number(s.qty || l.waiting) })}>
                     {t("po.release")}
                   </Button>
+                  {l.shelved === 0 ? (
+                    <Button size="sm" variant="text" onClick={() => { setReason(""); setUndoing(l); }}>{t("po.undoReceipt")}</Button>
+                  ) : null}
                 </TD>
               </TR>
             );
           })}
         </tbody>
       </Table>
+      <ConfirmDialog
+        open={undoing !== null}
+        onClose={() => setUndoing(null)}
+        onConfirm={() => { if (undoing) undo.mutate(undoing.receiptId); }}
+        title={t("po.undoReceipt")}
+        confirmLabel={t("po.undoReceipt")}
+        loading={undo.isPending}
+        confirmDisabled={reason.trim().length < 3}
+        body={
+          <div className="space-y-3">
+            <p>{t("po.undoBody")}</p>
+            <Input label={t("po.undoReason")} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </div>
+        }
+      />
     </Card>
   );
 }

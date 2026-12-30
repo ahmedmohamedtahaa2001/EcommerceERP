@@ -21,6 +21,7 @@ export const BUCKET_TONES: Record<string, TagTone> = {
   reserved: "warning",
   quarantined: "warning",
   damaged: "alert",
+  incoming: "info",
   availableToPromise: "success",
 };
 
@@ -29,6 +30,7 @@ const BUCKET_SPECS: readonly BucketSpec[] = [
   { key: "reserved", field: "reserved" },
   { key: "quarantined", field: "quarantined" },
   { key: "damaged", field: "damaged" },
+  { key: "incoming", field: "incoming" },
 ];
 
 function toneForAtp(atp: number): TagTone {

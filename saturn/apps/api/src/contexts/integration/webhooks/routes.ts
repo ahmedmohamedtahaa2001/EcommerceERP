@@ -1,4 +1,3 @@
-import { UserValidationError } from "../../platform/users/errors";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
 import type { FastifyInstance } from "fastify";
 
@@ -10,6 +9,7 @@ import {
 } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
+import { WebhooksNotAvailableError } from "./outbound-service";
 import type { OutboundWebhookService } from "./outbound-service";
 
 export function registerOutboundWebhookRoutes(
@@ -22,34 +22,20 @@ export function registerOutboundWebhookRoutes(
 ): void {
   const { service, requestAuth, audit } = options;
 
+  // Nothing in SATURN queues or sends these messages yet, so a new
+  // subscription would wait for ever. Refused until sending is built (G31).
   app.post(
     "/v1/webhook-subscriptions",
     { preHandler: requirePermission(requestAuth, "settings:write") },
-    async (request, reply) => {
-      const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const body = (request.body ?? {}) as Record<string, unknown>;
-      const name = typeof body.name === "string" ? body.name : "";
-      const url = typeof body.url === "string" ? body.url : "";
-      const events = Array.isArray(body.events)
-        ? body.events.filter((e): e is string => typeof e === "string")
-        : [];
-      if (!name || !url || events.length === 0) {
-        throw new UserValidationError("name, url and events are required.");
-      }
-      const sub = await service.createSubscription(tenantId, {
-        name,
-        url,
-        events,
-        ...(typeof body.secret === "string" ? { secret: body.secret } : {}),
-      });
+    async (request): Promise<never> => {
+      const { url } = (request.body ?? {}) as { url?: unknown };
       await recordAudit(request, audit, {
-        action: "webhook_subscription.created",
+        action: "webhook_subscription.refused",
         objectType: "webhook_subscription",
-        objectId: sub.id,
-        after: { name: sub.name, url: sub.url, events: sub.events },
+        objectId: null,
+        after: { url: typeof url === "string" ? url.split("?")[0]! : null, reason: "webhooks-not-available" },
       });
-      reply.status(201);
-      return sub;
+      throw new WebhooksNotAvailableError();
     },
   );
 
@@ -64,7 +50,7 @@ export function registerOutboundWebhookRoutes(
         cursor,
       });
       const page = toPage(rows, limit);
-      return { subscriptions: page.items, nextCursor: page.nextCursor };
+      return { subscriptions: page.items.map(({ secret: _secret, ...sub }) => sub), nextCursor: page.nextCursor };
     },
   );
 

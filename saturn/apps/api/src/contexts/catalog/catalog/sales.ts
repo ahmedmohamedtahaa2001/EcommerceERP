@@ -10,12 +10,14 @@ import { CatalogValidationError, ProductNotFoundError } from "./errors";
  * A sale is a line of an order that was not cancelled and did not come back
  * to the sender; those returned orders are counted on their own. Revenue is
  * the line value (unit price × quantity) before order-level discounts and
- * shipping, in the order's currency.
+ * shipping. Units count every order; revenue counts the business currency only,
+ * because money is never added across currencies.
  */
 
 /** Orders that never became a sale. */
 /** Order statuses that do not count as sold. */
 export const NOT_SOLD = `('cancelled', 'returned_to_sender')`;
+const BUSINESS_CURRENCY = `(select default_currency from organizations where id = $1)`;
 const MAX_RANGE_DAYS = 366 * 2;
 const DAY_MS = 86_400_000;
 
@@ -147,7 +149,7 @@ export class ProductSalesService {
         `select v.product_id,
                 count(distinct o.id)::int as orders,
                 coalesce(sum(l.quantity), 0)::int as units,
-                coalesce(sum(l.quantity::bigint * l.unit_price_minor), 0)::text as revenue_minor,
+                coalesce(sum(l.quantity::bigint * l.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor,
                 max(o.created_at) as last_ordered_at
            from order_lines l
            join orders o on o.id = l.order_id and o.organization_id = l.organization_id
@@ -192,9 +194,9 @@ export class ProductSalesService {
         `select count(distinct o.id) filter (where o.status not in ${NOT_SOLD})::int as orders,
                 coalesce(sum(l.quantity) filter (where o.status not in ${NOT_SOLD}), 0)::int as units,
                 coalesce(sum(l.quantity::bigint * l.unit_price_minor)
-                           filter (where o.status not in ${NOT_SOLD}), 0)::text as revenue_minor,
+                           filter (where o.status not in ${NOT_SOLD} and o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor,
                 max(o.created_at) filter (where o.status not in ${NOT_SOLD}) as last_ordered_at,
-                min(l.currency) as currency,
+                ${BUSINESS_CURRENCY} as currency,
                 count(distinct o.id) filter (where o.status = 'returned_to_sender')::int as returned_orders,
                 count(distinct o.id) filter (where o.status = 'cancelled')::int as cancelled_orders
            from order_lines l
@@ -215,7 +217,7 @@ export class ProductSalesService {
            cross join lateral (
              select count(distinct o.id)::int as orders,
                     coalesce(sum(l.quantity), 0)::int as units,
-                    coalesce(sum(l.quantity::bigint * l.unit_price_minor), 0)::text as revenue_minor
+                    coalesce(sum(l.quantity::bigint * l.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor
                from order_lines l
                join orders o on o.id = l.order_id and o.organization_id = l.organization_id
               where l.organization_id = v.organization_id and l.variant_id = v.id
@@ -227,7 +229,7 @@ export class ProductSalesService {
       const daily = await client.query<{ date: string; units: number; revenue_minor: string }>(
         `select to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD') as date,
                 sum(l.quantity)::int as units,
-                sum(l.quantity::bigint * l.unit_price_minor)::text as revenue_minor
+                coalesce(sum(l.quantity::bigint * l.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor
            from order_lines l
            join orders o on o.id = l.order_id and o.organization_id = l.organization_id
            join variants v on v.id = l.variant_id and v.organization_id = l.organization_id
@@ -326,7 +328,7 @@ export class ProductSalesService {
         `select p.id as product_id, p.name_en, p.name_ar, p.images->>0 as image, p.category,
                 count(distinct o.id)::int as orders,
                 sum(l.quantity)::int as units,
-                sum(l.quantity::bigint * l.unit_price_minor)::text as revenue_minor
+                coalesce(sum(l.quantity::bigint * l.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor
            from order_lines l
            join orders o on o.id = l.order_id and o.organization_id = l.organization_id
            join variants v on v.id = l.variant_id and v.organization_id = l.organization_id
@@ -337,7 +339,7 @@ export class ProductSalesService {
         [tenantId, from, to],
       );
       const totals = await client.query<{ orders: number; currency: string | null }>(
-        `select count(distinct o.id)::int as orders, min(o.currency) as currency
+        `select count(distinct o.id)::int as orders, ${BUSINESS_CURRENCY} as currency
            from orders o
           where o.organization_id = $1 and o.status not in ${NOT_SOLD}
             and o.created_at >= $2 and o.created_at <= $3
@@ -368,7 +370,7 @@ export class ProductSalesService {
       const daily = await client.query<{ date: string; units: number; revenue_minor: string }>(
         `select to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD') as date,
                 sum(l.quantity)::int as units,
-                sum(l.quantity::bigint * l.unit_price_minor)::text as revenue_minor
+                coalesce(sum(l.quantity::bigint * l.unit_price_minor) filter (where o.currency = ${BUSINESS_CURRENCY}), 0)::text as revenue_minor
            from order_lines l
            join orders o on o.id = l.order_id and o.organization_id = l.organization_id
           where l.organization_id = $1 and o.status not in ${NOT_SOLD}

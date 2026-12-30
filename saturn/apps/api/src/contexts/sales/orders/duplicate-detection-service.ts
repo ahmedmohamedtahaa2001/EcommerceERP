@@ -1,3 +1,4 @@
+import type { Asker, Cancellation, CancellationService } from "./cancellation-service";
 import type { OrderStockReleaser } from "./lifecycle-service";
 import { transition, type OrderState } from "@saturn/domain";
 
@@ -23,6 +24,8 @@ export interface DuplicateFlag {
 export interface DuplicateReviewResult {
   action: "accept" | "merge";
   cancelledOrderId: string | null;
+  /** Set under the approved policy: where the cancellation stands. */
+  cancellation?: Cancellation;
 }
 
 function sortedUnique(values: readonly string[]): string[] {
@@ -43,6 +46,7 @@ export class DuplicateDetectionService {
     private readonly exceptions: ExceptionStore,
     private readonly clock: { now(): Date },
     private readonly stock?: Pick<OrderStockReleaser, "releaseForOrder">,
+    private readonly cancellations?: () => CancellationService,
   ) {}
 
   /**
@@ -116,6 +120,7 @@ export class DuplicateDetectionService {
     exceptionId: string,
     action: "accept" | "merge",
     actor: { type: "user" | "api_key"; id: string } | null = null,
+    by?: Asker,
   ): Promise<DuplicateReviewResult> {
     const exception = await this.exceptions.getById(tenantId, exceptionId);
     if (!exception) {
@@ -129,7 +134,12 @@ export class DuplicateDetectionService {
     }
 
     let cancelledOrderId: string | null = null;
-    if (action === "merge") {
+    let cancellation: Cancellation | undefined;
+    if (action === "merge" && by && (await this.cancellations?.().approved(tenantId))) {
+      cancellation = await this.cancellations!().ask(tenantId, exception.orderId, by,
+        { reason: "duplicate", source: "duplicate", sourceRef: exceptionId, note: "Duplicate: merged into the earlier order" });
+      if (cancellation.status === "done") cancelledOrderId = exception.orderId;
+    } else if (action === "merge") {
       const order = await this.store.getById(tenantId, exception.orderId);
       if (order) {
         transition(order.order.status as OrderState, "cancelled");
@@ -140,6 +150,9 @@ export class DuplicateDetectionService {
       }
     }
 
+    // Waiting for an approval, or stopped: the duplicate is still there, so its problem stays open.
+    if (cancellation && cancellation.status !== "done") return { action, cancelledOrderId, cancellation };
+
     const resolved = await this.exceptions.resolve(
       tenantId,
       exceptionId,
@@ -149,6 +162,6 @@ export class DuplicateDetectionService {
       throw new ExceptionAlreadyResolvedError();
     }
 
-    return { action, cancelledOrderId };
+    return { action, cancelledOrderId, ...(cancellation ? { cancellation } : {}) };
   }
 }

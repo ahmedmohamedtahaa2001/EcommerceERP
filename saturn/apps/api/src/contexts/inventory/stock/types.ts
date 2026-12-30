@@ -6,6 +6,8 @@ export const STOCK_BUCKETS = [
   "quarantined",
   "damaged",
   "in_transit",
+  // Arrived, not on a shelf yet. Only a receipt changes it; never subtracted.
+  "incoming",
 ] as const;
 export type StockBucket = (typeof STOCK_BUCKETS)[number];
 

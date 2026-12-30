@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { ExceptionService } from "../src/contexts/sales/orders/exception-service";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
 
 const databaseUrl =
@@ -150,5 +151,25 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
       [tenantA, overdueOne.id],
     );
     expect(outboxRow.rows).toHaveLength(1);
+  });
+
+  it("says whom a problem waits for, without touching its limit (G24)", async () => {
+    const service = new ExceptionService({ store, clock: { now: () => new Date() } });
+    const due = new Date(Date.now() + 3_600_000);
+    const e = await store.create(tenantA, orderId, "OTHER", due);
+    const set = await service.setWaiting(tenantA, e.id, "courier");
+    expect(set).toMatchObject({ waitingFor: "courier", status: "open", dueAt: due });
+    // The same answer again keeps the date it started; another one starts anew.
+    expect((await service.setWaiting(tenantA, e.id, "courier")).waitingSince).toEqual(set.waitingSince);
+    const ids = async (waitingFor: "courier" | "customer" | "none") => (await store.list(tenantA, { status: "open", waitingFor })).map((x) => x.id);
+    expect(await ids("courier")).toContain(e.id);
+    expect(await ids("customer")).not.toContain(e.id);
+    expect(await service.setWaiting(tenantA, e.id, null)).toMatchObject({ waitingFor: null, waitingSince: null });
+    expect(await ids("none")).toContain(e.id);
+    await expect(service.setWaiting(tenantA, e.id, "nobody")).rejects.toThrow("waitingFor must be");
+    await expect(service.setWaiting(tenantA, e.id, undefined)).rejects.toThrow("waitingFor must be");
+    await store.resolve(tenantA, e.id, "done");
+    await expect(service.setWaiting(tenantA, e.id, "staff")).rejects.toThrow();
+    expect((await store.getById(tenantA, e.id))!.waitingFor).toBeNull();
   });
 });

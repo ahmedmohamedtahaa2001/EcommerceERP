@@ -254,7 +254,7 @@ export async function callTool(
             client,
             "POST",
             `/v1/orders/${input.orderId}/transition`,
-            { to: "cancelled", note: input.reason },
+            { to: "cancelled", note: input.reason, cancelReason: input.cancelReason ?? "other" },
           ),
           client,
         );

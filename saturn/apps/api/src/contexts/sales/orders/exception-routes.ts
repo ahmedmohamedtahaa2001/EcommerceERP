@@ -12,7 +12,7 @@ import { paginationOf, toPage } from "../../platform/platform/list-contract";
 import type { AuditWriter } from "../../platform/audit/types";
 import { OrderValidationError } from "./errors";
 import { ForbiddenError } from "../../platform/auth/errors";
-import { isShipmentReview } from "./exception-service";
+import { isShipmentReview, isWaitingFor } from "./exception-service";
 import type { ExceptionService } from "./exception-service";
 
 function asObject(body: unknown): Record<string, unknown> {
@@ -37,11 +37,16 @@ export function registerExceptionRoutes(
     { preHandler: requirePermission(requestAuth, "orders:read") },
     async (request) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const query = request.query as { status?: string; orderId?: string };
+      const query = request.query as { status?: string; orderId?: string; waitingFor?: string };
+      const waiting = query.waitingFor;
+      if (waiting !== undefined && waiting !== "none" && !isWaitingFor(waiting)) {
+        throw new OrderValidationError("Unknown waitingFor filter.");
+      }
       const { limit, cursor } = paginationOf(request);
       const rows = await service.list(tenantId, {
         ...(query.status !== undefined ? { status: query.status } : {}),
         ...(query.orderId !== undefined ? { orderId: query.orderId } : {}),
+        ...(waiting !== undefined ? { waitingFor: waiting } : {}),
         limit: limit + 1,
         cursor,
       });
@@ -91,6 +96,23 @@ export function registerExceptionRoutes(
         after: updated,
       });
 
+      return updated;
+    },
+  );
+
+  app.post(
+    "/v1/exceptions/:id/waiting",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { waitingFor } = asObject(request.body);
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const before = await service.getById(tenantId, id);
+      const updated = await service.setWaiting(tenantId, id, waitingFor);
+      await recordAudit(request, audit, {
+        action: "exception.waiting_changed", objectType: "exception", objectId: id,
+        before: { waitingFor: before.waitingFor ?? null }, after: { waitingFor: updated.waitingFor ?? null },
+      });
       return updated;
     },
   );

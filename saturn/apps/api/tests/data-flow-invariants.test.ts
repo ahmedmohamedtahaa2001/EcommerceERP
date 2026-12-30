@@ -32,6 +32,8 @@ const AUDIT_EXEMPT = new Set<string>([
   // A work-lock heartbeat only moves the lock's timestamp, every ~40s per
   // open item; starting, stopping and taking over a lock are audited.
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
+  // Compares scanned codes with the order and saves nothing; sealing is audited.
+  "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
   // Deleting a business deletes its audit log with it; the service writes
   // the deletion to platform_audit_log, which outlives the business.
   "platform-admin/routes.ts:DELETE /v1/platform/stores/:id",
@@ -48,6 +50,8 @@ const AUDIT_KNOWN_GAPS = new Set<string>([
 
 /** Modules with mutations that do not emit an outbox event yet (ROADMAP P0-S2-T09). */
 const OUTBOX_BASELINE = new Set<string>([
+  "roles/routes.ts",
+  "orders/cancellation-routes.ts",
   // Console error reports are audited and logged; nothing consumes them as events.
   "client-errors/routes.ts",
   // A sync run is audited and stored in sync_runs; each step emits the events
@@ -126,6 +130,18 @@ const OUTBOX_BASELINE = new Set<string>([
   // accounts) are audited in that business's log; nothing consumes them as events.
   "platform-admin/routes.ts",
   "warehouse/routes.ts",
+  // Handover sheets say what left our hands; the order's own events come from
+  // the courier's scan. Every step is audited; nothing consumes them as events.
+  "warehouse/handover-routes.ts",
+  // Money received from couriers is audited and changes no order or payment.
+  "settlements/payout-routes.ts",
+  "cash/routes.ts",
+  // What is owed to suppliers: audited, and changes no stock, cost or order.
+  "supplier-accounts/routes.ts",
+  // Tags and saved views only help people find orders; audited, no consumer.
+  "orders/tag-routes.ts",
+  // Claims are a record a person follows; audited, and nothing consumes them.
+  "returns/claim-routes.ts",
   "webhooks/routes.ts",
   // Manufacturing: every change is audited and nothing consumes manufacturing
   // events yet. Material receipts and issues (phase 2) are written straight
@@ -142,6 +158,9 @@ const OUTBOX_BASELINE = new Set<string>([
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
 const IDEMPOTENCY_BASELINE = new Set<string>([
+  "roles/routes.ts",
+  // Each step runs once from its state: a repeat is refused or finds it done.
+  "orders/cancellation-routes.ts",
   // Retry is idempotent by its condition: only a failed or dead delivery is
   // reset, so a repeated request changes nothing and answers 404.
   "webhook-inbox/routes.ts",
@@ -230,6 +249,10 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   // mfg-downtime-open) and an ended one can't end again; a repeated
   // handover note only adds the same note twice.
   "workforce/routes.ts",
+  // Handover sheets: a parcel is on one sheet at a time (a unique index), so a
+  // repeated scan answers "already here"; closing or voiding again returns the
+  // sheet as it is. A second open sheet is empty and harmless.
+  "warehouse/handover-routes.ts",
 ]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {

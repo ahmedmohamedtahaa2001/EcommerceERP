@@ -4,6 +4,8 @@ import type { FastifyRequest } from "fastify";
 import { ApiKeyScopeError } from "../api-keys/errors";
 import type { ApiKeyActor, ApiKeyPrincipal } from "../api-keys/types";
 import { satisfies } from "../../../infrastructure/supabase/permissions";
+import { bindPhoneAccess } from "../../../infrastructure/supabase/request-context";
+import { phoneAccessFor } from "./access";
 import { ForbiddenError, UnauthorizedError } from "./errors";
 import type { AuthUser } from "./types";
 
@@ -36,6 +38,12 @@ export interface RequestAuthenticator {
   authenticate(request: FastifyRequest): Promise<Principal>;
 }
 
+/** The caller, and how much of customers' phones this answer may show them. */
+function recognise(request: FastifyRequest, principal: Principal): void {
+  request.principal = principal;
+  bindPhoneAccess(phoneAccessFor(principal, request.url ?? ""));
+}
+
 /**
  * Fastify `preHandler` that authenticates the request (session bearer token
  * or API key via `X-API-Key` / `Bearer ohk_...`) and enforces one permission.
@@ -48,7 +56,7 @@ export function requirePermission(
 ) {
   return async (request: FastifyRequest): Promise<void> => {
     const principal = await authenticator.authenticate(request);
-    request.principal = principal;
+    recognise(request, principal);
 
     if (principal.kind === "user") {
       if (!userCan(principal.user, permission)) {
@@ -73,7 +81,7 @@ export function requirePermission(
 export function requireMember(authenticator: RequestAuthenticator) {
   return async (request: FastifyRequest): Promise<void> => {
     const principal = await authenticator.authenticate(request);
-    request.principal = principal;
+    recognise(request, principal);
     actorAndTenant(principal);
     if (principal.kind === "user") request.currentUser = principal.user;
     else request.currentApiKey = principal.apiKey;
@@ -121,7 +129,7 @@ export function actorAndTenant(principal: Principal): {
 export function requirePlatformAdmin(authenticator: RequestAuthenticator) {
   return async (request: FastifyRequest): Promise<void> => {
     const principal = await authenticator.authenticate(request);
-    request.principal = principal;
+    recognise(request, principal);
     if (principal.kind !== "user" || principal.user.platformAdmin !== true) {
       throw new ForbiddenError("platform administration");
     }

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
 import { ConfirmationService } from "../src/contexts/sales/confirmations/service";
+import { MessageLog } from "../src/contexts/integration/connections/message-log";
 import { inboundWhatsAppTexts, OrgMessenger } from "../src/contexts/integration/connections/messaging";
 import { systemClock } from "@saturn/shared";
 import { CodService } from "../src/contexts/sales/risk/service";
@@ -265,10 +266,181 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     await client.query("delete from cod_tasks where id = $1", [task]);
   });
 
+  it("follow-ups: an outage waits and tries again; a refusal or an undelivered message goes to a person", async () => {
+    const service = new ConnectionService({ pool, vault: new SecretVault({ key: SECRETS_KEY }) });
+    let answer = () => new Response(JSON.stringify({ error: { message: "down", code: 131016 } }), { status: 503 });
+    let calls = 0;
+    const log = new MessageLog(pool);
+    const messenger = new OrgMessenger(service, async () => { calls++; return answer(); }, log);
+    const confirmations = new ConfirmationService({
+      pool, cod: new CodService({ pool, clock: systemClock }), lifecycle: {} as never, exceptions: {} as never, messenger, clock: systemClock,
+    });
+    const orderId = (await client.query<{ id: string }>(
+      "update orders set status = 'validated' where id = (select id from orders where organization_id = $1 order by created_at desc limit 1) returning id", [ORG])).rows[0]!.id;
+    const open = async () => (await client.query<{ id: string }>(
+      `insert into cod_tasks (organization_id, order_id, status, channel, due_at, created_at)
+       values ($1, $2, 'pending', 'whatsapp', now() + interval '1 day', now() - interval '10 minutes') returning id`, [ORG, orderId])).rows[0]!.id;
+    const state = async (id: string) => (await client.query("select sends, status, send_failures, last_send_error, next_send_at > now() as waits from cod_tasks where id = $1", [id])).rows[0]!;
+    const close = (id: string) => client.query("delete from cod_tasks where id = $1", [id]);
+
+    let task = await open();
+    await confirmations.runFollowUps();
+    await confirmations.runFollowUps(); // the wait is respected
+    expect(calls).toBe(1);
+    expect(await state(task)).toMatchObject({ sends: 0, status: "pending", send_failures: 1, waits: true, last_send_error: expect.stringContaining("down") });
+    for (let i = 0; i < 6; i++) {
+      await client.query("update cod_tasks set next_send_at = now() where id = $1", [task]);
+      await confirmations.runFollowUps();
+    }
+    expect(calls).toBe(5);
+    expect((await state(task)).status).toBe("needs_agent");
+    await close(task);
+
+    // Perhaps it arrived: it counts as sent, and is not repeated at once.
+    task = await open();
+    answer = () => new Response("bad gateway", { status: 502 });
+    await confirmations.runFollowUps();
+    await confirmations.runFollowUps();
+    expect(calls).toBe(6);
+    expect(await state(task)).toMatchObject({ sends: 1, status: "pending" });
+    await close(task);
+
+    task = await open();
+    answer = () => new Response(JSON.stringify({ error: { message: "not a WhatsApp number", code: 131026 } }), { status: 400 });
+    await confirmations.runFollowUps();
+    expect(await state(task)).toMatchObject({ sends: 0, status: "needs_agent" });
+    await close(task);
+
+    task = await open();
+    answer = () => new Response(JSON.stringify({ messages: [{ id: "wamid.lost" }] }));
+    await confirmations.runFollowUps();
+    expect(await state(task)).toMatchObject({ sends: 1, status: "pending", last_send_error: null });
+    await log.report(ORG, [{ messageId: "wamid.lost", status: "failed", errorCode: "131026", errorDetail: "Undeliverable" }]);
+    await confirmations.runFollowUps();
+    expect(await state(task)).toMatchObject({ sends: 1, status: "needs_agent" });
+    await close(task);
+  });
+
+  it("by message: a tap answers its own order, another day plans a call, and the reason is asked once", async () => {
+    const service = new ConnectionService({ pool, vault: new SecretVault({ key: SECRETS_KEY }) });
+    const sent: { interactive?: { type: string; body: { text: string }; action: { buttons?: { reply: { id: string } }[]; sections?: { rows: { id: string }[] }[] } } }[] = [];
+    const messenger = new OrgMessenger(service, async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ messages: [{ id: `wamid.tap${sent.length}` }] }));
+    });
+    const now = new Date("2026-12-30T12:00:00Z");
+    // Only the order's step is replaced; the rest is the real service on the real database.
+    const lifecycle = {
+      transition: async (_org: string, id: string, to: string, _a: unknown, _n: unknown, o: { cancelReason?: string }) => {
+        await client.query("update orders set status = $2, cancel_reason = $3 where id = $1", [id, to, o.cancelReason ?? null]);
+        return { to };
+      },
+    };
+    const confirmations = new ConfirmationService({
+      pool, cod: new CodService({ pool, clock: systemClock }), lifecycle: lifecycle as never, exceptions: {} as never, messenger,
+      clock: { now: () => now }, asksByMessage: async () => true,
+    });
+    const base = (await client.query("select customer_id, phone from orders o join customers c on c.id = o.customer_id where o.organization_id = $1 order by o.created_at desc limit 1", [ORG])).rows[0]!;
+    const make = async (number: string) => {
+      const order = (await client.query("insert into orders (organization_id, order_number, customer_id, status, subtotal_minor, total_minor) values ($1, $2, $3, 'validated', 100, 100) returning id", [ORG, number, base.customer_id])).rows[0]!.id as string;
+      const task = (await client.query("insert into cod_tasks (organization_id, order_id, status, channel, due_at) values ($1, $2, 'pending', 'whatsapp', now()) returning id", [ORG, order])).rows[0]!.id as string;
+      return { order, task };
+    };
+    const older = await make("TAP-1");
+    const newer = await make("TAP-2");
+    let n = 0;
+    const tap = (choiceId: string, messageId = `in.${++n}`, from = base.phone) => confirmations.replyFromPhone(ORG, from, "x", { choiceId, messageId });
+    const order = async (id: string) => (await client.query("select status, cancel_reason from orders where id = $1", [id])).rows[0]!;
+    const ids = () => { const a = sent.at(-1)!.interactive!.action; return a.buttons?.map((b) => b.reply.id) ?? a.sections![0]!.rows.map((r) => r.id); };
+
+    await confirmations.send(ORG, newer.task);
+    expect(ids()).toEqual(["confirm", "cancel", "later"].map((k) => `cod_${k}:${newer.task}`));
+
+    // Another day: three days are offered, and the chosen one plans a call at 10:00 in Cairo.
+    await tap(`cod_later:${newer.task}`);
+    expect(ids()).toEqual(["2026-12-31", "2027-01-01", "2027-01-02"].map((d) => `cod_day:${newer.task}:${d}`));
+    expect(await tap(`cod_day:${newer.task}:2027-01-01`, "in.day")).toMatchObject({ understood: true, outcome: "call_back" });
+    await tap(`cod_day:${newer.task}:2027-01-01`, "in.day"); // delivered twice
+    const plan = (await client.query("select status, last_result, next_attempt_at, attempts from cod_tasks where id = $1", [newer.task])).rows[0]!;
+    expect(plan).toMatchObject({ status: "needs_agent", last_result: "call_back", attempts: 1 });
+    expect(plan.next_attempt_at.toISOString()).toBe("2027-01-01T08:00:00.000Z");
+    expect((await order(newer.order)).status).toBe("validated");
+    expect(await tap(`cod_day:${newer.task}:2026-12-01`)).toMatchObject({ understood: false }); // a day that has passed
+
+    // The older order is still open, but the tap was on the newer one.
+    expect(await tap(`cod_cancel:${newer.task}`, "in.cancel")).toMatchObject({ outcome: "cancelled", taskId: newer.task });
+    expect(await order(newer.order)).toEqual({ status: "cancelled", cancel_reason: "customer_reply" });
+    expect((await order(older.order)).status).toBe("validated");
+    const asked = sent.length;
+    expect(ids()).toContain(`cod_why:${newer.task}:price`);
+    await tap(`cod_cancel:${newer.task}`, "in.cancel");
+    expect(sent).toHaveLength(asked);
+
+    // Not from another phone, not made up, and only the first reason counts.
+    expect(await tap(`cod_why:${newer.task}:price`, "in.a", "+201055555555")).toBeNull();
+    expect(await tap(`cod_why:${newer.task}:price`)).toMatchObject({ understood: true });
+    expect(await tap(`cod_why:${newer.task}:other`)).toMatchObject({ understood: false });
+    expect((await order(newer.order)).cancel_reason).toBe("price");
+
+    // A typed answer goes to the message it answers.
+    const third = await make("TAP-3");
+    await confirmations.send(ORG, third.task);
+    expect(await confirmations.replyFromPhone(ORG, base.phone, "1", { messageId: "in.typed", answersTo: `wamid.tap${sent.length}` })).toMatchObject({ taskId: third.task, outcome: "confirmed" });
+    await confirmations.replyFromPhone(ORG, base.phone, "1", { messageId: "in.typed", answersTo: `wamid.tap${sent.length}` }); // delivered twice
+
+    // An answer never slides to another order: not from an answered message, not from an older copy, not when two wait.
+    const [fourth, fifth] = [await make("TAP-4"), await make("TAP-5")];
+    await confirmations.send(ORG, fourth.task);
+    const first = `wamid.tap${sent.length}`;
+    await confirmations.send(ORG, fourth.task);
+    const typed = (text: string, answersTo?: string) => confirmations.replyFromPhone(ORG, base.phone, text, { messageId: `in.${++n}`, ...(answersTo ? { answersTo } : {}) });
+    const statuses = async () => Promise.all([fourth, fifth].map(async (x) => (await order(x.order)).status));
+    expect(await typed("2", "wamid.unknown")).toBeNull();
+    expect(await statuses()).toEqual(["validated", "validated"]);
+    await confirmations.send(ORG, fifth.task);
+    expect(await typed("2")).toBeNull();
+    expect(await statuses()).toEqual(["validated", "validated"]);
+    const notes = async (id: string) => (await client.query("select note from order_events where order_id = $1 and event_type = 'note'", [id])).rows.map((r) => r.note as string);
+    expect(await notes(fourth.order)).toEqual([expect.stringContaining('Customer wrote "2"')]);
+    expect((await client.query("select status from cod_tasks where id = $1", [fifth.task])).rows[0]!.status).toBe("needs_agent");
+    // The first copy of a message that was sent twice still finds its order.
+    expect(await typed("2", first)).toMatchObject({ taskId: fourth.task, outcome: "cancelled" });
+    expect(await statuses()).toEqual(["cancelled", "validated"]);
+    expect(await typed("2", first)).toBeNull();
+    expect(await statuses()).toEqual(["cancelled", "validated"]);
+
+    // The main number changed after the question went out: the old one is still theirs.
+    await client.query("insert into customer_phones (organization_id, customer_id, phone, source) values ($1, $2, $3, 'person')", [ORG, base.customer_id, base.phone]);
+    await client.query("update customers set phone = '+201099999777' where id = $1", [base.customer_id]);
+    expect(await tap(`cod_later:${fifth.task}`, "in.later")).toMatchObject({ understood: true });
+    const questions = sent.length;
+    await tap(`cod_later:${fifth.task}`, "in.later"); // delivered twice
+    expect(sent).toHaveLength(questions);
+    expect(await notes(fifth.order)).toContain("Customer asked by message for a call on another day.");
+    expect(await tap(`cod_confirm:${fifth.task}`)).toMatchObject({ outcome: "confirmed" });
+    await client.query("delete from customer_phones where customer_id = $1", [base.customer_id]);
+    await client.query("update customers set phone = $2 where id = $1", [base.customer_id, base.phone]);
+    await client.query("delete from orders where id = any($1::uuid[])", [[older.order, newer.order, third.order, fourth.order, fifth.order]]);
+  });
+
+  it("a delivery report needs Meta's signature and is kept as the provider's word", async () => {
+    const payload = JSON.stringify({ entry: [{ changes: [{ value: { statuses: [{ id: "wamid.signed", status: "delivered" }] } }] }] });
+    const send = (signature: string) => app.inject({ method: "POST", url: `/v1/webhooks/connections/${ids.connection}`,
+      headers: { "content-type": "application/json", "x-hub-signature-256": signature }, payload });
+    const kept = async () => (await client.query("select status from message_deliveries where organization_id = $1 and provider_message_id = 'wamid.signed'", [ORG])).rows;
+    expect((await send("sha256=00")).statusCode).toBe(401);
+    expect(await kept()).toEqual([]);
+    expect((await send(`sha256=${createHmac("sha256", "meta-app-secret").update(payload).digest("hex")}`)).statusCode).toBe(200);
+    expect(await kept()).toEqual([{ status: "delivered" }]);
+  });
+
   it("a tapped WhatsApp button is read as the answer", () => {
     const texts = inboundWhatsAppTexts({ entry: [{ changes: [{ value: { messages: [
       { from: "201", id: "x", type: "interactive", interactive: { button_reply: { id: "cod_cancel", title: "❌ إلغاء الطلب" } } }] } }] }] });
     expect(texts[0]!.text).toBe("2");
+    const own = inboundWhatsAppTexts({ entry: [{ changes: [{ value: { messages: [
+      { from: "201", id: "y", context: { id: "wamid.q" }, type: "interactive", interactive: { list_reply: { id: "cod_why:t:price", title: "Price" } } }] } }] }] });
+    expect(own[0]).toEqual({ from: "201", messageId: "y", text: "Price", choiceId: "cod_why:t:price", answersTo: "wamid.q" });
   });
 
   it("removing a connection deletes its secrets", async () => {

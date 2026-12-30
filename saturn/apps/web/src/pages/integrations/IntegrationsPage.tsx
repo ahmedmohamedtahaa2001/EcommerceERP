@@ -7,12 +7,12 @@ import {
   listShopifyImports,
   retryShopifyImport,
   testShopifyConnection,
-  type ShopifyOrderImport,
 } from "../../lib/api/shopify";
 import { problemMessage } from "../../lib/api/problem-message";
 import { runSync } from "../../lib/api/sync";
 import { SESSION_QUERY_KEY, useSession } from "../../lib/auth/store";
 import { formatRelative } from "../../lib/format";
+import { importProblem } from "../../lib/held-orders";
 import { useT } from "../../lib/i18n";
 import { BostaCard } from "./BostaCard";
 import {
@@ -39,19 +39,6 @@ function useCan(permission: string): boolean {
 /** The address Shopify should send orders to: this console's origin plus the business's webhook path. */
 export function webhookUrl(origin: string, path: string): string {
   return `${origin.replace(/\/$/, "")}${path}`;
-}
-
-/** Why an import failed, in the reader's language, keeping the SKU when the server named one. */
-export function importProblem(
-  item: Pick<ShopifyOrderImport, "errorCode" | "errorDetail">,
-  t: (key: string, params?: Record<string, string | number>) => string,
-): string {
-  if (item.errorCode === null) return "";
-  const key = `problem.${item.errorCode}`;
-  const label = t(key);
-  const base = label === key ? t("shopify.imports.unknownProblem") : label;
-  const sku = /sku: (.+)$/.exec(item.errorDetail ?? "")?.[1];
-  return sku ? `${base} (SKU: ${sku})` : base;
 }
 
 /** The Admin API part of the connection form, in the select's own words. */

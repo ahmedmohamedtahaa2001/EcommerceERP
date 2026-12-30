@@ -44,6 +44,7 @@ export const en: Record<string, string> = {
   "nav.movements": "Stock movements",
   "nav.integrations": "Integrations",
   "nav.transfers": "Transfers",
+  "nav.counts": "Stock counts",
   "nav.adjustments": "Adjustments",
   "nav.reservations": "Reservations",
   "nav.locations": "Locations",
@@ -54,7 +55,6 @@ export const en: Record<string, string> = {
   "nav.audit": "Audit log",
   "nav.apiKeys": "API keys",
   "nav.settings": "Settings",
-  "nav.agents": "Agents",
 
   "action.save": "Save",
   "action.cancel": "Cancel",

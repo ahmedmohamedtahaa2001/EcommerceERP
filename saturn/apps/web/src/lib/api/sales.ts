@@ -1,3 +1,4 @@
+import type { Cancellation } from "./cancellations";
 import { apiFetch, downloadFile } from "./client";
 
 export type QuoteStatus = "draft" | "pending_approval" | "approved" | "sent" | "accepted" | "lost" | "expired";
@@ -71,7 +72,7 @@ export interface ApprovalRequest {
 export const listApprovals = (status?: string) =>
   apiFetch<{ approvals: ApprovalRequest[] }>(`/v1/approvals${status ? `?status=${status}` : ""}`);
 export const decideApproval = (id: string, decision: "approved" | "rejected", reason?: string) =>
-  apiFetch<ApprovalRequest>(`/v1/approvals/${encodeURIComponent(id)}/decide`, {
+  apiFetch<ApprovalRequest & { cancellation?: Cancellation | null }>(`/v1/approvals/${encodeURIComponent(id)}/decide`, {
     method: "POST",
     body: reason ? { decision, reason } : { decision },
   });

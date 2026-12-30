@@ -6,7 +6,7 @@ import type {
 } from "./types";
 
 function emptyBuckets() {
-  return { onHand: 0, reserved: 0, quarantined: 0, damaged: 0 };
+  return { onHand: 0, reserved: 0, quarantined: 0, damaged: 0, incoming: 0 };
 }
 
 function computeAtp(
@@ -49,7 +49,8 @@ export class AvailabilityService {
       else if (row.bucket === "quarantined")
         buckets.quarantined += row.quantity;
       else if (row.bucket === "damaged") buckets.damaged += row.quantity;
-      // in_transit is tracked but excluded from the ATP formula by design.
+      else if (row.bucket === "incoming") buckets.incoming += row.quantity;
+      // incoming and in_transit are tracked but left out of the ATP formula by design.
       byLocation.set(row.locationId, buckets);
     }
 
@@ -68,6 +69,7 @@ export class AvailabilityService {
       totalBuckets.reserved += buckets.reserved;
       totalBuckets.quarantined += buckets.quarantined;
       totalBuckets.damaged += buckets.damaged;
+      totalBuckets.incoming += buckets.incoming;
     }
 
     return {

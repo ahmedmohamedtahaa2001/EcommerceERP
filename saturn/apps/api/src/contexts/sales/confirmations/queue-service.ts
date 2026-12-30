@@ -1,4 +1,5 @@
-import { AWAITING_ANSWER } from "@saturn/domain";
+import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
+import { addressProblems, AWAITING_ANSWER, type AddressProblem } from "@saturn/domain";
 import type { Pool } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
@@ -40,8 +41,14 @@ export interface QueueRow {
   customerName: string | null;
   /** Empty for roles that may not read customers. */
   phone: string;
+  /** Their other numbers, for when the main one does not answer. */
+  otherPhones: { phone: string; label: string | null }[];
   governorateCode: string | null;
   city: string | null;
+  /** Street line as the customer wrote it. */
+  address: string | null;
+  /** What a courier would miss. Empty also when this person may not see the address. */
+  addressProblems: AddressProblem[];
   amountMinor: number;
   currency: string;
   items: { name: string; sku: string; quantity: number }[];
@@ -51,6 +58,10 @@ export interface QueueRow {
   unanswered: number;
   sends: number;
   lastSentAt: Date | null;
+  /** What the provider reported about the last message; null when nothing was sent or it says nothing. */
+  messageStatus: string | null;
+  /** Why the last message did not go out, or did not arrive. */
+  messageProblem: string | null;
   assignedTo: string | null;
   assignedName: string | null;
   nextCallAt: Date | null;
@@ -68,6 +79,18 @@ export interface CallRecord {
   createdAt: Date;
 }
 
+/** What became of this customer's other orders, for the person calling them. */
+export interface BuyerRecord {
+  orders: number;
+  delivered: number;
+  /** Left the warehouse and came back: refused, or never reached. */
+  returned: number;
+  cancelled: number;
+  /** Neither finished nor cancelled yet. */
+  open: number;
+  lastOrderAt: Date | null;
+}
+
 export class CallQueueService {
   constructor(private readonly pool: Pool) {}
 
@@ -79,14 +102,16 @@ export class CallQueueService {
     const q = input.q?.trim() ?? "";
     // "%" and "_" typed by a person are letters, not wildcards.
     const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-    const digits = q.replace(/\D/g, "").replace(/^0+/, "");
+    // Whoever may not read a phone may not find it out by searching either.
+    const digits = currentPhoneAccess() === "full" ? q.replace(/\D/g, "").replace(/^0+/, "") : "";
     const base = [tenantId, userId, AWAITING_ANSWER];
     return withOrg(this.pool, tenantId, async (c) => {
       const counts = (await c.query<Record<QueueFilter, number>>(
         `select ${QUEUE_FILTERS.map((f) => `count(*) filter (where ${FILTER_SQL[f]})::int as "${f}"`).join(", ")} ${OPEN}`, base)).rows[0]!;
       const search = `and ${FILTER_SQL[input.filter]}
         and ($4 = '' or o.order_number ilike $5 or cu.full_name ilike $5
-             or (length($6) >= 4 and regexp_replace(cu.phone, '\\D', '', 'g') like '%' || $6 || '%'))
+             or (length($6) >= 4 and (regexp_replace(cu.phone, '\\D', '', 'g') like '%' || $6 || '%'
+                  or cu.id in (select cp.customer_id from customer_phones cp where cp.organization_id = $1 and cp.phone like '%' || $6 || '%'))))
         and ($7::uuid is null or t.id = $7)`;
       const params = [...base, q, like, digits, input.taskId ?? null];
       const total = (await c.query<{ n: number }>(`select count(*)::int as n ${OPEN} ${search}`, params)).rows[0]!.n;
@@ -95,15 +120,18 @@ export class CallQueueService {
                 coalesce((select p.amount_minor from payments p
                            where p.organization_id = t.organization_id and p.order_id = o.id and p.method = 'cod'
                            order by p.created_at limit 1), o.total_minor) as amount_minor,
-                a.governorate_code, a.city,
+                a.governorate_code, a.city, a.id as address_id, a.line1, a.line2,
                 (select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(pr.name_ar, pr.name_en, l.sku), 'sku', l.sku, 'quantity', l.quantity)
                                            order by l.id), '[]')
                    from order_lines l left join variants v on v.id = l.variant_id left join products pr on pr.id = v.product_id
                   where l.organization_id = t.organization_id and l.order_id = o.id) as items,
-                t.status, t.last_result, t.attempts, t.unanswered, t.sends, t.last_sent_at, t.assigned_to,
+                (select coalesce(jsonb_agg(jsonb_build_object('phone', cp.phone, 'label', cp.label) order by cp.created_at), '[]')
+                   from customer_phones cp where cp.organization_id = $1 and cp.customer_id = cu.id and cp.phone <> cu.phone) as other_phones,
+                t.status, t.last_result, t.attempts, t.unanswered, t.sends, t.last_sent_at, t.assigned_to, d.status as message_status,
+                coalesce(t.last_send_error, case when d.status = 'failed' then coalesce(d.error_detail, '') end) as message_problem,
                 app_member_name(t.organization_id, t.assigned_to) as assigned_name,
                 t.next_attempt_at, t.due_at, t.created_at
-           ${OPEN.replace("  where", "   left join addresses a on a.id = o.address_id\n  where")} ${search}
+           ${OPEN.replace("  where", "   left join addresses a on a.id = o.address_id\n   left join message_deliveries d on d.organization_id = t.organization_id and d.provider_message_id = t.last_message_id and d.channel = t.last_channel\n  where")} ${search}
           order by ${DECIDE} desc, coalesce(t.next_attempt_at, t.created_at), t.id
           limit $8 offset $9`,
         [...params, input.pageSize, (input.page - 1) * input.pageSize]);
@@ -111,10 +139,12 @@ export class CallQueueService {
         counts, total,
         rows: rows.map((r) => ({
           taskId: r.id, orderId: r.order_id, orderNumber: r.order_number, orderStatus: r.order_status,
-          customerName: r.full_name, phone: r.phone ?? "", governorateCode: r.governorate_code, city: r.city,
+          customerName: r.full_name, phone: r.phone ?? "", otherPhones: r.other_phones, governorateCode: r.governorate_code, city: r.city,
+          address: [r.line1, r.line2].filter(Boolean).join("، ") || null,
+          addressProblems: r.address_id ? addressProblems({ governorateCode: r.governorate_code, city: r.city, line1: r.line1, line2: r.line2 }) : [],
           amountMinor: Number(r.amount_minor), currency: r.currency, items: r.items,
           status: r.status, lastResult: r.last_result, attempts: r.attempts, unanswered: r.unanswered,
-          sends: r.sends, lastSentAt: r.last_sent_at, assignedTo: r.assigned_to, assignedName: r.assigned_name,
+          sends: r.sends, lastSentAt: r.last_sent_at, messageStatus: r.message_status, messageProblem: r.message_problem, assignedTo: r.assigned_to, assignedName: r.assigned_name,
           nextCallAt: r.next_attempt_at, dueAt: r.due_at, createdAt: r.created_at,
         })),
       };
@@ -205,5 +235,39 @@ export class CallQueueService {
         [tenantId, taskId])).rows.map((r) => ({
         id: r.id, result: r.outcome, channel: r.channel, note: r.response, by: r.by, nextCallAt: r.next_attempt_at, createdAt: r.created_at,
       })));
+  }
+
+  /**
+   * The customer's other orders by how they ended. Null when the task is
+   * unknown or the reader's role may not read customers.
+   */
+  async buyer(tenantId: string, taskId: string): Promise<BuyerRecord | null> {
+    return withOrg(this.pool, tenantId, async (c) => {
+      const { rows } = await c.query(
+        `select count(x.id)::int as orders,
+                count(x.id) filter (where x.status in ('delivered', 'closed') and not x.came_back)::int as delivered,
+                count(x.id) filter (where x.status in ('returned_to_sender', 'closed') and x.came_back)::int as returned,
+                count(x.id) filter (where x.status = 'cancelled')::int as cancelled,
+                max(x.created_at) as last_order_at
+           from cod_tasks t
+           join orders o on o.organization_id = t.organization_id and o.id = t.order_id
+           join customers cu on cu.organization_id = o.organization_id and cu.id = o.customer_id
+           left join lateral (
+             select r.id, r.status, r.created_at,
+                    r.status = 'returned_to_sender' or (r.status = 'closed' and exists (
+                      select 1 from order_events e
+                       where e.organization_id = r.organization_id and e.order_id = r.id and e.to_status = 'returned_to_sender')) as came_back
+               from orders r
+              where r.organization_id = o.organization_id and r.customer_id = cu.id and r.id <> o.id) x on true
+          where t.organization_id = $1 and t.id = $2
+          group by cu.id`,
+        [tenantId, taskId]);
+      const r = rows[0];
+      if (!r) return null;
+      return {
+        orders: r.orders, delivered: r.delivered, returned: r.returned, cancelled: r.cancelled,
+        open: r.orders - r.delivered - r.returned - r.cancelled, lastOrderAt: r.last_order_at,
+      };
+    });
   }
 }

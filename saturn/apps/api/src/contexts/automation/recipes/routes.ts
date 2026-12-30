@@ -23,8 +23,17 @@ export function registerRecipeRoutes(
   });
 
   app.get("/v1/recipes/runs", { preHandler: requirePermission(requestAuth, "orders:read") }, async (request) => ({
-    runs: await recipes.runs(tenant(request)),
+    runs: await recipes.runs(tenant(request), { problems: (request.query as { view?: string }).view === "problems" }),
   }));
+
+  // Asking twice is safe: only a failed run can be put back in the queue.
+  app.post("/v1/recipes/runs/:id/retry", { preHandler: requirePermission(requestAuth, "orders:write") }, async (request) => {
+    const { id } = request.params as { id: string };
+    const mayRepeat = ((request.body ?? {}) as { mayRepeat?: unknown }).mayRepeat === true;
+    const result = await recipes.retry(tenant(request), id, mayRepeat);
+    await recordAudit(request, audit, { action: "recipe_run.retried", objectType: "recipe_run", objectId: id, before: { state: result.before }, after: { mayRepeat } });
+    return result;
+  });
 
   app.post("/v1/recipes/run-now", manage, async (request) => {
     const runs = await recipes.runFor(tenant(request));

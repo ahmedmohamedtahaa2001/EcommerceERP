@@ -1,3 +1,4 @@
+import type { Cancellation } from "./cancellations";
 import type { CancelReason } from "../call-queue";
 import { apiFetch } from "./client";
 import { fetchAllPages } from "./pages";
@@ -159,6 +160,9 @@ export interface OrderValidationResult {
   exceptionId: string | null;
 }
 
+export const WAITING_FOR = ["staff", "customer", "courier", "warehouse", "supplier"] as const;
+export type WaitingFor = (typeof WAITING_FOR)[number];
+
 /** Matches `ExceptionRecord` in apps/api/src/orders/types.ts. */
 export interface OrderException {
   id: string;
@@ -172,6 +176,9 @@ export interface OrderException {
   dueAt: string;
   resolution: string | null;
   overdueNotifiedAt: string | null;
+  waitingFor?: WaitingFor | null;
+  waitingSince?: string | null;
+  ownerName?: string | null;
   createdAt: string;
   /** The order's number ("#1148"), sent by the list endpoint; absent on older servers. */
   orderNumber?: string | null;
@@ -208,6 +215,7 @@ export interface OrderListItem extends Order {
   totalMinor: number;
   itemsCount: number;
   paymentMethod: string | null;
+  tags?: { id: string; name: string; tone: string }[];
 }
 
 /** `GET /v1/orders`: filter by status, order number or the customer's phone. */
@@ -254,9 +262,12 @@ export interface OrderWindow {
   courier?: string | undefined;
   /** "yes": has a team note; "no": has none. */
   notes?: string | undefined;
+  /** Tag id. */
+  tag?: string | undefined;
 }
 
-function windowParams(w: OrderWindow): Record<string, string | undefined> {
+/** The orders list's filters as the API names them. */
+export function windowParams(w: OrderWindow): Record<string, string | undefined> {
   return {
     since: w.since,
     statuses: w.statuses && w.statuses.length > 0 ? w.statuses.join(",") : undefined,
@@ -271,6 +282,7 @@ function windowParams(w: OrderWindow): Record<string, string | undefined> {
     financial: w.financial || undefined,
     courier: w.courier || undefined,
     notes: w.notes || undefined,
+    tag: w.tag || undefined,
   };
 }
 
@@ -332,8 +344,8 @@ export function listOrderEvents(id: string): Promise<{ events: OrderEvent[] }> {
 export function transitionOrder(
   id: string,
   body: { to: string; note?: string | undefined; cancelReason?: CancelReason | undefined },
-): Promise<{ from: string; to: string }> {
-  return apiFetch<{ from: string; to: string }>(
+): Promise<{ to: string; cancellation?: Cancellation }> {
+  return apiFetch<{ to: string; cancellation?: Cancellation }>(
     `/v1/orders/${encodeURIComponent(id)}/transition`,
     { method: "POST", body },
   );
@@ -359,6 +371,7 @@ export function countOpenExceptions(): Promise<{ open: number; overdue: number }
 export async function listExceptions(params: {
   status?: string;
   orderId?: string;
+  waitingFor?: string;
 }): Promise<{ exceptions: OrderException[] }> {
   const exceptions = await fetchAllPages("exceptions", (page) =>
     apiFetch<{ exceptions: OrderException[]; nextCursor: string | null }>(
@@ -367,6 +380,7 @@ export async function listExceptions(params: {
         searchParams: {
           status: params.status,
           orderId: params.orderId,
+          waitingFor: params.waitingFor,
           ...page,
         },
       },
@@ -390,6 +404,9 @@ export function assignException(
     { method: "POST", body: { ownerId } },
   );
 }
+
+export const setExceptionWaiting = (id: string, waitingFor: WaitingFor | null) =>
+  apiFetch<OrderException>(`/v1/exceptions/${encodeURIComponent(id)}/waiting`, { method: "POST", body: { waitingFor } });
 
 /** What a person found out about a parcel; must match the server's list. */
 export const PARCEL_OUTCOMES = [

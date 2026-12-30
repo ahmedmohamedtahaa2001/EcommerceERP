@@ -2,14 +2,16 @@ import { orderHandedOver } from "../../finance/payments/collection-sql";
 import { messageAmount } from "@saturn/shared";
 import type { Pool } from "pg";
 
-import { digitsOnly, type Channel, type OrgMessenger } from "../../integration/connections/messaging";
+import { callTimeOn, daysToOffer, readTap, REASONS_TO_ASK, requestIdOf, type Tap } from "./by-message";
+import { ACCOUNT_WAIT_MINUTES, digitsOnly, failureOf, MAX_TRIES, retryAfterMinutes, type Channel, type OrgMessenger } from "../../integration/connections/messaging";
+import type { Asker, Cancellation, CancellationService } from "../orders/cancellation-service";
 import type { OrderLifecycleService } from "../orders/lifecycle-service";
 import { defaultDueAt } from "../orders/exception-sla";
 import type { ExceptionStore } from "../orders/types";
 import { CodError, parseConfirmationReply, type CodOutcome, type CodService } from "../risk/service";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import {
-  AWAITING_ANSWER, followUpAfter, UNREACHED, withinCallingHours, type CallResult, type RecordedCancelReason,
+  AWAITING_ANSWER, callbackProblem, canTransition, followUpAfter, UNREACHED, withinCallingHours, type CallResult, type OrderState, type RecordedCancelReason,
 } from "@saturn/domain";
 
 /**
@@ -30,6 +32,8 @@ export interface AnswerResult {
   orderStatus: string;
   status: string;
   nextCallAt: string | null;
+  /** Under the approved policy: where the cancellation stands. The order may still be open. */
+  cancellation?: Cancellation;
 }
 
 export interface ConfirmationRow {
@@ -74,17 +78,29 @@ export interface ConfirmationsReport {
   cancelReasons: { reason: string; orders: number }[];
 }
 
+/** `cu` is the customer: this number is theirs now, main or extra. */
+const THEIR_PHONE = (digits: string) => `(regexp_replace(cu.phone, '[^0-9]', '', 'g') = ${digits}
+  or exists (select 1 from customer_phones cp where cp.organization_id = cu.organization_id and cp.customer_id = cu.id and regexp_replace(cp.phone, '[^0-9]', '', 'g') = ${digits}))`;
+
 export class ConfirmationService {
   constructor(
     private readonly deps: {
       pool: Pool;
       cod: CodService;
       lifecycle: OrderLifecycleService;
+      /** Cancelling under the approved access policy. */
+      cancellations?: CancellationService;
       exceptions: ExceptionStore;
       messenger: OrgMessenger;
       clock: { now(): Date };
+      /** Whether this business also asks for another day and for the reason by message. Off unless it says so. */
+      asksByMessage?: (tenantId: string) => Promise<boolean>;
     },
   ) {}
+
+  private async asks(tenantId: string): Promise<boolean> {
+    return (await this.deps.asksByMessage?.(tenantId)) ?? false;
+  }
 
   /** Opens a task for a validated COD order (no-op if one is already open). */
   async openFor(tenantId: string, orderId: string): Promise<string | null> {
@@ -159,26 +175,38 @@ export class ConfirmationService {
     const amountEn = messageAmount(task.amount_minor, task.currency, "en");
     const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
     const name = task.full_name ? ` ${task.full_name}` : "";
-    const sent = await this.deps.messenger.send(tenantId, {
+    const request = {
       to: task.phone,
       templateParams: [task.full_name ?? "", task.order_number, amountEn],
       buttons: [
-        { id: "cod_confirm", title: "✅ تأكيد الطلب" },
-        { id: "cod_cancel", title: "❌ إلغاء الطلب" },
+        { id: `cod_confirm:${taskId}`, title: "✅ تأكيد الطلب" },
+        { id: `cod_cancel:${taskId}`, title: "❌ إلغاء الطلب" },
+        ...((await this.asks(tenantId)) ? [{ id: `cod_later:${taskId}`, title: "📅 يوم تاني" }] : []),
       ],
       body:
         `أهلاً${name}، طلبك ${task.order_number} بقيمة ${amountAr} جاهز للشحن. ` +
         `ابعت 1 للتأكيد أو 2 للإلغاء.\n` +
         `Hi${name}, your order ${task.order_number} (${amountEn}) is ready to ship. ` +
         `Reply 1 to confirm or 2 to cancel.`,
+    };
+    const sent = await this.deps.messenger.send(tenantId, request).catch(async (error: unknown) => {
+      // It may have arrived: it counts as sent, so it isn't repeated at once.
+      const uncertain = failureOf(error) === "uncertain";
+      await withOrg(this.deps.pool, tenantId, (c) =>
+        c.query(
+          `update cod_tasks set last_send_error = $3, sends = sends + $4::int,
+                  last_sent_at = case when $4::int = 1 then now() else last_sent_at end
+            where organization_id = $1 and id = $2`,
+          [tenantId, taskId, (error as Error).message.slice(0, 300), uncertain ? 1 : 0]));
+      throw error;
     });
     const sends = await withOrg(this.deps.pool, tenantId, async (c) =>
       (
         await c.query<{ sends: number }>(
           `update cod_tasks set sends = sends + 1, last_sent_at = now(), last_channel = $3,
-                  first_sent_at = coalesce(first_sent_at, now())
+                  first_sent_at = coalesce(first_sent_at, now()), last_message_id = $4, message_ids = array_append(message_ids, $4), last_send_error = null, send_failures = 0, next_send_at = null
             where organization_id = $1 and id = $2 returning sends`,
-          [tenantId, taskId, sent.channel],
+          [tenantId, taskId, sent.channel, sent.providerMessageId],
         )
       ).rows[0]!.sends,
     );
@@ -190,7 +218,9 @@ export class ConfirmationService {
    * with WhatsApp or SMS connected:
    *  - new tasks get their first request;
    *  - unanswered ones are resent every `gapHours`, up to `maxSends` times;
-   *  - after the last one goes unanswered, the task goes to a person to call.
+   *  - after the last one goes unanswered, the task goes to a person to call;
+   *  - so does one whose message was refused or reported as not delivered:
+   *    nobody can answer what never arrived. Outages are retried first.
    */
   async runFollowUps(
     options: { gapHours?: number; maxSends?: number; firstDelayMinutes?: number; quietHours?: boolean; maxOrderAgeDays?: number } = {},
@@ -201,17 +231,19 @@ export class ConfirmationService {
     const max = options.maxSends ?? 3;
     const firstDelay = options.firstDelayMinutes ?? 2;
     const client = await this.deps.pool.connect();
-    let due: { id: string; organization_id: string; sends: number }[];
+    let due: { id: string; organization_id: string; sends: number; undelivered: boolean }[];
     try {
       due = (
         await client.query(
           // Only orders a "yes" can confirm, and only while nobody here is calling.
-          `select t.id, t.organization_id, t.sends from cod_tasks t
+          `select t.id, t.organization_id, t.sends, coalesce(d.status = 'failed', false) as undelivered from cod_tasks t
+             left join message_deliveries d on d.organization_id = t.organization_id and d.provider_message_id = t.last_message_id and d.channel = t.last_channel
              join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
             where t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null
               -- An old order validated in a clean-up must not message its customer.
               and o.created_at > now() - make_interval(days => $3)
-              and ((t.sends = 0 and t.created_at < now() - make_interval(mins => $1))
+              and (t.next_send_at is null or t.next_send_at <= now())
+              and (d.status = 'failed' or (t.sends = 0 and t.created_at < now() - make_interval(mins => $1))
                 or (t.sends > 0 and t.last_sent_at < now() - make_interval(hours => $2)))
             order by t.created_at limit 500`,
           [firstDelay, gap, options.maxOrderAgeDays ?? 14],
@@ -231,61 +263,198 @@ export class ConfirmationService {
       if (!reachable.get(task.organization_id)) continue;
       try {
         // The batch takes a while to send: someone may have taken or answered this one meanwhile.
-        if (!(await this.stillAutomatic(task.organization_id, task.id))) continue;
-        if (task.sends >= max) {
-          await withOrg(this.deps.pool, task.organization_id, (c) =>
-            c.query(
-              `update cod_tasks set status = 'needs_agent' where organization_id = $1 and id = $2 and status = 'pending'`,
-              [task.organization_id, task.id],
-            ),
-          );
+        if (!(await this.claimAutomatic(task.organization_id, task.id, gap))) continue;
+        if (task.undelivered || task.sends >= max) {
+          await this.toPerson(task.organization_id, task.id);
           escalated++;
         } else {
           await this.send(task.organization_id, task.id);
           sent++;
         }
-      } catch {
+      } catch (error) {
         failed++;
+        const failure = failureOf(error);
+        // Uncertain ones wait the normal gap, like a message that was sent.
+        if (failure === "uncertain") continue;
+        if (failure === "account") {
+          // Nobody can be reached until the account is fixed: the orders wait, visibly not asked.
+          reachable.set(task.organization_id, false);
+          await withOrg(this.deps.pool, task.organization_id, (c) =>
+            c.query("update cod_tasks set next_send_at = now() + make_interval(mins => $3) where organization_id = $1 and id = $2", [task.organization_id, task.id, ACCOUNT_WAIT_MINUTES]));
+          continue;
+        }
+        const tries = await withOrg(this.deps.pool, task.organization_id, async (c) =>
+          (await c.query<{ n: number }>(
+            "update cod_tasks set send_failures = send_failures + 1 where organization_id = $1 and id = $2 returning send_failures as n",
+            [task.organization_id, task.id])).rows[0]?.n ?? MAX_TRIES);
+        const wait = failure === "refused" ? null : retryAfterMinutes(tries);
+        if (wait === null) {
+          await this.toPerson(task.organization_id, task.id);
+          escalated++;
+        } else {
+          await withOrg(this.deps.pool, task.organization_id, (c) =>
+            c.query("update cod_tasks set next_send_at = now() + make_interval(mins => $3) where organization_id = $1 and id = $2", [task.organization_id, task.id, wait]));
+        }
       }
     }
     return { sent, escalated, failed };
   }
 
-  private async stillAutomatic(tenantId: string, taskId: string): Promise<boolean> {
-    return withOrg(this.deps.pool, tenantId, async (c) =>
-      (await c.query(
-        `select 1 from cod_tasks t join orders o on o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
-          where t.organization_id = $1 and t.id = $2 and t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null`,
-        [tenantId, taskId])).rowCount! > 0);
+  private async toPerson(tenantId: string, taskId: string): Promise<void> {
+    await withOrg(this.deps.pool, tenantId, (c) =>
+      c.query("update cod_tasks set status = 'needs_agent' where organization_id = $1 and id = $2 and status = 'pending'", [tenantId, taskId]));
   }
 
   /**
-   * A reply that arrived on WhatsApp from a phone number: applies it to that
-   * customer's open confirmation (oldest first). Null when there's none.
+   * Still for the machine, and taken by this run: if the server stops in the
+   * middle of a send, the next one waits the normal gap and does not repeat it.
+   */
+  private async claimAutomatic(tenantId: string, taskId: string, gapHours: number): Promise<boolean> {
+    return withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query(
+        `update cod_tasks t set next_send_at = now() + make_interval(hours => $3) from orders o
+          where o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
+            and t.organization_id = $1 and t.id = $2 and t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null
+            and (t.next_send_at is null or t.next_send_at <= now())`,
+        [tenantId, taskId, gapHours])).rowCount! > 0);
+  }
+
+  /**
+   * A reply that arrived on WhatsApp from a phone number. A tapped button
+   * names its own order. A typed answer goes to the message it answers, else
+   * to that customer's only open question. When it isn't sure which order is
+   * meant, nothing is confirmed or cancelled and a person sees the words.
+   * Null when nothing was applied.
    */
   async replyFromPhone(
     tenantId: string,
     phone: string,
     text: string,
-  ): Promise<{ taskId: string; understood: boolean; outcome: CodOutcome | null } | null> {
+    message: { messageId?: string; choiceId?: string; answersTo?: string } = {},
+  ): Promise<{ taskId: string; understood: boolean; outcome: CallResult | null } | null> {
     const digits = digitsOnly(phone);
     if (digits.length < 8) return null;
-    const taskId = await withOrg(this.deps.pool, tenantId, async (c) =>
-      (
-        await c.query<{ id: string }>(
-          `select t.id from cod_tasks t
-             join orders o on o.id = t.order_id
-             join customers cu on cu.id = o.customer_id
-            where t.organization_id = $1 and t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated')
-              and regexp_replace(cu.phone, '[^0-9]', '', 'g') = $2
-            order by t.created_at asc limit 1`,
-          [tenantId, digits],
-        )
-      ).rows[0]?.id ?? null,
-    );
-    if (!taskId) return null;
-    const result = await this.reply(tenantId, taskId, text);
-    return { taskId, understood: result.understood, outcome: result.outcome };
+    const tap = readTap(message.choiceId);
+    if (tap) return this.tapped(tenantId, digits, tap, message.messageId ?? "");
+    const requestId = message.messageId ? requestIdOf(message.messageId) : undefined;
+    const said = parseConfirmationReply(text);
+    const { repeated, tasks } = await withOrg(this.deps.pool, tenantId, async (c) => ({
+      // Meta may deliver one message twice; the second must not reach another order.
+      repeated: requestId ? (await c.query<{ task_id: string; outcome: CallResult }>(
+        "select task_id, outcome from cod_attempts where organization_id = $1 and request_id = $2", [tenantId, requestId])).rows[0] : undefined,
+      tasks: (await c.query<{ id: string; order_id: string; order_status: string; open: boolean; asked: boolean }>(
+        `select t.id, t.order_id, o.status as order_status, t.sends > 0 as asked,
+                t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated') as open
+           from cod_tasks t join orders o on o.id = t.order_id join customers cu on cu.id = o.customer_id
+          where t.organization_id = $1 and ${THEIR_PHONE("$2")}
+            and case when $3::text is null then t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated')
+                     else $3 = any(t.message_ids) end
+          order by t.created_at limit 50`, [tenantId, digits, message.answersTo ?? null])).rows,
+    }));
+    if (repeated) return { taskId: repeated.task_id, understood: true, outcome: repeated.outcome };
+    const asked = tasks.filter((t) => t.asked);
+    const candidates = asked.length > 0 ? asked : tasks;
+    const [task] = candidates;
+    if (!task) return null;
+    if (candidates.length > 1 || !task.open) {
+      if (said) for (const t of candidates) await this.leaveToPerson(tenantId, t, text, message.messageId ?? "");
+      return null;
+    }
+    const result = await this.reply(tenantId, task.id, text, undefined, requestId);
+    return { taskId: task.id, understood: result.understood, outcome: result.outcome };
+  }
+
+  /** The words are kept on the order. An open question goes to a person; "cancel" after the answer opens a problem. */
+  private async leaveToPerson(tenantId: string, task: { id: string; order_id: string; order_status: string; open: boolean }, text: string, messageId: string): Promise<void> {
+    if (!(await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it was not clear which one, or it was already answered.`, messageId))) return;
+    if (task.open) await this.toPerson(tenantId, task.id);
+    else if (parseConfirmationReply(text) === "cancelled" && canTransition(task.order_status as OrderState, "cancelled")) {
+      await this.askForChange(tenantId, task.order_id, text.trim().slice(0, 200));
+    }
+  }
+
+  /** A note from the customer's message, once per message. */
+  private async note(tenantId: string, orderId: string, words: string, messageId: string): Promise<boolean> {
+    return withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query(
+        `insert into order_events (organization_id, order_id, event_type, note, customer_visible, source, metadata)
+         select $1, $2, 'note', $3, false, 'customer', $4::jsonb
+          where $5 = '' or not exists (select 1 from order_events e where e.organization_id = $1 and e.order_id = $2 and e.metadata ->> 'messageId' = $5)`,
+        [tenantId, orderId, words, JSON.stringify(messageId ? { messageId } : {}), messageId])).rowCount! > 0);
+  }
+
+  /** A tapped choice, only from a phone of that customer. The next question goes to the phone that tapped. */
+  private async tapped(tenantId: string, digits: string, tap: Tap, messageId: string) {
+    const { taskId } = tap;
+    const task = await withOrg(this.deps.pool, tenantId, async (c) =>
+      (await c.query<{ order_id: string }>(
+        `select t.order_id from cod_tasks t join orders o on o.id = t.order_id join customers cu on cu.id = o.customer_id
+          where t.organization_id = $1 and t.id = $2 and ${THEIR_PHONE("$3")}`, [tenantId, taskId, digits])).rows[0]);
+    if (!task) return null;
+    const phone = `+${digits}`;
+    const nothing = { taskId, understood: true, outcome: null };
+
+    if (tap.kind === "why") return { ...nothing, understood: await this.saveReason(tenantId, task.order_id, tap.reason) };
+    if (tap.kind === "later") {
+      const now = await this.taskWithOrder(tenantId, taskId);
+      if (now.status === "resolved") throw new CodError("This order is already answered.");
+      this.assertAwaiting(now);
+      // Kept before asking which day: if that question fails, or gets no answer, a person still calls.
+      if (!(await this.note(tenantId, task.order_id, "Customer asked by message for a call on another day.", messageId))) return nothing;
+      await this.toPerson(tenantId, taskId);
+      await this.ask(tenantId, {
+        to: phone,
+        body: "تحب نكلمك يوم إيه؟\nWhich day should we call you?",
+        buttons: daysToOffer(this.deps.clock.now()).map((d) => ({ id: `cod_day:${taskId}:${d.day}`, title: d.title })),
+      });
+      return nothing;
+    }
+    if (tap.kind === "day") {
+      const callbackAt = callTimeOn(tap.day);
+      // A tap on an old message: that day has passed.
+      if (callbackProblem(callbackAt, this.deps.clock.now())) return { ...nothing, understood: false };
+      const before = await this.alreadySaved(tenantId, taskId, requestIdOf(messageId), "call_back");
+      await this.answer(tenantId, taskId, {
+        result: "call_back", source: "customer_reply", actor: null, callbackAt, response: "Customer chose the day by message", requestId: requestIdOf(messageId),
+      });
+      if (!before) await this.ask(tenantId, { to: phone, body: "تمام، هنكلمك في اليوم ده.\nDone, we will call you that day." });
+      return { taskId, understood: true, outcome: "call_back" as const };
+    }
+    const requestId = requestIdOf(messageId);
+    const outcome = tap.kind === "confirm" ? "confirmed" : "cancelled";
+    const repeated = await this.alreadySaved(tenantId, taskId, requestId, outcome);
+    const result = await this.answer(tenantId, taskId, { result: outcome, source: "customer_reply", actor: null, requestId });
+    if (tap.kind === "cancel" && !repeated && result.orderStatus !== "cancelled") {
+      // Never tell a customer it is cancelled while it is not.
+      await this.ask(tenantId, { to: phone, body: "وصلنا طلبك بإلغاء الأوردر، وهنراجعه ونكلمك.\nWe got your wish to cancel. We will check it and contact you." });
+    } else if (tap.kind === "cancel" && !repeated && (await this.asks(tenantId))) {
+      await this.ask(tenantId, {
+        to: phone,
+        body: "الطلب اتلغى. ممكن تقولنا السبب؟\nYour order is cancelled. May we ask why?",
+        list: { open: "اختار السبب", rows: REASONS_TO_ASK.map((r) => ({ id: `cod_why:${taskId}:${r.reason}`, title: r.title })) },
+      });
+    }
+    return { taskId, understood: true, outcome: result.outcome };
+  }
+
+  /** A second question. The answer before it is already saved, so not getting through changes nothing. */
+  private async ask(tenantId: string, message: Parameters<OrgMessenger["send"]>[1]): Promise<void> {
+    await this.deps.messenger.send(tenantId, message).catch(() => undefined);
+  }
+
+  /** The first reason given counts, and never replaces one a person here chose. */
+  private async saveReason(tenantId: string, orderId: string, reason: string): Promise<boolean> {
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      const saved = await c.query(
+        "update orders set cancel_reason = $3 where organization_id = $1 and id = $2 and status = 'cancelled' and cancel_reason = 'customer_reply'",
+        [tenantId, orderId, reason]);
+      if (!saved.rowCount) return false;
+      await c.query(
+        `insert into order_events (organization_id, order_id, event_type, note, customer_visible, source, metadata)
+         values ($1, $2, 'note', $3, false, 'customer', $4::jsonb)`,
+        [tenantId, orderId, `Customer gave a reason by message: ${reason.replaceAll("_", " ")}`, JSON.stringify({ cancelReason: reason })]);
+      return true;
+    });
   }
 
   /** An answer counts only while the order still waits for one. */
@@ -303,7 +472,7 @@ export class ConfirmationService {
     tenantId: string,
     taskId: string,
     outcome: unknown,
-    by: { source: "customer_reply" | "agent"; actor: Actor; response?: string },
+    by: { source: "customer_reply" | "agent"; actor: Actor; response?: string; asker?: Asker; requestId?: string },
   ): Promise<AnswerResult> {
     if (!["confirmed", "cancelled", "changed", "no_answer"].includes(outcome as string)) {
       throw new CodError("outcome must be confirmed, cancelled, changed or no_answer.");
@@ -326,6 +495,8 @@ export class ConfirmationService {
       response?: string;
       callbackAt?: Date | null;
       cancelReason?: RecordedCancelReason;
+      /** Who wrote it down and what they may do; absent when the customer answered SATURN directly. */
+      asker?: Asker;
       /** One press of a button; repeating it saves nothing. */
       requestId?: string;
     },
@@ -346,18 +517,24 @@ export class ConfirmationService {
     // A customer's own reply is theirs, not the team's.
     const event = { expectedFrom: task.order_status, ...(byCustomer ? { source: "customer" as const } : {}) };
     let orderStatus = task.order_status;
+    let cancellation: Cancellation | undefined;
     if (result === "confirmed") {
       const note = byCustomer ? "Customer answered the confirmation" : (input.response ?? "Confirmed by the team");
       orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "confirmed", input.actor, note, event)).to;
     } else if (result === "cancelled") {
       const cancelReason = input.cancelReason ?? (byCustomer ? ("customer_reply" as const) : undefined);
       const note = byCustomer ? "Customer cancelled at confirmation" : (input.response ?? "Cancelled at confirmation");
-      orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", input.actor, note,
+      if (this.deps.cancellations && (await this.deps.cancellations.approved(tenantId))) {
+        cancellation = await this.deps.cancellations.ask(tenantId, task.order_id, input.asker ?? { actor: null, can: () => false }, {
+          reason: cancelReason ?? "other", source: byCustomer ? "message" : "call", sourceRef: input.requestId, note, expectedFrom: task.order_status,
+        });
+        orderStatus = cancellation.orderStatus;
+      } else orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", input.actor, note,
         { ...event, ...(cancelReason ? { cancelReason } : {}) })).to;
     }
     const saved = await this.saveCall(tenantId, task.order_id, taskId, input);
     if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);
-    return { taskId, outcome: result, orderStatus, ...saved };
+    return { taskId, outcome: result, orderStatus, ...saved, ...(cancellation ? { cancellation } : {}) };
   }
 
   /** One open problem per order, for whoever edits it. */
@@ -447,6 +624,8 @@ export class ConfirmationService {
     tenantId: string,
     taskId: string,
     text: unknown,
+    asker?: Asker,
+    requestId?: string,
   ): Promise<{ understood: boolean; outcome: CodOutcome | null; orderStatus?: string }> {
     if (typeof text !== "string" || text.trim() === "") {
       throw new CodError("text is required.");
@@ -457,6 +636,8 @@ export class ConfirmationService {
       source: "customer_reply",
       actor: null,
       response: text.trim().slice(0, 500),
+      ...(asker ? { asker } : {}),
+      ...(requestId ? { requestId } : {}),
     });
     return { understood: true, outcome, orderStatus: resolved.orderStatus };
   }

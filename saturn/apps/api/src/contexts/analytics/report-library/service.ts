@@ -1,6 +1,9 @@
 import type { Pool } from "pg";
 import * as XLSX from "xlsx";
 
+import { maskPhones } from "@saturn/shared";
+import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
+
 import { resolveRange } from "../../finance/finance/service";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { reportById, type ReportDefinition } from "./catalogue";
@@ -44,7 +47,8 @@ export class ReportLibraryService {
       id,
       ...range,
       columns: def.columns,
-      rows: rows.map((r) =>
+      // Hidden here too, because an Excel file is built from it.
+      rows: (maskPhones(rows, currentPhoneAccess()) as typeof rows).map((r) =>
         Object.fromEntries(
           def.columns.map((col) => {
             const v = r[col.key];

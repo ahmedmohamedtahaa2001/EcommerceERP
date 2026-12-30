@@ -52,6 +52,23 @@ export const DB_PERMISSIONS_FOR: Readonly<Record<Permission, readonly string[]>>
   "manufacturing:execute": ["manufacturing:execute"],
   // Store keepers: fabric rolls, issuing and returning materials (20261215000100).
   "manufacturing:materials": ["manufacturing:materials"],
+  // The approved access policy (20270103001500): one key each.
+  "customers:phones": ["customers:read_pii"],
+  "customers:phones_masked": ["customers:read_phone_masked"],
+  "customers:export": ["customers:export"],
+  "carts:contacts": ["carts:read_contacts"],
+  "orders:export": ["orders:export"],
+  "orders:cancel": ["orders:cancel"],
+  "orders:record_refusal": ["orders:record_refusal"],
+  "orders:request_cancel": ["orders:request_cancel"],
+  "orders:approve_cancel": ["orders:approve_cancel"],
+  "supplier_bills:read": ["supplier_bills:submit", "supplier_bills:review", "supplier_bills:approve"],
+  "supplier_bills:submit": ["supplier_bills:submit"],
+  "supplier_bills:review": ["supplier_bills:review"],
+  "supplier_bills:approve": ["supplier_bills:approve"],
+  "supplier_bills:override": ["supplier_bills:override"],
+  "supplier_payments:record": ["supplier_payments:record"],
+  "roles:manage": ["roles:manage"],
 };
 
 /** True when a holder of `dbKeys` passes the guard for `permission`. */

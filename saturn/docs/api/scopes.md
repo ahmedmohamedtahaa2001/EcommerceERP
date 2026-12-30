@@ -14,6 +14,10 @@ Scopes are the permissions in `packages/domain/src/rbac.ts`:
 | `inventory:read` / `inventory:write` | Locations, bins, stock, receipts, cycle counts          |
 | `shipments:read` / `shipments:write` | Shipment operations (currently read-only routes)        |
 | `refunds:read` / `refunds:approve`   | Refunds; `refunds:approve` is the four-eyes gate        |
+| `customers:phones` / `customers:phones_masked` / `carts:contacts` | Customers' and abandoned carts' phones in full, or the last 4 digits (new access rules) |
+| `customers:export` / `orders:export` | Downloading customers / orders (new access rules) |
+| `orders:cancel` / `orders:record_refusal` / `orders:request_cancel` / `orders:approve_cancel` | Cancel, record a customer's refusal, ask, approve (new access rules) |
+| `supplier_bills:read` / `:submit` / `:review` / `:approve` / `:override`, `supplier_payments:record` | Steps of a supplier bill; `override` is the owner's exception (new access rules) |
 | `customers:read` / `customers:write` | Customer profiles, consent, segments                    |
 | `reports:read`                       | KPIs, scorecards, reconciliation, playbooks             |
 | `finance:read`                       | Money pages and the COD reconciliation report           |

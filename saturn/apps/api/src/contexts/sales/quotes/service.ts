@@ -1,3 +1,5 @@
+import { maskPhone, maskPhonesInText } from "@saturn/shared";
+import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
 import type { Pool, PoolClient } from "pg";
 import { businessCurrencyOf } from "../../platform/company/business-currency";
 import * as XLSX from "xlsx";
@@ -297,7 +299,8 @@ export class QuoteService {
     const rows: (string | number)[][] = [
       [L.title],
       [L.number, quote.quoteNumber],
-      [L.customer, quote.customerName ?? quote.customerPhone ?? ""],
+      // A name in a file is for who may contact the customer.
+      [L.customer, currentPhoneAccess() === "full" ? (quote.customerName ?? quote.customerPhone ?? "") : maskPhone(quote.customerPhone ?? "", currentPhoneAccess())],
       [L.valid, quote.validUntil ?? ""],
       [],
       [L.sku, L.item, L.qty, `${L.price} (${quote.currency})`, `${L.total} (${quote.currency})`],
@@ -307,7 +310,7 @@ export class QuoteService {
       ["", "", "", L.discount, pounds(quote.discountMinor)],
       ["", "", "", L.grand, pounds(quote.totalMinor)],
     ];
-    if (quote.notes) rows.push([], [L.notes, quote.notes]);
+    if (quote.notes) rows.push([], [L.notes, maskPhonesInText(quote.notes, currentPhoneAccess())]);
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     sheet["!cols"] = [{ wch: 18 }, { wch: 36 }, { wch: 8 }, { wch: 16 }, { wch: 18 }];
     const book = XLSX.utils.book_new();

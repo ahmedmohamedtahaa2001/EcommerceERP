@@ -10,6 +10,7 @@ import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
 import { CustomerValidationError } from "./errors";
+import type { CustomerPhoneService } from "./phone-service";
 import type { CustomerService } from "./service";
 import type { CreateCustomerRequest, UpdateCustomerRequest } from "./types";
 
@@ -24,11 +25,13 @@ export function registerCustomerRoutes(
   app: FastifyInstance,
   options: {
     service: CustomerService;
+    phones?: CustomerPhoneService;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
 ): void {
-  const { service, requestAuth, audit } = options;
+  const { service, phones, requestAuth, audit } = options;
+  if (phones) registerPhoneRoutes(app, { phones, requestAuth, audit });
 
   app.get(
     "/v1/customers",
@@ -161,6 +164,47 @@ export function registerCustomerRoutes(
       return updated;
     },
   );
+}
+
+/** The numbers beside the main one. The trail keeps only their last digits. */
+function registerPhoneRoutes(
+  app: FastifyInstance,
+  { phones, requestAuth, audit }: { phones: CustomerPhoneService; requestAuth: RequestAuthenticator; audit: AuditWriter },
+): void {
+  const read = { preHandler: requirePermission(requestAuth, "customers:read") };
+  const write = { preHandler: requirePermission(requestAuth, "customers:write") };
+  const last = (phone: string) => `…${phone.slice(-4)}`;
+
+  app.get("/v1/customers/:id/phones", read, async (request) => {
+    const { id } = request.params as { id: string };
+    return { phones: await phones.list(actorAndTenant(requirePrincipal(request)).tenantId, id) };
+  });
+
+  app.post("/v1/customers/:id/phones", write, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const result = await phones.add(tenantId, id, actor.kind === "user" ? actor.id : null, asObject(request.body));
+    if (result.added) await recordAudit(request, audit, { action: "customer.phone_added", objectType: "customer", objectId: id, after: { phone: last(result.phone) } });
+    reply.status(result.added ? 201 : 200);
+    return result;
+  });
+
+  app.delete("/v1/customers/:id/phones/:phoneId", write, async (request, reply) => {
+    const { id, phoneId } = request.params as { id: string; phoneId: string };
+    const { phone } = await phones.remove(actorAndTenant(requirePrincipal(request)).tenantId, id, phoneId);
+    await recordAudit(request, audit, { action: "customer.phone_removed", objectType: "customer", objectId: id, before: { phone: last(phone) } });
+    reply.status(204);
+  });
+
+  app.post("/v1/customers/:id/phones/:phoneId/main", write, async (request) => {
+    const { id, phoneId } = request.params as { id: string; phoneId: string };
+    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const result = await phones.makeMain(tenantId, id, phoneId, actor.kind === "user" ? actor.id : null);
+    await recordAudit(request, audit, {
+      action: "customer.main_phone_changed", objectType: "customer", objectId: id, before: { phone: last(result.before) }, after: { phone: last(result.after) },
+    });
+    return result;
+  });
 }
 
 function pick<T>(body: Record<string, unknown>, keys: string[]): T {

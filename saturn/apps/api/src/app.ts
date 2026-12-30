@@ -1,3 +1,4 @@
+import { orderWindowSql } from "./contexts/sales/orders/window";
 import { randomUUID } from "node:crypto";
 
 import Fastify, {
@@ -14,6 +15,7 @@ import type { AuditReader, AuditWriter } from "./contexts/platform/audit/types";
 import { registerAuthRoutes } from "./contexts/platform/auth/routes";
 import type { WorkspaceLookup } from "./contexts/platform/auth/workspace";
 import { registerCatalogRoutes } from "./contexts/catalog/catalog/routes";
+import type { CatalogChangeService } from "./contexts/catalog/catalog/changes";
 import type { CatalogImportService } from "./contexts/catalog/catalog/import-service";
 import type { CatalogService } from "./contexts/catalog/catalog/service";
 import type { AuthProvider } from "./contexts/platform/auth/service";
@@ -32,6 +34,9 @@ import type { ReservationService } from "./contexts/inventory/stock/reservation-
 import { registerAdjustmentRoutes } from "./contexts/inventory/stock/adjustment-routes";
 import type { AdjustmentService } from "./contexts/inventory/stock/adjustment-service";
 import { registerMetaRoutes } from "./contexts/platform/meta/routes";
+import { maskPhones, maskPhonesInText } from "@saturn/shared";
+import { phoneAccessFor } from "./contexts/platform/auth/access";
+import type { CancellationService } from "./contexts/sales/orders/cancellation-service";
 import { registerOrderRoutes } from "./contexts/sales/orders/routes";
 import type { OrderEditService } from "./contexts/sales/orders/edit-service";
 import { registerExceptionRoutes } from "./contexts/sales/orders/exception-routes";
@@ -74,6 +79,7 @@ import type { UserAdminService } from "./contexts/platform/users/service";
 import type { BulkService } from "./contexts/catalog/bulk/service";
 import type { ExportService } from "./contexts/analytics/exports/service";
 import type { PutawayService } from "./contexts/inventory/putaway/service";
+import type { CustomerPhoneService } from "./contexts/customers/customers/phone-service";
 import type { CustomerService } from "./contexts/customers/customers/service";
 import type { ShippingCarrier } from "@saturn/integrations";
 import { registerOutboundWebhookRoutes } from "./contexts/integration/webhooks/routes";
@@ -161,6 +167,7 @@ export interface BuildAppOptions {
   exceptions?: ExceptionService;
   shipments?: ShipmentService;
   customers?: CustomerService;
+  customerPhones?: CustomerPhoneService;
   putaway?: PutawayService;
   exports?: ExportService;
   bulk?: BulkService;
@@ -173,6 +180,7 @@ export interface BuildAppOptions {
   /** SATURN → Shopify edit queue: listed and retried from the console. */
   pendingWrites?: ShopifyPendingWrites;
   productSales?: ProductSalesService;
+  catalogChanges?: CatalogChangeService;
   orderBackfill?: ShopifyOrderBackfill;
   stockSync?: ShopifyStockSync;
   /** Per-business sync lock: manual sync buttons wait their turn like scheduled runs. */
@@ -187,6 +195,7 @@ export interface BuildAppOptions {
   /** The Integration Health Center reads (overview, run history, metrics). */
   integrationHealthCenter?: IntegrationHealthCenterService;
   orderLifecycle?: OrderLifecycleService;
+  cancellations?: CancellationService;
   orderEdits?: OrderEditService;
   carrierEvents?: ProcessedEvents;
   carrierStatusMappings?: Record<string, StatusMapping>;
@@ -255,6 +264,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   app.addHook("onRequest", (_request, _reply, done) => openRequestScope(done));
 
   const hsts = process.env.NODE_ENV === "production";
+  // The one place that hides customers' phones, whichever route answers: the
+  // whole answer here, texts such as CSV below. Files are built without them.
+  app.addHook("preSerialization", async (request, _reply, payload) =>
+    request.principal ? maskPhones(payload, phoneAccessFor(request.principal, request.url)) : payload);
+  app.addHook("onSend", async (request, reply, payload) =>
+    request.principal && typeof payload === "string" && /csv|text\/plain/.test(String(reply.getHeader("content-type")))
+      ? maskPhonesInText(payload, phoneAccessFor(request.principal, request.url)) : payload);
+
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-request-id", request.id);
     // Baseline security headers for the API and the console it serves.
@@ -465,6 +482,7 @@ ${Object.entries(buildOpenApiDocument().paths)
             }
           : {}),
         ...(options.productSales ? { sales: options.productSales } : {}),
+        ...(options.catalogChanges ? { changes: options.catalogChanges } : {}),
       });
     }
     if (options.inventory) {
@@ -535,6 +553,7 @@ ${Object.entries(buildOpenApiDocument().paths)
           ? { lifecycle: options.orderLifecycle }
           : {}),
         ...(options.orderEdits ? { edits: options.orderEdits } : {}),
+        ...(options.cancellations ? { cancellations: options.cancellations } : {}),
         requestAuth,
         audit: options.audit,
       });
@@ -684,6 +703,7 @@ ${Object.entries(buildOpenApiDocument().paths)
         service: options.exports,
         requestAuth,
         audit: options.audit,
+        ordersFilter: orderWindowSql,
       });
     }
     if (options.putaway) {
@@ -706,6 +726,7 @@ ${Object.entries(buildOpenApiDocument().paths)
       }
       registerCustomerRoutes(app, {
         service: options.customers,
+        ...(options.customerPhones ? { phones: options.customerPhones } : {}),
         requestAuth,
         audit: options.audit,
       });
@@ -845,6 +866,22 @@ ${Object.entries(buildOpenApiDocument().paths)
           title: "Bad Request",
           status: 400,
           detail: "A value in the request is not valid (for example, an id).",
+          instance: request.url,
+          requestId: request.id,
+        });
+      return;
+    }
+    // A row that isn't there (23503 on writing), or one that others still use (on deleting).
+    if (pgCode === "23503" && error.statusCode === undefined) {
+      const used = /still referenced/.test(String((error as { detail?: unknown }).detail ?? ""));
+      reply
+        .status(used ? 409 : 400)
+        .type("application/problem+json")
+        .send({
+          type: problemType(used ? "conflict" : "invalid-request"),
+          title: used ? "Conflict" : "Bad Request",
+          status: used ? 409 : 400,
+          detail: used ? "Something else still uses this, so it can't be removed." : "The request names something that does not exist.",
           instance: request.url,
           requestId: request.id,
         });

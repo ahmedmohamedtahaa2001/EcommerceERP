@@ -200,3 +200,10 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 - [ ] **The 71 shipped orders with no shipment**: who will check them after the release?
 - [ ] **Who sees what**: should finance see product names, and should viewers and finance see phone numbers?
 - [ ] **Arriving goods**: should goods waiting to be shelved count as sellable? Today they lower the sellable number.
+
+## 9. Access rules (2026-12-30)
+
+- [ ] **Look at Team → Access rules** after the release and decide when to switch.
+- [ ] **Say who gets which new role:** Customer Service, Supervisor, Finance Manager, Procurement. Nobody is moved by itself.
+- [ ] **Set the approval limit** for supplier bills. While it is empty, you approve every bill yourself.
+- [ ] **Month closing:** on which day does a sale count, and how does cash on delivery count before the courier pays? Nothing is built until you say.

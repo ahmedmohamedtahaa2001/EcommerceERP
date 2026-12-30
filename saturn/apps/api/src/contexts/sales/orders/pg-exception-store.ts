@@ -2,7 +2,7 @@ import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { appendOutboxEvent } from "@saturn/events";
 import type { Pool } from "pg";
 
-import type { ExceptionRecord, ExceptionStore } from "./types";
+import type { ExceptionRecord, ExceptionStore, WaitingFor } from "./types";
 
 interface ExceptionRow {
   id: string;
@@ -18,6 +18,9 @@ interface ExceptionRow {
   resolved_at?: Date | null;
   overdue_notified_at: Date | null;
   created_at: Date;
+  waiting_for?: string | null;
+  waiting_since?: Date | null;
+  owner_name?: string | null;
   /** Present only on list queries, which look it up for display. */
   order_number?: string | null;
 }
@@ -37,6 +40,9 @@ function toRecord(row: ExceptionRow): ExceptionRecord {
     resolvedAt: row.resolved_at ?? null,
     overdueNotifiedAt: row.overdue_notified_at,
     createdAt: row.created_at,
+    waitingFor: (row.waiting_for as WaitingFor | null | undefined) ?? null,
+    waitingSince: row.waiting_since ?? null,
+    ...(row.owner_name !== undefined ? { ownerName: row.owner_name } : {}),
     ...(row.order_number !== undefined ? { orderNumber: row.order_number } : {}),
   };
 }
@@ -95,6 +101,7 @@ export class PgExceptionStore implements ExceptionStore {
     filter: {
       status?: string;
       orderId?: string;
+      waitingFor?: WaitingFor | "none";
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
     },
@@ -109,6 +116,11 @@ export class PgExceptionStore implements ExceptionStore {
       if (filter.orderId !== undefined) {
         params.push(filter.orderId);
         conditions.push(`order_id = $${params.length}`);
+      }
+      if (filter.waitingFor === "none") conditions.push("waiting_for is null");
+      else if (filter.waitingFor !== undefined) {
+        params.push(filter.waitingFor);
+        conditions.push(`waiting_for = $${params.length}`);
       }
       if (filter.cursor) {
         params.push(filter.cursor.createdAt, filter.cursor.id);
@@ -125,7 +137,7 @@ export class PgExceptionStore implements ExceptionStore {
           ? ""
           : ` limit $${(params.push(filter.limit), params.length)}`;
       const result = await client.query<ExceptionRow>(
-        `select exceptions.*,
+        `select exceptions.*, app_member_name(exceptions.organization_id, exceptions.owner_id) as owner_name,
                 (select o.order_number from orders o
                   where o.id = exceptions.order_id
                     and o.organization_id = exceptions.organization_id) as order_number
@@ -151,6 +163,20 @@ export class PgExceptionStore implements ExceptionStore {
       );
       const row = result.rows[0];
       return row ? toRecord(row) : null;
+    });
+  }
+
+  async setWaiting(tenantId: string, id: string, waitingFor: WaitingFor | null, now: Date): Promise<ExceptionRecord | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const result = await client.query<ExceptionRow>(
+        `update exceptions
+            set waiting_since = case when $3::text is null then null when waiting_for = $3 then waiting_since else $4 end,
+                waiting_for = $3
+          where organization_id = $1 and id = $2 and status = 'open'
+          returning *`,
+        [tenantId, id, waitingFor, now],
+      );
+      return result.rows[0] ? toRecord(result.rows[0]) : null;
     });
   }
 

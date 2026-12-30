@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+/** `CANCEL_REASONS` of packages/domain; a test compares the two. */
+export const CANCEL_REASONS = [
+  "changed_mind", "price", "shipping_cost", "delivery_time", "ordered_by_mistake", "duplicate",
+  "unreachable", "wrong_number", "outside_area", "out_of_stock", "suspected_fake", "other",
+] as const;
+
 /**
  * Curated MCP tool definitions for the SATURN API.
  *
@@ -57,6 +63,8 @@ export const refundInput = z.object({
 export const cancelOrderInput = z.object({
   orderId: z.string(),
   reason: z.string().min(1),
+  cancelReason: z.enum(CANCEL_REASONS).default("other")
+    .describe("Use a customer reason (changed_mind, price, shipping_cost, delivery_time, ordered_by_mistake) only when the customer said it."),
 });
 
 export interface ToolDefinition {
@@ -134,7 +142,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "cancel_order",
-    description: "Cancel an order before dispatch.",
+    description: "Cancel an order before dispatch, or ask for it. The answer can say that the cancellation waits for an approval or that something is in the way; the order is cancelled only when its status says so.",
     inputSchema: cancelOrderInput,
     scope: "orders:write",
     requiresApproval: true,

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { orderWindowSql } from "../src/contexts/sales/orders/window";
 import { ExportService } from "../src/contexts/analytics/exports/service";
 
 const databaseUrl =
@@ -144,6 +145,15 @@ describe.skipIf(!runDbTests)("CSV exports against Postgres", () => {
     expect(row).toContain("OP-EXPORT-1");
     expect(row).toContain("14900");
     expect(row).toContain(",cod,");
+  });
+
+  it("holds only the orders the list shows, and refuses a filter it does not know", async () => {
+    const rows = async (query: Record<string, unknown>) =>
+      (await exports.exportOrders(tenantId, true, (params) => orderWindowSql(query, params))).rowCount;
+    expect(await rows({ statuses: "pending", payment: "cod", minTotal: "14900", q: "OP-EXPORT" })).toBe(1);
+    expect(await rows({ statuses: "cancelled" })).toBe(0);
+    expect(await rows({ until: "2000-01-01T00:00:00Z" })).toBe(0);
+    await expect(rows({ status: "cancelled" })).rejects.toThrow("Unknown filter: status");
   });
 
   it("never includes another tenant's rows", async () => {

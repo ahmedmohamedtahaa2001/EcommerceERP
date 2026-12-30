@@ -1,3 +1,4 @@
+import { leftOutNote } from "../integrations/shopify/product-sync";
 import type { ShopifyPendingWrites } from "../integrations/shopify/pending-writes";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
@@ -344,7 +345,7 @@ export class SyncService {
       const r = await productSync!.runFullSync(tenantId);
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.createdProducts} created · ${r.updatedProducts} updated · ${r.pushed} pushed`,
+        summary: `${r.fetched} read · ${r.createdProducts} created · ${r.updatedProducts} updated · ${r.pushed} pushed${leftOutNote(r.problems ?? [])}`,
         error: r.error,
       };
     });

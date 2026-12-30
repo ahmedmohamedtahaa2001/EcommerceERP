@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ActiveFilters, Button, Input, Select, type ActiveFilter, type SelectOption } from "../../components/ui";
 import { listGovernorates } from "../../lib/api/meta";
+import { listOrderTags } from "../../lib/api/order-tags";
 import { useLocale, useT } from "../../lib/i18n";
 
 /** URL keys of the extra order filters (all optional). */
@@ -17,6 +18,7 @@ export const MORE_FILTER_KEYS = [
   "min",
   "max",
   "product",
+  "tag",
 ] as const;
 export type MoreFilterKey = (typeof MORE_FILTER_KEYS)[number];
 export type MoreFilterValues = Record<MoreFilterKey, string>;
@@ -39,6 +41,7 @@ export function activeMoreFilterChips(
   values: MoreFilterValues,
   t: Translate,
   governorateName: (code: string) => string,
+  tagName: (id: string) => string = (id) => id,
 ): ActiveFilter[] {
   const words: Record<MoreFilterKey, [string, (v: string) => string]> = {
     from: ["orders.filter.from", (v) => v],
@@ -51,6 +54,7 @@ export function activeMoreFilterChips(
     min: ["orders.filter.minTotal", (v) => v],
     max: ["orders.filter.maxTotal", (v) => v],
     product: ["orders.filter.product", (v) => v],
+    tag: ["orders.filter.tag", tagName],
   };
   return MORE_FILTER_KEYS.filter((key) => values[key].trim() !== "").map((key) => ({
     key,
@@ -78,6 +82,12 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
     enabled: open || values.gov !== "",
   });
 
+  const tags = useQuery({ queryKey: ["order-tags"], queryFn: listOrderTags, enabled: open || values.tag !== "" });
+  const tagOptions: readonly SelectOption[] = [
+    { value: "", label: t("orders.filter.all") },
+    ...(tags.data?.tags ?? []).map((x) => ({ value: x.id, label: x.name })),
+  ];
+
   const govOptions: readonly SelectOption[] = [
     { value: "", label: t("orders.filter.all") },
     ...(govs.data?.governorates ?? [])
@@ -103,7 +113,7 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
     { value: "no", label: t("orders.filter.notesNo") },
   ];
   const govName = (code: string) => govOptions.find((o) => o.value === code)?.label ?? code;
-  const chips = activeMoreFilterChips(values, t, govName);
+  const chips = activeMoreFilterChips(values, t, govName, (id) => tagOptions.find((o) => o.value === id)?.label ?? "…");
 
   return (
     <div className="contents">
@@ -159,6 +169,12 @@ export function OrdersMoreFilters({ values, onChange, onClear }: OrdersMoreFilte
             options={notesOptions}
             value={values.notes}
             onChange={(e) => onChange("notes", e.target.value)}
+          />
+          <Select
+            label={t("orders.filter.tag")}
+            options={tagOptions}
+            value={values.tag}
+            onChange={(e) => onChange("tag", e.target.value)}
           />
           <Input
             inputMode="decimal"

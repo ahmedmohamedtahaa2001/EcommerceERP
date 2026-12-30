@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { listLocations } from "../../lib/api/inventory";
 import { problemMessage } from "../../lib/api/problem-message";
-import { getReturn, INSPECTION_OUTCOMES, inspectReturn, type InspectionOutcome } from "../../lib/api/returns";
+import { DAMAGE_CAUSES, getReturn, INSPECTION_OUTCOMES, inspectReturn, type DamageCause, type InspectionOutcome } from "../../lib/api/returns";
 import { formatNumber } from "../../lib/format";
 import { useLocale, useT } from "../../lib/i18n";
 import { Button, ErrorState, Modal, Select, Skeleton, useToast } from "../../components/ui";
@@ -21,6 +21,8 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
   const query = useQuery({ queryKey: ["return", returnId], queryFn: () => getReturn(returnId) });
   const locations = useQuery({ queryKey: ["locations"], queryFn: listLocations });
   const [counts, setCounts] = useState<Record<string, Partial<Record<InspectionOutcome, number>>>>({});
+  // Who caused it, per line and outcome. Nothing is chosen beforehand: a default would make the figures wrong.
+  const [causes, setCauses] = useState<Record<string, DamageCause | "">>({});
   const [chosen, setChosen] = useState("");
   const [note, setNote] = useState("");
   const [notRestocked, setNotRestocked] = useState(false);
@@ -36,9 +38,10 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
     outcomes
       .map((outcome) => ({ orderLineId: l.orderLineId, outcome, quantity: counts[l.orderLineId]?.[outcome] ?? 0 }))
       .filter((r) => r.quantity > 0)
-      .map((r) => ({ ...r, locationId: r.outcome === "sellable" ? locationId : null, note: note.trim() || null })),
+      .map((r) => ({ ...r, locationId: r.outcome === "sellable" ? locationId : null, note: note.trim() || null, cause: causes[`${r.orderLineId}:${r.outcome}`] || null })),
   );
   const sellable = results.filter((r) => r.outcome === "sellable").reduce((s, r) => s + r.quantity, 0);
+  const causeMissing = results.some((r) => (r.outcome === "damaged" || r.outcome === "rejected") && r.cause === null);
   const mustConfirm = sellable > 0 && query.data?.refundedInShopify === true;
   const complete = lines.length > 0 && lines.every((l) => given(l.orderLineId) === l.open);
 
@@ -47,6 +50,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
     onSuccess: (r) => {
       toast.showToast("success", t("inspect.saved", { n: formatNumber(r.restocked) }));
       void queryClient.invalidateQueries({ queryKey: ["returns"] });
+      void queryClient.invalidateQueries({ queryKey: ["claims"] });
       void queryClient.invalidateQueries({ queryKey: ["return", returnId] });
       onClose();
     },
@@ -62,7 +66,7 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
       onClose={onClose}
       title={t("inspect.title", { order: orderNumber })}
       footer={
-        <Button loading={save.isPending} disabled={!complete || (sellable > 0 && !locationId) || (mustConfirm && !notRestocked)} onClick={() => save.mutate()}>
+        <Button loading={save.isPending} disabled={!complete || causeMissing || (sellable > 0 && !locationId) || (mustConfirm && !notRestocked)} onClick={() => save.mutate()}>
           {t("inspect.save")}
         </Button>
       }
@@ -101,6 +105,16 @@ export function InspectReturnDialog({ returnId, orderNumber, onClose }: { return
                     </label>
                   ))}
                 </div>
+                {(["damaged", "rejected"] as const).filter((o) => (counts[l.orderLineId]?.[o] ?? 0) > 0).map((o) => (
+                  <div key={o} className="mt-3">
+                    <Select
+                      label={t("inspect.causeOf", { what: t(`inspect.${o}`) })}
+                      value={causes[`${l.orderLineId}:${o}`] ?? ""}
+                      onChange={(e) => setCauses((c) => ({ ...c, [`${l.orderLineId}:${o}`]: e.target.value as DamageCause | "" }))}
+                      options={[{ value: "", label: t("inspect.chooseCause") }, ...DAMAGE_CAUSES.map((c) => ({ value: c, label: t(`inspect.cause.${c}`) }))]}
+                    />
+                  </div>
+                ))}
                 <p role="status" className={`mt-2 text-caption ${left < 0 ? "text-alert" : "text-ink-600"}`}>
                   {left < 0 ? t("inspect.tooMany", { n: formatNumber(-left) }) : t("inspect.left", { n: formatNumber(left) })}
                 </p>

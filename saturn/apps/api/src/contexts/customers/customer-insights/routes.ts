@@ -3,6 +3,8 @@ import type { FastifyInstance } from "fastify";
 import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../../platform/auth/context";
+import { allowed, phoneAccess } from "../../platform/auth/access";
+import { ForbiddenError } from "../../platform/auth/errors";
 import { toCsv } from "../../fulfillment/fulfillment/service";
 import type { CustomerInsightsService } from "./service";
 
@@ -29,11 +31,14 @@ export function registerCustomerInsightRoutes(
     const { key } = request.params as { key: string };
     const rows = await insights.list(tenant(request), key);
     if ((request.query as { format?: string } | undefined)?.format !== "csv") return { customers: rows };
+    if (!allowed(requirePrincipal(request), "customers:export", "customers:read")) throw new ForbiddenError("customers:export");
+    const phones = phoneAccess(requirePrincipal(request)) === "full";
+    await recordAudit(request, audit, { action: "export.created", objectType: "export", objectId: null, after: { resource: `customers-${key}`, rowCount: rows.length, phones } });
     reply.header("content-type", "text/csv; charset=utf-8");
     reply.header("content-disposition", `attachment; filename="customers-${key}.csv"`);
     return toCsv(
-      ["name", "phone", "email", "stage", "delivered_orders", "spent_egp", "days_since_last_order"],
-      rows.map((r) => [r.name, r.phone, r.email, r.stage, r.deliveredOrders, r.spentMinor / 100, r.daysSinceLastOrder]),
+      ["name", ...(phones ? ["phone", "email"] : []), "stage", "delivered_orders", "spent_egp", "days_since_last_order"],
+      rows.map((r) => [r.name, ...(phones ? [r.phone, r.email] : []), r.stage, r.deliveredOrders, r.spentMinor / 100, r.daysSinceLastOrder]),
     );
   });
 

@@ -386,7 +386,9 @@ export class InboxService {
         tenantId,
         async (client) => {
           const r = await client.query<{ id: string }>(
-            `select id from customers where organization_id=$1 and phone=$2`,
+            // Another number counts only when it points at one customer.
+            `select coalesce((select id from customers where organization_id=$1 and phone=$2),
+                             (select (array_agg(customer_id))[1] from customer_phones where organization_id=$1 and phone=$2 having count(*) = 1)) as id`,
             [tenantId, phone],
           );
           return r.rows[0]?.id ?? null;

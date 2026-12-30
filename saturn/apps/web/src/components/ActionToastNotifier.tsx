@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { ApiError, onWriteSettled } from "../lib/api/client";
-import { problemMessage } from "../lib/api/problem-message";
+import { problemCode, problemMessage } from "../lib/api/problem-message";
 import { useT } from "../lib/i18n";
 import { resultToastShownSince, useToast } from "./ui";
 
@@ -23,6 +23,8 @@ export function ActionToastNotifier() {
       onWriteSettled((outcome) => {
         // An expired session is handled by sending the user to sign in.
         if (!outcome.ok && outcome.error instanceof ApiError && outcome.error.status === 401) return;
+        // A question the screen asks next, not a failure.
+        if (!outcome.ok && problemCode(outcome.error) === "supplier-override-reason") return;
         window.setTimeout(() => {
           if (resultToastShownSince(outcome.startedAt)) return;
           if (outcome.ok) {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { ClaimService } from "../src/contexts/fulfillment/returns/claim-service";
 import { ReturnsService, type InspectionResult } from "../src/contexts/fulfillment/returns/service";
 import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
 import { StockService } from "../src/contexts/inventory/stock/service";
@@ -36,6 +37,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Return inspection (DB)", () =
   const setStatus = (id: string, status: string) => client.query("update returns set status = $2 where id = $1", [id, status]);
   const found = (outcome: InspectionResult["outcome"], quantity: number): InspectionResult => ({
     orderLineId: line, outcome, quantity, locationId: outcome === "sellable" ? location : null,
+    cause: outcome === "damaged" || outcome === "rejected" ? "courier" : null,
   });
   /** A customer return of `quantity` units, already received. */
   const received = async (quantity: number) => {
@@ -143,5 +145,59 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("Return inspection (DB)", () =
     await expect(returns.receiveRefused(org, orderId)).rejects.toThrow("already received");
     await client.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id, refunded_minor) values ($1, $2, 'imported', '{}', $3, 500)", [org, `R-${orderId}`, orderId]);
     expect((await returns.getReturn(org, id)).refundedInShopify).toBe(true);
+  });
+
+  describe("who caused it, and the claim (G17)", () => {
+    const claims = new ClaimService(pool);
+    const shipped = () =>
+      client.query("insert into shipments (organization_id, order_id, carrier, tracking_number, status) values ($1, $2, 'bosta', $3, 'delivered')", [org, orderId, `T-${orderId.slice(0, 8)}`]);
+    const open = (extra = {}) => claims.create(org, { orderId, type: "damaged", description: "Box crushed", amountMinor: null, returnId: null, ...extra }, null);
+
+    it("asks for the cause of every damaged or rejected unit, and saves nothing without it", async () => {
+      const id = await received(2);
+      for (const cause of [null, "nobody" as never]) {
+        await expect(returns.inspect(org, id, [found("sellable", 1), { ...found("damaged", 1), cause }], null)).rejects.toMatchObject({ code: "inspect-cause" });
+      }
+      expect((await returns.getReturn(org, id)).inspections).toEqual([]);
+      await returns.inspect(org, id, [{ ...found("sellable", 1), cause: "courier" }, { ...found("rejected", 1), cause: "customer" }], null);
+      expect((await returns.getReturn(org, id)).inspections.map((i) => [i.outcome, i.cause]).sort()).toEqual([["rejected", "customer"], ["sellable", null]]);
+      expect((await claims.overview(org)).toOpen.some((t) => t.orderId === orderId)).toBe(false);
+    });
+
+    it("courier damage waits for a claim until one is made, once", async () => {
+      await shipped();
+      const id = await received(2);
+      await returns.inspect(org, id, [found("damaged", 2)], null);
+      expect((await claims.overview(org)).toOpen.find((t) => t.returnId === id)).toMatchObject({ units: 2, carrier: "bosta" });
+      const both = await Promise.allSettled([open({ returnId: id }), open({ returnId: id })]);
+      expect(both.map((b) => b.status).sort()).toEqual(["fulfilled", "rejected"]);
+      await expect(open()).rejects.toMatchObject({ code: "claim-exists" });
+      expect((await claims.overview(org)).toOpen.some((t) => t.returnId === id)).toBe(false);
+      expect((await open({ type: "lost" })).status).toBe("open");
+    });
+
+    it("goes one step at a time, each with what makes it true, and books no money", async () => {
+      await shipped();
+      const claim = await open();
+      const go = (to: string, amountMinor: number | null = null, answer = "") => claims.step(org, claim.id, { to, amountMinor, answer });
+      await expect(go("accepted", 5000)).rejects.toMatchObject({ code: "claim-moved" });
+      await expect(go("sent")).rejects.toMatchObject({ code: "claim-amount" });
+      await expect(go("sent", 0)).rejects.toMatchObject({ code: "claim-amount" });
+      expect((await go("sent", 9000)).claim).toMatchObject({ status: "sent", claimedMinor: 9000, currency: "EGP" });
+      await expect(go("refused")).rejects.toMatchObject({ code: "claim-reason" });
+      const both = await Promise.allSettled([go("accepted", 5000), go("refused", null, "too late")]);
+      expect(both.filter((b) => b.status === "fulfilled")).toHaveLength(1);
+      await expect(go("dropped", null, "changed my mind")).rejects.toMatchObject({ code: "claim-moved" });
+      expect((await client.query("select 1 from payments where order_id = $1", [orderId])).rows).toEqual([]);
+      expect((await client.query("select 1 from courier_payouts where organization_id = $1", [org])).rows).toEqual([]);
+    });
+
+    it("needs a parcel that was with a courier, and finds the order by number", async () => {
+      await expect(open()).rejects.toMatchObject({ code: "claim-no-parcel" });
+      await shipped();
+      const number = (await client.query("select order_number from orders where id = $1", [orderId])).rows[0].order_number as string;
+      expect(await open({ orderId: number, type: "lost" })).toMatchObject({ orderId, carrier: "bosta" });
+      await expect(open({ orderId: "nope" })).rejects.toMatchObject({ code: "claim-order" });
+    });
   });
 });

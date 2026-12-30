@@ -46,7 +46,7 @@ export function registerFinanceRoutes(
   app.get("/v1/finance/profit/by-order", read, async (request) => {
     const { tenantId } = actorAndTenant(requirePrincipal(request));
     const limit = Number((request.query as { limit?: string }).limit ?? 200);
-    return finance.orderProfits(tenantId, range(request.query), Number.isFinite(limit) ? limit : 200);
+    return finance.orderProfits(tenantId, range(request.query), Number.isFinite(limit) ? limit : 200, cur(request.query));
   });
 
   app.get("/v1/orders/:id/profit", read, async (request, reply) => {

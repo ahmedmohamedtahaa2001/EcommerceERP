@@ -62,7 +62,7 @@ The left sidebar is grouped into sections:
 - **Data**: Exports
 - **Money**: Money, Costs
 - **Analytics**: Analytics, Automations (recipes), Morning report, Report library, Reports
-- **Admin**: Audit log, API keys, Users, Settings, Integrations, Connections, Agents
+- **Admin**: Audit log, API keys, Users, Settings, Integrations, Connections
 
 Every list has the same controls: a **search box**, **filters** above the table, **pagination** at the bottom, and a **row click** that opens the detail page.
 
@@ -107,6 +107,11 @@ The Dashboard shows a **setup checklist** until everything is done. Work through
 `pending → validated → confirmed → allocated → picked → packed → handed over → out for delivery → delivered`
 Side exits: `on hold`, `cancelled`, `returned to sender`.
 
+**Orders that did not enter.** When Shopify sends an order SATURN cannot record (no phone, no items, an unknown SKU), a yellow notice on this page says how many. Open it to see each order's reason and where to fix it:
+- Wrong in Shopify: correct it there. SATURN takes the corrected order at the next sync.
+- Product missing here: add it with the same SKU, or sync products, then press **Retry**.
+- **Try all again** goes through the list, oldest first.
+
 ### Orders board
 **Purpose:** see orders as columns by stage (Orders → *Board*).
 - Each column shows its count and the oldest order in it, which reveals bottlenecks.
@@ -127,6 +132,8 @@ If WhatsApp isn't connected, the page shows that messages are **simulated**. Not
 1. Press **Next customer**. That customer is now yours; nobody else gets them.
 2. Call, then choose how it ended. Cancelling asks for a reason; "Call back later" asks for a time.
 3. **Save and next** opens the next customer.
+
+While you call, **Their other orders with us** shows how many were delivered, came back, were cancelled or are still open. It counts only orders recorded in SATURN.
 
 A customer who does not answer comes back by themselves later. After six unanswered calls they are under **Needs a decision**. Managers can move a customer to someone else.
 
@@ -173,7 +180,7 @@ Leads can also arrive automatically from your chat tool (see [n8n templates](#n8
 1. **Create a pick batch**: type or scan order numbers (Shopify orders use their Shopify number, e.g. `#1006` or `1006`; an order's old `OP-` number still works). Only validated, confirmed or allocated orders are accepted. An order already in another batch is refused, with its number shown.
 2. **Pick**: the batch lists each line (order, SKU, quantity). Pick the items and press **Pick** on each line.
 3. **Pack**: scan the order, then scan each item. The barcode is used, or the **SKU** if a product has no barcode. A wrong item is refused and logged, showing what's missing and what was unexpected.
-4. **Hand over**: scan the packed orders when the courier collects them.
+4. **Hand over** (Handovers): open a sheet for the courier and scan each parcel as it leaves. Close it with the counted number and the name of the person who took them; you can print it and add a photo of the signed copy. The order becomes *shipped* when the courier scans it, not when you close the sheet.
 
 Worker metrics at the bottom show each person by name, with their speed and on-time rate.
 
@@ -193,6 +200,10 @@ Shipment tracking for everything out with the courier: status, attempts, delays,
 2. When the parcel arrives, mark it **received**, then press **Inspect** and count the units: *sellable*, *damaged*, *needs repair*, *rejected*. Only sellable units go back to stock. Units that need repair stay open until you inspect again.
    - A **refused** parcel: open its order and press **The parcel is back**, then inspect it the same way.
 3. Refunds over the threshold need approval.
+
+When you inspect a damaged or rejected item, say who caused it: the courier, your warehouse, the customer, the supplier, or not known.
+
+**Claims** (Returns → Claims): damage by the courier waits here until you open a claim. Send it to the courier yourself, then record what you asked for and their answer. When the money arrives, write it down under Payouts.
 
 ### Exceptions (problems)
 **Purpose:** everything that's stuck, with a reason and an owner.
@@ -215,6 +226,13 @@ Correct stock after a count or damage.
 1. Choose the location and SKU.
 2. Enter a **+ or −** quantity and a reason (count, damage, found, opening stock).
 3. Save. A movement is recorded automatically.
+
+### Stock counts
+1. Choose the location and press **Open the counts that are due**, or add one item by its SKU. Valuable items come up every 7 days, others every 30 or 90.
+2. Count and enter what you found. The system's number stays hidden until you save.
+3. **Another person** compares and approves, or asks for a new count with a reason. Approval adds the difference to today's stock, so sales made after the count stay right.
+
+Count packed parcels that the courier hasn't taken. Leave out goods that arrived and aren't on a shelf yet. If you work alone, use Adjustments.
 
 ### Transfers
 Move stock between locations.
@@ -246,7 +264,8 @@ Operix calculates what to buy from sales speed, stock on hand and the supplier's
 ### Purchase orders
 1. Create (or convert from suggestions), then **Send** to the supplier. A PO over the approval limit waits in Approvals.
 2. When goods arrive, open the PO, choose **"Arrived at" (location)**, enter the received quantity per line and click **Receive**.
-3. The goods go into **quarantine**: counted, but not yet sellable.
+3. The goods are **waiting for a shelf**: counted, but not yet sellable. What you already sell stays available.
+4. Entered a receipt by mistake? **Undo** it with a reason, as long as nothing of it is on a shelf.
 
 ### Receiving & shelving
 1. Pending received lines appear here.
@@ -303,7 +322,8 @@ The metrics show first response time, resolution time and open tickets per agent
 
 ### Money (orders → cash → real profit)
 - **Top cards**: delivered cash the courier has not reported yet, cash out for delivery, and cash with the courier.
-- **The money chain**, line by line: placed → delivered → collected → courier fees → **due to you** → product cost → business costs → **real profit**. Each line shows its source (orders, courier, your costs).
+- **The money chain**, line by line: placed → delivered → collected → courier fees → **due to you** → refunds → product cost → business costs → **real profit**. Each line shows its source (orders, courier, your costs).
+- **Unknown** appears instead of a profit when a product's cost is missing. Enter the cost under Costs. The profit before the missing costs is shown beside it.
 - **Warnings** tell you when lines are missing a cost or delivered orders aren't settled yet, with a link to fix them.
 - **Profit by product** and **by governorate** show where you make or lose money. A high refusal rate is highlighted in red.
 - **Currency selector**: if you sell in more than one currency (e.g. EGP and USD), pick one. Totals never mix currencies.
@@ -312,6 +332,26 @@ The metrics show first response time, resolution time and open tickets per agent
 ### Costs
 - **Unit costs**: set the cost per SKU. A new cost applies **from now on**; past orders keep the cost they had when placed.
 - **Business costs**: monthly costs such as ads, salaries, rent and packaging. Used in "real profit".
+
+### Payouts from couriers
+COD page → **Payouts**. Write down each amount that reached your bank or cash box: courier, day, amount and reference. A payout can't be edited; take back a wrong one with a reason. It changes no order and no profit figure.
+
+### Cash accounts
+Money → **Cash accounts**. Add each place that holds money, write its opening balance, then each movement. **Transfer** moves money between two accounts, **Count the money** writes the difference, and **Take back** undoes a mistake with a reason. Courier payouts wait at the top until you say which account they reached. An expense here does not change the profit; write it on the Costs page too.
+
+### Access rules
+Team → **Access rules** (owner only). The table shows what each role can do now and after. **Switch to the new rules** changes it for everyone at once; **Go back** returns it. Give people the new roles yourself on the Team page.
+
+### Your own roles
+Team → **Roles** (owner only). The easiest start is **Duplicate** on a role that is close, then tick or clear rights and press **Review the change**. You see what is added and removed before you save. To give the role, open Team, choose it for the person, and check what they gain and lose. Before the switch you can prepare roles, but not give them.
+- **Cancelling:** choose the reason. A customer's refusal goes through if it is safe. Other reasons wait in Approvals. If the order page says "Cancellation stopped", it lists what to settle first; then press **Check again and cancel**. SATURN does not refund.
+- **Supplier bills:** Money → **Supplier bills**. One person enters, another reviews, another approves. Only then is it owed.
+
+### Download the orders you see
+Orders → set the filters → **Download these orders**.
+
+### Supplier balances
+Money → **Supplier balances**. Start with an opening balance, then write each bill, payment, return or credit note. The bill offers what arrived and has no bill yet. **Reverse** undoes a mistake with a reason. A return here lowers the debt only; lower the stock with an adjustment.
 
 ### Courier settlements
 **Off for now.** Importing a statement is blocked until one real statement shows what its columns mean. The rest of this section describes what happens once it is on.
@@ -350,7 +390,11 @@ You need at least one messaging connection first (section 12).
 ### Automations (recipes)
 Ready-made automatic actions you switch on. Examples: send a WhatsApp thank-you on delivery, remind abandoned carts, alert when stock is low, follow up unconfirmed orders.
 - Turn a recipe on and adjust its settings (delay, message text).
-- The run history shows each run. Runs without a messaging connection are marked **simulated**.
+- Customers who have not written in 24 hours can only get an approved WhatsApp template. Write its name under the message; its variables follow the order used in your text.
+- **Credentials & API keys → WhatsApp templates** shows Meta's status for each template. Press **Check with Meta** before you rely on one. It needs the WhatsApp Business account ID, and it changes nothing at Meta.
+- The run history shows each message. **Accepted** means WhatsApp or the SMS company took it; **Delivered** means it arrived. Tick **Only problems** to see what failed.
+- **Try again** sends a failed one. If SATURN is not sure it went out, it warns you first that the customer may get it twice.
+- Without a messaging connection, messages wait and then end as "no channel".
 - A **volume cap** prevents sending too many messages per hour.
 
 ---
@@ -361,7 +405,7 @@ Ready-made automatic actions you switch on. Examples: send a WhatsApp thank-you 
 Invite a person by email, choose a role, and deactivate them when they leave. You can't remove the last owner.
 
 ### Settings
-Business profile, currency, time zone, shipping cutoff, approval thresholds, confirmation follow-up timing, and **outbound webhooks** (see 12.9).
+Business profile, currency, time zone, shipping cutoff, approval thresholds, confirmation follow-up timing.
 
 ### Audit log
 Every change: who, what, when, before and after. Filter by person, object or action. It can't be edited.
@@ -374,7 +418,7 @@ Create keys for other systems such as n8n or your own scripts.
 
 Send it in the `X-API-Key` header.
 
-### Integrations / Connections / Agents
+### Integrations / Connections
 See the next section.
 
 ---
@@ -410,7 +454,7 @@ All secrets are **encrypted** before they are stored. The server needs `OPERIX_S
 **Step 4 — products.**
 - **Sync products** imports or reconciles all products. It's safe to run again: nothing changes if nothing changed.
 - **Backfill orders** imports past orders.
-- **Imports** lists failed imports with the reason and a **Retry** button.
+- **Imports** lists failed imports with the reason and a **Retry** button. Order staff see the same orders from the Orders page.
 - Editing a product in Operix pushes it to Shopify automatically.
 
 ### 12.2 Bosta (courier)
@@ -459,14 +503,12 @@ Telegram is used for the morning report and team alerts.
 2. In the Salla Partners app, or in EasyOrders → *Integrations → Webhooks*, paste the URL and secret, and subscribe to order created and order updated.
 3. Orders arrive in Operix tagged with their channel and go through the same checks as Shopify orders. A signature that doesn't match is rejected.
 
-### 12.9 Outbound webhooks (Operix → your systems)
-**Settings → Webhooks → Add**: choose the events (e.g. `order.created`, `order.delivered`, `exception.overdue`), set the target URL, and save.
-- Each call is **signed** with a secret so the receiver can check it.
-- Failed calls are retried. If they keep failing, they land in a dead-letter list where you can **replay** them.
+### 12.9 Outbound webhooks (SATURN → your systems)
+**Not available yet.** SATURN does not send webhooks, and refuses to save a subscription so nobody waits for one. For messages to other systems use the morning report or the n8n workflows that ask SATURN for data (12.12).
 
-### 12.10 Claude (AI) and Agents
+### 12.10 Claude (AI)
 - **Connections → Anthropic**: paste an API key.
-- **Agents** (Admin) uses it to draft replies, summarise tickets and classify leads.
+- SATURN uses it to draft replies, summarise tickets and classify leads.
 - AI suggestions are always shown for a person to approve. Nothing is sent to customers automatically.
 
 ### 12.11 Custom HTTP API
@@ -528,7 +570,7 @@ Database changes are applied with `pnpm db:migrate:operix`.
 9. Everything is recorded in the **Audit log** and summarised in tomorrow's **Morning report**.
 
 **A purchase, end to end:**
-Reorder suggestion → PO (approval if large) → send to supplier → receive at a location (quarantine) → scan SKU and shelf → release → available to sell.
+Reorder suggestion → PO (approval if large) → send to supplier → receive at a location (waiting for a shelf) → scan SKU and shelf → release → available to sell.
 
 **A B2B sale:**
 Lead (from chat or by hand) → routed to a rep → quote → approval if discounted → sent → accepted → order → normal fulfillment.
@@ -549,3 +591,13 @@ Lead (from chat or by hand) → routed to a rep → quote → approval if discou
 | Shopify orders not arriving | Check the webhook URL and secret in Shopify, then **Imports** for failed ones and **Retry** |
 | Connection test fails | Re-check the credentials; the message shows the provider's own error |
 | Saved credentials stopped working after a server move | `OPERIX_SECRETS_KEY` must be the same as before |
+
+---
+
+## Tags, views, alerts and problems
+
+- **Tags:** on Orders, tag one order or many, then filter by tag. Managers keep the list of tags.
+- **Saved views:** save the filters you use often. Managers can share a view with the team.
+- **Alerts → checks:** choose which numbers SATURN watches and their limits. It looks every 10 minutes. Alerts appear on the Alerts page; no message is sent.
+- **Exceptions → waiting for:** say whom a problem waits for, and filter by it. The time limit keeps running.
+- **Can't pack it** (Warehouse): report a missing, damaged or wrong item. A problem opens on the order; the order and its stock do not change.

@@ -38,7 +38,7 @@ packages/contracts                             published language: Zod schemas +
 | **catalog** | What is sold: products, variants, SKUs, prices, availability | catalog, availability, bulk |
 | **inventory** | Where stock is: locations, balances, reservations, movements, transfers, counts, receiving, putaway, purchasing, suppliers, reorder | inventory, stock, warehouse, receiving, putaway, purchase-orders, suppliers, reorder |
 | **fulfillment** | Getting orders to customers: pick/pack, shipments, tracking, returns, delivery performance | fulfillment, shipments, tracking, returns, delivery-analytics |
-| **finance** | Money: profit, COD with the courier, payments, settlements, reconciliation, accounting | finance, accounting, cod, payments, settlements, reconciliation |
+| **finance** | Money: profit, COD with the courier, payments, settlements, reconciliation, accounting, supplier balances | finance, accounting, cash, supplier-accounts, cod, payments, settlements, reconciliation |
 | **customers** | Who buys: profiles, lifecycle, segments, consent, duplicates, leads | customers, crm, customer-insights, segments, leads |
 | **support** | Customer service: tickets, inbox, SLAs, work locks | support, tickets, inbox, work-locks |
 | **analytics** | Read models: dashboard, KPIs, reports, scorecards, digest, exports | dashboard, kpis, reports, report-library, scorecards, digest, exports |
@@ -72,7 +72,7 @@ Allowed dependencies today (beyond platform and infrastructure), from
 ```
 sales        → automation, finance, integration, inventory, support
 inventory    → analytics, catalog
-fulfillment  → analytics, finance, integration, inventory, sales
+fulfillment  → finance, integration, inventory, sales
 finance      → sales
 customers    → analytics, fulfillment
 support      → finance

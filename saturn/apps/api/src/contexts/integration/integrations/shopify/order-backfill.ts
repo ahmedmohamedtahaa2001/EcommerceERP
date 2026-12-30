@@ -234,6 +234,7 @@ export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
   return {
     id: numericId,
     created_at: order.createdAt ?? null,
+    updated_at: order.updatedAt ?? null,
     current_subtotal_price: order.currentSubtotalPriceSet?.shopMoney.amount ?? null,
     current_total_discounts: order.currentTotalDiscountsSet?.shopMoney.amount ?? null,
     current_total_tax: order.currentTotalTaxSet?.shopMoney.amount ?? null,

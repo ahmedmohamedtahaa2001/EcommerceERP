@@ -58,11 +58,11 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
   fulfillment: {
     purpose: "Getting orders to customers: pick and pack, shipments, carrier tracking, returns and exchanges, delivery performance.",
     modules: ["fulfillment", "shipments", "tracking", "returns", "delivery-analytics"],
-    uses: ["analytics", "finance", "integration", "inventory", "sales"],
+    uses: ["finance", "integration", "inventory", "sales"],
   },
   finance: {
     purpose: "Money: profit per order and product, COD with the courier, payments, settlements, reconciliation, accounting.",
-    modules: ["finance", "accounting", "cod", "payments", "settlements", "reconciliation"],
+    modules: ["finance", "accounting", "cash", "cod", "payments", "settlements", "reconciliation", "supplier-accounts"],
     uses: ["sales"],
   },
   customers: {
@@ -100,6 +100,7 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
     modules: [
       "auth",
       "users",
+      "roles",
       "api-keys",
       "audit",
       "company",

@@ -16,6 +16,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useLocale, useT } from "../../lib/i18n";
 import { formatRelative } from "../../lib/format";
 import { ChannelImports } from "./ChannelImports";
+import { TemplatesCard } from "./TemplatesCard";
 import { Button, Card, ConfirmDialog, Modal, PageHeader, Skeleton, Tag, useToast } from "../../components/ui";
 
 const CATEGORY_ORDER: Provider["category"][] = ["messaging", "email", "payments", "stores", "ai", "custom"];
@@ -95,6 +96,8 @@ export function ConnectionsPage() {
         );
       })}
 
+      <TemplatesCard />
+
       <ChannelImports />
 
       {editing ? (
@@ -111,7 +114,10 @@ function ConnectionRow({ provider, connection: c, onEdit }: { provider: Provider
   const qc = useQueryClient();
   const { showToast } = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["connections"] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["connections"] });
+    void qc.invalidateQueries({ queryKey: ["message-templates"] });
+  };
   const test = useMutation({
     mutationFn: () => testConnection(c.id),
     onSuccess: (r) => {
@@ -222,6 +228,7 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["connections"] });
+      void qc.invalidateQueries({ queryKey: ["message-templates"] });
       showToast("success", t("conn.saved"));
       onClose();
     },

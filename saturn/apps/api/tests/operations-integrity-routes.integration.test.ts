@@ -53,7 +53,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("operations integrity over HTT
   const inspection = (locationId = main) => ({
     results: [
       { orderLineId: line, outcome: "sellable", quantity: 1, locationId },
-      { orderLineId: line, outcome: "damaged", quantity: 1 },
+      { orderLineId: line, outcome: "damaged", quantity: 1, cause: "customer" },
     ],
   });
 

@@ -22,6 +22,8 @@ const EXEMPT = new Set<string>([
   // A work-lock heartbeat only moves the lock's timestamp, every ~40s per
   // open item; starting, stopping and taking over a lock are audited.
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
+  // Compares scanned codes with the order and saves nothing; sealing is audited.
+  "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
   // Deleting a business deletes its audit log with it; the service writes
   // the deletion to platform_audit_log, which outlives the business.
   "platform-admin/routes.ts:DELETE /v1/platform/stores/:id",

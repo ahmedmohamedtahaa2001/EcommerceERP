@@ -37,7 +37,13 @@ export class ExportService {
     private readonly clock: { now(): Date } = { now: () => new Date() },
   ) {}
 
-  async exportOrders(tenantId: string): Promise<ExportFile> {
+  /**
+   * `personal`: only for someone who may see customers' contacts in full. Otherwise the file has no
+   * name and no phone: an order number is enough to match money.
+   */
+  async exportOrders(tenantId: string, personal = true, narrow?: (params: unknown[]) => string[]): Promise<ExportFile> {
+    const params: unknown[] = [tenantId];
+    const where = ["o.organization_id = $1", ...(narrow?.(params) ?? [])].join(" and ");
     const rows = await this.run(
       tenantId,
       "orders",
@@ -50,9 +56,10 @@ export class ExportService {
         left join customers c on c.id = o.customer_id
         left join addresses a on a.id = o.address_id
         left join payments p on p.order_id = o.id
-       where o.organization_id = $1
+       where ${where}
        order by o.created_at desc, o.id desc
        limit ${MAX_EXPORT_ROWS + 1}`,
+      params,
     );
     return this.file(
       "orders",
@@ -63,8 +70,7 @@ export class ExportService {
         "channel",
         "currency",
         "total_minor",
-        "customer_name",
-        "customer_phone",
+        ...(personal ? ["customer_name", "customer_phone"] : []),
         "governorate",
         "payment_method",
         "items_count",
@@ -128,7 +134,7 @@ export class ExportService {
     );
   }
 
-  async exportCustomers(tenantId: string): Promise<ExportFile> {
+  async exportCustomers(tenantId: string, personal = true): Promise<ExportFile> {
     const rows = await this.run(
       tenantId,
       "customers",
@@ -142,7 +148,7 @@ export class ExportService {
     );
     return this.file(
       "customers",
-      ["full_name", "phone", "email", "created_at", "order_count"],
+      ["full_name", ...(personal ? ["phone", "email"] : []), "created_at", "order_count"],
       rows,
     );
   }
@@ -151,9 +157,10 @@ export class ExportService {
     tenantId: string,
     resource: ExportResource,
     sql: string,
+    params: unknown[] = [tenantId],
   ): Promise<Row[]> {
     const rows = await withOrg(this.pool, tenantId, async (client) => {
-      const result = await client.query(sql, [tenantId]);
+      const result = await client.query(sql, params);
       return result.rows as Row[];
     });
     if (rows.length > MAX_EXPORT_ROWS) {

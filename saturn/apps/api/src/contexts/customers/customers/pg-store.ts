@@ -1,3 +1,4 @@
+import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
 
@@ -182,10 +183,13 @@ export class PgCustomerStore implements CustomerStore {
         const p = params.length;
         // Phones are stored as +20…: "0101…" and "101…" find them too.
         const digits = filter.q.replace(/\D/g, "").replace(/^0+/, "");
-        let phone = `phone ilike $${p}`;
-        if (digits.length >= 3) {
+        const others = (n: number) => `id in (select customer_id from customer_phones where organization_id = $1 and phone like $${n})`;
+        // Whoever may not read a phone may not find it out by searching either.
+        const mayRead = currentPhoneAccess() === "full";
+        let phone = mayRead ? `phone ilike $${p} or ${others(p)}` : "false";
+        if (mayRead && digits.length >= 3) {
           params.push(`%${digits}%`);
-          phone = `(phone ilike $${p} or phone like $${params.length})`;
+          phone = `(phone ilike $${p} or phone like $${params.length} or ${others(params.length)})`;
         }
         conditions.push(`(full_name ilike $${p} or email ilike $${p} or ${phone})`);
       }

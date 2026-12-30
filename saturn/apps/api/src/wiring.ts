@@ -33,13 +33,13 @@ import {
 } from "./contexts/platform/auth/types";
 import { PgAuditReader, PgAuditWriter } from "./contexts/platform/audit/pg";
 import { StarterAutomationService } from "./contexts/automation/automations/starter";
+import { CatalogChangeService } from "./contexts/catalog/catalog/changes";
 import { CatalogImportService } from "./contexts/catalog/catalog/import-service";
 import { PgProductStore, PgVariantStore } from "./contexts/catalog/catalog/pg-store";
 import { ProductSalesService } from "./contexts/catalog/catalog/sales";
 import { CatalogService } from "./contexts/catalog/catalog/service";
 import { CodService } from "./contexts/sales/risk/service";
 import { CrmService } from "./contexts/customers/crm/service";
-import { ExchangeService } from "./contexts/fulfillment/returns/exchange-service";
 import { ReconcilerService } from "./contexts/finance/reconciliation/reconciler-service";
 import { RiskGateService } from "./contexts/sales/risk/gate-service";
 import { DlqService } from "./contexts/platform/dlq/service";
@@ -73,7 +73,7 @@ import { AdjustmentService } from "./contexts/inventory/stock/adjustment-service
 import { ReservationService } from "./contexts/inventory/stock/reservation-service";
 import { StockService } from "./contexts/inventory/stock/service";
 import type { OrderEventStore } from "./contexts/sales/orders/types";
-import { CycleCountGenerator as CycleCounts } from "./contexts/inventory/inventory/cycle-count-generator";
+import { StockCountService } from "./contexts/inventory/inventory/count-service";
 import { PlaybookService } from "./contexts/automation/playbooks/service";
 import { SandboxService, SafetyGuard } from "./contexts/platform/platform/service";
 import { ReportsService } from "./contexts/analytics/reports/service";
@@ -90,7 +90,10 @@ import { DeliveryAnalyticsService } from "./contexts/fulfillment/delivery-analyt
 import { FinanceService } from "./contexts/finance/finance/service";
 import { DashboardService } from "./contexts/analytics/dashboard/service";
 import { CallQueueService } from "./contexts/sales/confirmations/queue-service";
+import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
+import { TemplateRegistry } from "./contexts/integration/connections/templates";
+import { MessageLog } from "./contexts/integration/connections/message-log";
 import { OrgMessenger } from "./contexts/integration/connections/messaging";
 import { ConnectionService } from "./contexts/integration/connections/service";
 import { SecretVault } from "./contexts/integration/connections/vault";
@@ -104,10 +107,18 @@ import { CustomerInsightsService } from "./contexts/customers/customer-insights/
 import { SupportService } from "./contexts/support/support/service";
 import { RecipeService } from "./contexts/automation/recipes/service";
 import { ChannelImportService } from "./contexts/sales/channels/service";
+import { HandoverService } from "./contexts/inventory/warehouse/handover-service";
 import { WarehouseService } from "./contexts/inventory/warehouse/service";
 import { ModuleAnalyticsService } from "./contexts/platform/observability/module-analytics";
 import { RoutingService } from "./contexts/sales/routing/service";
 import { ScorecardService } from "./contexts/analytics/scorecards/service";
+import { ClaimService } from "./contexts/fulfillment/returns/claim-service";
+import { AlertWatchService } from "./contexts/analytics/kpis/watch-service";
+import { OrderTagService } from "./contexts/sales/orders/tag-service";
+import { CashService } from "./contexts/finance/cash/service";
+import { SupplierAccountService } from "./contexts/finance/supplier-accounts/service";
+import { SupplierBillSteps } from "./contexts/finance/supplier-accounts/bill-steps-service";
+import { PayoutService } from "./contexts/finance/settlements/payout-service";
 import { SettlementService, csvSettlementParser } from "./contexts/finance/settlements/service";
 import { ShipmentService } from "./contexts/fulfillment/shipments/service";
 import { PgShipmentStore } from "./contexts/fulfillment/shipments/pg-store";
@@ -150,9 +161,11 @@ function numberEnv(name: string, fallback: number): number {
 import { CartRecoveryService } from "./contexts/sales/cart-recovery/service";
 import { ShopifyCheckoutSource } from "./contexts/sales/cart-recovery/shopify-source";
 import { BostaService } from "./contexts/integration/integrations/bosta/service";
+import { cancelGate, CancellationService } from "./contexts/sales/orders/cancellation-service";
 import { OrderLifecycleService } from "./contexts/sales/orders/lifecycle-service";
 import { PgProcessedEventStore } from "./infrastructure/events/pg-processed-event-store";
 import { BOSTA_STATUS_MAP } from "./contexts/fulfillment/shipments/normalize";
+import { CustomerPhoneService } from "./contexts/customers/customers/phone-service";
 import { PgCustomerStore } from "./contexts/customers/customers/pg-store";
 import { SourcingService } from "./contexts/inventory/suppliers/service";
 import { TenantSettingsService } from "./contexts/platform/settings/service";
@@ -258,11 +271,13 @@ export function buildFullApp(
   const orderStore = new PgOrderStore(pool);
   const exceptionStore = new PgExceptionStore(pool);
   const eventStore: OrderEventStore = new PgOrderEventStore(pool);
+  const approvals = new ApprovalService(pool);
   const duplicateDetection = new DuplicateDetectionService(
     orderStore,
     exceptionStore,
     systemClock,
     reservations,
+    () => cancellations,
   );
   const orders = new OrderService({
     store: orderStore,
@@ -276,7 +291,9 @@ export function buildFullApp(
   let confirmations: ConfirmationService | null = null;
   // Credentials center: provider secrets are encrypted with OPERIX_SECRETS_KEY.
   const connections = new ConnectionService({ pool, vault: SecretVault.fromEnv() });
-  const messenger = new OrgMessenger(connections);
+  const messageLog = new MessageLog(pool);
+  const catalogChanges = new CatalogChangeService(pool);
+  const messenger = new OrgMessenger(connections, undefined, messageLog);
   const orderValidation = new OrderValidationService({
     onValidated: async (tenantId, order) => {
       if (order.payment.method === "cod" && confirmations) {
@@ -317,6 +334,8 @@ export function buildFullApp(
 
   // Stateless services shared by every consumer (one instance each).
   const settings = new TenantSettingsService(pool);
+  const cash = new CashService(pool);
+  const supplierAccounts = new SupplierAccountService(pool, cash);
   const finance = new FinanceService(pool);
   const shopifyTokens = new AdminTokenManager(pool);
   const shipmentStore = new PgShipmentStore(pool);
@@ -327,6 +346,7 @@ export function buildFullApp(
       hasShipment: async (tenantId, orderId) =>
         (await shipmentStore.list(tenantId, { orderId })).some((s) => s.status !== "cancelled"),
     },
+    cancelGate: cancelGate(pool),
   });
 
   const shipments = new ShipmentService({
@@ -353,20 +373,22 @@ export function buildFullApp(
   const outboundWebhooks = new OutboundWebhookService(pool);
   const reports = new ReportsService(pool);
 
-  const receiving = new ReceivingService({
-    pool,
-    stock,
-    store: stockStore,
-    clock: systemClock,
-  });
   const cod = new CodService({ pool, clock: systemClock });
+  const cancellations: CancellationService = new CancellationService({
+    pool,
+    lifecycle: orderLifecycle,
+    approvals,
+    shopifyNow: (tenantId, orderId) => shopifyOrderSync.now(tenantId, orderId),
+  });
   confirmations = new ConfirmationService({
     pool,
     cod,
     lifecycle: orderLifecycle,
+    cancellations,
     exceptions: exceptionStore,
     messenger,
     clock: systemClock,
+    asksByMessage: async (tenantId) => (await settings.get(tenantId, ASK_BY_MESSAGE, { enabled: false })).enabled,
   });
   const returns = new ReturnsService({
     pool,
@@ -388,13 +410,11 @@ export function buildFullApp(
   });
   const dlq = new DlqService({ pool, clock: systemClock });
   const routing = new RoutingService(pool);
-  const approvals = new ApprovalService(pool);
   const quotes = new QuoteService({ pool, approvals, orders, settings });
   const leads = new LeadService(pool);
   const riskGate = new RiskGateService({ pool, cod });
-  const exchanges = new ExchangeService({ pool, clock: systemClock });
   const reconciler = new ReconcilerService({ pool, clock: systemClock });
-  const cycleCounts = new CycleCounts({ pool, clock: systemClock });
+  const cycleCounts = new StockCountService({ pool, stock });
 
   const sourcing = new SourcingService({
     pool,
@@ -402,6 +422,13 @@ export function buildFullApp(
     approvalThresholdMinor: Number(
       process.env.PO_APPROVAL_THRESHOLD_MINOR ?? 500000,
     ),
+  });
+  const receiving = new ReceivingService({
+    pool,
+    stock,
+    store: stockStore,
+    clock: systemClock,
+    orders: sourcing,
   });
   const scorecards = new ScorecardService({ pool, clock: systemClock });
   const engineering = new EngineeringService(pool);
@@ -418,6 +445,7 @@ export function buildFullApp(
   const inbox = new InboxService({ pool, clock: systemClock });
   const kpiService = new KpiService({ pool, clock: systemClock });
   const crm = new CrmService({ pool, clock: systemClock, kpis: kpiService });
+  const alertWatch = new AlertWatchService({ pool, settings });
   const starterAutomations = new StarterAutomationService({
     pool,
     clock: systemClock,
@@ -506,6 +534,7 @@ export function buildFullApp(
 
   const userAdmin = new UserAdminService(pool, argon2Hasher, systemClock);
   const recipes = new RecipeService({ pool, messenger, settings });
+  const templates = new TemplateRegistry({ pool, connections, uses: (tenantId) => recipes.templateUses(tenantId) });
   const digest = new DigestService({ pool, messenger, settings });
   // Durable webhook inbox: Shopify order and Bosta status webhooks are stored
   // once and answered at once; this worker processes them with retries.
@@ -570,7 +599,9 @@ export function buildFullApp(
     auditReader,
     catalog,
     productSales: new ProductSalesService(pool),
+    catalogChanges,
     customers,
+    customerPhones: new CustomerPhoneService(pool),
     putaway: new PutawayService(pool),
     exports: new ExportService(pool, systemClock),
     bulk: new BulkService(pool),
@@ -591,6 +622,7 @@ export function buildFullApp(
     stockSync,
     bosta,
     orderLifecycle,
+    cancellations,
     orderEdits: new OrderEditService(pool),
     carrierEvents: new PgProcessedEventStore(pool),
     carrierStatusMappings: { bosta: BOSTA_STATUS_MAP },
@@ -623,7 +655,6 @@ export function buildFullApp(
       dlq,
       routing,
       riskGate,
-      exchanges,
       reconciler,
       cycleCounts,
       settings,
@@ -649,14 +680,25 @@ export function buildFullApp(
       reportLibrary: new ReportLibraryService(pool),
       quotes,
       approvals,
+      cancellations,
       fulfillment: new FulfillmentService(pool, settings),
       customerInsights: new CustomerInsightsService(pool, settings),
       support: new SupportService(pool),
       recipes,
+      messageLog,
+      templates,
       digest,
       pool,
       channels: new ChannelImportService(pool, orders),
       warehouse: new WarehouseService(pool),
+      handovers: new HandoverService(pool),
+      cash,
+      supplierAccounts,
+      billSteps: new SupplierBillSteps(pool, supplierAccounts, settings),
+      payouts: new PayoutService(pool),
+      orderTags: new OrderTagService(pool),
+      alertWatch,
+      claims: new ClaimService(pool),
       playbooks,
       sandbox,
       safety,
@@ -692,7 +734,9 @@ export function buildFullApp(
   startLeadResponseSweep(app, leads, jobLock);
   startReservationExpiry(app, reservations, jobLock);
   startRecipes(app, recipes, jobLock);
+  startCatalogChangeCleaning(app, catalogChanges, jobLock);
   startMorningDigest(app, digest, jobLock);
+  startAlertWatch(app, alertWatch, jobLock);
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => {
       try {
@@ -862,6 +906,41 @@ function startMorningDigest(
         running = false;
       });
   }, 10 * 60_000);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+}
+
+/** Counts each business's alert limits every 10 minutes (ALERT_CHECKS_DISABLED=1 turns it off). Not under tests. */
+function startAlertWatch(
+  app: ReturnType<typeof buildApp>,
+  watch: AlertWatchService,
+  lock: JobLock,
+): void {
+  if (process.env.NODE_ENV === "test" || process.env.ALERT_CHECKS_DISABLED === "1") return;
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    lock("alert-checks", () => watch.checkAll((tenantId, error) => app.log.warn({ tenantId, err: error }, "alert check failed")))
+      .then((r) => {
+        if (r && r.raised + r.closed > 0) app.log.info(r, "alert checks");
+      })
+      .catch((error: unknown) => app.log.warn({ err: error }, "alert checks failed"))
+      .finally(() => {
+        running = false;
+      });
+  }, 10 * 60_000);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+}
+
+/** Deletes catalog changes older than their keeping time, every 6 hours. Not under tests. */
+function startCatalogChangeCleaning(app: ReturnType<typeof buildApp>, changes: CatalogChangeService, lock: JobLock): void {
+  if (process.env.NODE_ENV === "test") return;
+  const timer = setInterval(() => {
+    lock("catalog-change-cleaning", () => changes.prune())
+      .catch((error: unknown) => app.log.warn({ err: error }, "cleaning old catalog changes failed"));
+  }, 6 * 60 * 60_000);
   timer.unref();
   app.addHook("onClose", async () => clearInterval(timer));
 }

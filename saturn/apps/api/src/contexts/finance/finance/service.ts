@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { businessCurrencyOf, NotBusinessCurrencyError } from "../../platform/company/business-currency";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { deliveredMoney } from "./money-sql";
 import { loadOrderProfits, type FeeEstimates, type OrderProfit } from "./order-profit";
 import { codOpen, codOutstanding, courierOwes, deliveredUnconfirmed, orderHandedOver } from "../payments/collection-sql";
 import { sentNotConfirmed, withCourier } from "../../sales/orders/custody-sql";
@@ -25,10 +26,12 @@ export interface MoneyChainLine {
     | "collected"
     | "courier_fees"
     | "due_to_you"
+    | "refunds"
     | "product_cost"
     | "business_costs"
     | "real_profit";
-  amountMinor: number;
+  /** Null when it can't be known: a product cost is missing. */
+  amountMinor: number | null;
   count: number | null;
   source: MoneySource;
 }
@@ -40,8 +43,11 @@ export interface MoneyChain {
   /** Every currency the business sells in; the page offers a switch when there's more than one. */
   currencies: string[];
   lines: MoneyChainLine[];
-  /** Delivered order lines with no unit cost recorded: profit is overstated by their cost. */
+  /** Delivered order lines with no unit cost recorded: the profit is unknown until they have one. */
   linesMissingCost: number;
+  deliveredLines: number;
+  /** The profit without the costs that are missing; null when none is. The real profit is lower. */
+  profitBeforeMissingCostsMinor: number | null;
   /** Delivered COD orders whose cash is not reported collected in full yet. */
   deliveredNotSettled: number;
 }
@@ -71,9 +77,11 @@ export interface ProductProfitRow {
   nameAr: string;
   nameEn: string;
   unitsDelivered: number;
+  /** The product's share of what customers kept paying for goods, after discounts and refunds. */
   revenueMinor: number;
-  productCostMinor: number;
-  grossProfitMinor: number;
+  /** Null when a sold unit's cost is not known; the profit is then unknown too. */
+  productCostMinor: number | null;
+  grossProfitMinor: number | null;
   unitsReturned: number;
   missingCostUnits: number;
 }
@@ -86,10 +94,13 @@ export interface GovernorateRow {
   cancelled: number;
   /** Returned to sender / (delivered + returned to sender): refusals at the door. */
   rtoRate: number | null;
+  /** What delivered orders brought, shipping included, after discounts and refunds. */
   revenueMinor: number;
-  productCostMinor: number;
+  productCostMinor: number | null;
   courierFeesMinor: number;
-  grossProfitMinor: number;
+  grossProfitMinor: number | null;
+  /** Units on delivered orders with no cost recorded. */
+  missingCostUnits: number;
 }
 
 export const BUSINESS_COST_CATEGORIES = [
@@ -158,7 +169,6 @@ export class FinanceService {
     return withOrg(this.pool, tenantId, work);
   }
 
-  /** Orders placed → delivered → collected → fees → due → costs → real profit. */
   /**
    * The business currency first, then any other currency the business has
    * orders in (most used first). Money is never added across currencies:
@@ -185,6 +195,7 @@ export class FinanceService {
     return { currency, currencies };
   }
 
+  /** Orders placed → delivered → collected → fees → due → refunds → costs → real profit. */
   async moneyChain(tenantId: string, range: { from: string; to: string }, wantedCurrency?: unknown): Promise<MoneyChain> {
     const { currency, currencies } = await this.pickCurrency(tenantId, wantedCurrency);
     return this.run(tenantId, async (c) => {
@@ -208,24 +219,42 @@ export class FinanceService {
         params,
       );
 
+      // A refused order brings no cash, but the courier still charges for the trip.
       const { rows: [settled] } = await c.query(
         `select coalesce(sum(s.cash), 0) as collected,
                 coalesce(sum(s.fees), 0) as fees,
                 count(*) filter (where s.cash > 0) as settled_n
-           from (select sl.order_id, sum(sl.amount_minor) as cash, sum(sl.deduction_minor) as fees
+           from (select sl.order_id, coalesce(sum(sl.amount_minor) filter (where ${orderHandedOver("o")}), 0) as cash,
+                        sum(sl.deduction_minor) as fees
                    from settlement_lines sl
                    join orders o on o.organization_id = sl.organization_id and o.id = sl.order_id
-                  where ${window} and ${orderHandedOver("o")} and sl.currency = o.currency
+                  where ${window} and sl.currency = o.currency
                   group by sl.order_id) s`,
         params,
       );
 
       const { rows: [cost] } = await c.query(
-        `select coalesce(sum(ol.quantity * ol.unit_cost_minor), 0) as product_cost,
-                count(*) filter (where ol.unit_cost_minor is null) as missing
-           from order_lines ol
-           join orders o on o.id = ol.order_id
-          where ${window} and ${orderHandedOver("o")}`,
+        `with ${deliveredMoney("$4")}
+         select coalesce(sum(l.quantity * l.unit_cost), 0) as product_cost,
+                count(*) as lines, count(*) filter (where l.unit_cost is null) as missing
+           from money_lines l`,
+        params,
+      );
+
+      // Money given back after it came in. A prepaid total already leaves out
+      // some refunds; on COD the whole refund came out of the collected cash.
+      // Never more than the order brought: with nothing collected yet, there
+      // is nothing to take it from.
+      const { rows: [refunded] } = await c.query(
+        `with ${deliveredMoney("$4")}
+         select coalesce(sum(x.amount), 0) as amount, count(*) filter (where x.amount > 0) as orders
+           from (select case when p.method = 'prepaid' then least(m.extra_refunds, m.total_minor)
+                             else least(m.refunds, greatest(coalesce((
+                                    select sum(sl.amount_minor) from settlement_lines sl
+                                     where sl.organization_id = m.organization_id and sl.order_id = m.id
+                                       and sl.currency = m.currency), 0), 0)) end as amount
+                   from money_orders m
+                   join payments p on p.organization_id = m.organization_id and p.order_id = m.id) x`,
         params,
       );
 
@@ -244,6 +273,9 @@ export class FinanceService {
       const due = collected - fees;
       const productCost = num(cost.product_cost);
       const businessCosts = num(business.total);
+      const refunds = num(refunded.amount);
+      const missing = num(cost.missing);
+      const known = due - refunds - productCost - businessCosts;
 
       return {
         from: range.from,
@@ -256,11 +288,14 @@ export class FinanceService {
           { key: "collected", amountMinor: collected, count: num(settled.settled_n), source: "courier" },
           { key: "courier_fees", amountMinor: fees, count: null, source: "courier" },
           { key: "due_to_you", amountMinor: due, count: null, source: "calculated" },
-          { key: "product_cost", amountMinor: productCost, count: null, source: "your_costs" },
+          { key: "refunds", amountMinor: refunds, count: num(refunded.orders), source: "orders" },
+          { key: "product_cost", amountMinor: missing > 0 ? null : productCost, count: null, source: "your_costs" },
           { key: "business_costs", amountMinor: businessCosts, count: null, source: "your_costs" },
-          { key: "real_profit", amountMinor: due - productCost - businessCosts, count: null, source: "calculated" },
+          { key: "real_profit", amountMinor: missing > 0 ? null : known, count: null, source: "calculated" },
         ],
-        linesMissingCost: num(cost.missing),
+        linesMissingCost: missing,
+        deliveredLines: num(cost.lines),
+        profitBeforeMissingCostsMinor: missing > 0 ? known : null,
         deliveredNotSettled: num(orders.delivered_not_settled),
       };
     });
@@ -310,25 +345,23 @@ export class FinanceService {
     const { currency } = await this.pickCurrency(tenantId, wantedCurrency);
     return this.run(tenantId, async (c) => {
       const { rows } = await c.query(
-        `select pr.id, pr.name_ar, pr.name_en,
-                coalesce(sum(ol.quantity), 0) as units,
-                coalesce(sum(ol.quantity * ol.unit_price_minor), 0) as revenue,
-                coalesce(sum(ol.quantity * ol.unit_cost_minor), 0) as cost,
-                coalesce(sum(ol.quantity) filter (where ol.unit_cost_minor is null), 0) as missing,
+        `with ${deliveredMoney("$4")}
+         select pr.id, pr.name_ar, pr.name_en,
+                sum(l.quantity) as units,
+                sum(l.net) as revenue,
+                sum(l.quantity * l.unit_cost) as cost,
+                coalesce(sum(l.quantity) filter (where l.unit_cost is null), 0) as missing,
                 coalesce((select sum(rl.quantity) from return_lines rl
                            join order_lines ol2 on ol2.id = rl.order_line_id
+                           join money_orders mo on mo.id = ol2.order_id
                            join variants v2 on v2.id = ol2.variant_id
                           where rl.organization_id = $1 and v2.product_id = pr.id), 0) as returned
-           from order_lines ol
-           join orders o on o.id = ol.order_id
-           join variants v on v.id = ol.variant_id
+           from money_lines l
+           join variants v on v.id = l.variant_id
            join products pr on pr.id = v.product_id
-          where o.organization_id = $1 and o.currency = $4
-            and o.created_at >= $2::date and o.created_at < ($3::date + 1)
-            and ${orderHandedOver("o")}
           group by pr.id, pr.name_ar, pr.name_en
-          order by (coalesce(sum(ol.quantity * ol.unit_price_minor), 0)
-                  - coalesce(sum(ol.quantity * ol.unit_cost_minor), 0)) desc`,
+          order by (count(*) filter (where l.unit_cost is null) > 0),
+                   sum(l.net) - coalesce(sum(l.quantity * l.unit_cost), 0) desc`,
         [tenantId, range.from, range.to, currency],
       );
       return rows.map((r) => ({
@@ -337,8 +370,8 @@ export class FinanceService {
         nameEn: r.name_en,
         unitsDelivered: num(r.units),
         revenueMinor: num(r.revenue),
-        productCostMinor: num(r.cost),
-        grossProfitMinor: num(r.revenue) - num(r.cost),
+        productCostMinor: num(r.missing) > 0 ? null : num(r.cost),
+        grossProfitMinor: num(r.missing) > 0 ? null : num(r.revenue) - num(r.cost),
         unitsReturned: num(r.returned),
         missingCostUnits: num(r.missing),
       }));
@@ -355,12 +388,14 @@ export class FinanceService {
     return { shippingMinor: v.shippingMinor ?? 0, codFeePercent: v.codFeePercent ?? 0 };
   }
 
-  /** Real profit per order (newest first), for a date range. */
-  async orderProfits(tenantId: string, range: { from: string; to: string }, limit = 200): Promise<{ orders: OrderProfit[]; estimates: FeeEstimates }> {
+  /** Real profit per order (newest first), for a date range, in one currency. */
+  async orderProfits(tenantId: string, range: { from: string; to: string }, limit = 200, wantedCurrency?: unknown): Promise<{ orders: OrderProfit[]; estimates: FeeEstimates; hasMore: boolean }> {
+    const { currency } = await this.pickCurrency(tenantId, wantedCurrency);
+    const most = Math.min(Math.max(Math.trunc(limit), 1), 1000);
     return this.run(tenantId, async (c) => {
       const estimates = await this.estimates(c, tenantId);
-      const orders = await loadOrderProfits(c, tenantId, { from: range.from, to: range.to, limit: Math.min(Math.max(limit, 1), 1000) }, estimates);
-      return { orders, estimates };
+      const orders = await loadOrderProfits(c, tenantId, { from: range.from, to: range.to, currency, limit: most + 1 }, estimates);
+      return { orders: orders.slice(0, most), estimates, hasMore: orders.length > most };
     });
   }
 
@@ -459,7 +494,8 @@ export class FinanceService {
     const { currency } = await this.pickCurrency(tenantId, wantedCurrency);
     return this.run(tenantId, async (c) => {
       const { rows } = await c.query(
-        `with o as (
+        `with ${deliveredMoney("$4")},
+         o as (
            select o.id, o.organization_id, o.status, a.governorate_code
              from orders o
              left join addresses a on a.id = o.address_id
@@ -467,14 +503,14 @@ export class FinanceService {
               and o.created_at >= $2::date and o.created_at < ($3::date + 1)
          ),
          lines as (
-           select ol.order_id,
-                  sum(ol.quantity * ol.unit_price_minor) as revenue,
-                  sum(ol.quantity * coalesce(ol.unit_cost_minor, 0)) as cost
-             from order_lines ol where ol.organization_id = $1 group by ol.order_id
+           select l.order_id, sum(l.quantity * l.unit_cost) as cost,
+                  coalesce(sum(l.quantity) filter (where l.unit_cost is null), 0) as missing
+             from money_lines l group by l.order_id
          ),
          fees as (
            select sl.order_id, sum(sl.deduction_minor) as fees
-             from settlement_lines sl where sl.organization_id = $1 and sl.order_id is not null
+             from settlement_lines sl
+            where sl.organization_id = $1 and sl.order_id is not null and sl.currency = $4
             group by sl.order_id
          )
          select o.governorate_code,
@@ -482,10 +518,12 @@ export class FinanceService {
                 count(*) filter (where ${orderHandedOver("o")}) as delivered,
                 count(*) filter (where o.status in ('returned_to_sender', 'closed') and not ${orderHandedOver("o")}) as rto,
                 count(*) filter (where o.status = 'cancelled') as cancelled,
-                coalesce(sum(l.revenue) filter (where ${orderHandedOver("o")}), 0) as revenue,
-                coalesce(sum(l.cost) filter (where ${orderHandedOver("o")}), 0) as cost,
+                coalesce(sum(m.kept), 0) as revenue,
+                coalesce(sum(l.cost), 0) as cost,
+                coalesce(sum(l.missing), 0) as missing,
                 coalesce(sum(f.fees), 0) as fees
            from o
+           left join money_orders m on m.id = o.id
            left join lines l on l.order_id = o.id
            left join fees f on f.order_id = o.id
           group by o.governorate_code
@@ -503,9 +541,10 @@ export class FinanceService {
           cancelled: num(r.cancelled),
           rtoRate: delivered + rto > 0 ? Math.round((rto / (delivered + rto)) * 1000) / 10 : null,
           revenueMinor: num(r.revenue),
-          productCostMinor: num(r.cost),
+          productCostMinor: num(r.missing) > 0 ? null : num(r.cost),
           courierFeesMinor: num(r.fees),
-          grossProfitMinor: num(r.revenue) - num(r.cost) - num(r.fees),
+          grossProfitMinor: num(r.missing) > 0 ? null : num(r.revenue) - num(r.cost) - num(r.fees),
+          missingCostUnits: num(r.missing),
         };
       });
     });

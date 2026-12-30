@@ -63,6 +63,11 @@ const PULL_OVERLAP_MS = 10 * 60_000;
  */
 const PRODUCT_LOCK = "saturn-product-sync";
 
+/** For the change history: what this transaction writes from here on is Shopify's value, not a person's. */
+async function markShopifyChange(client: PoolClient): Promise<void> {
+  await client.query("select set_config('app.change_source', 'shopify', true)");
+}
+
 export class ProductSyncBusyError extends DomainError {
   readonly statusCode = 409;
   constructor(message: string) {
@@ -344,6 +349,14 @@ function productImageUrls(node: Pick<ShopifyProductNode, "media">): string[] {
   return node.media.nodes
     .map((m) => m.image?.url ?? null)
     .filter((url): url is string => url !== null);
+}
+
+/** For the sync's own summary: variants left out because Shopify has no usable SKU for them. */
+export function leftOutNote(problems: readonly SyncProblem[]): string {
+  const n = problems.filter((p) => p.code === "missing-sku" || p.code === "invalid-sku").length;
+  if (n === 0) return "";
+  // The list of problems is capped, so a full one can only give a lower bound.
+  return ` · ${problems.length >= MAX_PROBLEMS ? "at least " : ""}${n} variants left out: no usable SKU in Shopify`;
 }
 
 /** Shopify product → ERP shape. Variants without a usable SKU are reported, not imported. */
@@ -1212,6 +1225,7 @@ export class ShopifyProductSync {
     problems: SyncProblem[],
     result: { createdVariants: number; updatedVariants: number },
   ): Promise<void> {
+    await markShopifyChange(client);
     await client.query(
       `update products
           set name_en = $3, name_ar = $3, description_en = $4, category = $5, brand = $6,
@@ -1249,6 +1263,7 @@ export class ShopifyProductSync {
     problems: SyncProblem[],
     result: { createdVariants: number; updatedVariants: number },
   ): Promise<void> {
+    await markShopifyChange(client);
     for (const variant of mapped.variants) {
       // One variant that can't be saved must not drop the whole product (and
       // with it every other SKU's update): it is reported and skipped.
@@ -1291,6 +1306,7 @@ export class ShopifyProductSync {
     productId: string,
     mapped: MappedProduct,
   ): Promise<void> {
+    await markShopifyChange(client);
     const rows = await client.query<{
       variant_id: string;
       shopify_variant_id: string;
@@ -1645,6 +1661,7 @@ export class ShopifyProductSync {
 
   /** Archives one linked product (Shopify no longer has it) and marks its link as checked. */
   private async archiveLinked(client: PoolClient, tenantId: string, productId: string): Promise<void> {
+    await markShopifyChange(client);
     await client.query(
       `update products set status = 'archived', updated_at = now() where id = $2 and organization_id = $1`,
       [tenantId, productId],

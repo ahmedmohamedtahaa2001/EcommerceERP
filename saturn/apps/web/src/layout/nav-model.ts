@@ -176,6 +176,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "inventory:read",
       },
       {
+        labelKey: "nav.counts",
+        to: "/inventory/counts",
+        icon: "clipboard",
+        permission: "inventory:read",
+      },
+      {
         labelKey: "nav.adjustments",
         to: "/inventory/adjustments",
         icon: "clipboard",
@@ -250,6 +256,24 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         to: "/finance/cod",
         icon: "wallet",
         permission: "finance:read",
+      },
+      {
+        labelKey: "nav.cash",
+        to: "/finance/cash",
+        icon: "wallet",
+        permission: "finance:read",
+      },
+      {
+        labelKey: "nav.supplierBalances",
+        to: "/finance/suppliers",
+        icon: "wallet",
+        permission: "finance:read",
+      },
+      {
+        labelKey: "nav.supplierBills",
+        to: "/supplier-bills",
+        icon: "file",
+        permission: "supplier_bills:read",
       },
     ],
   },
@@ -352,12 +376,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       {
         labelKey: "nav.recipes",
         to: "/automations",
-        icon: "bot",
-        permission: "settings:write",
-      },
-      {
-        labelKey: "nav.agents",
-        to: "/agents",
         icon: "bot",
         permission: "settings:write",
       },

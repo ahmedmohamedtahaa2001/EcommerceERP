@@ -94,6 +94,35 @@ export function registerWarehouseRoutes(
   );
 
   app.post(
+    "/v1/warehouse/orders/:id/pack-problem",
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const { tenantId, actor } = who(request);
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const input = { reason: String(body.reason ?? ""), note: typeof body.note === "string" ? body.note : "", workerId: actor.id };
+      const result = await warehouse.packProblem(tenantId, id, input);
+      await recordAudit(request, audit, {
+        action: "order.pack_problem", objectType: "order", objectId: result.orderId,
+        after: { problemId: result.problemId, reason: input.reason, note: input.note },
+      });
+      reply.status(201);
+      return result;
+    },
+  );
+
+  // Reads only; a POST because the scanned list can be long. Nothing to audit.
+  app.post(
+    "/v1/warehouse/orders/:id/pack-check",
+    { preHandler: requirePermission(requestAuth, "inventory:write") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { scannedBarcodes } = (request.body ?? {}) as { scannedBarcodes?: unknown };
+      return warehouse.packCheck(who(request).tenantId, id, Array.isArray(scannedBarcodes) ? scannedBarcodes.map(String) : []);
+    },
+  );
+
+  app.post(
     "/v1/warehouse/handover",
     { preHandler: requirePermission(requestAuth, "shipments:write") },
     async (request) => {

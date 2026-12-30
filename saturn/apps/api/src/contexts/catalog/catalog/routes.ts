@@ -13,6 +13,7 @@ import type { AuditWriter } from "../../platform/audit/types";
 import { CatalogValidationError } from "./errors";
 import type { CatalogImportService } from "./import-service";
 import { parseCsv, parseXlsx } from "./import-parse";
+import type { CatalogChangeService } from "./changes";
 import type { ProductSalesService } from "./sales";
 import type { CatalogService } from "./service";
 import type {
@@ -53,6 +54,7 @@ export function registerCatalogRoutes(
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
     importService?: CatalogImportService;
+    changes?: CatalogChangeService;
     /**
      * Called before a product or its variants are written, so the edit is on
      * record even if the server stops right after. Returns how to take that
@@ -270,6 +272,15 @@ export function registerCatalogRoutes(
       return null;
     },
   );
+
+  const { changes } = options;
+  if (changes) {
+    app.get("/v1/products/:id/changes", { preHandler: requirePermission(requestAuth, "products:read") }, async (request) => {
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return changes.list(tenantId, id, (request.query as { before?: string }).before);
+    });
+  }
 
   if (sales) {
     app.get(

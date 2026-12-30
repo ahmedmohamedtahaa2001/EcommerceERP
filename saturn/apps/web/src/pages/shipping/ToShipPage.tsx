@@ -143,7 +143,12 @@ export function ToShipPage() {
                     <div>{r.customerName ?? "—"}</div>
                     <span dir="ltr" className="font-mono text-caption text-ink-600">{r.phone ? formatPhone(r.phone) : null}</span>
                   </TD>
-                  <TD>{govName(r)}</TD>
+                  <TD>
+                    {govName(r)}
+                    {r.addressProblems.length > 0 ? (
+                      <div className="text-caption text-warning" title={r.addressProblems.map((p) => t(`call.address.${p}`)).join(" · ")}>{t("ship.addressWeak")}</div>
+                    ) : null}
+                  </TD>
                   <TD>{formatMoney(r.codMinor, r.currency)}</TD>
                   <TD>{formatNumber(r.items)}</TD>
                   <TD className="whitespace-nowrap"><time dateTime={r.createdAt} title={formatRelative(r.createdAt)}>{t("orders.placedAt", formatDayAndTime(r.createdAt))}</time></TD>

@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, redirect } from "react-router-dom";
 
 import { RouteErrorScreen } from "../components/ErrorScreen";
 
@@ -27,9 +27,37 @@ const lazyImports = {
     import("../pages/returns/ReturnsPage").then((m) => ({
       Component: m.ReturnsPage,
     })),
+  StockCountsPage: () =>
+    import("../pages/inventory/StockCountsPage").then((m) => ({
+      Component: m.StockCountsPage,
+    })),
   CodReconciliationPage: () =>
     import("../pages/finance/CodReconciliationPage").then((m) => ({
       Component: m.CodReconciliationPage,
+    })),
+  CashPage: () =>
+    import("../pages/finance/CashPage").then((m) => ({
+      Component: m.CashPage,
+    })),
+  SupplierBillsPage: () =>
+    import("../pages/finance/SupplierBillsPage").then((m) => ({
+      Component: m.SupplierBillsPage,
+    })),
+  RolesPage: () =>
+    import("../pages/users/RolesPage").then((m) => ({
+      Component: m.RolesPage,
+    })),
+  AccessPolicyPage: () =>
+    import("../pages/users/AccessPolicyPage").then((m) => ({
+      Component: m.AccessPolicyPage,
+    })),
+  SupplierBalancesPage: () =>
+    import("../pages/finance/SupplierBalancesPage").then((m) => ({
+      Component: m.SupplierBalancesPage,
+    })),
+  SupplierAccountPage: () =>
+    import("../pages/finance/SupplierAccountPage").then((m) => ({
+      Component: m.SupplierAccountPage,
     })),
   MoneyPage: () =>
     import("../pages/finance/MoneyPage").then((m) => ({
@@ -58,6 +86,14 @@ const lazyImports = {
   WarehousePage: () =>
     import("../pages/warehouse/WarehousePage").then((m) => ({
       Component: m.WarehousePage,
+    })),
+  HandoversPage: () =>
+    import("../pages/warehouse/HandoversPage").then((m) => ({
+      Component: m.HandoversPage,
+    })),
+  HandoverPage: () =>
+    import("../pages/warehouse/HandoverPage").then((m) => ({
+      Component: m.HandoverPage,
     })),
   PerformancePage: () =>
     import("../pages/performance/PerformancePage").then((m) => ({
@@ -197,6 +233,8 @@ const lazyImports = {
     import("../pages/support/SupportPage").then((m) => ({ Component: m.SupportPage })),
   CustomerInsightsPage: () =>
     import("../pages/customers/CustomerInsightsPage").then((m) => ({ Component: m.CustomerInsightsPage })),
+  HeldOrdersPage: () =>
+    import("../pages/orders/HeldOrdersPage").then((m) => ({ Component: m.HeldOrdersPage })),
   OrdersBoardPage: () =>
     import("../pages/fulfillment/OrdersBoardPage").then((m) => ({ Component: m.OrdersBoardPage })),
   FulfillmentPage: () =>
@@ -230,10 +268,6 @@ const lazyImports = {
   IntegrationsPage: () =>
     import("../pages/integrations/IntegrationsPage").then((m) => ({
       Component: m.IntegrationsPage,
-    })),
-  AgentsPage: () =>
-    import("../pages/admin/AgentsPage").then((m) => ({
-      Component: m.AgentsPage,
     })),
   ColorExplorerPage: () =>
     import("../pages/design-system/ColorExplorerPage").then((m) => ({
@@ -290,10 +324,19 @@ export const router = createBrowserRouter([
       { path: "finance/money", lazy: lazyImports.MoneyPage },
       { path: "finance/costs", lazy: lazyImports.CostsPage },
       { path: "finance/cod", lazy: lazyImports.CodReconciliationPage },
+      { path: "finance/cash", lazy: lazyImports.CashPage },
+      { path: "supplier-bills", lazy: lazyImports.SupplierBillsPage },
+      { path: "users/access", lazy: lazyImports.AccessPolicyPage },
+      { path: "users/roles", lazy: lazyImports.RolesPage },
+      { path: "finance/suppliers", lazy: lazyImports.SupplierBalancesPage },
+      { path: "finance/suppliers/:id", lazy: lazyImports.SupplierAccountPage },
       { path: "leads", lazy: lazyImports.LeadsPage },
       { path: "performance", lazy: lazyImports.PerformancePage },
       { path: "warehouse", lazy: lazyImports.WarehousePage },
+      { path: "warehouse/handovers", lazy: lazyImports.HandoversPage },
+      { path: "warehouse/handovers/:handoverId", lazy: lazyImports.HandoverPage },
       { path: "orders/board", lazy: lazyImports.OrdersBoardPage },
+      { path: "orders/held", lazy: lazyImports.HeldOrdersPage },
       { path: "orders/new", lazy: lazyImports.NewOrderPage },
       { path: "orders/:orderId", lazy: lazyImports.OrderDetailPage },
       { path: "exceptions", lazy: lazyImports.ExceptionsPage },
@@ -302,6 +345,7 @@ export const router = createBrowserRouter([
       { path: "products/:productId", lazy: lazyImports.ProductDetailPage },
       { path: "inventory/availability", lazy: lazyImports.AvailabilityPage },
       { path: "inventory/movements", lazy: lazyImports.MovementsPage },
+      { path: "inventory/counts", lazy: lazyImports.StockCountsPage },
       { path: "inventory/adjustments", lazy: lazyImports.AdjustmentsPage },
       { path: "inventory/transfers", lazy: lazyImports.TransfersPage },
       { path: "inventory/reservations", lazy: lazyImports.ReservationsPage },
@@ -336,7 +380,8 @@ export const router = createBrowserRouter([
       { path: "audit", lazy: lazyImports.AuditLogPage },
       { path: "api-keys", lazy: lazyImports.ApiKeysPage },
       { path: "settings", lazy: lazyImports.SettingsPage },
-      { path: "agents", lazy: lazyImports.AgentsPage },
+      // Retired: its starter automations never ran. The working ones are on /automations.
+      { path: "agents", loader: () => redirect("/automations") },
       { path: "design/colors", lazy: lazyImports.ColorExplorerPage },
       { path: "integrations", lazy: lazyImports.IntegrationsPage },
       { path: "integrations/health", lazy: lazyImports.IntegrationHealthPage },

@@ -1,12 +1,13 @@
+import { PhoneLink } from "../../components/PhoneLink";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
-import { listCalls, recordCall, type CallInput, type QueueRow } from "../../lib/api/call-queue";
+import { listCalls, recordCall, type BuyerRecord, type CallInput, type QueueRow } from "../../lib/api/call-queue";
 import { replyConfirmation, sendConfirmation } from "../../lib/api/finance";
 import { problemMessage } from "../../lib/api/problem-message";
 import { CALL_RESULTS, type CallResult, type CancelReason } from "../../lib/call-queue";
-import { formatDayAndTime, formatMoney, formatNumber, formatPhone } from "../../lib/format";
+import { formatDayAndTime, formatMoney, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import type { WorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
@@ -59,6 +60,10 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
       return recordCall(row.taskId, { ...input, requestId: last.current.id });
     },
     onSuccess: (saved, next) => {
+      if (saved.cancellation && saved.cancellation.status !== "done") {
+        showToast("warning", t(`cancel.saved.${saved.cancellation.status}`));
+        return onSaved(next);
+      }
       showToast("success",
         result === "confirmed" || result === "cancelled" ? t(`call.saved.${result}`, { order: row.orderNumber })
           : saved.nextCallAt ? t("call.saved.next", { when: moment(saved.nextCallAt) }) : t("call.saved.decide"));
@@ -113,11 +118,30 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
         <section className="space-y-1">
           <p className="text-subtitle1 font-semibold text-ink-900">{row.customerName ?? "—"}</p>
           {row.phone ? (
-            <a className="inline-block font-mono text-subtitle1 text-primary hover:underline" dir="ltr" href={`tel:${row.phone}`}>{formatPhone(row.phone)}</a>
+            <PhoneLink phone={row.phone} className="inline-block text-subtitle1" />
           ) : <p className="text-ink-600">{t("call.phoneHidden")}</p>}
+          {row.otherPhones.map((p) => (
+            <p key={p.phone} className="text-caption text-ink-600">
+              {p.label ?? t("call.otherPhone")}: <PhoneLink phone={p.phone} />
+            </p>
+          ))}
           <p>{[row.city, formatMoney(row.amountMinor, row.currency)].filter(Boolean).join(" · ")}</p>
           <p className="text-caption text-ink-600">{t("call.placed")} {moment(row.createdAt)} · <Link className="text-primary hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>{t("call.order")}</Link></p>
         </section>
+
+        <section>
+          <h3 className="mb-1 font-semibold text-ink-900">{t("call.address")}</h3>
+          {row.address ? <p>{row.address}</p> : null}
+          {row.addressProblems.length > 0 ? (
+            <div className="mt-2 rounded border border-warning p-2">
+              <p className="font-semibold text-ink-900">{t("call.address.ask")}</p>
+              <ul className="list-disc ps-5">{row.addressProblems.map((p) => <li key={p}>{t(`call.address.${p}`)}</li>)}</ul>
+              <Link className="text-primary hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>{t("call.address.edit")}</Link>
+            </div>
+          ) : !row.address ? <p className="text-ink-600">{t("call.address.hidden")}</p> : null}
+        </section>
+
+        <BuyerSection query={history} />
 
         <section>
           <h3 className="mb-1 font-semibold text-ink-900">{t("call.items")}</h3>
@@ -182,6 +206,8 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outlined" disabled={blocked || busy} loading={send.isPending} onClick={() => send.mutate()}>{t("call.message")}</Button>
                 {row.sends > 0 && row.lastSentAt ? <Tag tone="neutral">{t("confirm.sentTimes", { n: formatNumber(row.sends), when: moment(row.lastSentAt) })}</Tag> : null}
+                {row.messageStatus === "delivered" || row.messageStatus === "read" ? <Tag tone="success">{t("confirm.messageArrived")}</Tag> : null}
+                {row.messageProblem !== null ? <Tag tone="warning" title={row.messageProblem}>{t("confirm.messageProblem")}</Tag> : null}
               </div>
               <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) answer.mutate(); }}>
                 <Input label={t("call.reply")} hint={t("call.reply.hint")} value={reply} onChange={(e) => setReply(e.target.value)} />
@@ -192,5 +218,30 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
         ) : null}
       </div>
     </Drawer>
+  );
+}
+
+/** How this customer's other orders ended. Facts to weigh, never a verdict. */
+function BuyerSection({ query }: { query: { isLoading: boolean; isError: boolean; data?: { buyer: BuyerRecord | null } | undefined } }) {
+  const t = useT();
+  const buyer = query.data?.buyer ?? null;
+  // A failed load is reported by the calls below; without customer rights there is nothing to show.
+  if (query.isError || (!query.isLoading && !buyer)) return null;
+  return (
+    <section>
+      <h3 className="mb-1 font-semibold text-ink-900">{t("call.buyer")}</h3>
+      {!buyer ? <Skeleton className="h-6" /> : buyer.orders === 0 ? <p className="text-ink-600">{t("call.buyer.first")}. {t("call.buyer.hint")}</p> : (
+        <>
+          <ul className="flex flex-wrap gap-2">
+            {(["delivered", "returned", "cancelled", "open"] as const).filter((k) => buyer[k] > 0).map((k) => (
+              <li key={k}><Tag tone={k === "delivered" ? "success" : k === "returned" ? "alert" : "neutral"}>{t(`call.buyer.${k}`, { n: formatNumber(buyer[k]) })}</Tag></li>
+            ))}
+          </ul>
+          <p className="mt-1 text-caption text-ink-600">
+            {t("call.buyer.hint")}{buyer.lastOrderAt ? ` ${t("call.buyer.last", { when: t("orders.placedAt", formatDayAndTime(buyer.lastOrderAt)) })}` : ""}
+          </p>
+        </>
+      )}
+    </section>
   );
 }

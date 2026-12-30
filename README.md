@@ -271,7 +271,7 @@ Crashes and reports are stored in the audit log (`client.crashed`, `client.probl
 | Real-time | Postgres LISTEN/NOTIFY → server-sent events |
 | Auth | Local (argon2id) or Supabase Auth (`SATURN_AUTH`) |
 | AI agents | MCP server (`apps/mcp`) |
-| Automation | n8n workflows (`saturn/automations/n8n/`), outbound webhooks, outbox events |
+| Automation | n8n workflows (`saturn/automations/n8n/`), outbox events |
 | Testing | **Vitest** (unit and integration), Testing Library, Playwright for browser checks |
 | Tooling | pnpm workspaces, ESLint, Prettier, Husky git hooks, GitHub Actions CI |
 | Brand UI | Emerald `#006B3F`, gold `#C5A34D`; Nunito Sans and Cairo fonts |
@@ -428,7 +428,7 @@ A pre-push hook runs lint, typecheck and tests.
 | **WhatsApp / Telegram / email** | Confirmations, automatic messages, morning report |
 | **n8n** | Four automations: order intake, abandoned carts, delivery & COD follow-up, approvals & morning report. See [n8n automations](#n8n-automations) |
 | **MCP server** | AI agents (Claude and others) use SATURN with the caller's permissions, fully audited |
-| **Outbound webhooks and outbox** | Domain events for external systems |
+| **Outbound webhooks** | Not available: nothing sends them yet, so new subscriptions are refused |
 | **Supabase** (optional) | Hosted PostgreSQL and Auth on the same schema |
 | **Cloudflare Tunnel** (dev) | A public URL for Shopify webhooks during local development |
 

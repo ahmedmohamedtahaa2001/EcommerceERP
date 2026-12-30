@@ -1,3 +1,4 @@
+import { PhoneLink } from "../../components/PhoneLink";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import {
 import { bulkSendConfirmations, getConfirmationsReport, listConfirmations } from "../../lib/api/finance";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
-import { formatDayAndTime, formatMoney, formatNumber, formatPhone, formatRelative } from "../../lib/format";
+import { formatDayAndTime, formatMoney, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { useWorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { WorkLockBadge } from "../../components/work-lock/WorkLockControl";
@@ -228,7 +229,7 @@ export function ConfirmationsPage() {
                       </TD>
                       <TD>
                         <div>{row.customerName ?? "—"}</div>
-                        {row.phone ? <a className="font-mono text-caption text-primary" dir="ltr" href={`tel:${row.phone}`}>{formatPhone(row.phone)}</a> : null}
+                        {row.phone ? <PhoneLink phone={row.phone} className="text-caption" /> : null}
                       </TD>
                       <TD>{formatMoney(row.amountMinor, row.currency)}</TD>
                       <TD>

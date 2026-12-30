@@ -15,6 +15,7 @@ import {
   THead,
 } from "../../components/ui";
 import type { OrderListItem } from "../../lib/api/orders";
+import { TagChips } from "./OrderTags";
 
 export interface OrdersTableProps {
   rows: readonly OrderListItem[];
@@ -216,6 +217,7 @@ export function OrdersTable({
                 </span>
                 <PaymentCell method={row.paymentMethod ?? undefined} />
               </span>
+              <TagChips tags={row.tags} />
             </Link>
           </li>
         ))}
@@ -268,6 +270,7 @@ export function OrdersTable({
                       {t("orders.shopifyNumber", { name: row.sourceOrderName })}
                     </div>
                   ) : null}
+                  <TagChips tags={row.tags} />
                 </TD>
                 {show("orders.columns.customer") ? (
                   <TD>

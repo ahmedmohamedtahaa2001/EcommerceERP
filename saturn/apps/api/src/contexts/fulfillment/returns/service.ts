@@ -22,18 +22,23 @@ export type Disposition =
 
 /** What a person can find when a returned unit is opened. Only sellable adds stock. */
 export const INSPECTION_OUTCOMES = ["sellable", "damaged", "needs_repair", "rejected"] as const;
+export const DAMAGE_CAUSES = ["courier", "warehouse", "customer", "supplier", "unknown"] as const;
+export type DamageCause = (typeof DAMAGE_CAUSES)[number];
+const needsCause = (outcome: string) => outcome === "damaged" || outcome === "rejected";
 export interface InspectionResult {
   orderLineId: string;
   outcome: (typeof INSPECTION_OUTCOMES)[number];
   quantity: number;
   /** Where the sellable units go. */
   locationId?: string | null;
+  /** Who caused it: required for damaged and rejected units, never guessed. */
+  cause?: DamageCause | null;
   note?: string | null;
 }
 
 export class ReturnsError extends Error {
   readonly statusCode: number;
-  constructor(message: string, statusCode = 422) {
+  constructor(message: string, statusCode = 422, readonly code?: string) {
     super(message);
     this.name = "ReturnsError";
     this.statusCode = statusCode;
@@ -288,7 +293,7 @@ export class ReturnsService {
     /** Shopify shows a refund. It may have put the units back in stock already. */
     refundedInShopify: boolean;
     lines: { orderLineId: string; quantity: number; amountMinor: number; sku: string | null; nameAr: string | null; nameEn: string | null }[];
-    inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; createdAt: Date }[];
+    inspections: { orderLineId: string; outcome: string; quantity: number; afterRepair: boolean; note: string | null; cause: string | null; createdAt: Date }[];
   }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const r = await client.query<Record<string, unknown>>(
@@ -332,10 +337,10 @@ export class ReturnsService {
           nameAr: l.name_ar,
           nameEn: l.name_en,
         })),
-        inspections: (await client.query<{ order_line_id: string; outcome: string; quantity: number; after_repair: boolean; note: string | null; created_at: Date }>(
-          `select order_line_id, outcome, quantity, after_repair, note, created_at from return_inspections
+        inspections: (await client.query<{ order_line_id: string; outcome: string; quantity: number; after_repair: boolean; note: string | null; cause: string | null; created_at: Date }>(
+          `select order_line_id, outcome, quantity, after_repair, note, cause, created_at from return_inspections
             where organization_id=$1 and return_id=$2 order by created_at`, [tenantId, returnId])).rows.map((i) => ({
-          orderLineId: i.order_line_id, outcome: i.outcome, quantity: i.quantity, afterRepair: i.after_repair, note: i.note, createdAt: i.created_at,
+          orderLineId: i.order_line_id, outcome: i.outcome, quantity: i.quantity, afterRepair: i.after_repair, note: i.note, cause: i.cause, createdAt: i.created_at,
         })),
       };
     });
@@ -348,6 +353,8 @@ export class ReturnsService {
   async returnSummary(tenantId: string): Promise<{
     byReason: { reasonCode: string; returns: number }[];
     bySku: { sku: string; units: number; returns: number }[];
+    /** Damaged and rejected units by who caused it; null: decided before causes were recorded. */
+    byCause: { cause: string | null; units: number }[];
   }> {
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const byReason = await client.query<{ reason_code: string; returns: string }>(
@@ -367,7 +374,13 @@ export class ReturnsService {
           group by ol.sku order by sum(rl.quantity) desc, ol.sku`,
         [tenantId],
       );
+      const byCause = await client.query<{ cause: string | null; units: number }>(
+        `select cause, sum(quantity)::int as units from return_inspections
+          where organization_id=$1 and outcome in ('damaged', 'rejected') group by cause order by 2 desc, 1`,
+        [tenantId],
+      );
       return {
+        byCause: byCause.rows,
         byReason: byReason.rows.map((r) => ({
           reasonCode: r.reason_code,
           returns: Number(r.returns),
@@ -681,6 +694,9 @@ export class ReturnsService {
       }
       if (!Number.isInteger(r.quantity) || r.quantity <= 0) throw new ReturnsError("Each quantity must be a whole number above 0.");
       if (r.outcome === "sellable" && !r.locationId) throw new ReturnsError("Choose a location for the sellable units.");
+      if (needsCause(r.outcome) && !(DAMAGE_CAUSES as readonly string[]).includes(r.cause ?? "")) {
+        throw new ReturnsError(`Say who caused the damage (cause): ${DAMAGE_CAUSES.join(", ")}.`, 422, "inspect-cause");
+      }
     }
     return withOrg(this.deps.pool, tenantId, async (client) => {
       const ret = (await client.query<{ status: ReturnStatus }>(
@@ -731,11 +747,11 @@ export class ReturnsService {
       for (const r of results) {
         await client.query(
           `insert into return_inspections
-             (organization_id, return_id, order_line_id, outcome, quantity, after_repair, location_id, note, inspected_by)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+             (organization_id, return_id, order_line_id, outcome, quantity, after_repair, location_id, note, inspected_by, cause)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [tenantId, returnId, r.orderLineId, r.outcome, r.quantity, afterRepair,
             r.outcome === "sellable" ? r.locationId : null, r.note?.trim().slice(0, 500) || null,
-            actor?.type === "user" ? actor.id : null],
+            actor?.type === "user" ? actor.id : null, needsCause(r.outcome) ? r.cause : null],
         );
         if (r.outcome === "needs_repair") awaitingRepair += r.quantity;
         if (r.outcome !== "sellable") continue;

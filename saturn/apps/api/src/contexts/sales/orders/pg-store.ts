@@ -1,3 +1,6 @@
+import { cancellationFacts, mayStillCancel } from "./cancellation-facts";
+import { windowConditions } from "./window";
+import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { randomUUID } from "node:crypto";
 import { VALIDATION_REASON_CODES } from "./validation-service";
@@ -50,6 +53,7 @@ interface OrderListRow extends OrderRow {
   total_minor: number;
   items_count: number;
   payment_method: string | null;
+  tags: OrderListItem["tags"];
 }
 
 interface OrderLineRow {
@@ -107,6 +111,7 @@ function toOrderListItem(row: OrderListRow): OrderListItem {
     totalMinor: row.total_minor,
     itemsCount: row.items_count,
     paymentMethod: row.payment_method,
+    tags: row.tags,
   };
 }
 
@@ -261,105 +266,6 @@ async function loadDetails(
   };
 }
 
-/** Adds the window filter's conditions (orders `o`, customers `c`). */
-function windowConditions(filter: OrderWindowFilter, conditions: string[], params: unknown[]): void {
-  if (filter.since) {
-    params.push(filter.since);
-    conditions.push(`o.created_at >= $${params.length}::timestamptz`);
-  }
-  if (filter.statuses && filter.statuses.length > 0) {
-    params.push(filter.statuses);
-    conditions.push(`o.status = any($${params.length}::text[])`);
-  }
-  if (filter.channel) {
-    params.push(filter.channel);
-    conditions.push(`o.channel = $${params.length}`);
-  }
-  if (filter.until) {
-    params.push(filter.until);
-    conditions.push(`o.created_at < $${params.length}::timestamptz`);
-  }
-  if (filter.governorate) {
-    params.push(filter.governorate);
-    conditions.push(
-      `exists (select 1 from addresses ga where ga.id = o.address_id and ga.governorate_code = $${params.length})`,
-    );
-  }
-  if (filter.paymentMethod) {
-    params.push(filter.paymentMethod);
-    conditions.push(
-      `exists (select 1 from payments pm where pm.order_id = o.id and pm.method = $${params.length})`,
-    );
-  }
-  if (filter.minTotalMinor !== undefined) {
-    params.push(filter.minTotalMinor);
-    conditions.push(`o.total_minor >= $${params.length}`);
-  }
-  if (filter.maxTotalMinor !== undefined) {
-    params.push(filter.maxTotalMinor);
-    conditions.push(`o.total_minor <= $${params.length}`);
-  }
-  const product = filter.product?.trim();
-  if (product) {
-    params.push(`%${product.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const like = `$${params.length}`;
-    conditions.push(
-      `exists (select 1 from order_lines ol
-                left join variants pv on pv.id = ol.variant_id
-                left join products pp on pp.id = pv.product_id
-               where ol.organization_id = o.organization_id and ol.order_id = o.id
-                 and (ol.sku ilike ${like} or pp.name_en ilike ${like} or pp.name_ar ilike ${like}))`,
-    );
-  }
-  if (filter.financialStatuses && filter.financialStatuses.length > 0) {
-    params.push(filter.financialStatuses);
-    conditions.push(
-      `exists (select 1 from shopify_order_imports fi
-                where fi.organization_id = o.organization_id and fi.order_id = o.id
-                  and fi.financial_status = any($${params.length}::text[]))`,
-    );
-  }
-  if (filter.courier) {
-    const bosta = `(exists (select 1 from shipments cs where cs.organization_id = o.organization_id
-                               and cs.order_id = o.id and cs.carrier = 'bosta')
-                    or exists (select 1 from shopify_order_imports ci where ci.organization_id = o.organization_id
-                                 and ci.order_id = o.id and ci.tracking_company ilike 'bosta%'))`;
-    const other = `(exists (select 1 from shipments cs where cs.organization_id = o.organization_id
-                               and cs.order_id = o.id and cs.carrier <> 'bosta')
-                    or exists (select 1 from shopify_order_imports ci where ci.organization_id = o.organization_id
-                                 and ci.order_id = o.id and ci.tracking_company is not null
-                                 and ci.tracking_company not ilike 'bosta%'))`;
-    conditions.push(
-      filter.courier === "bosta" ? bosta : filter.courier === "other" ? other : `not ${bosta} and not ${other}`,
-    );
-  }
-  if (filter.hasNote !== undefined) {
-    conditions.push(
-      `${filter.hasNote ? "" : "not "}exists (select 1 from order_events ne
-                where ne.organization_id = o.organization_id and ne.order_id = o.id
-                  and ne.event_type = 'note' and ne.actor_type = 'user')`,
-    );
-  }
-  const search = filter.search?.trim();
-  if (search) {
-    params.push(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const like = `$${params.length}`;
-    const digits = search.replace(/\D/g, "");
-    let phone = "false";
-    if (digits.length >= 3) {
-      // Phones are stored as +20…; "0101…" and "101…" both find them.
-      params.push(`%${digits.replace(/^0+/, "")}%`);
-      phone = `c.phone like $${params.length}`;
-    }
-    conditions.push(
-      `(o.order_number ilike ${like} or o.previous_order_number ilike ${like} or c.full_name ilike ${like} or ${phone}
-        or c.email ilike ${like}
-        or exists (select 1 from shopify_order_imports i
-                    where i.organization_id = o.organization_id and i.order_id = o.id
-                      and i.shopify_order_name ilike ${like}))`,
-    );
-  }
-}
 
 export class PgOrderStore implements OrderStore {
   constructor(private readonly pool: Pool) {}
@@ -417,7 +323,9 @@ export class PgOrderStore implements OrderStore {
         params.push(filter.externalOrderId);
         conditions.push(`o.external_order_id = $${params.length}`);
       }
-      if (filter.phone) {
+      if (filter.phone && currentPhoneAccess() !== "full") {
+        conditions.push("false");
+      } else if (filter.phone) {
         params.push(filter.phone);
         conditions.push(`c.phone = $${params.length}`);
       } else if (filter.phone === null) {
@@ -440,7 +348,9 @@ export class PgOrderStore implements OrderStore {
                 c.phone as customer_phone,
                 a.raw_governorate as governorate,
                 (select count(*)::int from order_lines l where l.organization_id = o.organization_id and l.order_id = o.id) as items_count,
-                p.method as payment_method
+                p.method as payment_method,
+                coalesce((select json_agg(json_build_object('id', tg.id, 'name', tg.name, 'tone', tg.tone) order by lower(tg.name))
+                            from order_tags ot join tags tg on tg.id = ot.tag_id where ot.order_id = o.id), '[]'::json) as tags
             from orders o
            left join customers c on c.id = o.customer_id
            left join addresses a on a.id = o.address_id
@@ -687,6 +597,7 @@ export class PgOrderStore implements OrderStore {
       // Someone else moved the order since the caller read it: that newer
       // state stays, and the caller decides again from it.
       if (event?.expectedFrom !== undefined && fromStatus !== event.expectedFrom) return false;
+      if (status === "cancelled" && event?.cancellationId && !mayStillCancel(await cancellationFacts(client, tenantId, orderId))) return false;
       const cancelReason = status !== "cancelled" ? null
         : event?.cancelReason ?? (eventSourceOf(actor, event) === "shopify" ? "cancelled_in_shopify" : null);
 

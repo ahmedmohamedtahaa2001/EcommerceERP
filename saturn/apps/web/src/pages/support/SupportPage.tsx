@@ -175,7 +175,11 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
     void qc.invalidateQueries({ queryKey: ["cs-metrics"] });
   };
   const onError = (e: unknown) => showToast("error", problemMessage(e, t("cs.error")));
-  const reply = useMutation({ mutationFn: (internal: boolean) => replyTicket(id, text, internal), onSuccess: () => { setText(""); refresh(); }, onError });
+  const reply = useMutation({ mutationFn: (internal: boolean) => replyTicket(id, text, internal), onSuccess: (saved, internal) => {
+    setText("");
+    refresh();
+    if (!internal && !saved.sent) showToast("warning", t("cs.savedNotSent"));
+  }, onError });
   // Status and priority changes can be undone from their toast.
   const undoable = (label: string, undo: () => Promise<unknown>) => {
     refresh();
@@ -300,6 +304,7 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
             <Button disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(false)}>{t("cs.sendReply")}</Button>
             <Button variant="outlined" disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(true)}>{t("cs.addNote")}</Button>
           </div>
+          <p className="text-caption text-ink-700">{t("cs.notSentHint")}</p>
         </div>
       )}
     </Drawer>

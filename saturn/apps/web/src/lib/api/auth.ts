@@ -15,6 +15,8 @@ export interface AuthUser {
   role: string | null;
   /** Every permission the role grants. Absent on sessions saved before this field existed. */
   permissions?: string[];
+  /** Which access rules count in the business; absent means "current". */
+  accessPolicy?: "current" | "approved";
   /**
    * The business this account belongs to and its linked store, from the
    * server (so it is the same on every device). Absent on older servers.

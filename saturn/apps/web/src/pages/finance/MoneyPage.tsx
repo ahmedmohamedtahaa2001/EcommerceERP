@@ -15,13 +15,14 @@ import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney, formatNumber, isoDay } from "../../lib/format";
 import { ProfitWaterfall } from "./ProfitWaterfall";
 import { Card, ErrorState, PageHeader, Segmented, Skeleton, StatCard, Table, TD, TH, THead, TR } from "../../components/ui";
+import { UnknownAmount } from "./UnknownAmount";
 
 const DAY = 86_400_000;
 // Local calendar day: a UTC date is yesterday's after midnight in Cairo.
 const day = isoDay;
 
 /** Lines that are money leaving you, shown with a minus. */
-const OUTGOING = new Set<MoneyChainLine["key"]>(["courier_fees", "product_cost", "business_costs"]);
+const OUTGOING = new Set<MoneyChainLine["key"]>(["courier_fees", "refunds", "product_cost", "business_costs"]);
 /** Lines that are a subtotal, shown in bold with a rule above. */
 const TOTALS = new Set<MoneyChainLine["key"]>(["due_to_you", "real_profit"]);
 
@@ -163,14 +164,18 @@ export function MoneyPage() {
                   </div>
                   <span
                     className={`tabular-nums ${
-                      line.key === "real_profit" && line.amountMinor < 0
+                      line.key === "real_profit" && (line.amountMinor ?? 0) < 0
                         ? "text-alert"
                         : line.key === "real_profit"
                           ? "text-success"
                           : ""
                     }`}
                   >
-                    <bdi>{formatMoney(OUTGOING.has(line.key) && line.amountMinor > 0 ? -line.amountMinor : line.amountMinor, currency)}</bdi>
+                    {line.amountMinor === null ? (
+                      <UnknownAmount />
+                    ) : (
+                      <bdi>{formatMoney(OUTGOING.has(line.key) && line.amountMinor > 0 ? -line.amountMinor : line.amountMinor, currency)}</bdi>
+                    )}
                   </span>
                 </li>
               ))}
@@ -179,7 +184,10 @@ export function MoneyPage() {
               <ul className="mt-4 space-y-1 rounded-md border border-warning/30 bg-warning-light/60 px-4 py-3 text-body2 text-ink-800">
                 {chain.data.linesMissingCost > 0 ? (
                   <li>
-                    {t("money.warn.missingCost", { n: formatNumber(chain.data.linesMissingCost) })}{" "}
+                    {t("money.warn.missingCost", { n: formatNumber(chain.data.linesMissingCost), of: formatNumber(chain.data.deliveredLines) })}{" "}
+                    {chain.data.profitBeforeMissingCostsMinor !== null
+                      ? t("money.warn.beforeMissing", { amount: formatMoney(chain.data.profitBeforeMissingCostsMinor, currency) })
+                      : null}{" "}
                     <Link className="text-primary underline" to="/finance/costs">
                       {t("money.warn.addCosts")}
                     </Link>
@@ -196,7 +204,9 @@ export function MoneyPage() {
 
       <Card className="p-5">
         <h2 className="mb-3 text-heading6 font-semibold text-ink-900">{t("money.byProduct.title")}</h2>
-        {products.isLoading ? (
+        {products.isError ? (
+          <ErrorState error={products.error} onRetry={() => void products.refetch()} />
+        ) : products.isLoading ? (
           <Skeleton className="h-32" />
         ) : (products.data?.rows.length ?? 0) === 0 ? (
           <p className="text-body2 text-ink-600">{t("money.empty")}</p>
@@ -223,9 +233,9 @@ export function MoneyPage() {
                   </TD>
                   <TD>{formatNumber(r.unitsDelivered)}</TD>
                   <TD>{formatMoney(r.revenueMinor, currency)}</TD>
-                  <TD>{formatMoney(r.productCostMinor, currency)}</TD>
-                  <TD className={r.grossProfitMinor < 0 ? "text-alert" : ""}>
-                    {formatMoney(r.grossProfitMinor, currency)}
+                  <TD>{r.productCostMinor === null ? <UnknownAmount /> : formatMoney(r.productCostMinor, currency)}</TD>
+                  <TD className={(r.grossProfitMinor ?? 0) < 0 ? "text-alert" : ""}>
+                    {r.grossProfitMinor === null ? <UnknownAmount /> : formatMoney(r.grossProfitMinor, currency)}
                   </TD>
                   <TD>{formatNumber(r.unitsReturned)}</TD>
                 </TR>
@@ -238,7 +248,9 @@ export function MoneyPage() {
       <Card className="p-5">
         <h2 className="mb-1 text-heading6 font-semibold text-ink-900">{t("money.byGov.title")}</h2>
         <p className="mb-3 text-body2 text-ink-600">{t("money.byGov.hint")}</p>
-        {govs.isLoading ? (
+        {govs.isError ? (
+          <ErrorState error={govs.error} onRetry={() => void govs.refetch()} />
+        ) : govs.isLoading ? (
           <Skeleton className="h-32" />
         ) : (govs.data?.rows.length ?? 0) === 0 ? (
           <p className="text-body2 text-ink-600">{t("money.empty")}</p>
@@ -266,8 +278,8 @@ export function MoneyPage() {
                     {r.rtoRate === null ? "—" : `${formatNumber(r.rtoRate)}%`}
                   </TD>
                   <TD>{formatMoney(r.courierFeesMinor, currency)}</TD>
-                  <TD className={r.grossProfitMinor < 0 ? "text-alert" : ""}>
-                    {formatMoney(r.grossProfitMinor, currency)}
+                  <TD className={(r.grossProfitMinor ?? 0) < 0 ? "text-alert" : ""}>
+                    {r.grossProfitMinor === null ? <UnknownAmount /> : formatMoney(r.grossProfitMinor, currency)}
                   </TD>
                 </TR>
               ))}

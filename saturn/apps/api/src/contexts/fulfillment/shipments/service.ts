@@ -2,6 +2,15 @@ import type { ShipmentServiceDeps, ShipmentRecord } from "./types";
 import { normalizeStatus, type StatusMapping } from "./normalize";
 import { orderTargetFor, pathTo } from "../../integration/integrations/bosta/status";
 
+export class ShipmentNotFoundError extends Error {
+  readonly statusCode = 404;
+  readonly code = "shipment-not-found";
+  constructor() {
+    super("Shipment not found.");
+    this.name = "ShipmentNotFoundError";
+  }
+}
+
 export class ShipmentService {
   constructor(private readonly deps: ShipmentServiceDeps) {}
 
@@ -26,13 +35,13 @@ export class ShipmentService {
 
   async getById(tenantId: string, id: string): Promise<ShipmentRecord> {
     const s = await this.deps.store.getById(tenantId, id);
-    if (!s) throw new Error("Shipment not found");
+    if (!s) throw new ShipmentNotFoundError();
     return s;
   }
 
   async getStatus(tenantId: string, id: string) {
     const s = await this.deps.store.getById(tenantId, id);
-    if (!s) throw new Error("Shipment not found");
+    if (!s) throw new ShipmentNotFoundError();
     const events = await this.deps.store.listEvents(tenantId, id);
     return { shipment: s, events };
   }
@@ -42,7 +51,7 @@ export class ShipmentService {
       tenantId,
       trackingNumber,
     );
-    if (!s) throw new Error("Shipment not found");
+    if (!s) throw new ShipmentNotFoundError();
     const events = await this.deps.store.listEvents(tenantId, s.id);
     return { shipment: s, events };
   }
@@ -59,7 +68,7 @@ export class ShipmentService {
   ): Promise<{ unmapped: boolean; status: string | null }> {
     const norm = normalizeStatus(mapping, rawStatus);
     const shipment = await this.deps.store.getById(tenantId, shipmentId);
-    if (!shipment) throw new Error("Shipment not found");
+    if (!shipment) throw new ShipmentNotFoundError();
 
     if (norm.unmapped) {
       return { unmapped: true, status: null };

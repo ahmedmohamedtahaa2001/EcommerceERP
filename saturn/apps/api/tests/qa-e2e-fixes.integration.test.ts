@@ -132,12 +132,12 @@ describe.skipIf(!runDbTests)("full-system QA fixes", () => {
     const wrong = await call("owner", "POST", url, { scannedSku: sku, binCode: "SHELF-main", quantity: 5 });
     expect(wrong.statusCode, wrong.body).toBe(404);
     expect(await balance(ids.main!, "on_hand")).toBe(before);
-    expect(await balance(ids.main!, "quarantined")).toBe(0);
-    expect(await balance(ids.other!, "quarantined")).toBe(5);
+    expect(await balance(ids.main!, "incoming")).toBe(0);
+    expect(await balance(ids.other!, "incoming")).toBe(5);
     const right = await call("owner", "POST", url, { scannedSku: sku, binCode: "SHELF-other", quantity: 5 });
     expect(right.statusCode, right.body).toBe(200);
     expect(await balance(ids.other!, "on_hand")).toBe(5);
-    expect(await balance(ids.other!, "quarantined")).toBe(0);
+    expect(await balance(ids.other!, "incoming")).toBe(0);
   });
 
   it("an order can't be returned twice, even by two people at once", async () => {

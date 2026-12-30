@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from "node:crypto";
 
 import type { FastifyInstance } from "fastify";
 import { Client} from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app";
 import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
@@ -403,6 +403,79 @@ describe.skipIf(!runDbTests)("Shopify webhook against Postgres", () => {
     const forged = await post(body, { ...topic, "x-shopify-hmac-sha256": sign(body, "") }, otherTenantId);
     expect(forged.statusCode).toBe(401);
     await client.query("delete from shopify_connections where organization_id = $1", [otherTenantId]);
+  });
+
+  describe("held orders", () => {
+    const failing = (id: number, extra: object = {}) =>
+      order({ id, name: `#H${id}`, phone: null, customer: null, billing_address: null, shipping_address: null, ...extra });
+    const fixed = (id: number, extra: object = {}) => order({ id, name: `#H${id}`, ...extra });
+    const held = async () => (await service.listHeld(tenantId)).imports.find((i) => i.shopifyOrderName?.startsWith("#H"));
+    beforeEach(async () => {
+      await client.query("delete from shopify_order_imports where organization_id = $1 and shopify_order_name like '#H%' and status = 'failed'", [tenantId]);
+    });
+
+    it("lists what did not enter, with its number, and drops it once imported", async () => {
+      await service.importPayload(tenantId, failing(7001));
+      expect(await held()).toMatchObject({ shopifyOrderName: "#H7001", errorCode: "shopify-missing-phone", orderId: null });
+      expect((await service.listHeld(tenantId)).total).toBe(1);
+      expect(await service.listHeld(otherTenantId)).toEqual({ imports: [], total: 0 });
+    });
+
+    it("keeps the copy corrected in Shopify, so a later try uses it", async () => {
+      const first = await service.importPayload(tenantId, failing(7002));
+      // Corrected once, still without items: held for another reason now.
+      await service.importPayload(tenantId, fixed(7002, { line_items: [] }));
+      // The retry button reads the kept copy: the phone is there now.
+      expect(await service.retryImport(tenantId, first.id)).toMatchObject({ status: "failed", errorCode: "shopify-no-items", attempts: 2 });
+      expect((await service.importPayload(tenantId, fixed(7002))).status).toBe("imported");
+      expect((await service.listHeld(tenantId)).total).toBe(0);
+    });
+
+    it("an amount too large to store is that order's reason, not an error that stops the rest", async () => {
+      const huge = { ...fixed(7050), line_items: [{ ...fixed(7050).line_items![0]!, price: "99999999999.00" }] };
+      const result = await service.importPayload(tenantId, huge as never);
+      expect(result).toMatchObject({ status: "failed", errorCode: "shopify-bad-value" });
+    });
+
+    it("an older copy arriving late does not replace a corrected one", async () => {
+      await service.importPayload(tenantId, fixed(7003, { line_items: [], updated_at: "2026-12-30T10:00:00Z" }));
+      await service.importPayload(tenantId, failing(7003, { updated_at: "2026-12-30T09:00:00Z" }));
+      expect(await held()).toMatchObject({ errorCode: "shopify-no-items" });
+    });
+
+    it("a slow failing try cannot undo an import that finished meanwhile", async () => {
+      const slow = new ShopifyService(pool, {
+        createOrder: async () => {
+          expect((await service.importPayload(tenantId, fixed(7004))).status).toBe("imported");
+          throw new ShopifyMappingError("shopify-no-items", "late");
+        },
+      } as unknown as OrderService);
+      const result = await slow.importPayload(tenantId, fixed(7004));
+      expect(result).toMatchObject({ status: "imported", errorCode: null });
+      expect(result.orderId).not.toBeNull();
+    });
+
+    it("links the order an interrupted try had already created, though Shopify changed it since", async () => {
+      const done = await service.importPayload(tenantId, fixed(7005));
+      await client.query("update shopify_order_imports set status = 'failed', order_id = null where id = $1", [done.id]);
+      const again = await service.importPayload(tenantId, fixed(7005, { shipping_address: { ...order().shipping_address, address1: "Another street 9" } }));
+      expect(again).toMatchObject({ status: "imported", orderId: done.orderId });
+    });
+
+    it("does not count an order that is being imported this minute", async () => {
+      await service.importPayload(tenantId, failing(7006));
+      await client.query("update shopify_order_imports set error_code = null, error_detail = null where shopify_order_name = '#H7006' and organization_id = $1", [tenantId]);
+      expect((await service.listHeld(tenantId)).total).toBe(0);
+      await client.query("update shopify_order_imports set updated_at = now() - interval '10 minutes' where shopify_order_name = '#H7006' and organization_id = $1", [tenantId]);
+      expect((await service.listHeld(tenantId)).total).toBe(1);
+    });
+
+    it("never repeats the customer's number in the reason", async () => {
+      await service.importPayload(tenantId, failing(7007, { phone: "0555123" }));
+      const item = await held();
+      expect(item?.errorDetail).toContain("customer.phone");
+      expect(item?.errorDetail).not.toContain("555123");
+    });
   });
 
   it("never shows one business another's imports", async () => {

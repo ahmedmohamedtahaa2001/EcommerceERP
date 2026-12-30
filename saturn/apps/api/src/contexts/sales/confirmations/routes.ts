@@ -4,13 +4,14 @@ import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import {
   actorAndTenant,
-  requirePermission,
+  principalCan, requirePermission,
   requirePrincipal,
   userCan,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
 import { CALL_RESULTS, callbackProblem, CANCEL_REASONS, isCancelReason, type CallResult } from "@saturn/domain";
 import { resolveRange } from "../../finance/finance/service";
+import { askerOf } from "../orders/cancellation-routes";
 import { CodError } from "../risk/service";
 import { QUEUE_FILTERS, type CallQueueService, type QueueFilter } from "./queue-service";
 import type { ConfirmationService } from "./service";
@@ -23,6 +24,8 @@ const uuid = (value: unknown, name: string): string => {
   return value;
 };
 
+export const ASK_BY_MESSAGE = "confirmations.ask_by_message";
+
 export function registerConfirmationRoutes(
   app: FastifyInstance,
   options: {
@@ -32,11 +35,30 @@ export function registerConfirmationRoutes(
     audit: AuditWriter;
     /** Skips, in bulk sends, tasks someone else is working on. */
     workLocks?: WorkLockService;
+    settings?: {
+      get<T>(tenantId: string, key: string, fallback: T): Promise<T>;
+      set<T>(tenantId: string, key: string, value: T): Promise<T>;
+    };
   },
 ): void {
-  const { confirmations, queue, requestAuth, audit, workLocks } = options;
+  const { confirmations, queue, requestAuth, audit, workLocks, settings } = options;
   const read = { preHandler: requirePermission(requestAuth, "orders:read") };
   const write = { preHandler: requirePermission(requestAuth, "orders:write") };
+
+  if (settings) {
+    const manage = { preHandler: requirePermission(requestAuth, "settings:write") };
+    /** Whether the customer is also offered another day, and asked why they cancel. */
+    app.get("/v1/confirmations/message-options", manage, async (request) =>
+      settings.get(actorAndTenant(requirePrincipal(request)).tenantId, ASK_BY_MESSAGE, { enabled: false }));
+    app.put("/v1/confirmations/message-options", manage, async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const after = { enabled: ((request.body ?? {}) as { enabled?: unknown }).enabled === true };
+      const before = await settings.get(tenantId, ASK_BY_MESSAGE, { enabled: false });
+      await settings.set(tenantId, ASK_BY_MESSAGE, after);
+      await recordAudit(request, audit, { action: "confirmations.message_options_changed", objectType: "setting", objectId: ASK_BY_MESSAGE, before, after });
+      return after;
+    });
+  }
 
   /** Orders waiting for the customer's confirmation (oldest first), or answered ones. */
   app.get("/v1/confirmations", read, async (request) => {
@@ -65,9 +87,14 @@ export function registerConfirmationRoutes(
   });
 
   app.get("/v1/confirmations/:taskId/calls", read, async (request) => {
-    const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const principal = requirePrincipal(request);
+    const { tenantId } = actorAndTenant(principal);
     const taskId = uuid((request.params as { taskId: string }).taskId, "taskId");
-    return { calls: await queue.calls(tenantId, taskId) };
+    const [calls, buyer] = await Promise.all([
+      queue.calls(tenantId, taskId),
+      principalCan(principal, "customers:read") ? queue.buyer(tenantId, taskId) : null,
+    ]);
+    return { calls, buyer };
   });
 
   /** "Give me the next customer to call." Null when nobody is left. */
@@ -122,7 +149,7 @@ export function registerConfirmationRoutes(
     }
     const saved = await confirmations.answer(tenantId, taskId, {
       result, callbackAt, source: "agent",
-      actor: { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
+      actor: { type: actor.kind === "user" ? "user" : "api_key", id: actor.id }, asker: askerOf(requirePrincipal(request)),
       ...(note ? { response: note } : {}),
       ...(result === "cancelled" ? { cancelReason: body.cancelReason as (typeof CANCEL_REASONS)[number] } : {}),
       ...(body.requestId !== undefined ? { requestId: uuid(body.requestId, "requestId") } : {}),
@@ -190,6 +217,7 @@ export function registerConfirmationRoutes(
     const result = await confirmations.resolve(tenantId, taskId, outcome, {
       source: "agent",
       actor: { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
+      asker: askerOf(requirePrincipal(request)),
       ...(typeof note === "string" && note.trim() ? { response: note.trim().slice(0, 500) } : {}),
     });
     await recordAudit(request, audit, {
@@ -206,7 +234,7 @@ export function registerConfirmationRoutes(
     const { tenantId } = actorAndTenant(requirePrincipal(request));
     const { taskId } = request.params as { taskId: string };
     const { text } = (request.body ?? {}) as { text?: unknown };
-    const result = await confirmations.reply(tenantId, taskId, text);
+    const result = await confirmations.reply(tenantId, taskId, text, askerOf(requirePrincipal(request)));
     await recordAudit(request, audit, {
       action: "confirmation.customer_replied",
       objectType: "cod_task",

@@ -57,6 +57,8 @@ export class OrderLifecycleService {
       stock: OrderStockReleaser;
       /** When set, `label_created` requires an existing shipment. */
       shipments?: OrderShipmentLookup;
+      /** See `cancelGate`: under the approved policy an order is cancelled only through CancellationService. */
+      cancelGate?: (tenantId: string, orderId: string) => Promise<{ asked: boolean; waiting: boolean }>;
     },
   ) {}
 
@@ -94,6 +96,14 @@ export class OrderLifecycleService {
     if (event?.expectedFrom !== undefined && event.expectedFrom !== from) throw new InvalidOrderTransitionError(from, to);
     if (!canTransition(from, to as OrderState)) {
       throw new InvalidOrderTransitionError(from, to);
+    }
+    if (this.deps.cancelGate && !event?.cancellationId) {
+      const gate = await this.deps.cancelGate(tenantId, orderId);
+      if (to === "cancelled" && gate.asked) throw new OrderError("cancel-needs-request", "This cancellation has to be asked for first.", 409);
+      // A person doesn't send out what the customer refused. The courier's and Shopify's own news still counts.
+      if (to !== "cancelled" && to !== "on_hold" && gate.waiting && actor !== null && !event?.source) {
+        throw new OrderError("cancel-waiting", "A cancellation of this order is waiting. Settle it first.", 409);
+      }
     }
     // "Label created" must mean a label exists: the courier booking (or the
     // linked Bosta delivery) creates the shipment first, then moves the order.

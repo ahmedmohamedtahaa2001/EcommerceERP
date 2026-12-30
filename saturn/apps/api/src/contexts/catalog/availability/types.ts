@@ -4,6 +4,8 @@ export interface LocationAvailability {
   reserved: number;
   quarantined: number;
   damaged: number;
+  /** Arrived but not on a shelf yet: neither on hand nor subtracted. */
+  incoming: number;
   /** `on_hand - reserved - quarantined - damaged`, clamped per tenant policy. */
   availableToPromise: number;
 }
@@ -13,6 +15,8 @@ export interface TotalAvailability {
   reserved: number;
   quarantined: number;
   damaged: number;
+  /** Arrived but not on a shelf yet: neither on hand nor subtracted. */
+  incoming: number;
   availableToPromise: number;
 }
 

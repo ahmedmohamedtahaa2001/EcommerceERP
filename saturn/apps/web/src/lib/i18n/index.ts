@@ -16,7 +16,6 @@ import { dict as reportsDict } from "../../pages/reports/i18n";
 import { dict as inventoryDict } from "../../pages/inventory/i18n";
 import { dict as authDict } from "../../pages/auth/i18n";
 import { dict as adminDict } from "../../pages/admin/i18n";
-import { dict as agentsDict } from "../../pages/agents/i18n";
 import { dict as analyticsDict } from "../../pages/analytics/i18n";
 import { dict as customersDict } from "../../pages/customers/i18n";
 import { dict as problemsDict } from "./problems";
@@ -30,6 +29,7 @@ import { dict as connectionsDict } from "../../pages/connections/i18n";
 import { dict as returnsDict } from "../../pages/returns/i18n";
 import { dict as callQueueDict } from "../../pages/confirmations/i18n";
 import { dict as shippingDict } from "../../pages/shipping/i18n";
+import { dict as warehouseDict } from "../../pages/warehouse/i18n";
 import { dict as libraryDict } from "../../pages/report-library/i18n";
 import { dict as salesDict } from "../../pages/sales/i18n";
 import { dict as fulfillmentDict } from "../../pages/fulfillment/i18n";
@@ -47,6 +47,7 @@ const DOMAIN_DICTS = [
   financeDict,
   connectionsDict,
   shippingDict,
+  warehouseDict,
   callQueueDict,
   returnsDict,
   libraryDict,
@@ -68,7 +69,6 @@ const DOMAIN_DICTS = [
   inventoryDict,
   authDict,
   adminDict,
-  agentsDict,
   analyticsDict,
   customersDict,
   problemsDict,

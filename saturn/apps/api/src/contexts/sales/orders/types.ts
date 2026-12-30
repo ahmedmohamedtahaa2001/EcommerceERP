@@ -89,6 +89,7 @@ export interface OrderListItem extends OrderRecord {
   totalMinor: number;
   itemsCount: number;
   paymentMethod: string | null;
+  tags: { id: string; name: string; tone: string }[];
 }
 
 export interface OrderWithDetails {
@@ -124,6 +125,8 @@ export interface OrderWindowFilter {
   courier?: "bosta" | "other" | "none";
   /** true: orders with a note written by the team; false: without one. */
   hasNote?: boolean;
+  /** Orders carrying any of these tags (ids). */
+  tagIds?: string[];
 }
 
 export const ORDER_FINANCIAL_STATUSES = [
@@ -211,6 +214,10 @@ export interface OrderStore {
   ): Promise<{ id: string; orderNumber: string } | null>;
 }
 
+/** Whom an open problem waits for. It explains; the limit keeps running. */
+export const WAITING_FOR = ["staff", "customer", "courier", "warehouse", "supplier"] as const;
+export type WaitingFor = (typeof WAITING_FOR)[number];
+
 export interface ExceptionRecord {
   id: string;
   tenantId: string;
@@ -226,6 +233,10 @@ export interface ExceptionRecord {
   resolvedAt?: Date | null;
   overdueNotifiedAt: Date | null;
   createdAt: Date;
+  waitingFor?: WaitingFor | null;
+  waitingSince?: Date | null;
+  /** The owner's name, filled by list queries for display. */
+  ownerName?: string | null;
   /** The order's human number (e.g. "#1148"), filled by list queries for display. */
   orderNumber?: string | null;
 }
@@ -254,6 +265,8 @@ export interface ExceptionStore {
     filter: {
       status?: string;
       orderId?: string;
+      /** "none": nobody has said whom it waits for. */
+      waitingFor?: WaitingFor | "none";
       limit?: number;
       cursor?: { createdAt: string; id: string } | null;
     },
@@ -265,6 +278,8 @@ export interface ExceptionStore {
     id: string,
     ownerId: string,
   ): Promise<ExceptionRecord | null>;
+  /** Null if the exception isn't `open`. The same answer again keeps its date. */
+  setWaiting?(tenantId: string, id: string, waitingFor: WaitingFor | null, now: Date): Promise<ExceptionRecord | null>;
   /** No-op (returns false) if the exception isn't `open`. */
   resolve(
     tenantId: string,
@@ -352,6 +367,8 @@ export interface OrderEventContext {
   expectedFrom?: string;
   /** Why it is cancelled (`CANCEL_REASONS`); used only for `cancelled`. */
   cancelReason?: RecordedCancelReason;
+  /** The authorized cancellation it carries out (approved access policy). */
+  cancellationId?: string;
 }
 
 /** The source an event gets when the caller names none. Pure. */

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { OrdersBulkBar } from "./OrdersBulkBar";
 import { useSession } from "../../lib/auth/store";
 
 import { useT } from "../../lib/i18n";
-import { getOrdersSummary, listOrdersPage } from "../../lib/api/orders";
+import { downloadExport, saveBlob } from "../../lib/api/exports";
+import { problemMessage } from "../../lib/api/problem-message";
+import { useApprovedPolicy, useCan } from "../../lib/auth/use-can";
+import { getOrdersSummary, listOrdersPage, windowParams } from "../../lib/api/orders";
 import type { OrderListItem } from "../../lib/api/orders";
-import { Button, PageHeader, Segmented, ViewMenu } from "../../components/ui";
+import { Button, PageHeader, Segmented, useToast, ViewMenu } from "../../components/ui";
+import { HeldOrdersNotice } from "../../components/held-orders/HeldOrdersNotice";
 import { OrdersFilters } from "./OrdersFilters";
 import { useColumnPrefs } from "../../lib/ui-prefs/columns";
 import {
@@ -18,6 +22,7 @@ import {
   toMinor,
   type MoreFilterValues,
 } from "./OrdersMoreFilters";
+import { SavedViews } from "./SavedViews";
 import { ORDERS_TABLE_COLUMNS, OrdersTable } from "./OrdersTable";
 import { ORDER_STAGES, isStageId, stageOf } from "../../lib/orders/stages";
 import {
@@ -86,6 +91,7 @@ export function OrdersPage() {
     minTotalMinor: toMinor(more.min),
     maxTotalMinor: toMinor(more.max),
     product: product || undefined,
+    tag: more.tag || undefined,
   };
   const extraKey = JSON.stringify(extra);
 
@@ -106,6 +112,15 @@ export function OrdersPage() {
       listOrdersPage({ since, statuses, channel, q: search, ...extra }, { cursor: pageParam, limit: PAGE_SIZE }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+
+  const { showToast } = useToast();
+  const approved = useApprovedPolicy();
+  const mayExport = useCan("orders:export") || !approved;
+  const download = useMutation({
+    mutationFn: () => downloadExport("orders", windowParams({ since, statuses, channel, q: search, ...extra })),
+    onSuccess: ({ blob, filename }) => saveBlob(blob, filename),
+    onError: (e) => showToast("error", problemMessage(e, t("orders.download.failed"))),
   });
 
   const rows: readonly OrderListItem[] = ordersQuery.data?.pages.flatMap((p) => p.orders) ?? [];
@@ -139,11 +154,16 @@ export function OrdersPage() {
         title={t("orders.title")}
         description={t("orders.description")}
         actions={
-          <Link to="/orders/board">
-            <Button variant="outlined">{t("board.boardView")}</Button>
-          </Link>
+          <>
+            <SavedViews query={searchParams.toString()} onOpen={(view) => { setSelected(new Set()); setSearchParams(new URLSearchParams(view)); }} />
+            <Link to="/orders/board">
+              <Button variant="outlined">{t("board.boardView")}</Button>
+            </Link>
+          </>
         }
       />
+
+      <HeldOrdersNotice />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
@@ -232,6 +252,11 @@ export function OrdersPage() {
             total: formatNumber(totals?.count ?? rows.length),
           })}
         </p>
+        {mayExport ? (
+          <Button size="sm" variant="ghost" className="ms-auto" loading={download.isPending} disabled={(totals?.count ?? 0) === 0} onClick={() => download.mutate()}>
+            {t("orders.download")}
+          </Button>
+        ) : null}
         <ViewMenu
           className="hidden lg:inline-block"
           prefs={columnPrefs}

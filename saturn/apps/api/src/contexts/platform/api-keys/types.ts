@@ -1,4 +1,4 @@
-import type { Permission } from "@saturn/domain";
+import type { AccessPolicy, Permission } from "@saturn/domain";
 import type { Clock } from "@saturn/shared";
 
 /** The authenticated caller derived from an API key, without any secret. */
@@ -7,6 +7,8 @@ export interface ApiKeyPrincipal {
   tenantId: string;
   name: string;
   scopes: readonly Permission[];
+  /** Which access rules count in its business; absent means "current". */
+  accessPolicy?: AccessPolicy;
 }
 
 /** Stored key as it exists in the database; never returned by the API. */
@@ -45,7 +47,7 @@ export interface CreatedApiKey {
 export interface ApiKeyStore {
   create(key: ApiKeyRecord): Promise<void>;
   /** Auth lookup: no tenant context exists yet, so this is global by hash. */
-  findByHash(keyHash: string): Promise<ApiKeyRecord | null>;
+  findByHash(keyHash: string): Promise<(ApiKeyRecord & { accessPolicy?: AccessPolicy }) | null>;
   getById(tenantId: string, id: string): Promise<ApiKeySummary | null>;
   list(
     tenantId: string,

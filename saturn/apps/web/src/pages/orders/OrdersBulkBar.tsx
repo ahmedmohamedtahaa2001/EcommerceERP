@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listLocations } from "../../lib/api/inventory";
 import { transitionOrder, validateOrder } from "../../lib/api/orders";
 import { useT } from "../../lib/i18n";
+import { OrderTagsDialog } from "./OrderTags";
 import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
 import type { CancelReason } from "../../lib/call-queue";
 import { Button, ConfirmDialog, useToast } from "../../components/ui";
@@ -21,6 +22,7 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
   const { showToast } = useToast();
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [tagging, setTagging] = useState(false);
   const [reason, setReason] = useState<CancelReason | "">("");
   const [locationId, setLocationId] = useState("");
   const locations = useQuery({ queryKey: ["locations"], queryFn: () => listLocations() });
@@ -32,6 +34,7 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
     let ok = 0;
     let held = 0;
     let skipped = 0;
+    let waiting = 0;
     setBusy({ done: 0, total: ids.length });
     for (const [i, id] of ids.entries()) {
       try {
@@ -40,8 +43,10 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
           if (r.status === "validated") ok += 1;
           else held += 1;
         } else {
-          await transitionOrder(id, { to: action, note: t("orders.bulk.note"), ...(action === "cancelled" && reason ? { cancelReason: reason } : {}) });
-          ok += 1;
+          const r = await transitionOrder(id, { to: action, note: t("orders.bulk.note"), ...(action === "cancelled" && reason ? { cancelReason: reason } : {}) });
+          // Asked for, or something is in the way: not cancelled yet.
+          if (r.cancellation && r.cancellation.status !== "done") waiting += 1;
+          else ok += 1;
         }
       } catch {
         skipped += 1;
@@ -50,8 +55,8 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
     }
     setBusy(null);
     showToast(
-      skipped === 0 && held === 0 ? "success" : "warning",
-      held > 0 ? t("orders.bulk.resultHeld", { ok, held, skipped }) : t("orders.bulk.result", { ok, skipped }),
+      skipped === 0 && held === 0 && waiting === 0 ? "success" : "warning",
+      waiting > 0 ? t("cancel.bulk", { ok, waiting, skipped }) : held > 0 ? t("orders.bulk.resultHeld", { ok, held, skipped }) : t("orders.bulk.result", { ok, skipped }),
     );
     void qc.invalidateQueries();
     onDone();
@@ -84,10 +89,12 @@ export function OrdersBulkBar({ ids, onDone }: { ids: string[]; onDone: () => vo
           <Button size="sm" variant="outlined" onClick={() => void run("confirmed")}>{t("orders.bulk.confirm")}</Button>
           <Button size="sm" variant="outlined" onClick={() => void run("allocated")}>{t("orders.bulk.allocate")}</Button>
           <Button size="sm" variant="outlined" onClick={() => void run("on_hold")}>{t("orders.bulk.hold")}</Button>
+          <Button size="sm" variant="outlined" onClick={() => setTagging(true)}>{t("orders.tags.button")}</Button>
           <Button size="sm" variant="ghost" onClick={() => { setReason(""); setCancelling(true); }}>{t("orders.bulk.cancel")}</Button>
           <Button size="sm" variant="ghost" onClick={onDone}>{t("orders.bulk.clear")}</Button>
         </>
       )}
+      {tagging ? <OrderTagsDialog orderIds={ids} onClose={() => setTagging(false)} /> : null}
       <ConfirmDialog
         open={cancelling}
         onClose={() => setCancelling(false)}

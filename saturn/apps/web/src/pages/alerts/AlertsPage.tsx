@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { acknowledgeAlert, listAlerts, type TeamAlert } from "../../lib/api/alerts";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
 import { useT } from "../../lib/i18n";
-import { formatRelative } from "../../lib/format";
+import { formatNumber, formatRelative } from "../../lib/format";
+import { AlertChecksCard } from "./AlertChecksCard";
 import { Button, Card, EmptyState, PageHeader, Skeleton, Table, Tabs, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 const SEVERITY_STYLE: Record<string, string> = {
@@ -14,10 +16,21 @@ const SEVERITY_STYLE: Record<string, string> = {
   info: "bg-info-light text-info",
 };
 
+/** Where each alert SATURN raises itself is dealt with. */
+const WHERE: Record<string, string> = {
+  OVERSOLD: "/inventory/availability",
+  ORDERS_HELD: "/orders/held",
+  PROBLEMS_LATE: "/exceptions",
+  TICKETS_LATE: "/support",
+  MESSAGES_FAILED: "/automations",
+  PARCELS_UNSCANNED: "/warehouse/handovers",
+};
+
 /**
- * Team alerts: raised by the KPI threshold checks and by automations (the
+ * Team alerts: raised by the timed checks (AlertChecksCard) and by automations (the
  * n8n Shopify workflow posts new orders, low stock, payment and import
- * problems here). Open alerts stay until someone acknowledges them.
+ * problems here). Open alerts stay until someone acknowledges them, or until
+ * a timed check finds the problem gone.
  */
 export function AlertsPage() {
   const t = useT();
@@ -44,7 +57,12 @@ export function AlertsPage() {
   });
 
   const rows = list.data?.alerts ?? [];
-  const open = rows.filter((a) => a.acknowledgedAt === null);
+  const open = rows.filter((a) => a.acknowledgedAt === null && a.resolvedAt === null);
+  // SATURN's own alerts carry their numbers, so they read in the screen's language.
+  const message = (a: TeamAlert) =>
+    a.source === "saturn" && a.params && WHERE[a.kind]
+      ? t(`alerts.text.${a.kind}`, { n: formatNumber(a.params.n ?? 0), hours: formatNumber(a.params.hours ?? 0) })
+      : a.message;
   const kindLabel = (kind: string) => {
     const key = `alerts.kind.${kind}`;
     const label = t(key);
@@ -111,12 +129,17 @@ export function AlertsPage() {
                     </span>
                   </TD>
                   <TD className="font-semibold">{kindLabel(a.kind)}</TD>
-                  <TD className="max-w-xl whitespace-pre-wrap">{a.message}</TD>
+                  <TD className="max-w-xl whitespace-pre-wrap">
+                    {message(a)}
+                    {WHERE[a.kind] && !a.resolvedAt ? <Link to={WHERE[a.kind]!} className="block w-fit text-primary hover:underline">{t("alerts.open")}</Link> : null}
+                  </TD>
                   <TD title={a.triggeredAt}>{formatRelative(a.triggeredAt)}</TD>
-                  <TD>{a.source}</TD>
+                  <TD>{a.source === "saturn" ? "SATURN" : a.source}</TD>
                   {canWrite ? (
                     <TD>
-                      {a.acknowledgedAt ? (
+                      {a.resolvedAt ? (
+                        <span className="text-caption text-success">{t("alerts.solved")}</span>
+                      ) : a.acknowledgedAt ? (
                         <span className="text-caption text-ink-600">{t("alerts.acknowledged")}</span>
                       ) : (
                         <Button
@@ -136,6 +159,8 @@ export function AlertsPage() {
           </Table>
         )}
       </Card>
+
+      <AlertChecksCard />
     </div>
   );
 }

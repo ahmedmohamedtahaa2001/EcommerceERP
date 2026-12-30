@@ -45,6 +45,7 @@ export const ar: Record<string, string> = {
   "nav.movements": "حركات المخزون",
   "nav.integrations": "الربط مع الأنظمة",
   "nav.transfers": "نقل بين المخازن",
+  "nav.counts": "جرد المخزون",
   "nav.adjustments": "التسويات",
   "nav.reservations": "الحجوزات",
   "nav.locations": "المخازن",
@@ -55,7 +56,6 @@ export const ar: Record<string, string> = {
   "nav.audit": "سجل التدقيق",
   "nav.apiKeys": "مفاتيح الـ API",
   "nav.settings": "الإعدادات",
-  "nav.agents": "الوكلاء الآليون",
 
   "action.save": "حفظ",
   "action.cancel": "إلغاء",

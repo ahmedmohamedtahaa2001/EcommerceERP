@@ -1,0 +1,66 @@
+import type { Pool } from "pg";
+
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
+
+/**
+ * What providers say about messages they took. "accepted" is written when the
+ * provider answers with a message id; the rest comes only from its signed
+ * webhook. Twilio is not asked for reports yet, so an SMS stays "accepted".
+ */
+export type DeliveryStatus = "accepted" | "sent" | "failed" | "delivered" | "read";
+
+export interface DeliveryUpdate {
+  messageId: string;
+  status: Exclude<DeliveryStatus, "accepted">;
+  errorCode: string | null;
+  errorDetail: string | null;
+}
+
+/** Reports can arrive in any order: a later stage is never replaced by an earlier one. */
+const RANK = "array_position(array['accepted', 'sent', 'failed', 'delivered', 'read'], %)";
+const rank = (column: string) => RANK.replace("%", column);
+
+export class MessageLog {
+  constructor(private readonly pool: Pool) {}
+
+  async accepted(tenantId: string, channel: "whatsapp" | "sms", messageId: string): Promise<void> {
+    await runAsServer(() => this.pool.query(
+      `insert into message_deliveries (organization_id, channel, provider_message_id) values ($1, $2, $3) on conflict do nothing`,
+      [tenantId, channel, messageId]));
+  }
+
+  /** A report can overtake our own row, so it may create it. Returns how many reports changed something. */
+  async report(tenantId: string, updates: DeliveryUpdate[]): Promise<number> {
+    let changed = 0;
+    for (const u of updates) {
+      const r = await runAsServer(() => this.pool.query(
+        `insert into message_deliveries as d (organization_id, channel, provider_message_id, status, error_code, error_detail)
+         values ($1, 'whatsapp', $2, $3, $4, $5)
+         on conflict (organization_id, channel, provider_message_id) do update
+            set status = excluded.status, error_code = excluded.error_code, error_detail = excluded.error_detail, updated_at = now()
+          where ${rank("excluded.status")} > ${rank("d.status")}`,
+        [tenantId, u.messageId.slice(0, 300), u.status, u.errorCode, u.errorDetail]));
+      changed += r.rowCount ?? 0;
+    }
+    return changed;
+  }
+}
+
+/** Delivery reports in a WhatsApp Cloud API webhook (`value.statuses`). Pure. */
+export function deliveryReports(body: unknown): DeliveryUpdate[] {
+  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
+  return list((body as { entry?: unknown } | null)?.entry)
+    .flatMap((e) => list(e.changes))
+    .flatMap((c) => list((c.value as { statuses?: unknown } | undefined)?.statuses))
+    .flatMap((s) => {
+      if (typeof s.id !== "string" || !["sent", "delivered", "read", "failed"].includes(String(s.status))) return [];
+      const error = list(s.errors)[0];
+      const detail = (error?.error_data as { details?: unknown } | undefined)?.details ?? error?.message ?? error?.title;
+      return [{
+        messageId: s.id,
+        status: s.status as DeliveryUpdate["status"],
+        errorCode: error?.code === undefined ? null : String(error.code).slice(0, 40),
+        errorDetail: typeof detail === "string" ? detail.slice(0, 300) : null,
+      }];
+    });
+}

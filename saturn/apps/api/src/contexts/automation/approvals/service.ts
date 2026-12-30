@@ -1,3 +1,4 @@
+import type { Permission } from "@saturn/domain";
 import type { Pool, PoolClient } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
@@ -80,6 +81,9 @@ export class ApprovalService {
   onDecided(kind: string, handler: DecidedHandler): void {
     this.handlers.set(kind, handler);
   }
+
+  /** The right a kind needs instead of `approvals:decide`. */
+  readonly rightFor: Record<string, Permission> = { "order.cancel": "orders:approve_cancel" };
 
   /** Raises a request inside the caller's transaction (so it lands with the change it guards). */
   async raise(

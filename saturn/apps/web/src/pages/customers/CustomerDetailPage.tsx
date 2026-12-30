@@ -1,5 +1,7 @@
+import { isHiddenPhone } from "../../components/PhoneLink";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { CustomerPhones } from "./CustomerPhones";
 import { CustomerTimeline } from "./CustomerTimeline";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -99,9 +101,11 @@ export function CustomerDetailPage() {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          <a href={`https://wa.me/${customer.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
-            <Button variant="outlined">{t("customers.detail.whatsapp")}</Button>
-          </a>
+          {isHiddenPhone(customer.phone) ? null : (
+            <a href={`https://wa.me/${customer.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
+              <Button variant="outlined">{t("customers.detail.whatsapp")}</Button>
+            </a>
+          )}
           <Button variant="outlined" onClick={() => setEditOpen(true)}>
             {t("customers.detail.edit")}
           </Button>
@@ -146,6 +150,7 @@ export function CustomerDetailPage() {
               <Field label={t("customers.detail.updated")} value={formatDate(customer.updatedAt)} />
             </dl>
           </Card>
+          <CustomerPhones customerId={customer.id} />
           <Card className="p-4" aria-labelledby="customer-addresses">
             <h2 id="customer-addresses" className="text-subtitle2 font-semibold text-ink-900">
               {t("customers.detail.addresses")}
