@@ -24,6 +24,8 @@ import type {
   ProviderSyncState,
 } from "@saturn/contracts";
 
+import { apiVersionNotice } from "../integrations/shopify/admin-api";
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -185,7 +187,19 @@ export interface ProviderFacts {
   oldestFailedImportAt: string | null;
   newestFailedImportAt: string | null;
   /** Shopify: the business currency and the shop's (null until read). Prices and costs go to Shopify only when they agree. */
+  webhookWatch?: WebhookWatchFacts | null;
   currency?: { business: string; shop: string | null; seenAt: string | null } | null;
+}
+
+/** The last look at the store's webhooks. */
+export interface WebhookWatchFacts {
+  checkedAt: string | null;
+  missing: string[];
+  restoredAt: string | null;
+  missedOrders: number;
+  /** Looks that failed in a row. */
+  failures: number;
+  error: string | null;
 }
 
 function olderThan(at: string | null, ms: number, now: Date): boolean {
@@ -247,6 +261,18 @@ export function issuesOf(f: ProviderFacts, now: Date): HealthIssue[] {
     } else if (shop !== business) {
       out.push(issue(p, "currency-mismatch", "critical", "ask-platform-admin", { lastSeenAt: seenAt, currency: { business, shop } }));
     }
+  }
+  const version = p === "shopify" ? apiVersionNotice(now) : null;
+  if (version) out.push(issue(p, "api-version-ending", version === "ended" ? "critical" : "warning", "ask-platform-admin"));
+  // Orders still arrive with the hourly sync, so none of these is critical.
+  const watch = f.webhookWatch;
+  if (watch && watch.missing.length > 0) {
+    out.push(issue(p, "webhooks-missing", "warning", "ask-platform-admin", { count: watch.missing.length, lastSeenAt: watch.checkedAt, error: watch.missing.join(", ") }));
+  } else if (watch && watch.missedOrders > 0) {
+    out.push(issue(p, "webhooks-missed", "warning", "ask-platform-admin", { count: watch.missedOrders }));
+  }
+  if (watch && watch.failures >= REPEATED_FAILURES) {
+    out.push(issue(p, "webhooks-unchecked", "warning", "ask-platform-admin", { count: watch.failures, lastSeenAt: watch.checkedAt, error: watch.error }));
   }
   const last = f.lastResult;
   if (last === null && !f.running && f.freshness.every((d) => d.lastSuccessAt === null)) {

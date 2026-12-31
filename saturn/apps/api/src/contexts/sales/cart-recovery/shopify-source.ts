@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "../../integration/integrations/shopify/admin-api";
 import type { Pool } from "pg";
 
 import { ShopifyAdminAuthError } from "../../integration/integrations/shopify/admin-auth";
@@ -7,7 +8,6 @@ import { CartRecoveryError, type AbandonedCheckout, type CheckoutSource } from "
 
 // Validated against the Admin GraphQL schema for this version. Needs the
 // `read_orders` scope (abandoned checkouts are part of orders access).
-const API_VERSION = "2026-01";
 const PAGE_SIZE = 50;
 const MAX_CHECKOUTS = 2000;
 
@@ -102,7 +102,7 @@ export class ShopifyCheckoutSource implements CheckoutSource {
   }
 
   private async page(shop: string, token: string, cursor: string | null, query: string) {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query: QUERY, variables: { cursor, query } }),

@@ -19,7 +19,7 @@ function setup(overrides: Partial<StoreChangeDeps> = {}) {
   const deps: StoreChangeDeps = {
     isLinked: async () => true,
     requestSoon: (tenantId, areas) => void requests.push({ tenantId, areas }),
-    lock: async (_t, work) => work(),
+    lock: async (_t, work) => work({ lost: () => false }),
     archiveDeleted: async (tenantId, gid) => {
       archived.push({ tenantId, gid });
       return "archive";

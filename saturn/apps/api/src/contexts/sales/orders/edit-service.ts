@@ -15,15 +15,38 @@ export class OrderNotEditableError extends DomainError {
   readonly statusCode = 409;
 }
 
+/** The edit replaces what somebody else saved since this person opened the order. */
+export class OrderChangedMeanwhileError extends DomainError {
+  readonly statusCode = 409;
+  constructor() {
+    super("order-changed-meanwhile", "Somebody changed this order while you were editing it. Look at it again, then make your change.");
+  }
+}
+
 export interface AddressEdit {
   line1: string;
   line2?: string | null;
   city?: string | null;
   governorate: string;
+  /** What the person saw; left out, nothing is compared (API clients). */
+  seen?: { line1: string; line2: string | null; city: string | null; governorate: string | null };
 }
 
 export interface LinesEdit {
   lines: Array<{ sku: string; quantity: number }>;
+  /** What the person saw; left out, nothing is compared (API clients). */
+  seen?: Array<{ sku: string; quantity: number }>;
+}
+
+/** The same items in the same numbers, whatever their order or how they are split. Pure. */
+export function sameLines(a: ReadonlyArray<{ sku: string; quantity: number }>, b: ReadonlyArray<{ sku: string; quantity: number }>): boolean {
+  const sum = (lines: typeof a) => {
+    const m = new Map<string, number>();
+    for (const l of lines) m.set(l.sku.trim(), (m.get(l.sku.trim()) ?? 0) + l.quantity);
+    return m;
+  };
+  const x = sum(a), y = sum(b);
+  return x.size === y.size && [...x].every(([sku, n]) => y.get(sku) === n);
 }
 
 /** Reads and checks an address edit from a request body. Pure, for tests. */
@@ -37,12 +60,17 @@ export function parseAddressEdit(body: unknown): AddressEdit {
   for (const [k, v] of Object.entries({ line1, line2: text(b.line2), city: text(b.city), governorate })) {
     if (v !== null && v.length > 300) throw new OrderValidationError(`${k} must be at most 300 characters.`);
   }
-  return { line1, line2: text(b.line2), city: text(b.city), governorate };
+  const seen = b.seen as Record<string, unknown> | undefined;
+  if (seen !== undefined && (typeof seen !== "object" || seen === null)) throw new OrderValidationError("seen must be the address you saw.");
+  return {
+    line1, line2: text(b.line2), city: text(b.city), governorate,
+    ...(seen ? { seen: { line1: text(seen.line1) ?? "", line2: text(seen.line2), city: text(seen.city), governorate: text(seen.governorate) } } : {}),
+  };
 }
 
 /** Reads and checks an items edit from a request body. Pure, for tests. */
 export function parseLinesEdit(body: unknown): LinesEdit {
-  const b = (typeof body === "object" && body !== null ? body : {}) as { lines?: unknown };
+  const b = (typeof body === "object" && body !== null ? body : {}) as { lines?: unknown; seen?: unknown };
   if (!Array.isArray(b.lines) || b.lines.length === 0) {
     throw new OrderValidationError("lines must list at least one item.");
   }
@@ -58,7 +86,11 @@ export function parseLinesEdit(body: unknown): LinesEdit {
     }
     merged.set(sku, (merged.get(sku) ?? 0) + quantity);
   }
-  return { lines: [...merged].map(([sku, quantity]) => ({ sku, quantity })) };
+  const seen = b.seen as Array<{ sku?: unknown; quantity?: unknown } | null> | undefined;
+  if (seen !== undefined && (!Array.isArray(seen) || seen.some((l) => typeof l?.sku !== "string" || typeof l.quantity !== "number"))) {
+    throw new OrderValidationError("seen must list the items you saw.");
+  }
+  return { lines: [...merged].map(([sku, quantity]) => ({ sku, quantity })), ...(seen ? { seen: seen as NonNullable<LinesEdit["seen"]> } : {}) };
 }
 
 /**
@@ -84,8 +116,13 @@ export class OrderEditService {
         );
       }
       const before = row.address_id
-        ? (await client.query(`select line1, line2, city, raw_governorate from addresses where id = $1`, [row.address_id])).rows[0] ?? null
+        ? (await client.query<{ line1: string; line2: string | null; city: string | null; raw_governorate: string | null; governorate_code: string | null }>(
+            `select line1, line2, city, raw_governorate, governorate_code from addresses where id = $1 for update`, [row.address_id])).rows[0] ?? null
         : null;
+      const { seen, ...after } = edit;
+      const plain = (v: string | null | undefined) => v?.trim() || null;
+      if (seen && (!before || plain(before.line1) !== plain(seen.line1) || plain(before.line2) !== plain(seen.line2) || plain(before.city) !== plain(seen.city)
+        || plain(before.raw_governorate ?? before.governorate_code) !== plain(seen.governorate))) throw new OrderChangedMeanwhileError();
       const governorateCode = resolveGovernorate(edit.governorate);
       if (row.address_id) {
         await client.query(
@@ -106,7 +143,7 @@ export class OrderEditService {
         ]);
       }
       await client.query(`update orders set updated_at = now() where organization_id = $1 and id = $2`, [tenantId, orderId]);
-      return { before, after: { ...edit, governorateCode } };
+      return { before, after: { ...after, governorateCode } };
     });
   }
 
@@ -131,6 +168,7 @@ export class OrderEditService {
         `select sku, quantity, unit_price_minor from order_lines where organization_id = $1 and order_id = $2`,
         [tenantId, orderId],
       );
+      if (edit.seen && !sameLines(before.rows, edit.seen)) throw new OrderChangedMeanwhileError();
       const variants = await client.query<{ id: string; sku: string; price_minor: number | null; currency: string }>(
         `select id, sku, price_minor, currency from variants where organization_id = $1 and sku = any($2::text[])`,
         [tenantId, edit.lines.map((l) => l.sku)],

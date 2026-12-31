@@ -25,6 +25,18 @@ export const codOpen = (p = "p") =>
   `(${p}.status in ('pending', 'pending_collection', 'partially_collected') and ${p}.amount_minor > 0)`;
 
 /**
+ * What a customer is asked to pay and what they paid already, for calls and
+ * messages, as select items `amount_minor` (to pay on delivery) and
+ * `paid_minor`. On an order `o` left joined to its COD payment `p`. An order
+ * with a payment that isn't COD is paid: asking for its total again is wrong.
+ */
+export const askedOfCustomer = (o = "o", p = "p") => {
+  const paidAhead = `(${p}.id is null and exists (select 1 from payments ap where ap.organization_id = ${o}.organization_id and ap.order_id = ${o}.id))`;
+  return `case when ${paidAhead} then 0 else coalesce(${p}.amount_minor, ${o}.total_minor) end as amount_minor,
+          case when ${paidAhead} then ${o}.total_minor else coalesce(${p}.prepaid_minor, 0) end as paid_minor`;
+};
+
+/**
  * On an `orders` row: the customer took the order. `closed` is reached from
  * `delivered` and from `returned_to_sender`; a refused order brings no cash.
  */

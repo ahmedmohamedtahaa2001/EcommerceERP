@@ -150,6 +150,12 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
       headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}` } });
     await new Promise((res) => setTimeout(res, 20));
     await runner.runDue(ORG);
+    // The webhook starts a pass of its own; an answer it has in hand is not ours to carry on.
+    for (let i = 0; i < 40; i++) {
+      const inHand = await db.query("select 1 from flow_runs where organization_id = $1 and status = 'running' and answer is not null", [ORG]);
+      if (!inHand.rowCount) break;
+      await new Promise((res) => setTimeout(res, 25));
+    }
     return r.statusCode;
   };
   const says = (from: string, text: string, o: { id?: string; quotes?: string } = {}) =>

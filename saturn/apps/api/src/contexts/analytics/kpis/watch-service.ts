@@ -15,7 +15,7 @@ import { IS_LOW, RUNNING_OUT } from "../dashboard/service";
  * can be imported, nothing says what was collected, so every business would
  * look late.
  */
-export const ALERT_CHECKS = ["oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "parcels_unscanned", "low_stock"] as const;
+export const ALERT_CHECKS = ["store_not_synced", "edits_not_sent", "oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "parcels_unscanned", "low_stock"] as const;
 export type AlertCheckKey = (typeof ALERT_CHECKS)[number];
 export const ALERT_CHECKS_SETTING = "alert_checks";
 
@@ -30,6 +30,8 @@ export type CheckLimits = Record<AlertCheckKey, CheckLimit>;
 
 /** Parcels start switched off: the owner chooses after how many hours it is late. */
 export const DEFAULT_LIMITS: CheckLimits = {
+  store_not_synced: { on: true, limit: 0 },
+  edits_not_sent: { on: true, limit: 0 },
   oversold: { on: true, limit: 0 },
   orders_held: { on: true, limit: 0 },
   problems_late: { on: true, limit: 0 },
@@ -40,7 +42,42 @@ export const DEFAULT_LIMITS: CheckLimits = {
   low_stock: { on: false, limit: 0 },
 };
 
+/** Minutes between scheduled syncs, as the scheduler reads it (0: switched off, so silence is no fault). */
+const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 60);
+const SYNC_EVERY = Number.isFinite(minutes) && minutes >= 0 ? minutes : 60;
+const SILENT_HOURS = Math.max(3, Math.ceil((2 * SYNC_EVERY) / 60));
+
 const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "critical"; sql: string; message: (n: number, hours: number) => string }> = {
+  store_not_synced: {
+    kind: "STORE_NOT_SYNCED",
+    severity: "critical",
+    // Orders (Shopify) and parcels (Bosta) are read every hour or oftener. A
+    // link a person removed on purpose is not a fault; an app removed in
+    // Shopify is, until the link is saved again.
+    sql: `with fresh as (
+            select s ->> 'name' as step from sync_runs r cross join lateral jsonb_array_elements(r.steps) s
+             where r.organization_id = $1 and r.finished_at > now() - interval '${SILENT_HOURS} hours' and s ->> 'status' = 'success')
+          select ((select count(*) from shopify_connections c
+                    where c.organization_id = $1
+                      and ((${SYNC_EVERY > 0} and c.active and c.auth_type is not null and coalesce(c.linked_at, c.created_at) < now() - interval '${SILENT_HOURS} hours'
+                            and not exists (select 1 from fresh where step = 'orders'))
+                        or (not c.active and c.uninstalled_at is not null)))
+                + (select count(*) from bosta_connections b
+                    where b.organization_id = $1 and b.active and b.created_at < now() - interval '${SILENT_HOURS} hours'
+                      and not exists (select 1 from fresh where step = 'deliveries')
+                      -- A few parcels that cannot be saved are no silence: the others came in.
+                      and not ((b.last_sync_error is null or case when b.last_sync_error ~ '^[0-9]{1,8} of [0-9]{1,8} deliveries could not be saved'
+                                then split_part(b.last_sync_error, ' ', 1)::int * 2 < split_part(b.last_sync_error, ' ', 3)::int else false end) and b.last_synced_at > now() - interval '${SILENT_HOURS} hours')))::int as n where $2::int is not null`,
+    message: (n) => `${n} connection(s) (Shopify or Bosta) brought no news for over ${SILENT_HOURS} hours.`,
+  },
+  edits_not_sent: {
+    kind: "EDITS_NOT_SENT",
+    severity: "critical",
+    sql: `select count(*)::int as n from shopify_pending_writes where organization_id = $1 and status = 'failed' and done_at is null and $2::int is not null
+             -- Without a link nothing can be sent, and the check above says so.
+             and exists (select 1 from shopify_connections c where c.organization_id = $1 and c.active)`,
+    message: (n) => `${n} change(s) made in SATURN could not be sent to Shopify.`,
+  },
   oversold: {
     kind: "OVERSOLD",
     severity: "critical",
@@ -58,7 +95,9 @@ const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "criti
   problems_late: {
     kind: "PROBLEMS_LATE",
     severity: "warning",
-    sql: `select count(*)::int as n from exceptions where organization_id = $1 and status = 'open' and due_at < now() and $2::int is not null`,
+    sql: `select count(*)::int as n from exceptions where organization_id = $1 and status = 'open' and due_at < now() and $2::int is not null
+             -- Old ones found by a check are listed for review, without an alarm.
+             and not coalesce((metadata ->> 'historical')::boolean, false)`,
     message: (n) => `${n} order problem(s) are past their due time.`,
   },
   tickets_late: {

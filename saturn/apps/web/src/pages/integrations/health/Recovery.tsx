@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  closeArrivedEdit,
   listFailedEdits,
   listStuckWebhooks,
   retryFailedEdit,
@@ -27,7 +28,7 @@ import {
 } from "../../../components/ui";
 import { labelOr, When } from "./bits";
 
-type Pending = { kind: "edit" | "webhook"; id: string; label: string } | null;
+type Pending = { kind: "edit" | "arrived" | "webhook"; id: string; label: string } | null;
 
 /**
  * The two things a person can safely retry, each through its existing API:
@@ -53,18 +54,20 @@ export function RecoveryPanels({ canWrite, canSeeWebhooks, provider }: { canWrit
     queryFn: ({ signal }) => listStuckWebhooks(signal),
     enabled: canSeeWebhooks,
   });
+  const finished = (message: string) => {
+    toast.showToast("success", message);
+    setPending(null);
+    void queryClient.invalidateQueries({ queryKey: ["integration-health"] });
+  };
   const done = {
-    onSuccess: () => {
-      toast.showToast("success", t("health.retried"));
-      setPending(null);
-      void queryClient.invalidateQueries({ queryKey: ["integration-health"] });
-    },
+    onSuccess: () => finished(t("health.retried")),
     onError: (error: unknown) => {
       setPending(null);
       toast.showToast("error", problemMessage(error, t("health.retryFailed")));
     },
   };
   const retryEdit = useMutation({ mutationFn: retryFailedEdit, ...done });
+  const closeEdit = useMutation({ mutationFn: closeArrivedEdit, ...done, onSuccess: () => finished(t("hc.recovery.arrivedDone")) });
   const retryHook = useMutation({ mutationFn: retryWebhook, ...done });
   const hooks = (webhooks.data?.items ?? []).filter((w) => !provider || w.provider === provider);
 
@@ -93,20 +96,36 @@ export function RecoveryPanels({ canWrite, canSeeWebhooks, provider }: { canWrit
               <tbody>
                 {edits.data!.items.map((item) => (
                   <TR key={item.id}>
-                    <TD>{labelOr(t, `health.kind.${item.kind}`, item.kind)}</TD>
-                    <TD numeric>{formatNumber(item.attempts)}</TD>
-                    <TD className="max-w-md truncate" title={item.lastError ?? ""}>
-                      {item.lastError ?? ""}
+                    <TD>
+                      {labelOr(t, `health.kind.${item.kind}`, item.kind)}
+                      {item.stock ? (
+                        <span className="block text-caption text-ink-600">
+                          <bdi>{item.stock.sku ?? ""}</bdi> <bdi dir="ltr">{item.stock.delta > 0 ? "+" : ""}{formatNumber(item.stock.delta)}</bdi>
+                          {item.stock.location ? <> · <bdi>{item.stock.location}</bdi></> : null}
+                        </span>
+                      ) : null}
                     </TD>
+                    <TD numeric>{formatNumber(item.attempts)}</TD>
+                    {item.maybeSent ? (
+                      <TD className="min-w-56 max-w-md">{t("hc.recovery.maybe")}</TD>
+                    ) : (
+                      <TD className="max-w-md truncate" title={item.lastError ?? ""}>{item.lastError ?? ""}</TD>
+                    )}
                     <TD>
                       <When at={item.createdAt} />
                     </TD>
                     {canWrite ? (
-                      <TD>
+                      <TD className="whitespace-nowrap">
+                        {item.maybeSent ? (
+                          <Button size="sm" variant="secondary" className="me-2"
+                            onClick={() => setPending({ kind: "arrived", id: item.id, label: item.stock?.sku ?? "" })}>
+                            {t("hc.recovery.arrived")}
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="secondary"
-                          onClick={() => setPending({ kind: "edit", id: item.id, label: labelOr(t, `health.kind.${item.kind}`, item.kind) })}
+                          onClick={() => setPending({ kind: "edit", id: item.id, label: item.stock?.sku ?? labelOr(t, `health.kind.${item.kind}`, item.kind) })}
                         >
                           {t("health.retry")}
                         </Button>
@@ -177,19 +196,22 @@ export function RecoveryPanels({ canWrite, canSeeWebhooks, provider }: { canWrit
       <ConfirmDialog
         open={pending !== null}
         onClose={() => setPending(null)}
-        title={pending?.kind === "edit" ? t("hc.recovery.confirmEditTitle") : t("hc.recovery.confirmHookTitle")}
+        title={pending?.kind === "arrived" ? t("hc.recovery.confirmArrivedTitle") : pending?.kind === "edit" ? t("hc.recovery.confirmEditTitle") : t("hc.recovery.confirmHookTitle")}
         body={
           <p>
-            {pending?.kind === "edit"
+            {pending?.kind === "arrived"
+              ? t("hc.recovery.confirmArrived", { what: pending.label })
+              : pending?.kind === "edit"
               ? t("hc.recovery.confirmEdit", { what: pending.label })
               : t("hc.recovery.confirmHook", { what: pending?.label ?? "" })}
           </p>
         }
-        confirmLabel={t("health.retry")}
-        loading={retryEdit.isPending || retryHook.isPending}
+        confirmLabel={pending?.kind === "arrived" ? t("hc.recovery.arrived") : t("health.retry")}
+        loading={retryEdit.isPending || closeEdit.isPending || retryHook.isPending}
         onConfirm={() => {
           if (!pending) return;
-          if (pending.kind === "edit") retryEdit.mutate(pending.id);
+          if (pending.kind === "arrived") closeEdit.mutate(pending.id);
+          else if (pending.kind === "edit") retryEdit.mutate(pending.id);
           else retryHook.mutate(pending.id);
         }}
       />

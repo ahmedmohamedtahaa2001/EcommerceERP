@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 
 import type { DigestService } from "../contexts/analytics/digest/service";
+import { writableShops } from "../contexts/integration/integrations/shopify/write-guard";
 import type { AlertWatchService } from "../contexts/analytics/kpis/watch-service";
 import type { FlowRunner } from "../contexts/automation/flows/runner";
 import type { MessageRulesService } from "./message-rules";
@@ -10,6 +11,7 @@ import type { RecipeService } from "../contexts/automation/recipes/service";
 import type { CatalogChangeService } from "../contexts/catalog/catalog/changes";
 import type { LeadService } from "../contexts/customers/leads/service";
 import type { BostaService } from "../contexts/integration/integrations/bosta/service";
+import type { ShopifyWebhookWatch } from "../contexts/integration/integrations/shopify/webhook-watch";
 import type { ReservationService } from "../contexts/inventory/stock/reservation-service";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../contexts/platform/auth/context";
 import type { CartRecoveryService } from "../contexts/sales/cart-recovery/service";
@@ -36,6 +38,7 @@ export function backgroundJobs(
     flowRunner: FlowRunner; tagRules: TagRuleService; catalogChanges: CatalogChangeService; digest: DigestService; alertWatch: AlertWatchService;
     cartRecovery: CartRecoveryService; teamNotices: TeamNoticeService; messageRules: MessageRulesService;
     notifications: { closeCutOff(): Promise<number> };
+    webhookWatch: Pick<ShopifyWebhookWatch, "runAll">;
   },
   cleanRuns: () => Promise<number>,
   env: NodeJS.ProcessEnv = process.env,
@@ -64,6 +67,8 @@ export function backgroundJobs(
     },
     { key: "lead-response-sweep", everySeconds: MINUTE, off: !leadWait, run: async () => (await s.leads.reassignUnanswered(leadWait)).length },
     { key: "reservation-expiry", everySeconds: MINUTE, run: () => s.reservations.expireDueEverywhere() },
+    // Finishes orders that left while the server stopped half-way.
+    { key: "shipped-stock-repair", everySeconds: 10 * MINUTE, run: async ({ problem }) => ({ orders: await s.reservations.finishShipped(problem, writableShops(env)) }) },
     { key: "automation-recipes", everySeconds: 2 * MINUTE, off: env.RECIPES_DISABLED === "1", run: ({ problem, stopping }) => s.recipes.runAll(problem, stopping) },
     {
       key: "automation-flows", everySeconds: MINUTE, off: env.FLOWS_DISABLED === "1",
@@ -73,6 +78,8 @@ export function backgroundJobs(
     { key: "team-notices", everySeconds: MINUTE, off: env.TEAM_NOTICES_DISABLED === "1", run: ({ problem }) => s.teamNotices.runAll(problem) },
     // Only businesses whose owner switched it on.
     { key: "abandoned-carts", everySeconds: 15 * MINUTE, off: env.CARTS_DISABLED === "1", run: ({ problem, stopping }) => s.cartRecovery.runAll(problem, stopping) },
+    // Only looks, unless SHOPIFY_WEBHOOK_REPAIR=1. Shopify drops a webhook after failed deliveries and tells nobody.
+    { key: "webhook-watch", everySeconds: 6 * HOUR, off: env.WEBHOOK_WATCH_DISABLED === "1", run: ({ problem, stopping }) => s.webhookWatch.runAll(problem, stopping) },
     { key: "catalog-change-cleaning", everySeconds: 6 * HOUR, run: async () => { await s.catalogChanges.prune(); } },
     { key: "morning-digest", everySeconds: 10 * MINUTE, off: env.DIGEST_DISABLED === "1", run: ({ problem }) => s.digest.runDue(new Date(), problem) },
     { key: "alert-checks", everySeconds: 10 * MINUTE, off: env.ALERT_CHECKS_DISABLED === "1", run: ({ problem }) => s.alertWatch.checkAll(problem) },

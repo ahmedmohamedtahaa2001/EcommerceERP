@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from "../integrations/fetch-timeout";
+import { graphUrl } from "./meta-api";
 
 /**
  * The catalogue of providers a business can connect from the dashboard.
@@ -114,7 +115,7 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
     ],
     test: async ({ config, secrets }, fetch) => {
       const res = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(config.phone_number_id ?? "")}?fields=display_phone_number,verified_name`,
+        `${graphUrl(config.phone_number_id ?? "")}?fields=display_phone_number,verified_name`,
         { headers: { authorization: `Bearer ${secrets.access_token}` } },
       );
       if (!res.ok) return { ok: false, detail: await describeFailure(res) };

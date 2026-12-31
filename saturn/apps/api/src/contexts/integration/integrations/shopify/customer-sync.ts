@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "./admin-api";
 import { createHash, randomUUID } from "node:crypto";
 import { writableShops } from "./write-guard";
 import type { Pool } from "pg";
@@ -7,8 +8,8 @@ import { normalizePhone } from "@saturn/shared";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
+import { ItemProblems } from "../../sync/item-problems";
 
-const API_VERSION = "2026-01";
 
 export interface CustomerFields {
   fullName: string | null;
@@ -141,6 +142,8 @@ export class ShopifyCustomerSync {
     const byEmail = new Map(local.filter((c) => c.email).map((c) => [c.email!.toLowerCase(), c]));
     const seen = new Set<string>();
     const shopifySeen = new Set<string>();
+    const problems = await new ItemProblems(this.pool, tenantId, { provider: "shopify", entity: "customer", operation: "pull" }).begin();
+    const sends = await new ItemProblems(this.pool, tenantId, { provider: "shopify", entity: "customer", operation: "push" }).begin();
     // Shopify customers matching (by phone or email) a SATURN customer that is
     // linked to another Shopify customer: decided after the whole list.
     const later: Array<{ sc: ShopifyCustomer; remote: CustomerFields; mine: LocalCustomer }> = [];
@@ -211,7 +214,10 @@ export class ShopifyCustomerSync {
         try {
           let mine = byLink.get(sc.id) ?? (remote.phone ? byPhone.get(remote.phone) : undefined) ?? (remote.email ? byEmail.get(remote.email) : undefined);
           if (!mine) {
-            if (!remote.phone) continue; // SATURN identifies customers by mobile number
+            if (!remote.phone) {
+              problems.ok(sc.id);
+              continue; // SATURN identifies customers by mobile number
+            }
             mine = await this.createLocal(tenantId, remote);
             byPhone.set(mine.phone, mine);
             if (mine.email) byEmail.set(mine.email.toLowerCase(), mine);
@@ -223,8 +229,10 @@ export class ShopifyCustomerSync {
             continue;
           }
           await handle(sc, remote, mine);
-        } catch {
+          problems.ok(sc.id);
+        } catch (error) {
           report.failed += 1;
+          problems.failed(sc.id, error, { internalId: byLink.get(sc.id)?.id ?? null, wrote: writes });
         }
       }
       if (!data.customers.pageInfo.hasNextPage) break;
@@ -237,12 +245,15 @@ export class ShopifyCustomerSync {
     for (const { sc, remote, mine } of later) {
       if (mine.shopify_customer_id && mine.shopify_customer_id !== sc.id && shopifySeen.has(mine.shopify_customer_id)) {
         report.shared += 1;
+        problems.ok(sc.id);
         continue;
       }
       try {
         await handle(sc, remote, mine);
-      } catch {
+        problems.ok(sc.id);
+      } catch (error) {
         report.failed += 1;
+        problems.failed(sc.id, error, { internalId: mine.id, wrote: writes });
       }
     }
 
@@ -253,10 +264,15 @@ export class ShopifyCustomerSync {
         const id = await this.createRemote(shop, token, { fullName: mine.full_name, email: mine.email, phone: mine.phone });
         await this.saveLink(tenantId, mine.id, id, fingerprint({ fullName: mine.full_name, email: mine.email, phone: mine.phone }));
         report.createdInShopify += 1;
-      } catch {
+        sends.ok(mine.id);
+      } catch (error) {
         report.failed += 1;
+        sends.failed(mine.id, error, { internalId: mine.id, wrote: true });
       }
     }
+    await problems.save({ whole: true, seen: shopifySeen });
+    // One that has its link by now went through another way.
+    await sends.save({ whole: true, seen: new Set(local.filter((c) => !c.shopify_customer_id).map((c) => c.id)) });
     return report;
   }
 
@@ -365,7 +381,7 @@ export class ShopifyCustomerSync {
   }
 
   private async graphql<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query, variables }),

@@ -12,7 +12,7 @@ import {
 import type { ConfirmationService } from "../../sales/confirmations/service";
 import { deliveryReports, type MessageLog } from "./message-log";
 import type { MarketingGate } from "./marketing-gate";
-import { inboundWhatsAppTexts, verifyMetaSignature } from "./messaging";
+import { inboundWhatsAppTexts, inboundWithoutNumber, verifyMetaSignature } from "./messaging";
 import type { ChannelImportService } from "../../sales/channels/service";
 import { verifyEasyOrders, verifySalla } from "../../sales/channels/mappers";
 import type { ConnectionService } from "./service";
@@ -309,6 +309,17 @@ export function registerConnectionRoutes(
           { tenantId: conn.organizationId, actorType: "system", actorId: null },
         );
       }
+    }
+    for (const message of inboundWithoutNumber(request.body)) {
+      const turn = await options.messageLog?.take(conn.organizationId, message.messageId);
+      if (turn === "read before") continue;
+      if (turn === "being read") { again = true; continue; }
+      // On the record without the words: a person can open WhatsApp and read them.
+      await recordAudit(request, audit, {
+        action: "connection.message_without_number", objectType: "connection", objectId: id,
+        after: { messageId: message.messageId, askedToStop: message.text !== null && asksToStop(message.text) },
+      }, { tenantId: conn.organizationId, actorType: "system", actorId: null });
+      await options.messageLog?.taken(conn.organizationId, message.messageId);
     }
     if (again) {
       reply.status(503);

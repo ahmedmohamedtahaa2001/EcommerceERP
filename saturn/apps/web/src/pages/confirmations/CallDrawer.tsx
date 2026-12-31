@@ -7,13 +7,14 @@ import { listCalls, recordCall, type BuyerRecord, type CallInput, type QueueRow 
 import { replyConfirmation, sendConfirmation } from "../../lib/api/finance";
 import { problemMessage } from "../../lib/api/problem-message";
 import { CALL_RESULTS, type CallResult, type CancelReason } from "../../lib/call-queue";
-import { formatDayAndTime, formatMoney, formatNumber } from "../../lib/format";
+import { formatDayAndTime, formatNumber } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import type { WorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { CancelReasonSelect } from "../../components/cancel-reason/CancelReasonSelect";
 import { WorkLockControl } from "../../components/work-lock/WorkLockControl";
 import { Button, Drawer, Input, Skeleton, Tag, useToast } from "../../components/ui";
 import { atHour, localInput } from "./call-times";
+import { DueAmount } from "./DueAmount";
 
 /**
  * One customer: who they are, what was said before, and how this call ended.
@@ -125,7 +126,7 @@ export function CallDrawer({ row, locks, canWrite, onClose, onSaved }: {
               {p.label ?? t("call.otherPhone")}: <PhoneLink phone={p.phone} />
             </p>
           ))}
-          <p>{[row.city, formatMoney(row.amountMinor, row.currency)].filter(Boolean).join(" · ")}</p>
+          <p>{row.city ? `${row.city} · ` : null}<DueAmount row={row} /></p>
           <p className="text-caption text-ink-600">{t("call.placed")} {moment(row.createdAt)} · <Link className="text-primary hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>{t("call.order")}</Link></p>
         </section>
 

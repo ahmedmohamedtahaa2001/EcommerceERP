@@ -5,6 +5,50 @@ and what was not.
 
 ---
 
+## Nothing lost, nothing claimed (2026-12-31)
+
+API, console and **six migrations** (`20270107000100` to `20270107000600`).
+
+- **WhatsApp version v25.0**, good until 29 July 2028. **Meta stops the version live uses now on 21 January 2027.** A message from a customer who hides their number no longer gets lost without a trace.
+- **Long orders** (over 100 items) are read to the end. Before, the rest was silently missing. If Shopify does not give everything, the order waits and is tried again.
+- **Orders sent from several places** can now be marked as shipped in Shopify. When Shopify's answer is lost, SATURN asks before sending again, and stock is taken off once.
+- **How far back orders go** is said truthfully: "the last 60 days only" when the Shopify app lacks the right `read_all_orders`.
+- **Every record that is not in step**, on Integration Health: which customer, cost, stock line, product, order or parcel, why, and what happens next.
+- **Lost Shopify notifications are noticed.** SATURN checks every six hours and only looks; the platform administrator puts them back with a button.
+- **Orders deleted in Shopify** open a problem before they ship. Nothing is cancelled by itself. Orders already deleted before SATURN first asks about them are not marked.
+- **Two people editing one order:** the second is told, instead of silently undoing the first.
+- **Deposits, off at first** (Money → Costs): what the customer paid in the shop comes off the cash the courier collects. Anything unclear goes to a person.
+- **Changes at once, also with deposits off:** SATURN refuses to make a parcel that would collect nothing although the order is not fully paid. A paid order is no longer quoted its full price in confirmation messages.
+- The order download has two new last columns: already paid, and what the courier collects.
+- **Checked** with invented data, local databases and stand-ins. **Not checked:** the real Shopify, Bosta and WhatsApp.
+
+---
+
+## A safer sync with Shopify and Bosta (2026-12-31)
+
+API, console and **two migrations** (`20270106000100`, `20270106000200`). **Shopify stops the version live uses now on 16 January 2027.** Without
+this release, stock changes made by people would then no longer reach the store.
+
+- **Shopify version 2026-07**, set in one place (`shopify/admin-api.ts`), good until 16 July 2027. The Health page warns 60 days before it ends.
+- **Stock is sent once.** Every change carries a key, so Shopify can tell a repeat from a new change. When an answer is lost, SATURN repeats with the
+  same key or looks at the number. After a day without a clear answer a person compares and decides: **Retry**, or the new button **Already in
+  Shopify** (Integration Health, Shopify). Stock edits that were tried before this release are asked about in the same way.
+- **Stock arriving at a location that does not carry the item:** Shopify now takes the number silently and does not sell it. SATURN adds the item to
+  the location first.
+- **Edits are kept.** A second edit saved while the first is being sent is sent too. A count that is still waiting is not overwritten by the next sync.
+- **Stock follows Shopify when an item is taken off a location:** SATURN's number there becomes 0.
+- **Very large changes** (over 1,000 orders at once) are read in parts, one run after the other. Before, the sync could stay on the same part. An order that cannot be read is asked for again.
+- **One faulty product** no longer makes every sync read the whole catalog again.
+- **A refused Shopify key** is renewed at the next call. A dropped database connection no longer stops the server during a sync.
+- **Bosta:** an update that was saved only halfway is finished at the next run. Finished parcels are asked about once a day for a month, so a correction is
+  seen. A lost parcel opens a problem, also a parcel that came back while Shopify says delivered.
+- **Stock of a shipped order leaves completely or not at all.** A job finishes what was interrupted, for orders of the last two days.
+- **Two new alerts, on by default:** no successful sync for 3 hours, and edits that could not be sent. They appear on the Alerts page. Old problems found by a check no longer count as late.
+- **Checked** with invented data, a local database and stand-ins for Shopify and Bosta. The Shopify queries were checked against Shopify's published
+  2026-07 definition. **Not checked:** the real services.
+
+---
+
 ## v2.2
 
 2026-12-31. The two sections below, with 2 database migrations, rehearsed first on a copy of the live data. Everything new is

@@ -60,6 +60,47 @@ describe.skipIf(!runDbTests)("alert checks", () => {
     expect((await watch.state(CALM)).find((c) => c.key === "parcels_unscanned")).toMatchObject({ on: false, value: null });
   });
 
+  it("says when a store or Bosta brings no news, and when an edit could not be sent", async () => {
+    const LINKED = "00000000-0000-4000-8000-0000000a0703";
+    await client.query("delete from organizations where id = $1", [LINKED]);
+    await client.query("insert into organizations (id, slug, name) values ($1, 'alert-linked', 'C')", [LINKED]);
+    try {
+      const n = async (key: string) => { await watch.check(LINKED); return (await watch.state(LINKED)).find((c) => c.key === key)!.value; };
+      const ran = (steps: object[], hours: number) => client.query(
+        `insert into sync_runs (organization_id, trigger, status, started_at, finished_at, steps) values ($1, 'scheduled', 'partial', now() - make_interval(hours => $2), now() - make_interval(hours => $2), $3)`,
+        [LINKED, hours, JSON.stringify(steps)]);
+      await client.query(
+        `insert into shopify_connections (organization_id, shop_domain, webhook_secret, active, auth_type, client_id, client_secret, linked_at)
+         values ($1, 'alert.myshopify.com', '', true, 'dev_dashboard', 'id', 's', now())`, [LINKED]);
+      expect(await n("store_not_synced")).toBe(0); // linked a moment ago
+      await client.query("update shopify_connections set linked_at = now() - interval '2 days' where organization_id = $1", [LINKED]);
+      await ran([{ name: "orders", status: "success" }], 5);
+      await ran([{ name: "orders", status: "failed" }, { name: "stock", status: "success" }], 1);
+      expect(await n("store_not_synced")).toBe(1);
+      await ran([{ name: "orders", status: "success" }], 1);
+      expect(await n("store_not_synced")).toBe(0);
+      await client.query("update shopify_connections set active = false where organization_id = $1", [LINKED]);
+      expect(await n("store_not_synced")).toBe(0); // a person switched it off
+      await client.query("update shopify_connections set uninstalled_at = now() where organization_id = $1", [LINKED]);
+      expect(await n("store_not_synced")).toBe(1);
+      await client.query("insert into bosta_connections (organization_id, api_key, webhook_secret, active, created_at, last_synced_at, last_sync_error) values ($1, 'k', 's', true, now() - interval '2 days', now(), 'refused')", [LINKED]);
+      expect(await n("store_not_synced")).toBe(2);
+      await client.query("update bosta_connections set last_sync_error = null where organization_id = $1", [LINKED]);
+      expect(await n("store_not_synced")).toBe(1);
+      await client.query("update bosta_connections set last_sync_error = '1 of 60 deliveries could not be saved: x' where organization_id = $1", [LINKED]);
+      expect(await n("store_not_synced")).toBe(1); // the other parcels came in
+      await client.query("update bosta_connections set last_sync_error = '60 of 60 deliveries could not be saved: x' where organization_id = $1", [LINKED]);
+      expect(await n("store_not_synced")).toBe(2);
+      await client.query("update bosta_connections set last_sync_error = null where organization_id = $1", [LINKED]);
+      await client.query("insert into shopify_pending_writes (organization_id, kind, entity_id, detail, status, attempts) values ($1, 'cost', gen_random_uuid(), '{}', 'failed', 5), ($1, 'cost', gen_random_uuid(), '{}', 'pending', 1)", [LINKED]);
+      expect(await n("edits_not_sent")).toBe(0); // no link: the other alert says so
+      await client.query("update shopify_connections set active = true, uninstalled_at = null where organization_id = $1", [LINKED]);
+      expect(await n("edits_not_sent")).toBe(1);
+    } finally {
+      await client.query("delete from organizations where id = $1", [LINKED]);
+    }
+  });
+
   it("one alert while it lasts, closed when solved, a new one for a new problem", async () => {
     const first = await problem();
     const both = await Promise.all([watch.check(ORG), watch.check(ORG)]);

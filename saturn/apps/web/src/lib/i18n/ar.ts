@@ -261,6 +261,7 @@ export const ar: Record<string, string> = {
 
   "reason.FLOW_ISSUE": "من الأتمتة",
   "reason.FLOW_UNCLEAR": "رسالة أو بوليصة مش معروف حصلت ولا لأ",
+  "reason.SHOPIFY_ORDER_GONE": "الطلب مش موجود في Shopify",
   "reason.SHOPIFY_STILL_OPEN": "ملغي هنا ولسه مفتوح في Shopify",
   "reason.FLOW_NOT_DELIVERED": "رسالة من الأتمتة ما وصلتش",
   "reason.FLOW_CANCEL_ASKED": "مطلوب قرار إلغاء",

@@ -1,4 +1,4 @@
-import { orderHandedOver } from "../../finance/payments/collection-sql";
+import { askedOfCustomer, orderHandedOver } from "../../finance/payments/collection-sql";
 import { messageAmount } from "@saturn/shared";
 import type { Pool, PoolClient } from "pg";
 
@@ -45,7 +45,10 @@ export interface ConfirmationRow {
   orderStatus: string;
   customerName: string | null;
   phone: string;
+  /** To pay on delivery; 0 when the order is paid. */
   amountMinor: number;
+  /** Paid before delivery. */
+  paidMinor: number;
   currency: string;
   status: string;
   outcome: CodOutcome | null;
@@ -132,7 +135,7 @@ export class ConfirmationService {
     return withOrg(this.deps.pool, tenantId, async (c) => {
       const { rows } = await c.query(
         `select t.id as task_id, t.order_id, o.order_number, o.status as order_status,
-                cu.full_name, cu.phone, coalesce(p.amount_minor, o.total_minor) as amount_minor, o.currency,
+                cu.full_name, cu.phone, ${askedOfCustomer("o", "p")}, o.currency,
                 t.status, t.outcome, t.source, u.full_name as confirmed_by_name,
                 t.attempts, t.sends, t.last_sent_at, t.last_channel, t.created_at, t.resolved_at
            from cod_tasks t
@@ -158,6 +161,7 @@ export class ConfirmationService {
         // Hidden from roles that may not read customers.
         phone: r.phone ?? "",
         amountMinor: Number(r.amount_minor),
+        paidMinor: Number(r.paid_minor),
         currency: r.currency,
         status: r.status,
         outcome: r.outcome,
@@ -189,6 +193,13 @@ export class ConfirmationService {
     const amountEn = messageAmount(task.amount_minor, task.currency, "en");
     const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
     const name = task.full_name ? ` ${task.full_name}` : "";
+    // A customer who paid is never asked for that money again.
+    const [ar, en] = task.amount_minor === 0
+      ? [`طلبك ${task.order_number} مدفوع بالكامل وجاهز للشحن.`, `your order ${task.order_number} is fully paid and ready to ship.`]
+      : task.paid_minor > 0
+        ? [`طلبك ${task.order_number} جاهز للشحن. دفعت ${messageAmount(task.paid_minor, task.currency, "ar")}، والباقي عند الاستلام ${amountAr}.`,
+          `your order ${task.order_number} is ready to ship. You paid ${messageAmount(task.paid_minor, task.currency, "en")}; ${amountEn} is left to pay on delivery.`]
+        : [`طلبك ${task.order_number} بقيمة ${amountAr} جاهز للشحن.`, `your order ${task.order_number} (${amountEn}) is ready to ship.`];
     const request = {
       to: task.phone,
       purpose: "transactional" as const,
@@ -199,9 +210,9 @@ export class ConfirmationService {
         ...((await this.asks(tenantId)) ? [{ id: `cod_later:${taskId}`, title: "📅 يوم تاني" }] : []),
       ],
       body:
-        `أهلاً${name}، طلبك ${task.order_number} بقيمة ${amountAr} جاهز للشحن. ` +
+        `أهلاً${name}، ${ar} ` +
         `ابعت 1 للتأكيد أو 2 للإلغاء.\n` +
-        `Hi${name}, your order ${task.order_number} (${amountEn}) is ready to ship. ` +
+        `Hi${name}, ${en} ` +
         `Reply 1 to confirm or 2 to cancel.`,
     };
     const sent = await this.deps.messenger.send(tenantId, request).catch(async (error: unknown) => {
@@ -803,10 +814,10 @@ export class ConfirmationService {
       (
         await c.query<{
           status: string; order_id: string; order_number: string; order_status: string;
-          phone: string; full_name: string | null; amount_minor: number; currency: string; next_attempt_at: Date | null;
+          phone: string; full_name: string | null; amount_minor: number; paid_minor: number; currency: string; next_attempt_at: Date | null;
         }>(
           `select t.status, t.next_attempt_at, t.order_id, o.order_number, o.status as order_status, cu.phone,
-                  cu.full_name, coalesce(p.amount_minor, o.total_minor) as amount_minor, o.currency
+                  cu.full_name, ${askedOfCustomer("o", "p")}, o.currency
              from cod_tasks t
              join orders o on o.id = t.order_id
              join customers cu on cu.id = o.customer_id
@@ -817,6 +828,6 @@ export class ConfirmationService {
       ).rows[0],
     );
     if (!row) throw new CodError("Confirmation task not found.", 404);
-    return { ...row, amount_minor: Number(row.amount_minor) };
+    return { ...row, amount_minor: Number(row.amount_minor), paid_minor: Number(row.paid_minor) };
   }
 }

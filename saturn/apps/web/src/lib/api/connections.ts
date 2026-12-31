@@ -73,6 +73,8 @@ export const retryChannelImport = (id: string) =>
 export type TemplateState = "ready" | "not_checked" | "old" | "missing" | "other_language" | "not_approved" | "wrong_values" | "needs_more";
 export interface TemplateOverview {
   connected: boolean;
+  /** Meta soon ends, or has ended, the version of its interface SATURN uses. */
+  apiNotice?: "ending" | "ended" | null;
   hasAccount: boolean;
   language: string;
   checkedAt: string | null;

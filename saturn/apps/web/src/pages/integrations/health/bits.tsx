@@ -98,7 +98,7 @@ export function Fact({ label, children, hint }: { label: string; children: React
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-caption text-ink-500">{label}</dt>
-      <dd className="min-w-0 truncate text-body2 font-semibold text-ink-900">{children}</dd>
+      <dd className="min-w-0 break-words text-body2 font-semibold text-ink-900">{children}</dd>
       {hint ? <dd className="text-caption text-ink-500">{hint}</dd> : null}
     </div>
   );
@@ -141,3 +141,6 @@ export function stepList(t: T, steps: readonly string[], max = Infinity): string
   const names = steps.slice(0, max).map((s) => labelOr(t, `sync.step.${s}`, s)).join(t("hc.listJoin"));
   return steps.length > max ? `${names} ${t("hc.more", { n: formatNumber(steps.length - max) })}` : names;
 }
+
+/** Reading older history ended, or stopped, without having all of it. */
+export const STOPPED: readonly string[] = ["partial", "failed", "limited", "unknown"];

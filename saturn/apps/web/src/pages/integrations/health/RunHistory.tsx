@@ -264,6 +264,7 @@ export function RunDrawer({ id, onClose }: { id: string | null; onClose: () => v
                       <span className="font-semibold text-ink-900">{labelOr(t, `sync.step.${s.name}`, s.name)}</span>
                       <span className="flex items-center gap-2">
                         {s.status !== "skipped" ? <span className="text-caption text-ink-500">{formatDuration(s.durationMs, t)}</span> : null}
+                        {s.partial ? <Tag tone="warning">{t("hc.step.partial")}</Tag> : null}
                         <Tag tone={s.status === "success" ? "success" : s.status === "failed" ? "alert" : "neutral"}>{t(`hc.step.${s.status}`)}</Tag>
                       </span>
                     </div>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { useT } from "../../lib/i18n";
-import { problemMessage } from "../../lib/api/problem-message";
+import { problemCode, problemMessage } from "../../lib/api/problem-message";
 import { updateOrderAddress, updateOrderLines, type OrderDetail } from "../../lib/api/orders";
 import { Button, Input, Modal } from "../../components/ui";
 import { useToast } from "../../components/ui/Toast";
@@ -33,7 +33,11 @@ function useOrderSaved(id: string, onDone: () => void) {
       toast.showToast("success", t(detail.order.sourceOrderName ? "orders.edit.savedShopify" : "orders.edit.saved"));
       onDone();
     },
-    onError: (error: unknown) => toast.showToast("error", problemMessage(error, t("state.error"))),
+    onError: (error: unknown) => {
+      // Somebody was faster: show their version behind the dialog.
+      if (problemCode(error) === "order-changed-meanwhile") void queryClient.invalidateQueries({ queryKey: ["order", id] });
+      toast.showToast("error", problemMessage(error, t("state.error")));
+    },
   };
 }
 
@@ -45,10 +49,12 @@ export function EditAddressDialog({ detail, open, onClose }: { detail: OrderDeta
   const [line2, setLine2] = useState(a?.line2 ?? "");
   const [city, setCity] = useState(a?.city ?? "");
   const [governorate, setGovernorate] = useState(a?.rawGovernorate ?? a?.governorateCode ?? "");
+  // As opened: the page behind may refresh while the person types.
+  const [seen] = useState(() => (a ? { line1: a.line1, line2: a.line2, city: a.city, governorate: a.rawGovernorate ?? a.governorateCode } : undefined));
   const id = detail.order.id;
   const mutation = useMutation({
     mutationFn: () =>
-      updateOrderAddress(id, { line1, line2: line2 || null, city: city || null, governorate }),
+      updateOrderAddress(id, { line1, line2: line2 || null, city: city || null, governorate, ...(seen ? { seen } : {}) }),
     ...useOrderSaved(id, onClose),
   });
   const ready = line1.trim() !== "" && governorate.trim() !== "";
@@ -99,11 +105,13 @@ export function EditItemsDialog({ detail, open, onClose }: { detail: OrderDetail
     detail.lines.map((l, i) => ({ key: i, sku: l.sku, quantity: String(l.quantity) })),
   );
   const [next, setNext] = useState(detail.lines.length);
+  const [seen] = useState(() => detail.lines.map((l) => ({ sku: l.sku, quantity: l.quantity })));
   const id = detail.order.id;
   const mutation = useMutation({
     mutationFn: () =>
       updateOrderLines(id, {
         lines: lines.map((l) => ({ sku: l.sku.trim(), quantity: Number(l.quantity) })),
+        seen,
       }),
     ...useOrderSaved(id, onClose),
   });

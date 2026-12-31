@@ -47,7 +47,7 @@ function shopifyOrder(id: number, m: Money, over: Record<string, unknown> = {}) 
     customer: { firstName: "Mona", lastName: "Ali", phone: "01012345678" },
     shippingAddress: { firstName: "Mona", lastName: "Ali", address1: "1 Nile St", address2: null, city: "Cairo", province: "Cairo", phone: "01012345678", zip: null, country: "Egypt" },
     billingAddress: null,
-    lineItems: { nodes: [{ sku: "REFUND-SKU", title: "Dress", quantity: 3, currentQuantity: m.units ?? 3, originalUnitPriceSet: money(10_000) }] },
+    lineItems: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ id: "gid://shopify/LineItem/1", sku: "REFUND-SKU", title: "Dress", quantity: 3, currentQuantity: m.units ?? 3, originalUnitPriceSet: money(10_000) }] },
     ...over,
   };
 }

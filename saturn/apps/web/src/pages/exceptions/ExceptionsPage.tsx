@@ -31,7 +31,7 @@ import {
   Tabs,
   Tag,
 } from "../../components/ui";
-import { formatRelative } from "../../lib/format";
+import { formatMoney, formatRelative } from "../../lib/format";
 import { useCan } from "../../lib/auth/use-can";
 import { problemMessage } from "../../lib/api/problem-message";
 import { WorkLockControl } from "../../components/work-lock/WorkLockControl";
@@ -43,7 +43,7 @@ const SKELETON_ROWS = 6;
 /** Problems about where a parcel is; the server asks for an outcome. */
 const PARCEL_REASONS = new Set([
   "SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN",
-  "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER",
+  "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER", "SHIPMENT_LOST",
 ]);
 
 function isOverdue(dueAt: string): boolean {
@@ -65,6 +65,24 @@ function FlowNote({ metadata }: { metadata: OrderException["metadata"] }) {
     <span className="mt-1 block max-w-md break-words text-caption text-ink-600">
       <span dir="auto">{words.join(" · ")}</span>
       {typeof runId === "string" ? <Link to={`/automations/runs/${runId}`} className="block text-primary hover:underline">{typeof metadata?.flow === "string" && metadata.flow ? metadata.flow : t("exceptions.openRun")}</Link> : null}
+    </span>
+  );
+}
+
+const MONEY_REASONS = new Set(["PAID_AFTER_PARCEL", "PAID_MORE_THAN_TOTAL", "PARCEL_CASH_DIFFERS"]);
+
+/** The figures behind a question about money; the page says what to do, SATURN changed nothing. */
+function MoneyNote({ exception }: { exception: OrderException }) {
+  const t = useT();
+  const facts = exception.metadata ?? {};
+  const currency = typeof facts.currency === "string" ? facts.currency : "EGP";
+  const money = (key: string) => formatMoney(Number(facts[key] ?? 0), currency);
+  return (
+    <span className="mt-1 block max-w-md text-caption text-ink-600">
+      {t(`exceptions.money.${exception.reasonCode}`, {
+        total: money("totalMinor"), received: money("receivedMinor"), asked: money("askedMinor"), due: money("dueMinor"),
+        surplus: money("surplusMinor"), tracking: String(facts.trackingNumber ?? ""),
+      })}
     </span>
   );
 }
@@ -116,9 +134,11 @@ function ExceptionRow({
             {[t(`warehouse.cannot.${String(exception.metadata?.reason)}`), exception.metadata?.note].filter(Boolean).join(" · ")}
           </span>
         ) : null}
+        {exception.reasonCode === "SHOPIFY_ORDER_GONE" ? <span className="mt-1 block max-w-md text-caption text-ink-600">{t("exceptions.shopify.gone")}</span> : null}
         {exception.reasonCode === "SHOPIFY_STILL_OPEN" ? (
           <span className="mt-1 block max-w-md text-caption text-ink-600">{t(exception.metadata?.shopifyStatus === "open" ? "exceptions.shopify.hint" : "exceptions.shopify.shipped")}</span>
         ) : null}
+        {MONEY_REASONS.has(exception.reasonCode) ? <MoneyNote exception={exception} /> : null}
         {exception.reasonCode.startsWith("FLOW_") ? <FlowNote metadata={exception.metadata} /> : null}
       </TD>
       <TD>

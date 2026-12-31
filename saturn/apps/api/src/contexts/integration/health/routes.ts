@@ -38,6 +38,7 @@ async function answer<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T
  *
  * - `GET /v1/integrations/health`            the first, compact health read (kept for older consoles)
  * - `GET /v1/integrations/health/overview`   Health Center: connections, sync, freshness, issues
+ * - `GET /v1/integrations/health/items`      every record that is not in step
  * - `GET /v1/integrations/health/runs`       sync history, filtered and keyset paged on the server
  * - `GET /v1/integrations/health/runs/:id`   one run with every step
  * - `GET /v1/integrations/health/metrics`    runs per day, durations, step failures over a range
@@ -74,6 +75,16 @@ export function registerIntegrationHealthRoutes(
       return center.overview(tenantId, principalCan(principal, "settings:write"));
     },
   );
+
+  app.get("/v1/integrations/health/items", { preHandler: requirePermission(requestAuth, "orders:read") }, async (request, reply) => {
+    const principal = requirePrincipal(request);
+    const { provider, limit, view } = request.query as { provider?: string; limit?: string; view?: string };
+    if (provider !== undefined && provider !== "shopify" && provider !== "bosta") {
+      reply.status(400);
+      return { error: "Unknown provider." };
+    }
+    return center.items(actorAndTenant(principal).tenantId, { provider, limit: Number(limit) || undefined, withoutOwnLists: view === "records" }, principalCan(principal, "settings:write"));
+  });
 
   app.get(
     "/v1/integrations/health/runs",

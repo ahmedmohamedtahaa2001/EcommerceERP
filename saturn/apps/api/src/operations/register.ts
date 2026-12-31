@@ -22,6 +22,7 @@ import { registerFlowRoutes } from "../contexts/automation/flows/routes";
 import type { FlowRunner, InboundAnswer } from "../contexts/automation/flows/runner";
 import { registerDashboardRoutes } from "../contexts/analytics/dashboard/routes";
 import { registerFinanceRoutes } from "../contexts/finance/finance/routes";
+import { registerDepositRoutes } from "../contexts/finance/payments/deposit-routes";
 import { registerReceivingRoutes, type ReceivingRouteDeps } from "../contexts/inventory/receiving/routes";
 import { registerCycleCountRoutes, type CycleCountRouteDeps } from "../contexts/inventory/inventory/cycle-count-routes";
 import { registerCodRoutes, type CodRouteDeps } from "../contexts/finance/cod/routes";
@@ -93,6 +94,7 @@ export type OperationsServices = Omit<
   warehouse?: Parameters<typeof registerWarehouseRoutes>[1]["warehouse"];
   deliveryAnalytics?: Parameters<typeof registerDeliveryAnalyticsRoutes>[1]["analytics"];
   finance?: Parameters<typeof registerFinanceRoutes>[1]["finance"];
+  deposits?: Parameters<typeof registerDepositRoutes>[1]["deposits"];
   dashboard?: Parameters<typeof registerDashboardRoutes>[1]["dashboard"];
   confirmations?: Parameters<typeof registerConfirmationRoutes>[1]["confirmations"];
   callQueue?: Parameters<typeof registerConfirmationRoutes>[1]["queue"];
@@ -268,6 +270,9 @@ export function registerOperationRoutes(
   }
   if (services.finance) {
     registerFinanceRoutes(app, { finance: services.finance, requestAuth, audit });
+  }
+  if (services.deposits) {
+    registerDepositRoutes(app, { deposits: services.deposits, requestAuth, audit });
   }
   if (services.manufacturing) {
     const { engineering, planning, production } = services.manufacturing;

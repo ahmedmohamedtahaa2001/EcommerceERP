@@ -46,6 +46,14 @@ export interface ReservationStore {
     orderId: string,
     actor: { type: "user" | "api_key"; id: string } | null,
   ): Promise<number>;
+  /** The order left: closes its active reservations and takes the units off on-hand, in one transaction. */
+  shipByOrder(
+    tenantId: string,
+    orderId: string,
+    actor: { type: "user" | "api_key"; id: string } | null,
+  ): Promise<number>;
+  /** Orders that left in the last two days and still hold stock. */
+  shippedStillHeld(): Promise<Array<{ tenantId: string; orderId: string; byShopify: boolean; mirrored: boolean; shop: string | null }>>;
   /**
    * Active reservations made by hand whose `expiresAt` is at or before `asOf`.
    * An order's reservation stays until the order ships or is cancelled.

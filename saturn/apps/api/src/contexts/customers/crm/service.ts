@@ -71,7 +71,7 @@ export class CrmService {
         last: Date | null;
       }>(
         `select count(*)::text as count,
-                coalesce(sum(p.amount_minor),0)::text as spent,
+                coalesce(sum(p.amount_minor + p.prepaid_minor),0)::text as spent,
                 max(o.created_at) as last
            from orders o join payments p on p.order_id=o.id and p.organization_id=o.organization_id
           where o.organization_id=$1 and o.customer_id=$2`,

@@ -107,6 +107,58 @@ describe("sync scheduler", () => {
     s.stop();
   });
 
+  it("asks again when something else held the business's lock", async () => {
+    let busy = true;
+    const areas: unknown[] = [];
+    (sync as unknown as { run: unknown }).run = vi.fn(async (_t: string, _trigger: string, _by: string | null, a: ReadonlySet<string> | null) => {
+      if (busy) return null;
+      areas.push(a === null ? "all" : [...a]);
+      return { status: "success", durationMs: 1 };
+    });
+    const s = scheduler();
+    s.requestSoon(TENANT, "user-a", ["orders"]);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(areas).toEqual([]);
+    busy = false;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(areas).toEqual([["orders"]]);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(areas).toHaveLength(1);
+    s.stop();
+  });
+
+  it("keeps a waiting change when the hourly run takes it along and cannot run", async () => {
+    let busy = true;
+    const areas: unknown[] = [];
+    (sync as unknown as { run: unknown }).run = vi.fn(async (_t: string, _trigger: string, _by: string | null, a: ReadonlySet<string> | null) => {
+      if (busy) throw new Error("the database did not answer");
+      areas.push(a === null ? "all" : [...a]);
+      return { status: "success", durationMs: 1 };
+    });
+    const s = scheduler();
+    s.requestSoon(TENANT, "user-a", ["orders"]);
+    await s.runNow(TENANT, "scheduled", null);
+    busy = false;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(areas).toEqual([["orders"]]);
+    s.stop();
+  });
+
+  it("reads the rest of a very large change soon, not an hour later", async () => {
+    let left = 2;
+    const areas: unknown[] = [];
+    (sync as unknown as { run: unknown }).run = vi.fn(async (_t: string, _trigger: string, _by: string | null, a: ReadonlySet<string> | null) => {
+      areas.push(a === null ? "all" : [...a]);
+      left -= 1;
+      return { status: "success", durationMs: 1, ...(left > 0 ? { moreOrders: true } : {}) };
+    });
+    const s = scheduler();
+    await s.runNow(TENANT, "scheduled", null);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(areas).toEqual(["all", ["orders"]]);
+    s.stop();
+  });
+
   it("does nothing when automatic sync is off (tests)", async () => {
     const s = new SyncScheduler(sync, {} as Pool, {
       autoSync: false,
@@ -240,7 +292,7 @@ describe("targeted syncs from store-change webhooks", () => {
   describe("engine", () => {
     const TENANT = "22222222-2222-4222-8222-222222222222";
 
-    function engine() {
+    function engine(orders: object = {}) {
       const queries: string[] = [];
       let savedSteps: SyncStep[] = [];
       const pool = {
@@ -257,7 +309,7 @@ describe("targeted syncs from store-change webhooks", () => {
           }
           return { rows: [] };
         }),
-        connect: vi.fn(async () => ({ query: vi.fn(async () => ({ rows: [{ ok: true }] })), release: vi.fn() })),
+        connect: vi.fn(async () => ({ query: vi.fn(async () => ({ rows: [{ ok: true }] })), release: vi.fn(), on: vi.fn(), off: vi.fn() })),
       } as unknown as Pool;
       const shopifyFetch = countingFetch(async () => new Response("{}"), SHOPIFY_ADMIN_URL);
       const ran: string[] = [];
@@ -265,7 +317,7 @@ describe("targeted syncs from store-change webhooks", () => {
         vi.fn(async () => {
           ran.push(name);
           await shopifyFetch("https://x.myshopify.com/admin/api/2026-01/graphql.json");
-          return { status: "success", failed: 0, errors: [], historyComplete: true, ...extra };
+          return { status: "success", failed: 0, errors: [], historyComplete: true, moreChanges: false, moreToRecheck: false, coverage: { verdict: "complete", access: "all", finishedAt: null, oldestReadAt: null }, ...extra };
         });
       const deps = {
         pool,
@@ -274,9 +326,9 @@ describe("targeted syncs from store-change webhooks", () => {
         pendingWrites: { run: ok("edits", { sent: 0, skipped: 0 }) },
         productSync: { runFullSync: ok("products") },
         costSync: { run: ok("costs") },
-        orderBackfill: { run: ok("orders") },
+        orderBackfill: { run: ok("orders", orders) },
         customerSync: { run: ok("customers") },
-        shopifyOrderSync: { push: ok("order-status") },
+        shopifyOrderSync: { push: ok("order-status"), checkCancelled: vi.fn(async () => undefined), checkPresence: vi.fn(async () => undefined), settleAttempts: vi.fn(async () => new Set()) },
         stockSync: { run: ok("stock") },
         bosta: { sync: ok("deliveries") },
       };
@@ -306,6 +358,21 @@ describe("targeted syncs from store-change webhooks", () => {
       const e = engine();
       await e.service.lastFinishedAt(TENANT);
       expect(e.queries.at(-1)).toContain(`steps @> '[{"name":"products"},{"name":"costs"},{"name":"orders"},{"name":"customers"},{"name":"stock"},{"name":"order-history"}]'::jsonb`);
+    });
+
+    it("a step that stopped at the limit of one run says so, and is read on", async () => {
+      const e = engine({ moreChanges: true, moreToRecheck: true, coverage: { verdict: "limited_60_days", access: "last_60_days", finishedAt: null, oldestReadAt: null } });
+      const run = await e.service.run(TENANT, "scheduled", null);
+      const step = (name: string) => e.steps().find((s) => s.name === name)!;
+      for (const name of ["orders", "order-history"]) {
+        expect(step(name)).toMatchObject({ status: "success", partial: true });
+        expect(step(name).summary).toContain("partial: more waiting in Shopify");
+      }
+      expect(step("order-history").summary).toContain("only the last 60 days");
+      expect(run).toMatchObject({ moreOrders: true, continues: true });
+      const whole = engine();
+      await whole.service.run(TENANT, "scheduled", null);
+      expect(whole.steps().some((s) => s.partial)).toBe(false);
     });
 
     it("a history run does people's edits, then only the two history steps", async () => {

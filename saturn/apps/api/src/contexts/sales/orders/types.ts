@@ -38,8 +38,10 @@ export interface PaymentRecord {
   tenantId: string;
   orderId: string;
   method: string;
-  /** The amount due. */
+  /** COD: the cash the courier collects, without the deposit. Prepaid: the order's total. */
   amountMinor: number;
+  /** COD: what the customer paid before delivery (a deposit); 0 without one. */
+  prepaidMinor: number;
   /** COD: net cash the courier's statements report. Not proof it was transferred to the business. */
   collectedMinor: number;
   currency: string;

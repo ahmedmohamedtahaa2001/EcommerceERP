@@ -383,7 +383,7 @@ export class CodService {
         city: string | null;
       }>(
         `select o.customer_id,
-                coalesce((select sum(p.amount_minor) from payments p
+                coalesce((select sum(p.amount_minor + p.prepaid_minor) from payments p
                            where p.organization_id=o.organization_id and p.order_id=o.id),0)::int as amount_minor,
                 a.governorate_code, a.line1, a.city
            from orders o left join addresses a on a.id = o.address_id
@@ -401,7 +401,7 @@ export class CodService {
         `select
            count(*) filter (where p.status='failed')::text as prior_refusals,
            count(*) filter (where o.status='returned_to_sender')::text as prior_rtos,
-           coalesce(avg(p.amount_minor),0)::text as avg_amount
+           coalesce(avg(p.amount_minor + p.prepaid_minor),0)::text as avg_amount
          from orders o join payments p on p.order_id = o.id and p.organization_id = o.organization_id
          where o.organization_id=$1 and o.customer_id=$2 and o.id <> $3`,
         [tenantId, o.customer_id, orderId],

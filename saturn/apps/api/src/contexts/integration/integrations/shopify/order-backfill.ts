@@ -1,3 +1,5 @@
+import { ORDER_MONEY_FIELDS, takeOrderMoney, type GqlOrderMoney } from "./order-money";
+import { adminGraphqlUrl } from "./admin-api";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import type { Pool } from "pg";
 
@@ -5,20 +7,25 @@ import type { Pool } from "pg";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import { AdminTokenManager } from "./admin-token";
 import { mapShopifyOrder, orderAmounts, type ShopifyOrderPayload } from "./inbound";
+import {
+  coverageVerdict, mustWalkAgain, orderAccess, type HistoryCoverage, type HistoryFacts, type OrderAccess,
+} from "./history-coverage";
 import type { ShopifyOrderSync } from "./order-sync";
+import { FULL_PAGE, IncompleteReadError, nextCursor, readAllPages, type Connection } from "./read-all";
 import type { ShopifyService } from "./service";
 import { ShopifySettingsError } from "./service";
 
-const API_VERSION = "2026-01";
 const PAGE_SIZE = 50;
 /** Most changed orders one sync reads (the rest resume next sync). */
-const MAX_CHANGED = 1000;
+export const MAX_CHANGED = 1000;
 /** How long one sync may spend walking back through order history. */
 const HISTORY_BUDGET_MS = 90_000;
 /** Orders asked for by id in one request (each carries its lines, so as many as a list page). */
 const REPAIR_BATCH = 50;
 /** How long one sync may spend re-checking orders' dates and money. */
 const REPAIR_BUDGET_MS = 120_000;
+/** Shipments read with each order; an order that fills this list is asked for all of them. */
+const LISTED_FULFILLMENTS = 5;
 
 const running = new Set<string>();
 
@@ -40,10 +47,21 @@ export interface OrderBackfillReport {
   retried?: number;
   /** Imported orders whose address or items were brought in line with Shopify. */
   refreshed: number;
-  /** True once every older order has been read at least once. */
+  /**
+   * The walk back reached the last order Shopify gives this app. Whether that
+   * is every order of the store is another question: see `coverage`.
+   */
   historyComplete: boolean;
   /** Orders placed on or after this date are in SATURN (null: none yet). */
   historyFrom: string | null;
+  /** How much of the store's history SATURN can say it has. */
+  coverage: HistoryCoverage;
+  /** Stopped at the limit of one run: more changes are waiting in Shopify. */
+  moreChanges: boolean;
+  /** Stopped at the time limit: more orders wait to be checked again by id. */
+  moreToRecheck: boolean;
+  /** Orders Shopify gave only in part (their numbers): not taken, asked for again by id. */
+  incomplete: string[];
   error: string | null;
   finishedAt: string;
 }
@@ -53,6 +71,8 @@ export interface OrderBackfillOptions {
   onProgress?: () => void;
   /** Overrides the history time budget (tests). */
   historyBudgetMs?: number;
+  /** Overrides the time budget for checking orders again by id (tests). */
+  recheckBudgetMs?: number;
   /**
    * Which part to run. The sync runs "changes" early (new and changed orders,
    * failed imports) and "history" (older orders, date re-checks) as its last
@@ -76,7 +96,19 @@ interface GqlAddress {
 
 type GqlMoney = { shopMoney: { amount: string } } | null | undefined;
 
-interface GqlOrder {
+interface GqlLine {
+  id: string;
+  sku: string | null;
+  title: string;
+  quantity: number;
+  /** After order edits, removals and refunds (0: no longer in the order). */
+  currentQuantity?: number;
+  originalUnitPriceSet: { shopMoney: { amount: string } };
+}
+
+type GqlFulfillment = NonNullable<GqlOrder["fulfillments"]>[number];
+
+interface GqlOrder extends Pick<GqlOrderMoney, "totalReceivedSet" | "totalOutstandingSet" | "totalCapturableSet"> {
   updatedAt?: string;
   createdAt?: string;
   currentSubtotalPriceSet?: GqlMoney;
@@ -108,17 +140,22 @@ interface GqlOrder {
     updatedAt?: string | null;
     trackingInfo: Array<{ number: string | null; company: string | null }>;
   }>;
-  lineItems: {
-    nodes: Array<{
-      sku: string | null;
-      title: string;
-      quantity: number;
-      /** After order edits, removals and refunds (0: no longer in the order). */
-      currentQuantity?: number;
-      originalUnitPriceSet: { shopMoney: { amount: string } };
-    }>;
-  };
+  /** The first page, until `whole` has read the rest. */
+  lineItems: Connection<GqlLine>;
 }
+
+/** An order read to the end of its lists, or what could not be read of it. */
+interface WholeOrder {
+  order: GqlOrder;
+  /** Why the items are not all here (null: they are). */
+  linesProblem: string | null;
+  /** Why the shipments are not all here (null: they are). */
+  shipmentsProblem: string | null;
+}
+
+const LINE_FIELDS = `pageInfo { hasNextPage endCursor }
+          nodes { id sku title quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }`;
+const FULFILLMENT_FIELDS = `displayStatus createdAt deliveredAt updatedAt trackingInfo(first: 3) { number company }`;
 
 /** Every order field SATURN reads, for the list pages and the date repair. */
 const ORDER_FIELDS = `
@@ -134,13 +171,13 @@ const ORDER_FIELDS = `
         totalTaxSet { shopMoney { amount } }
         totalPriceSet { shopMoney { amount } }
         cancelledAt displayFulfillmentStatus
-        totalRefundedSet { shopMoney { amount } }
-        fulfillments(first: 5) { displayStatus createdAt deliveredAt updatedAt trackingInfo(first: 3) { number company } }
+        totalRefundedSet { shopMoney { amount } }${ORDER_MONEY_FIELDS}
+        fulfillments(first: ${LISTED_FULFILLMENTS}) { ${FULFILLMENT_FIELDS} }
         customer { firstName lastName phone }
         shippingAddress { firstName lastName address1 address2 city province phone zip country }
         billingAddress { firstName lastName address1 address2 city province phone zip country }
         lineItems(first: 100) {
-          nodes { sku title quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }
+          ${LINE_FIELDS}
         }
 `;
 
@@ -162,6 +199,25 @@ const ORDERS_BY_ID_QUERY = `
   }
 `;
 
+/** The rest of one order's items: only for the few orders with more than the list gives. */
+const ORDER_LINES_QUERY = `
+  query orderLines($id: ID!, $cursor: String!) {
+    order(id: $id) {
+      updatedAt
+      lineItems(first: ${FULL_PAGE}, after: $cursor) {
+          ${LINE_FIELDS}
+      }
+    }
+  }
+`;
+
+/** Every shipment of one order (Shopify gives this list whole, without pages). */
+const ORDER_FULFILLMENTS_QUERY = `
+  query orderFulfillments($id: ID!) {
+    order(id: $id) { fulfillments(first: ${FULL_PAGE}) { ${FULFILLMENT_FIELDS} } }
+  }
+`;
+
 function address(a: GqlAddress | null) {
   if (!a) return null;
   return {
@@ -175,6 +231,17 @@ function address(a: GqlAddress | null) {
     zip: a.zip ?? null,
     country: a.country ?? null,
   };
+}
+
+/**
+ * How many of a page's changes are newer than the last mark. Only those count
+ * towards MAX_CHANGED: a pull starts 10 minutes before the mark, so when more
+ * orders than that changed inside those minutes (a bulk edit in Shopify), one
+ * that counted them all would stop at the same place every time, and nothing
+ * after them would ever be read.
+ */
+export function newChanges(updatedAt: ReadonlyArray<string | null | undefined>, mark: Date): number {
+  return updatedAt.filter((at) => at && Date.parse(at) > mark.getTime()).length;
 }
 
 /**
@@ -196,9 +263,14 @@ interface PageQuery {
 
 /** State of one import run (never shared between businesses or runs). */
 interface RunState {
-  query: string;
+  shop: string;
+  token: string;
+  /** Fields Shopify refused; left out of every query of the run. */
   skipped: string[];
 }
+
+/** `gid://shopify/Order/123` → `123`. */
+const numericId = (gid: string): string => gid.slice(gid.lastIndexOf("/") + 1);
 
 const NOT_APPROVED = /not approved to use the (\w+) field/i;
 
@@ -229,10 +301,11 @@ export function currentLines<T extends { quantity: number; currentQuantity?: num
 }
 
 /** GraphQL order → the webhook body shape the existing importer reads. */
-export function toWebhookPayload(order: GqlOrder): ShopifyOrderPayload {
-  const numericId = order.id.slice(order.id.lastIndexOf("/") + 1);
+export function toWebhookPayload(
+  order: Omit<GqlOrder, "lineItems"> & { lineItems: { nodes: Array<Omit<GqlLine, "id">> } },
+): ShopifyOrderPayload {
   return {
-    id: numericId,
+    id: numericId(order.id),
     created_at: order.createdAt ?? null,
     updated_at: order.updatedAt ?? null,
     current_subtotal_price: order.currentSubtotalPriceSet?.shopMoney.amount ?? null,
@@ -282,7 +355,69 @@ export class ShopifyOrderBackfill {
     private readonly fetchImpl: typeof fetch = fetch,
     /** When set, Shopify's order status (cancelled, fulfilled…) is applied too. */
     private readonly orderSync?: ShopifyOrderSync,
-  ) {}
+  ) {
+    shopify.useOrderReader((tenantId, id) => this.readOrder(tenantId, id));
+  }
+
+  /** One order as Shopify has it now, with every item; throws when it can't be read whole. */
+  private async readOrder(tenantId: string, shopifyOrderId: string): Promise<ShopifyOrderPayload> {
+    const link = await withOrg(this.pool, tenantId, async (client) => (await client.query<{ shop_domain: string }>(
+      `select shop_domain from shopify_connections where organization_id = $1 and active and auth_type is not null`, [tenantId])).rows[0]);
+    if (!link) throw new ShopifySettingsError("The Shopify store is not connected.");
+    const run: RunState = { shop: link.shop_domain, token: await this.tokens.getAccessToken(tenantId), skipped: [] };
+    const [order] = await this.byIds(run, [shopifyOrderId]);
+    if (!order) throw new IncompleteReadError("Shopify does not give this order: it was deleted there, or it is older than this app may read.");
+    const whole = await this.whole(run, order);
+    if (whole.linesProblem) throw new IncompleteReadError(whole.linesProblem);
+    return toWebhookPayload(whole.order);
+  }
+
+  /**
+   * Reads the rest of an order's items and shipments. Almost every order fits
+   * in the list and costs no call. What can't be read is named, never thrown,
+   * so one order does not stop the others; only a refused token is thrown.
+   */
+  private async whole(run: RunState, order: GqlOrder, again = false): Promise<WholeOrder> {
+    let changed = false;
+    const attempt = async <T>(work: () => Promise<T>, otherwise: T): Promise<[T, string | null]> => {
+      try {
+        return [await work(), null];
+      } catch (error) {
+        if (error instanceof ShopifyAdminAuthError) throw error;
+        return [otherwise, error instanceof Error ? error.message : "Shopify did not answer."];
+      }
+    };
+    const [nodes, linesProblem] = await attempt(() => readAllPages<GqlLine>("this order's items", order.lineItems, async (cursor) => {
+      const next = (await this.call<{ order: { updatedAt?: string; lineItems: Connection<GqlLine> } | null }>(
+        run, ORDER_LINES_QUERY, { id: order.id, cursor })).order;
+      if (!next) throw new IncompleteReadError("Shopify stopped giving this order while its items were being read.");
+      if (next.updatedAt !== order.updatedAt) {
+        changed = true;
+        throw new IncompleteReadError("The order was changed in Shopify while its items were being read.");
+      }
+      return next.lineItems;
+    }), []);
+    if (changed && !again) {
+      // Read once more from its start; changed yet again, it waits its turn.
+      const [fresh] = await attempt(async () => (await this.byIds(run, [numericId(order.id)]))[0], undefined);
+      if (fresh) return this.whole(run, fresh, true);
+    }
+    const listed = order.fulfillments ?? [];
+    const [fulfillments, shipmentsProblem] = listed.length < LISTED_FULFILLMENTS
+      ? [listed, null]
+      : await attempt(async () => {
+          const all = (await this.call<{ order: { fulfillments: GqlFulfillment[] } | null }>(run, ORDER_FULFILLMENTS_QUERY, { id: order.id })).order?.fulfillments;
+          if (!all || all.length < listed.length || all.length >= FULL_PAGE) {
+            throw new IncompleteReadError("Shopify's list of this order's shipments could not be read completely.");
+          }
+          return all;
+        }, listed);
+    return {
+      order: { ...order, fulfillments, lineItems: linesProblem ? order.lineItems : { ...order.lineItems, nodes } },
+      linesProblem,
+      shipmentsProblem,
+    };
+  }
 
   /**
    * One sync's order work, in two passes:
@@ -310,6 +445,10 @@ export class ShopifyOrderBackfill {
       refreshed: 0,
       historyComplete: false,
       historyFrom: null,
+      coverage: { verdict: "unknown", access: null, finishedAt: null, oldestReadAt: null },
+      moreChanges: false,
+      moreToRecheck: false,
+      incomplete: [],
       error: null,
       finishedAt: new Date().toISOString(),
     };
@@ -321,8 +460,12 @@ export class ShopifyOrderBackfill {
           orders_pulled_at: Date | null;
           orders_history_before: Date | null;
           orders_history_done: boolean;
+          orders_history_finished_at: Date | null;
+          orders_history_access: OrderAccess | null;
+          orders_history_oldest_at: Date | null;
         }>(
-          `select shop_domain, orders_pulled_at, orders_history_before, orders_history_done
+          `select shop_domain, orders_pulled_at, orders_history_before, orders_history_done,
+                  orders_history_finished_at, orders_history_access, orders_history_oldest_at
              from shopify_connections
             where organization_id = $1 and active and auth_type is not null`,
           [tenantId],
@@ -331,8 +474,18 @@ export class ShopifyOrderBackfill {
       });
       const shop = conn?.shop_domain ?? null;
       if (!conn || !shop) throw new ShopifySettingsError("The Shopify store is not connected.");
+      const facts: HistoryFacts = {
+        done: conn.orders_history_done,
+        finishedAt: conn.orders_history_finished_at?.toISOString() ?? null,
+        access: conn.orders_history_access,
+        oldestReadAt: conn.orders_history_oldest_at?.toISOString() ?? null,
+      };
+      const coverage = (): HistoryCoverage => ({
+        verdict: coverageVerdict(facts), access: facts.access, finishedAt: facts.finishedAt, oldestReadAt: facts.oldestReadAt,
+      });
+      report.coverage = coverage();
       const token = await this.tokens.getAccessToken(tenantId);
-      const run: RunState = { query: ORDERS_QUERY, skipped: [] };
+      const run: RunState = { shop, token, skipped: [] };
       const save = (sql: string, params: unknown[]) =>
         withOrg(this.pool, tenantId, (client) => client.query(sql, [tenantId, ...params]));
 
@@ -341,7 +494,7 @@ export class ShopifyOrderBackfill {
       // a page at a time, and take Shopify's date, money and status.
       const phase = options.phase ?? "all";
       if (phase !== "changes") {
-        await this.recheck(tenantId, shop, token, run, report, Date.now() + REPAIR_BUDGET_MS);
+        await this.recheck(tenantId, run, report, Date.now() + (options.recheckBudgetMs ?? REPAIR_BUDGET_MS));
       }
 
       // 0b. Orders whose import failed earlier (the watermark has moved past
@@ -349,8 +502,27 @@ export class ShopifyOrderBackfill {
       // FAILED_IMPORT_MAX_ATTEMPTS times, before reading new changes.
       if (phase !== "history") report.retried = await this.retryFailedImports(tenantId);
 
+      let before = conn.orders_history_before;
+      const fresh = !conn.orders_pulled_at;
+      if (!conn.orders_pulled_at) {
+        // First sync: the history pass reads every order as it is now, so later
+        // syncs only need what changed from here on. Written before the history is
+        // read, whichever step comes first: set later, an order placed between the
+        // two would belong to neither.
+        // History read without that mark: what changed since is not known. Read it
+        // again. In one write with the mark, or a failure between them would leave the gap.
+        if (before || facts.done) {
+          before = null;
+          Object.assign(facts, { done: false, finishedAt: null, access: null });
+        }
+        await save(
+          `update shopify_connections
+              set orders_pulled_at = $2, orders_history_before = null, orders_history_done = false, orders_history_finished_at = null, orders_history_access = null
+            where organization_id = $1`, [startedAt]);
+      }
+
       // 1. Changes since the last sync.
-      if (phase === "history") {
+      if (phase === "history" || fresh) {
         // only the history part below
       } else if (conn.orders_pulled_at) {
         const since = `updated_at:>='${new Date(conn.orders_pulled_at.getTime() - 10 * 60_000).toISOString()}'`;
@@ -358,61 +530,94 @@ export class ShopifyOrderBackfill {
         let lastUpdatedAt: string | null = null;
         let complete = false;
         let read = 0;
-        for (;;) {
-          const page = await this.graphql(shop, token, cursor, run, { q: since, sort: "UPDATED_AT", reverse: false });
-          await this.processPage(tenantId, page.orders.nodes, report);
-          read += page.orders.nodes.length;
-          const last = page.orders.nodes.at(-1)?.updatedAt;
-          if (last) lastUpdatedAt = last;
-          options.onProgress?.();
-          if (!page.orders.pageInfo.hasNextPage) {
-            complete = true;
-            break;
+        const used = new Set<string>();
+        try {
+          for (;;) {
+            const page = await this.page(run, cursor, { q: since, sort: "UPDATED_AT", reverse: false });
+            await this.processPage(tenantId, run, page.orders.nodes, report);
+            read += newChanges(page.orders.nodes.map((o) => o.updatedAt), conn.orders_pulled_at);
+            const last = page.orders.nodes.at(-1)?.updatedAt;
+            if (last) lastUpdatedAt = last;
+            options.onProgress?.();
+            if (!page.orders.pageInfo.hasNextPage) {
+              complete = true;
+              break;
+            }
+            if (read >= MAX_CHANGED) {
+              report.moreChanges = true;
+              break;
+            }
+            cursor = nextCursor(page.orders.pageInfo, used, "changed orders");
           }
-          if (read >= MAX_CHANGED) break;
-          cursor = page.orders.pageInfo.endCursor;
+        } finally {
+          // Also when a later page broke off: what was done is not done again.
+          const mark = pullMark(complete, startedAt, lastUpdatedAt);
+          if (mark && mark > conn.orders_pulled_at) {
+            await save(`update shopify_connections set orders_pulled_at = $2 where organization_id = $1`, [mark]);
+          }
         }
-        const mark = pullMark(complete, startedAt, lastUpdatedAt);
-        if (mark) {
-          await save(`update shopify_connections set orders_pulled_at = $2 where organization_id = $1`, [mark]);
-        }
-      } else {
-        // First sync: the history pass reads every order as it is now, so
-        // later syncs only need what changed from here on.
-        await save(`update shopify_connections set orders_pulled_at = $2 where organization_id = $1`, [startedAt]);
       }
 
       // 2. History, newest first, within the time budget.
-      let before = conn.orders_history_before;
-      report.historyComplete = conn.orders_history_done;
-      if (!conn.orders_history_done && phase !== "changes") {
-        const deadline = Date.now() + (options.historyBudgetMs ?? HISTORY_BUDGET_MS);
-        let cursor: string | null = null;
-        const q = before ? `created_at:<='${before.toISOString()}'` : null;
-        for (;;) {
-          const page = await this.graphql(shop, token, cursor, run, { q, sort: "CREATED_AT", reverse: true });
-          await this.processPage(tenantId, page.orders.nodes, report);
-          const oldest = page.orders.nodes.at(-1)?.createdAt;
-          const done = !page.orders.pageInfo.hasNextPage;
-          if (oldest) before = new Date(oldest);
+      if (phase !== "changes") {
+        // Read after the token was: a new token brings its own scopes.
+        const scopes = await withOrg(this.pool, tenantId, (client) => client.query<{ token_scopes: string | null }>(
+          `select token_scopes from shopify_connections where organization_id = $1`, [tenantId]));
+        const access = orderAccess(scopes.rows[0]?.token_scopes);
+        if (mustWalkAgain(facts, access)) {
+          // `read_all_orders` was granted since: older orders can be read now.
+          before = null;
+          Object.assign(facts, { done: false, finishedAt: null, access: null });
           await save(
-            `update shopify_connections set orders_history_before = $2, orders_history_done = $3 where organization_id = $1`,
-            [before, done],
-          );
-          options.onProgress?.();
-          if (done) {
-            report.historyComplete = true;
-            break;
+            `update shopify_connections
+                set orders_history_before = null, orders_history_done = false,
+                    orders_history_finished_at = null, orders_history_access = null
+              where organization_id = $1`, []);
+        } else if (facts.done && access === "last_60_days" && facts.access !== "all" && facts.access !== access) {
+          facts.access = access;
+          await save(`update shopify_connections set orders_history_access = $2 where organization_id = $1`, [access]);
+        }
+        if (!facts.done) {
+          const deadline = Date.now() + (options.historyBudgetMs ?? HISTORY_BUDGET_MS);
+          let cursor: string | null = null;
+          const used = new Set<string>();
+          const q = before ? `created_at:<='${before.toISOString()}'` : null;
+          for (;;) {
+            const page = await this.page(run, cursor, { q, sort: "CREATED_AT", reverse: true });
+            await this.processPage(tenantId, run, page.orders.nodes, report);
+            const oldest = page.orders.nodes.at(-1)?.createdAt;
+            facts.done = !page.orders.pageInfo.hasNextPage;
+            if (oldest) {
+              before = new Date(oldest);
+              if (!facts.oldestReadAt || Date.parse(oldest) < Date.parse(facts.oldestReadAt)) facts.oldestReadAt = before.toISOString();
+            }
+            if (facts.done) Object.assign(facts, { finishedAt: new Date().toISOString(), access });
+            await save(
+              `update shopify_connections
+                  set orders_history_before = $2, orders_history_done = $3, orders_history_finished_at = $4,
+                      orders_history_access = $5, orders_history_oldest_at = $6
+                where organization_id = $1`,
+              [before, facts.done, facts.finishedAt, facts.access, facts.oldestReadAt],
+            );
+            options.onProgress?.();
+            if (facts.done || Date.now() >= deadline) break;
+            cursor = nextCursor(page.orders.pageInfo, used, "orders");
           }
-          if (Date.now() >= deadline) break;
-          cursor = page.orders.pageInfo.endCursor;
         }
       }
+      report.historyComplete = facts.done;
+      report.coverage = coverage();
       report.historyFrom = report.historyComplete ? null : (before?.toISOString() ?? null);
       report.status = "success";
-      if (run.skipped.length > 0) {
-        report.error = `Imported without fields Shopify has not approved for this app: ${run.skipped.join(", ")}.`;
+      const notes = [];
+      if (report.incomplete.length > 0) {
+        const names = report.incomplete.slice(0, 5).join(", ") + (report.incomplete.length > 5 ? "…" : "");
+        notes.push(`${report.incomplete.length} order(s) could not be read completely from Shopify (${names}); nothing was taken from the part, and they are read again.`);
       }
+      if (run.skipped.length > 0) {
+        notes.push(`Imported without fields Shopify has not approved for this app: ${run.skipped.join(", ")}.`);
+      }
+      if (notes.length > 0) report.error = notes.join(" ");
     } catch (error) {
       report.error = error instanceof Error ? error.message : "Unexpected error.";
     } finally {
@@ -424,44 +629,59 @@ export class ShopifyOrderBackfill {
 
   private async recheck(
     tenantId: string,
-    shop: string,
-    token: string,
     run: RunState,
     report: OrderBackfillReport,
     deadline: number,
   ): Promise<void> {
-    while (Date.now() < deadline) {
+    /** Could not be taken in this run: left for the next one. */
+    const broken: string[] = [];
+    let batch = REPAIR_BATCH;
+    let failedInARow = 0;
+    for (;;) {
       const ids = await withOrg(this.pool, tenantId, async (client) => {
         const r = await client.query<{ shopify_order_id: string }>(
           `select shopify_order_id from shopify_order_imports
             where organization_id = $1 and status = 'imported' and order_id is not null
-              and facts_checked_at is null
+              -- An order whose items may be cut is asked for again once a day until the whole list is here.
+              and (facts_checked_at is null or (lines_partial and facts_checked_at < now() - interval '20 hours'))
+              and not shopify_order_id = any($3::text[])
             order by received_at
             limit $2`,
-          [tenantId, REPAIR_BATCH],
+          [tenantId, batch, broken],
         );
         return r.rows.map((row) => row.shopify_order_id);
       });
       if (ids.length === 0) return;
-      const query = run.skipped.reduce(withoutField, ORDERS_BY_ID_QUERY);
-      const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
-        body: JSON.stringify({ query, variables: { ids: ids.map((id) => `gid://shopify/Order/${id}`) } }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) throw new Error(`Shopify answered HTTP ${response.status}.`);
-      const body = (await response.json()) as { data?: { nodes: Array<GqlOrder | null> }; errors?: Array<{ message: string }> };
-      if (!body.data) throw new Error(`Shopify: ${body.errors?.[0]?.message ?? "unknown error"}`);
-      const found = body.data.nodes.filter((n): n is GqlOrder => n !== null && typeof n.id === "string");
-      await this.processPage(tenantId, found, report);
+      if (Date.now() >= deadline) {
+        report.moreToRecheck = true;
+        return;
+      }
+      let found: GqlOrder[];
+      try {
+        found = await this.byIds(run, ids);
+      } catch (error) {
+        if (error instanceof ShopifyAdminAuthError) throw error;
+        // One order Shopify fails on must not hold back the others: ask one
+        // by one. Three failures in a row are Shopify's, not the orders'.
+        if (batch > 1) {
+          batch = 1;
+          continue;
+        }
+        failedInARow += 1;
+        if (failedInARow >= 3) throw error;
+        report.failed += 1;
+        broken.push(...ids);
+        continue;
+      }
+      failedInARow = 0;
+      broken.push(...(await this.processPage(tenantId, run, found, report)));
       report.rechecked += found.length;
       // Checked, including orders Shopify no longer has (nothing to take).
       await withOrg(this.pool, tenantId, (client) =>
         client.query(
           `update shopify_order_imports set facts_checked_at = now()
             where organization_id = $1 and shopify_order_id = any($2::text[])`,
-          [tenantId, ids],
+          [tenantId, ids.filter((id) => !broken.includes(id))],
         ),
       );
     }
@@ -492,11 +712,19 @@ export class ShopifyOrderBackfill {
   /**
    * Imports one page. Orders already in SATURN skip the importer (one query
    * for the whole page finds them) and only get Shopify's latest status and
-   * their real order date.
+   * their real order date. Returns the orders that could not be taken whole;
+   * those are asked for again by their id.
    */
-  private async processPage(tenantId: string, nodes: GqlOrder[], report: OrderBackfillReport): Promise<void> {
-    if (nodes.length === 0) return;
-    const ids = nodes.map((o) => o.id.slice(o.id.lastIndexOf("/") + 1));
+  private async processPage(tenantId: string, run: RunState, nodes: GqlOrder[], report: OrderBackfillReport): Promise<string[]> {
+    const broken: string[] = [];
+    if (nodes.length === 0) return broken;
+    const ids = nodes.map((o) => numericId(o.id));
+    /** Already in SATURN: the next history step asks for it by id. */
+    const askAgain = async (id: string) => {
+      broken.push(id);
+      await withOrg(this.pool, tenantId, (client) => client.query(
+        `update shopify_order_imports set facts_checked_at = null where organization_id = $1 and shopify_order_id = $2`, [tenantId, id]));
+    };
     const existing = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{ shopify_order_id: string; order_id: string }>(
         `select shopify_order_id, order_id from shopify_order_imports
@@ -510,11 +738,34 @@ export class ShopifyOrderBackfill {
       placed: string | null;
       amounts: ReturnType<typeof orderAmounts>;
       financial: string | null;
+      order: GqlOrder;
     }> = [];
-    for (const order of nodes) {
+    /** What Shopify received and what is still due. One order that fails is asked for again; the others go on. */
+    const money = async (orderId: string, order: GqlOrder): Promise<boolean> => {
+      try {
+        await takeOrderMoney(this.pool, tenantId, orderId, order);
+        return true;
+      } catch (error) {
+        console.warn(`[shopify] money of order ${order.name ?? order.id} could not be taken: ${error instanceof Error ? error.message : String(error)}`);
+        report.failed += 1;
+        await askAgain(numericId(order.id));
+        return false;
+      }
+    };
+    for (const listed of nodes) {
       report.fetched += 1;
+      const { order, linesProblem, shipmentsProblem } = await this.whole(run, listed);
       const payload = toWebhookPayload(order);
       const known = existing.get(String(payload.id));
+      if (linesProblem) {
+        report.failed += 1;
+        report.incomplete.push(order.name ?? numericId(order.id));
+      }
+      if (!known && linesProblem) {
+        await this.shopify.recordIncomplete(tenantId, payload, linesProblem);
+        broken.push(String(payload.id));
+        continue;
+      }
       if (!known) {
         // One order that cannot be saved (say, an amount too large) must not
         // stop the rest of the page and with it the whole history walk.
@@ -528,27 +779,44 @@ export class ShopifyOrderBackfill {
         }
         report.imported += 1;
         await this.fillMissingEmail(tenantId, payload);
+        if (imported.orderId) await money(imported.orderId, order);
       } else {
         refresh.push({
           id: known,
           placed: order.createdAt ?? null,
           amounts: orderAmounts(payload),
           financial: payload.financial_status ?? null,
+          order,
         });
-        // Staff edit orders in Shopify after they arrive: take its items and address.
-        const changed = await this.shopify.refreshImported(tenantId, known, payload).catch((error: unknown) => {
+        // Staff edit orders in Shopify after they arrive: take its items and
+        // address. From a part of its items nothing is taken: they stay.
+        if (linesProblem) await askAgain(String(payload.id));
+        const changed = linesProblem ? null : await this.shopify.refreshImported(tenantId, known, payload).catch((error: unknown) => {
           console.warn(`[shopify] order ${payload.name ?? payload.id} could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
           return null;
         });
         if (changed && (changed.address || changed.lines !== "same")) report.refreshed += 1;
       }
-      if (this.orderSync) {
+      if (shipmentsProblem && !linesProblem) {
+        report.failed += 1;
+        report.incomplete.push(order.name ?? numericId(order.id));
+        await askAgain(String(payload.id));
+      }
+      // Without all shipments, only a cancellation is certain.
+      if (this.orderSync && (!shipmentsProblem || order.cancelledAt)) {
         const moved = await this.orderSync.applyPull(tenantId, String(payload.id), {
           cancelledAt: order.cancelledAt ?? null,
           displayFulfillmentStatus: order.displayFulfillmentStatus ?? null,
           fulfillments: order.fulfillments ?? [],
           totalRefundedSet: order.totalRefundedSet ?? null,
           totalPriceSet: order.totalPriceSet ?? null,
+        }).catch(async (error: unknown) => {
+          // One order must not stop all later changes. It is asked for again
+          // by its id with the next history step.
+          console.warn(`[shopify] status of order ${payload.name ?? payload.id} could not be taken: ${error instanceof Error ? error.message : String(error)}`);
+          report.failed += 1;
+          await askAgain(String(payload.id));
+          return false;
         });
         if (moved) report.statusUpdates += 1;
       }
@@ -568,6 +836,9 @@ export class ShopifyOrderBackfill {
              from unnest($2::uuid[], $3::timestamptz[], $4::int[], $5::int[], $6::int[], $7::int[], $8::int[])
                   as d(id, placed, subtotal, discount, shipping, tax, total)
             where o.organization_id = $1 and o.id = d.id
+              -- A person's items are still on their way: Shopify's total belongs to the old ones.
+              and not exists (select 1 from shopify_pending_writes w
+                               where w.organization_id = $1 and w.kind = 'order_lines' and w.entity_id = o.id and w.done_at is null)
               and (o.created_at is distinct from coalesce(least(d.placed, now()), o.created_at)
                    or o.total_minor is distinct from coalesce(d.total, o.total_minor)
                    or o.subtotal_minor is distinct from coalesce(d.subtotal, o.subtotal_minor)
@@ -586,17 +857,32 @@ export class ShopifyOrderBackfill {
           ],
         ),
       );
+      // Left out above while a person's items wait: read again until those are
+      // settled, since Shopify may never change such an order again.
+      const left = await withOrg(this.pool, tenantId, (client) => client.query<{ id: string }>(
+        `select distinct i.shopify_order_id as id from shopify_pending_writes w
+           join shopify_order_imports i on i.organization_id = $1 and i.order_id = w.entity_id
+          where w.organization_id = $1 and w.kind = 'order_lines' and w.done_at is null and w.entity_id = any($2::uuid[])`,
+        [tenantId, refresh.map((x) => x.id)]));
+      for (const o of left.rows) await askAgain(o.id);
+      // Before the payment status below: the change from the old one is what tells of a payment after the parcel.
+      const old: boolean[] = [];
+      for (const x of refresh) old.push(!(await money(x.id, x.order)));
       // Shopify's payment status (paid, refunded…) as it is now, for the
-      // orders filter; the stored payload keeps only the first import's.
+      // orders filter; the stored payload keeps only the first import's. Always
+      // saved: it is what stops a parcel. Figures that could not be saved with
+      // it are marked as old (never read), so no amount is worked out of them;
+      // that nothing was paid before is kept, for the question after a parcel.
       await withOrg(this.pool, tenantId, (client) =>
         client.query(
           `update shopify_order_imports i
-              set financial_status = d.financial
-             from unnest($2::uuid[], $3::text[]) as d(id, financial)
+              set financial_status = coalesce(d.financial, i.financial_status),
+                  money_read_at = case when d.old then null else i.money_read_at end,
+                  received_minor = case when d.old and i.received_minor is null and i.financial_status in ('pending', 'expired') then 0 else i.received_minor end
+             from unnest($2::uuid[], $3::text[], $4::boolean[]) as d(id, financial, old)
             where i.organization_id = $1 and i.order_id = d.id
-              and d.financial is not null
-              and i.financial_status is distinct from d.financial`,
-          [tenantId, refresh.map((x) => x.id), refresh.map((x) => x.financial)],
+              and (d.old or (d.financial is not null and i.financial_status is distinct from d.financial))`,
+          [tenantId, refresh.map((x) => x.id), refresh.map((x) => x.financial), old],
         ),
       );
       // The "placed" step of the timeline follows the order's real date.
@@ -613,6 +899,7 @@ export class ShopifyOrderBackfill {
         ),
       );
     }
+    return broken;
   }
 
   /**
@@ -642,26 +929,37 @@ export class ShopifyOrderBackfill {
   }
 
 
-  /** Runs the page query, dropping refused protected fields and retrying. */
-  private async graphql(shop: string, token: string, cursor: string | null, run: RunState, page: PageQuery) {
+  /** One page of the store's orders. */
+  private page(run: RunState, cursor: string | null, page: PageQuery) {
+    return this.call<{ orders: Connection<GqlOrder> }>(run, ORDERS_QUERY, { cursor, q: page.q, sort: page.sort, reverse: page.reverse });
+  }
+
+  /** Orders by their numeric id; one Shopify does not give is left out. */
+  private async byIds(run: RunState, ids: readonly string[]): Promise<GqlOrder[]> {
+    const { nodes } = await this.call<{ nodes: Array<GqlOrder | null> }>(
+      run, ORDERS_BY_ID_QUERY, { ids: ids.map((id) => `gid://shopify/Order/${id}`) }, 30_000);
+    return nodes.filter((n): n is GqlOrder => n !== null && typeof n.id === "string");
+  }
+
+  /** Runs a query, dropping refused protected fields and retrying. */
+  private async call<T>(run: RunState, query: string, variables: Record<string, unknown>, timeoutMs = 20_000): Promise<T> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.graphqlOnce(shop, token, cursor, run, page);
+        return await this.callOnce<T>(run, run.skipped.reduce(withoutField, query), variables, timeoutMs);
       } catch (error) {
         const field = error instanceof Error ? NOT_APPROVED.exec(error.message)?.[1] : undefined;
         if (!field || attempt >= 20 || run.skipped.includes(field)) throw error;
         run.skipped.push(field);
-        run.query = withoutField(run.query, field);
       }
     }
   }
 
-  private async graphqlOnce(shop: string, token: string, cursor: string | null, run: RunState, page: PageQuery) {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+  private async callOnce<T>(run: RunState, query: string, variables: Record<string, unknown>, timeoutMs: number): Promise<T> {
+    const response = await this.fetchImpl(adminGraphqlUrl(run.shop), {
       method: "POST",
-      headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
-      body: JSON.stringify({ query: run.query, variables: { cursor, q: page.q, sort: page.sort, reverse: page.reverse } }),
-      signal: AbortSignal.timeout(20_000),
+      headers: { "content-type": "application/json", "X-Shopify-Access-Token": run.token },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status === 401 || response.status === 403) {
       throw new ShopifyAdminAuthError(`Shopify refused the access token (${response.status}); check its scopes.`);
@@ -669,8 +967,7 @@ export class ShopifyOrderBackfill {
     if (!response.ok) throw new Error(`Shopify answered HTTP ${response.status}.`);
     const body = (await response.json()) as { data?: unknown; errors?: Array<{ message: string }> };
     if (body.errors && body.errors.length > 0) throw new Error(`Shopify: ${body.errors[0]?.message ?? "unknown error"}`);
-    return body.data as {
-      orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: GqlOrder[] };
-    };
+    if (!body.data) throw new Error("Shopify returned no data.");
+    return body.data as T;
   }
 }

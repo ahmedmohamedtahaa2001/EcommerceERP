@@ -1137,7 +1137,7 @@ Started: 2026-11-14; reconcile service method added; test shopify-order-reconcil
 
 - [x] **I-07** Order auto-validation decided: (a) auto-validate. Shopify orders on import are auto-validated against the default warehouse; stock reserved immediately; orders flow straight to `validated` state. This decision affects order lifecycle (faster flow), stock reservation (immediate), and Bosta integration (validated orders ship without extra validation step). Recorded per design review.
 
-- [ ] **I-08** Stock push to Shopify. After every stock change in the ERP, send the available quantity per SKU to Shopify's matching inventory item and location. Debounced, retried with backoff, and reconciled nightly. Needs `write_inventory` added to the app scopes. The outbound client in `integrations/shopify/outbound.ts` exists but is unwired and uses REST; port it to GraphQL.
+- [ ] **I-08** Stock push to Shopify. After every stock change in the ERP, send the available quantity per SKU to Shopify's matching inventory item and location. Debounced, retried with backoff, and reconciled nightly. Needs `write_inventory` added to the app scopes. (Done since: `stock-sync.ts` and `pending-writes.ts`. The unused client `outbound.ts` was removed.)
 
 
 

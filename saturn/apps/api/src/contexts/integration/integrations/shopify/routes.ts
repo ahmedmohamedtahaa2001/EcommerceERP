@@ -59,7 +59,7 @@ export function registerShopifyRoutes(
 ): void {
   const { service, requestAuth, audit, productSync, orderBackfill, stockSync } = options;
   const exclusive: TenantSyncLock =
-    options.syncLock ?? (async (_tenantId, work) => work());
+    options.syncLock ?? (async (_tenantId, work) => work({ lost: () => false }));
   const busy = { error: "A sync is already running for this store; try again when it finishes." };
 
   /**
@@ -494,6 +494,31 @@ export function registerShopifyRoutes(
         after: { status: "pending" },
       });
       return { ok: true, sync: "soon" };
+    },
+  );
+
+  /** A person found the stock change in Shopify: close it without sending it again. */
+  app.post(
+    "/v1/integrations/shopify/pending-writes/:id/arrived",
+    { preHandler: requirePermission(requestAuth, "settings:write") },
+    async (request, reply) => {
+      if (!options.pendingWrites) {
+        reply.status(503);
+        return { error: "the Shopify edit queue is not configured" };
+      }
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      if (!UUID_PATTERN.test(id) || !(await options.pendingWrites.markArrived(tenantId, id))) {
+        reply.status(404);
+        return { error: "no stock edit in doubt with that id" };
+      }
+      await recordAudit(request, audit, {
+        action: "shopify.pending_write_arrived",
+        objectType: "shopify_pending_write",
+        objectId: id,
+        after: { status: "succeeded" },
+      });
+      return { ok: true };
     },
   );
 

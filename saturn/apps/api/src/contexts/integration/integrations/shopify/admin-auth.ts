@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "./admin-api";
 import { DomainError, normalizeCurrency } from "@saturn/shared";
 
 /**
@@ -18,18 +19,8 @@ export class ShopifyAdminAuthError extends DomainError {
  */
 export const LEGACY_TOKEN_PATTERN = /^shp(?:at|ua)_[0-9a-f]{32}$/;
 
-/**
- * The GraphQL Admin API version SATURN calls. The `shop { name }` probe
- * below works on any current version; pin one so the URL is stable.
- */
-const ADMIN_API_VERSION = "2026-01";
-
 function tokenUrl(shop: string): string {
   return `https://${shop}/admin/oauth/access_token`;
-}
-
-function adminUrl(shop: string): string {
-  return `https://${shop}/admin/api/${ADMIN_API_VERSION}/graphql.json`;
 }
 
 async function callShopify(
@@ -103,7 +94,7 @@ export async function fetchShopInfo(
   fetchImpl: typeof fetch = fetch,
 ): Promise<ShopInfo> {
   const response = await callShopify(
-    adminUrl(shop),
+    adminGraphqlUrl(shop),
     {
       method: "POST",
       headers: {

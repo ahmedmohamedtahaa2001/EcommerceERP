@@ -76,7 +76,8 @@ export async function ordersNow(c: PoolClient, tenantId: string, orderIds: reado
         const name = (r.full_name ?? "").trim();
         return {
           name, first_name: name.split(/\s+/)[0] ?? "", order: r.order_number,
-          amount: messageAmount(Number(r.cod_minor ?? r.total_minor), r.currency, lang),
+          // What is left to pay: nothing on a paid order, the rest after a deposit.
+          amount: messageAmount(Number(r.cod_minor ?? (r.any_payment ? 0 : r.total_minor)), r.currency, lang),
           tracking: r.tracking_number ?? "", courier: r.carrier ?? "", status: STATUS_WORDS[r.status]?.[lang === "ar" ? 0 : 1] ?? r.status,
           city: r.city ?? "", address: [r.line1, r.line2, r.city].filter(Boolean).join("، "), items: r.items ?? "", store: r.store, today: day(0), tomorrow: day(1),
         };

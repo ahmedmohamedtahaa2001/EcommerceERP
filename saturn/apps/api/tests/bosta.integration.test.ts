@@ -896,6 +896,76 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
     expect(await orderStatus(again.id)).toBe("shipped");
   });
 
+  it("an update saved just before the server stopped is finished: the parcel first, then its order", async () => {
+    const order = await newValidatedOrder("01011114441");
+    bosta.set("5000004441", delivery("5000004441", 41, order.number));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("out_for_delivery");
+    // Delivered: only the history line was saved.
+    const parcel = (await client.query("select id from shipments where organization_id = $1 and tracking_number = '5000004441'", [tenantId])).rows[0].id;
+    await client.query(
+      `insert into shipment_events (organization_id, shipment_id, carrier_status, status, occurred_at) values ($1, $2, '45', 'delivered', now())`, [tenantId, parcel]);
+    bosta.set("5000004441", delivery("5000004441", 45, order.number));
+    await service.sync(tenantId);
+    expect((await client.query("select status from shipments where id = $1", [parcel])).rows[0].status).toBe("delivered");
+    expect(await orderStatus(order.id)).toBe("delivered");
+    expect((await client.query("select count(*)::int as n from shipment_events where shipment_id = $1 and carrier_status = '45'", [parcel])).rows[0].n).toBe(1);
+  });
+
+  it("a finished parcel is asked about again once a day, and a correction is taken", async () => {
+    const order = await newValidatedOrder("01011114442");
+    bosta.set("5000004442", delivery("5000004442", 45, order.number));
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("delivered");
+    const parcel = () => client.query("select status, checked_at from shipments where organization_id = $1 and tracking_number = '5000004442'", [tenantId]).then((r) => r.rows[0]);
+    // No longer in the newest list, and Bosta corrects itself.
+    const returned = { ...delivery("5000004442", 46, order.number), updatedAt: new Date(Date.now() + 1000) };
+    hiddenFromList.add("5000004442");
+    await client.query("update shipments set checked_at = now() where organization_id = $1", [tenantId]);
+    bosta.set("5000004442", returned);
+    await service.sync(tenantId);
+    expect((await parcel()).status).toBe("delivered"); // asked today already
+    await client.query("update shipments set checked_at = now() - interval '25 hours' where organization_id = $1 and tracking_number = '5000004442'", [tenantId]);
+    await service.sync(tenantId);
+    expect((await parcel()).status).toBe("returned_to_sender");
+    // The order is not turned around by itself: a person is asked.
+    const review = await client.query("select count(*)::int as n from exceptions where organization_id = $1 and order_id = $2 and reason_code = 'DELIVERY_RESULT_CONFLICT' and status = 'open'", [tenantId, order.id]);
+    expect([await orderStatus(order.id), review.rows[0].n]).toEqual(["delivered", 1]);
+    hiddenFromList.clear();
+  });
+
+  it("a lost parcel opens one problem on its order", async () => {
+    const order = await newValidatedOrder("01011114443");
+    bosta.set("5000004443", delivery("5000004443", 41, order.number));
+    await service.sync(tenantId);
+    bosta.set("5000004443", delivery("5000004443", 100, order.number));
+    await service.sync(tenantId);
+    await service.sync(tenantId);
+    const lost = await client.query("select status, metadata -> 'trackingNumbers' as numbers from exceptions where organization_id = $1 and order_id = $2 and reason_code = 'SHIPMENT_LOST'", [tenantId, order.id]);
+    expect(lost.rows).toEqual([{ status: "open", numbers: ["5000004443"] }]);
+  });
+
+  it("a parcel Bosta answered for but SATURN could not save is asked again, also when it is finished by then", async () => {
+    const order = await newValidatedOrder("01011114444");
+    bosta.set("5000004444", delivery("5000004444", 41, order.number));
+    await service.sync(tenantId);
+    hiddenFromList.add("5000004444");
+    bosta.set("5000004444", { ...delivery("5000004444", 45, order.number), updatedAt: new Date(Date.now() + 1000) });
+    await client.query("alter table order_events add constraint bosta_test_stop check (order_id <> '" + order.id + "' or to_status <> 'delivered') not valid");
+    try {
+      expect((await service.sync(tenantId)).failed).toBe(1);
+    } finally {
+      await client.query("alter table order_events drop constraint bosta_test_stop");
+    }
+    expect((await client.query("select history_unsaved from bosta_connections where organization_id = $1", [tenantId])).rows[0].history_unsaved).toContain("5000004444");
+    // Known by its number, so the old pages need not be read again for it.
+    expect((await client.query("select history_status from bosta_connections where organization_id = $1", [tenantId])).rows[0].history_status).toBe("complete");
+    await service.sync(tenantId);
+    expect(await orderStatus(order.id)).toBe("delivered");
+    expect((await client.query("select history_unsaved from bosta_connections where organization_id = $1", [tenantId])).rows[0].history_unsaved).not.toContain("5000004444");
+    hiddenFromList.clear();
+  });
+
   it("a parcel cancelled at Bosta doesn't block a new one", async () => {
     const order = await newValidatedOrder("01012340009");
     await client.query("update orders set status = 'confirmed' where id = $1", [order.id]);

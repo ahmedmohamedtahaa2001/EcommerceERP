@@ -88,6 +88,11 @@ export function setInstantUpdates(id: string, enabled: boolean): Promise<{ insta
   });
 }
 
+/** Compares the store's webhooks with what SATURN asked for; `repair` puts lost ones back. */
+export function checkWebhooks(id: string, repair: boolean): Promise<{ webhooks: { state: "whole" | "missing" | "unknown" | "several"; missing: string[]; restored: string[]; refused: string[] } }> {
+  return apiFetch(`/v1/platform/stores/${encodeURIComponent(id)}/shopify/webhooks/check`, { method: "POST", body: { repair } });
+}
+
 /** Removes the store's Shopify link; the business and its data stay. */
 export function disconnectStore(id: string): Promise<{ store: StoreDetail }> {
   return apiFetch<{ store: StoreDetail }>(

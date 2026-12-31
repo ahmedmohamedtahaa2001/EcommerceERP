@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "./admin-api";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { writableShops } from "./write-guard";
@@ -38,8 +39,8 @@ import {
   type VariantConnection,
   type VariantPage,
 } from "./product-variants";
+import { ItemProblems } from "../../sync/item-problems";
 
-const API_VERSION = "2026-01";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * Shopify is the source of truth, so any SKU it holds is taken as it is
@@ -259,7 +260,7 @@ async function graphql<T>(
   fetchImpl: typeof fetch,
 ): Promise<T> {
   const response = await fetchImpl(
-    `https://${shop}/admin/api/${API_VERSION}/graphql.json`,
+    adminGraphqlUrl(shop),
     {
       method: "POST",
       headers: {
@@ -602,6 +603,7 @@ export class ShopifyProductSync {
       let cursor: string | null = null;
       let failed = 0;
       const seen = new Set<string>();
+      const items = await new ItemProblems(this.pool, tenantId, { provider: "shopify", entity: "product", operation: "pull" }).begin();
       const pendingPush = new Set<string>();
       for (;;) {
         const data: {
@@ -627,8 +629,10 @@ export class ShopifyProductSync {
             ctx.report.updatedProducts += outcome.updatedProduct ? 1 : 0;
             ctx.report.createdVariants += outcome.createdVariants;
             ctx.report.updatedVariants += outcome.updatedVariants;
+            items.ok(node.id);
           } catch (error) {
             failed += 1;
+            items.failed(node.id, error);
             this.addProblem(ctx.report.problems, {
               code: "product-failed",
               shopifyProductId: node.id,
@@ -643,6 +647,7 @@ export class ShopifyProductSync {
         cursor = next;
       }
 
+      await items.save({ whole: plan.full, seen });
       if (plan.full) {
         ctx.report.archived = await this.archiveUnlisted(tenantId, seen, ctx.report.problems);
       }
@@ -697,7 +702,7 @@ export class ShopifyProductSync {
               set products_pulled_at = $2,
                   products_full_at = case when $3 then $4 else products_full_at end
             where organization_id = $1`,
-          [tenantId, mark, plan.full && failed === 0, pullStartedAt],
+          [tenantId, mark, plan.full, pullStartedAt],
         );
       });
       return ctx;
@@ -1015,8 +1020,10 @@ export class ShopifyProductSync {
         `select c.shop_domain, c.products_pulled_at, c.products_full_at,
                 (select array_agg(distinct p ->> 'shopifyProductId')
                    from (select s.problems from shopify_product_syncs s
-                          where s.organization_id = c.organization_id
-                          order by s.started_at desc limit 1) last,
+                          -- The last complete run that read products (not a single product being sent), and what broke off after it.
+                          where s.organization_id = c.organization_id and s.status <> 'running' and s.fetched > 0
+                            and s.started_at >= coalesce((select max(g.started_at) from shopify_product_syncs g
+                              where g.organization_id = c.organization_id and g.status = 'success' and g.fetched > 0), '-infinity')) last,
                         jsonb_array_elements(last.problems) p
                   where p ->> 'code' = 'product-failed' and p ? 'shopifyProductId') as failed_product_ids
            from shopify_connections c

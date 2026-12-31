@@ -89,7 +89,13 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
       audit,
       shopify,
       userAdmin: users,
-      platformAdmin: new PlatformAdminService({ pool, shopify, users, hasher }),
+      platformAdmin: new PlatformAdminService({
+        pool, shopify, users, hasher,
+        webhookWatch: {
+          remember: async () => undefined, forget: async () => undefined,
+          look: async (_store, repair) => ({ state: repair ? "whole" : "missing", missing: repair ? [] : ["ORDERS_CREATE"], restored: repair ? ["ORDERS_CREATE"] : [], refused: [] }),
+        },
+      }),
       auth: new AuthService({
         users: new PgUserDirectory(pool),
         passwords: hasher,
@@ -197,6 +203,37 @@ describe.skipIf(!runDbTests)("platform administration (DB)", () => {
     expect(after.errors).toEqual([]);
     expect(after.enabled).toBe(true);
     expect([...after.topics].sort()).toEqual([...CHANGE_TOPICS].sort());
+  });
+
+  it("only the administrator checks the store's webhooks, and putting one back is asked for and written down", async () => {
+    const storeId = createdStores[0]!;
+    const url = `/v1/platform/stores/${storeId}/shopify/webhooks/check`;
+    expect((await app.inject({ method: "POST", url, headers: auth(await login(OWNER_EMAIL)), payload: { repair: true } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url, payload: {} })).statusCode).toBe(401);
+    const token = await login(ADMIN_EMAIL);
+    const check = async (payload: object) => (await app.inject({ method: "POST", url, headers: auth(token), payload })).json<{ webhooks: { state: string } }>().webhooks.state;
+    expect([await check({}), await check({ repair: "true" }), await check({ repair: true })]).toEqual(["missing", "missing", "whole"]);
+    const { rows } = await client.query("select action, actor_id from audit_log where organization_id = $1 and action like 'platform.webhooks%' order by created_at", [storeId]);
+    expect(rows).toEqual([...Array(2).fill({ action: "platform.webhooks_checked", actor_id: adminId }), { action: "platform.webhooks_repaired", actor_id: adminId }]);
+  });
+
+  it("a refused change of shop leaves the old store with its webhooks and its watch; only disconnecting ends that", async () => {
+    const storeId = createdStores[0]!;
+    const calls: string[] = [];
+    const hooks = {
+      ensureOrderWebhook: async (_s: string, shop: string) => { calls.push(`add ${shop}`); return { registered: true, error: null }; },
+      removeOrderWebhook: async (_s: string, shop: string) => { calls.push(`remove ${shop}`); },
+    };
+    const refusing = new ShopifyService(pool, {} as OrderService, fetchImpl);
+    refusing.saveConnection = async () => { throw new Error("Shopify refused these credentials."); };
+    const service = new PlatformAdminService({
+      pool, shopify: refusing, users: new UserAdminService(pool, new FakeHasher(), new FakeClock()), hasher: new FakeHasher(),
+      webhooks: hooks as never,
+      webhookWatch: { remember: async (_s: string, shop: string) => { calls.push(`watch ${shop}`); }, forget: async () => { calls.push("forget"); }, look: async () => { throw new Error("not asked"); } },
+    });
+    await expect(runWithUser(adminId, () => service.updateStoreLink(storeId, { shopDomain: `other-${run}.myshopify.com`, clientId: "x", clientSecret: "y" } as never, { publicBaseUrl: "https://saturn.test" }))).rejects.toThrow(/refused/);
+    const old = `platform-a-${run}.myshopify.com`;
+    expect(calls).toEqual([`remove ${old}`, `watch ${old}`, `add ${old}`]);
   });
 
   it("lets the store's owner see the link but never change or remove it", async () => {

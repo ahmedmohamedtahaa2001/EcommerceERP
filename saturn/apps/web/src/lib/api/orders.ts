@@ -61,8 +61,10 @@ export interface Payment {
   orderId: string;
   /** "cod" | "prepaid" (server-side allowlist). */
   method: string;
-  /** The amount due. */
+  /** COD: what the courier collects, without the deposit. Prepaid: the order's total. */
   amountMinor: number;
+  /** COD: paid before delivery (a deposit). Absent from an older server. */
+  prepaidMinor?: number;
   /** COD: cash the courier's statements report. Not proof it reached the business. */
   collectedMinor: number;
   /** When it was recorded as collected in full; null otherwise. */
@@ -410,7 +412,7 @@ export const setExceptionWaiting = (id: string, waitingFor: WaitingFor | null) =
 
 /** What a person found out about a parcel; must match the server's list. */
 export const PARCEL_OUTCOMES = [
-  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "lost", "other",
   "not_this_order",
 ] as const;
 export type ParcelOutcome = (typeof PARCEL_OUTCOMES)[number];
@@ -442,7 +444,11 @@ export function reviewDuplicate(
 /** `PUT /v1/orders/:id/address` → the order. A Shopify order is changed in Shopify too. */
 export function updateOrderAddress(
   id: string,
-  body: { line1: string; line2?: string | null; city?: string | null; governorate: string },
+  body: {
+    line1: string; line2?: string | null; city?: string | null; governorate: string;
+    /** What was on screen: the server refuses when somebody changed it since. */
+    seen?: { line1: string; line2: string | null; city: string | null; governorate: string | null };
+  },
 ): Promise<OrderDetail> {
   return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}/address`, { method: "PUT", body });
 }
@@ -450,7 +456,7 @@ export function updateOrderAddress(
 /** `PUT /v1/orders/:id/lines` → the order. A Shopify order is edited in Shopify too. */
 export function updateOrderLines(
   id: string,
-  body: { lines: Array<{ sku: string; quantity: number }> },
+  body: { lines: Array<{ sku: string; quantity: number }>; seen?: Array<{ sku: string; quantity: number }> },
 ): Promise<OrderDetail> {
   return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}/lines`, { method: "PUT", body });
 }

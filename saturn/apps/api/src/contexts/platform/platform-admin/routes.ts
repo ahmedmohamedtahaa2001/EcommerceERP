@@ -236,6 +236,16 @@ export function registerPlatformAdminRoutes(
     return { instantUpdates: after };
   });
 
+  app.post("/v1/platform/stores/:id/shopify/webhooks/check", guard, async (request) => {
+    const { id } = params(request);
+    const repair = asObject(request.body).repair === true;
+    const look = await service.checkWebhooks(id, repair, inStore(request, id).actorId, linkOptions(request));
+    await runAsServer(() => recordAudit(request, audit, {
+      action: repair ? "platform.webhooks_repaired" : "platform.webhooks_checked", objectType: "shopify_connection", objectId: id, after: look,
+    }, inStore(request, id)));
+    return { webhooks: look };
+  });
+
   app.delete("/v1/platform/stores/:id/shopify", guard, async (request) => {
     const { id } = params(request);
     const { before, after } = await service.disconnectStore(id, linkOptions(request));

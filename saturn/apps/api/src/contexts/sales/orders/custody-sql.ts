@@ -47,3 +47,34 @@ export const custodyUnconfirmed = (o = "o") =>
  */
 export const sentNotConfirmed = (o = "o") =>
   `(${o}.status in ('shipped', 'out_for_delivery') and not ${withCourier(o)})`;
+
+/**
+ * The tracking number Shopify shows for an order that SATURN has no parcel
+ * for and that no person ruled out (`allowResend` saved `dismissed`), as a
+ * select list with its `from`. `org` and `order` are SQL expressions.
+ */
+export const openShopifyNumber = (org: string, order: string) =>
+  `min(i.tracking_number) from shopify_order_imports i
+    where i.organization_id = ${org} and i.order_id = ${order} and nullif(btrim(i.tracking_number), '') is not null
+      and not exists (select 1 from shipments s
+                       where s.organization_id = ${org} and s.order_id = ${order} and s.tracking_number = i.tracking_number)
+      and not exists (select 1 from shipment_requests d
+                       where d.organization_id = ${org} and d.order_id = ${order} and d.status = 'released'
+                         and d.response_body = '{"dismissed":' || to_json(i.tracking_number)::text || '}')`;
+
+/**
+ * An order has a parcel, or may have one nobody can rule out yet: linked,
+ * asked for without a clear answer, one that may be its own, or a number only
+ * Shopify knows. What the courier was asked to collect is then settled.
+ * The first three are those of `cancellation_facts` in the database.
+ */
+export const parcelMayExist = (o = "o") => `(
+  exists (select 1 from shipments ps where ps.organization_id = ${o}.organization_id and ps.order_id = ${o}.id and ps.status <> 'cancelled')
+  or exists (select 1 from shipment_requests pq where pq.organization_id = ${o}.organization_id and pq.order_id = ${o}.id
+              and (pq.status in ('pending', 'unknown')
+                or (pq.status = 'succeeded' and not exists (
+                      select 1 from shipments ps where ps.organization_id = ${o}.organization_id and ps.order_id = ${o}.id
+                         and ps.tracking_number = coalesce(substring(pq.response_body from '"trackingNumber"\\s*:\\s*"([^"]+)"'), ps.tracking_number)))))
+  or exists (select 1 from exceptions px where px.organization_id = ${o}.organization_id and px.order_id = ${o}.id
+              and px.status = 'open' and px.reason_code = 'SHIPMENT_MATCH_CONFLICT')
+  or (select ${openShopifyNumber(`${o}.organization_id`, `${o}.id`)}) is not null)`;

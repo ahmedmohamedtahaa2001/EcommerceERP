@@ -25,6 +25,7 @@ import {
   addStoreMember,
   deleteStore,
   disconnectStore,
+  checkWebhooks,
   getInstantUpdates,
   getStore,
   setInstantUpdates,
@@ -84,6 +85,7 @@ export function PlatformStorePage() {
       />
       <StoreLinkCard store={store} />
       {store.connection?.active ? <InstantUpdatesCard storeId={store.id} /> : null}
+      {store.connection?.active ? <WebhooksCard storeId={store.id} /> : null}
       <AccountsCard store={store} />
       <DangerZoneCard store={store} />
     </div>
@@ -435,6 +437,34 @@ function InstantUpdatesCard({ storeId }: { storeId: string }) {
         >
           {state?.enabled ? t("platform.instant.turnOff") : t("platform.instant.turnOn")}
         </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Shopify drops a webhook after failed deliveries and tells nobody: look, and put lost ones back. */
+function WebhooksCard({ storeId }: { storeId: string }) {
+  const t = useT();
+  const toast = useToast();
+  const check = useMutation({
+    mutationFn: (repair: boolean) => checkWebhooks(storeId, repair),
+    onError: (error) => toast.showToast("error", problemMessage(error, t("platform.hooks.failed"))),
+  });
+  const r = check.data?.webhooks;
+  return (
+    <Card className="flex flex-col gap-3 p-4">
+      <h2 className="text-subtitle1 font-semibold text-ink-900">{t("platform.hooks.title")}</h2>
+      <p className="text-body2 text-ink-600">{t("platform.hooks.body")}</p>
+      {r ? (
+        <div role="status" className="flex flex-wrap items-center gap-2">
+          <Tag tone={r.state === "whole" ? "success" : "warning"}>{t(`platform.hooks.${r.state}`)}</Tag>
+          {r.missing.length > 0 ? <span dir="ltr" className="font-mono text-caption text-ink-700">{r.missing.join(", ")}</span> : null}
+        </div>
+      ) : null}
+      {r && r.refused.length > 0 ? <p role="alert" className="text-body2 text-danger">{t("platform.hooks.refused")} <bdi dir="ltr">{r.refused.join(" · ")}</bdi></p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        {r && (r.state === "missing" || r.state === "unknown") ? <Button size="sm" loading={check.isPending} onClick={() => check.mutate(true)}>{t("platform.hooks.repair")}</Button> : null}
+        <Button size="sm" variant="outlined" loading={check.isPending} onClick={() => check.mutate(false)}>{t("platform.hooks.check")}</Button>
       </div>
     </Card>
   );

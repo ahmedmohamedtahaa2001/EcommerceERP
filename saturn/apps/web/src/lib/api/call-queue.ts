@@ -20,7 +20,10 @@ export interface QueueRow {
   city: string | null;
   address: string | null;
   addressProblems: AddressProblem[];
+  /** To pay on delivery; 0 when the order is paid. */
   amountMinor: number;
+  /** Paid before delivery. */
+  paidMinor: number;
   currency: string;
   items: { name: string; sku: string; quantity: number }[];
   status: string;

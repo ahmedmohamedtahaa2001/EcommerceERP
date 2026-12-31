@@ -23,7 +23,7 @@ const body = (query: string) => JSON.stringify({ query, variables: {} });
 function mutationsInSource(): Array<{ file: string; doc: string }> {
   const dir = join(__dirname, "../src/contexts/integration/integrations/shopify");
   const out: Array<{ file: string; doc: string }> = [];
-  for (const file of ["pending-writes.ts", "order-edits.ts", "cost-sync.ts", "customer-sync.ts", "order-sync.ts", "outbound.ts", "product-sync.ts", "stock-sync.ts", "webhook-registration.ts"]) {
+  for (const file of ["pending-writes.ts", "order-edits.ts", "cost-sync.ts", "customer-sync.ts", "order-sync.ts", "product-sync.ts", "stock-sync.ts", "webhook-registration.ts"]) {
     const src = readFileSync(join(dir, file), "utf8");
     for (const m of src.matchAll(/`\s*(mutation[\s\S]*?)`/g)) out.push({ file, doc: m[1]! });
   }

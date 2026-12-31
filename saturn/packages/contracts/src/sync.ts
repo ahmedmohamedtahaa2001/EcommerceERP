@@ -4,6 +4,8 @@ import { z } from "zod";
 export const syncStepSchema = z.object({
   name: z.enum(["edits", "products", "costs", "orders", "customers", "order-status", "stock", "deliveries", "order-history"]),
   status: z.enum(["success", "failed", "skipped"]),
+  /** It worked, but stopped at the limit of one run: more waits at the provider and is read next. */
+  partial: z.boolean().optional(),
   durationMs: z.number(),
   summary: z.string(),
   error: z.string().nullable(),

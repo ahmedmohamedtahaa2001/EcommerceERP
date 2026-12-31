@@ -26,6 +26,8 @@ export const SHIPMENT_REVIEW_CODES = [
   "SHIPMENT_DUPLICATE",
   /** The order was cancelled here, but its parcel wasn't: the courier may still deliver it and collect cash. */
   "SHIPMENT_OF_CANCELLED_ORDER",
+  /** The courier lost or damaged the parcel: claim it, and tell the customer. */
+  "SHIPMENT_LOST",
 ] as const;
 
 /** An order this old is history: listed for review, without alarms to the team. */
@@ -71,6 +73,11 @@ export async function checkShipmentLinks(pool: Pool, tenantId: string): Promise<
          where o.organization_id = $1
            and ((o.status = 'delivered' and ${courierReturned("o")} and not ${courierDelivered("o")})
              or (o.status = 'returned_to_sender' and ${courierDelivered("o")} and not ${courierReturned("o")})
+             -- Came back after one failed attempt as far as Shopify said, and
+             -- delivered later; no parcel of the courier to decide it.
+             or (o.status = 'returned_to_sender' and not ${hasLinkedShipment("o")}
+                 and (select i.shopify_status from shopify_order_imports i where i.organization_id = $1 and i.order_id = o.id
+                       order by i.received_at desc limit 1) = 'delivered')
              -- An old order the sync may not move: the courier has a result, the order doesn't.
              or (o.status in ('shipped', 'out_for_delivery') and o.created_at < now() - interval '60 days'
                  and (${courierDelivered("o")} or ${courierReturned("o")}) and not ${withCourier("o")})
@@ -98,6 +105,13 @@ export async function checkShipmentLinks(pool: Pool, tenantId: string): Promise<
            and exists (select 1 from shipments s where s.organization_id = $1 and s.order_id = o.id
                         and nullif(btrim(s.tracking_number), '') is not null
                         and s.status not in ('cancelled', 'delivered', 'returned_to_sender', 'lost_claim_required'))
+        union all
+        select o.id, 'SHIPMENT_LOST', string_agg(s.tracking_number, ',' order by s.tracking_number),
+               jsonb_build_object('orderStatus', o.status, 'trackingNumbers', jsonb_agg(s.tracking_number order by s.tracking_number)),
+               max(s.updated_at) < now() - ${OLD}
+          from shipments s join orders o on o.organization_id = s.organization_id and o.id = s.order_id
+         where s.organization_id = $1 and s.status = 'lost_claim_required' and o.status not in ('cancelled', 'closed')
+         group by o.id
         union all
         select o.id, 'FINAL_RESULT_UNKNOWN', o.status, jsonb_build_object('orderStatus', o.status), true
           from orders o

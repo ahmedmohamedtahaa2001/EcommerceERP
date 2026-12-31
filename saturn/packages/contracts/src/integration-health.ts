@@ -82,6 +82,10 @@ export const issueCategorySchema = z.enum([
   "failed-imports",
   "currency-mismatch",
   "currency-unknown",
+  "api-version-ending",
+  "webhooks-missing",
+  "webhooks-missed",
+  "webhooks-unchecked",
 ]);
 export type IssueCategory = z.infer<typeof issueCategorySchema>;
 
@@ -148,12 +152,18 @@ export const providerOverviewSchema = z.object({
     activeElapsedMs: z.number().nullable(),
   }),
   history: z.object({
-    /** True when all older history (Shopify orders, Bosta deliveries) has been read. */
+    /** True when all older history (Shopify orders, Bosta deliveries) has been read, and it is known to be all. */
     complete: z.boolean().nullable(),
     /** Shopify: orders read back to this date. Bosta: null. */
     readBackTo: z.string().nullable(),
-    /** Bosta only: complete, running, partial (paging stopped moving), failed. */
-    status: z.enum(["not_started", "running", "partial", "complete", "failed"]).nullish(),
+    /**
+     * Bosta: complete, running, partial (paging stopped moving), failed.
+     * Shopify: complete, running, limited (Shopify gives the last 60 days
+     * only), unknown (read to the end, not known whether that was all).
+     */
+    status: z.enum(["not_started", "running", "partial", "complete", "failed", "limited", "unknown"]).nullish(),
+    /** Shopify: the oldest order date actually read. */
+    oldestReadAt: z.string().nullish(),
   }),
   pending: z.object({
     editsWaiting: z.number().int().nullable(),
@@ -165,6 +175,16 @@ export const providerOverviewSchema = z.object({
     lastWebhookAt: z.string().nullable(),
     failedImports: z.number().int().nullable(),
   }),
+  /** Shopify only: the subscriptions SATURN asked for, as last found there. Null: hidden, or never looked at. */
+  webhookWatch: z.object({
+    checkedAt: z.string().nullable(),
+    /** Topics Shopify no longer sends. */
+    missing: z.array(z.string()),
+    restoredAt: z.string().nullable(),
+    /** Orders of the last 24 hours that only the sync brought: their webhook never came. */
+    missedOrders: z.number().int(),
+    error: z.string().nullable(),
+  }).nullish(),
   freshness: z.array(domainFreshnessSchema),
 });
 export type ProviderOverview = z.infer<typeof providerOverviewSchema>;
@@ -219,6 +239,41 @@ export const healthRunsResponseSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 export type HealthRunsResponse = z.infer<typeof healthRunsResponseSchema>;
+
+/** One record that is not in step, wherever its story is kept. */
+export const healthItemSchema = z.object({
+  source: z.enum(["record", "import", "order-status", "edit", "webhook", "parcel"]),
+  /** For the retry of that source; null where the next sync does it. */
+  id: z.string().uuid().nullable(),
+  provider: healthProviderSchema,
+  /** customer, cost, stock, product, order, parcel, or the webhook's topic. */
+  entity: z.string(),
+  operation: z.enum(["pull", "push", "import", "receive"]),
+  externalId: z.string().nullable(),
+  internalId: z.string().uuid().nullable(),
+  /** The order's number, where there is one. */
+  label: z.string().nullable(),
+  /** unclear: it may have arrived; look there before sending again. */
+  state: z.enum(["failed", "unclear"]),
+  /** The reason is one that can pass by itself (no answer, too many requests). */
+  mayPass: z.boolean(),
+  /** Null: this source does not count tries. */
+  attempts: z.number().int().nullable(),
+  firstFailedAt: z.string().nullable(),
+  lastAttemptAt: z.string().nullable(),
+  lastSuccessAt: z.string().nullable(),
+  nextAttemptAt: z.string().nullable(),
+  error: z.string().nullable(),
+  /** The reason's name, where the source keeps one. */
+  code: z.string().nullable(),
+  /** next-sync: tried again by itself. person: waits for somebody. */
+  next: z.enum(["next-sync", "person"]),
+});
+export type HealthItem = z.infer<typeof healthItemSchema>;
+
+/** `GET /v1/integrations/health/items`. Unclear ones first, then the newest. */
+export const healthItemsResponseSchema = z.object({ total: z.number().int(), webhooksHidden: z.boolean(), items: z.array(healthItemSchema) });
+export type HealthItemsResponse = z.infer<typeof healthItemsResponseSchema>;
 
 /** `GET /v1/integrations/health/runs/:id`. */
 export const healthRunResponseSchema = z.object({ run: healthRunSchema });

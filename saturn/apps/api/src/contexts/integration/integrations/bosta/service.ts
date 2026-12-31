@@ -23,9 +23,10 @@ import {
 } from "./create-guard";
 import { checkShipmentLinks, closeMatchConflicts, openMatchConflict } from "../../../fulfillment/shipments/link-check";
 import type { ShipmentLinkMethod } from "../../../fulfillment/shipments/types";
-import { hasLinkedShipment } from "../../../sales/orders/custody-sql";
+import { hasLinkedShipment, openShopifyNumber } from "../../../sales/orders/custody-sql";
 import { findMatch, HISTORICAL_DAYS, referenceNames, type MatchResult } from "./match";
 import { codOutstanding } from "../../../finance/payments/collection-sql";
+import { applySavedMoney, cashToAsk, checkParcelCash } from "../../../finance/payments/deposits";
 
 export class BostaSettingsError extends DomainError {
   readonly statusCode = 422;
@@ -169,6 +170,8 @@ const TERMINAL = [
   "lost_claim_required",
 ];
 const REFRESH_LIMIT = 50;
+/** Finished parcels asked about again in one run. */
+const FINISHED_LIMIT = 10;
 
 type ClientFactory = (
   apiKey: string,
@@ -176,19 +179,6 @@ type ClientFactory = (
 
 const DOUBTFUL_PARCEL =
   "Bosta has a parcel that may be this order's. Link it in Bosta matching, or say on the Exceptions page that it isn't this order's.";
-
-/**
- * SQL: the tracking number Shopify shows for an order that SATURN has no
- * parcel for and that no person ruled out (`allowResend` saved `dismissed`).
- */
-const openShopifyNumber = (org: string, order: string) =>
-  `min(i.tracking_number) from shopify_order_imports i
-    where i.organization_id = ${org} and i.order_id = ${order} and nullif(btrim(i.tracking_number), '') is not null
-      and not exists (select 1 from shipments s
-                       where s.organization_id = ${org} and s.order_id = ${order} and s.tracking_number = i.tracking_number)
-      and not exists (select 1 from shipment_requests d
-                       where d.organization_id = ${org} and d.order_id = ${order} and d.status = 'released'
-                         and d.response_body = '{"dismissed":' || to_json(i.tracking_number)::text || '}')`;
 
 export interface ToShipRow {
   orderId: string;
@@ -200,7 +190,11 @@ export interface ToShipRow {
   city: string | null;
   /** What a courier would miss in the address; a warning only. */
   addressProblems: AddressProblem[];
+  /** What the courier collects. */
   codMinor: number;
+  /** The order's total, and what of it was paid before delivery (a deposit). */
+  totalMinor: number;
+  prepaidMinor: number;
   currency: string;
   items: number;
   trackingNumber: string | null;
@@ -251,9 +245,9 @@ export class BostaService {
      * two passes at once could both record the same state and move the order
      * twice. Postgres advisory lock in production; none in unit tests.
      */
-    private readonly tenantLock: TenantSyncLock = async (_tenantId, work) => work(),
+    private readonly tenantLock: TenantSyncLock = async (_tenantId, work) => work({ lost: () => false }),
     /** One "create delivery" per order at a time (double clicks, two tabs). Keyed by order id. */
-    private readonly createLock: TenantSyncLock = async (_orderId, work) => work(),
+    private readonly createLock: TenantSyncLock = async (_orderId, work) => work({ lost: () => false }),
   ) {}
 
   /**
@@ -268,6 +262,9 @@ export class BostaService {
                 coalesce((select sum(${codOutstanding("p")}) from payments p
                            where p.organization_id = o.organization_id and p.order_id = o.id
                              and p.method = 'cod' and p.status <> 'collected'), 0) as cod,
+                o.total_minor,
+                coalesce((select sum(p.prepaid_minor) from payments p
+                           where p.organization_id = o.organization_id and p.order_id = o.id), 0) as prepaid,
                 coalesce((select sum(ol.quantity) from order_lines ol where ol.order_id = o.id), 0) as items,
                 (select s.tracking_number from shipments s
                   where s.organization_id = o.organization_id and s.order_id = o.id
@@ -299,6 +296,8 @@ export class BostaService {
         city: r.city,
         addressProblems: r.address_id ? addressProblems({ governorateCode: r.governorate_code, city: r.city, line1: r.line1, line2: r.line2 }) : [],
         codMinor: Number(r.cod),
+        totalMinor: Number(r.total_minor),
+        prepaidMinor: Number(r.prepaid),
         currency: r.currency as string,
         items: Number(r.items),
         trackingNumber: r.tracking,
@@ -483,7 +482,8 @@ export class BostaService {
             firstLine: address.line1.length > 5 ? address.line1 : `${address.line1} - ${order.city ?? city}`,
             ...(address.line2 ? { secondLine: address.line2 } : {}),
             ...(order.city && order.city !== city ? { districtName: order.city } : {}),
-            codAmount: order.codMinor / 100,
+            // Read under the lock that allowed this request, not with the order above.
+            codAmount: claim.codMinor / 100,
             itemsCount: Math.max(1, order.items),
             description: `Order ${order.orderNumber}`,
           });
@@ -549,9 +549,11 @@ export class BostaService {
    * row, in one transaction: checks its state, its parcels and its last
    * request, and saves the new request as "pending". Two servers, a lost
    * lock or a restart can't both get "send"; a unique index backs this up.
+   * The cash to collect is read under the same lock, so a deposit saved a
+   * moment earlier counts and one saved later finds the request.
    */
   private async claimCreate(tenantId: string, orderId: string): Promise<
-    | { kind: "send"; requestId: string; uniqueReference: string; again: boolean }
+    | { kind: "send"; requestId: string; uniqueReference: string; again: boolean; codMinor: number }
     | { kind: "reuse"; delivery: { id: string; trackingNumber: string } }
     | { kind: "exists"; trackingNumber: string }
     | { kind: "refused"; why: string }
@@ -597,16 +599,6 @@ export class BostaService {
             why: `An earlier request to Bosta got no clear answer, so the parcel may exist. Look for reference ${order.order_number} at Bosta, then decide on the To ship page.`,
           };
         }
-        // Bosta would collect the full total again. SATURN doesn't store how
-        // much of such an order is still due, so a person must set it at Bosta.
-        const money = (await c.query<{ paid: string }>(
-          `select i.financial_status as paid
-             from shopify_order_imports i join payments p on p.organization_id = i.organization_id and p.order_id = i.order_id
-            where i.organization_id = $1 and i.order_id = $2 and p.method = 'cod' and ${codOutstanding("p")} > 0
-              and coalesce(i.financial_status, 'pending') not in ('pending', 'expired') limit 1`, [tenantId, orderId])).rows[0];
-        if (money) {
-          return { kind: "refused", why: `Shopify shows this order's payment as "${money.paid}", but Bosta would be asked to collect the full amount. Make this parcel in Bosta with the right amount, then link its number.` };
-        }
         {
           const doubt = (await c.query<{ tracking: string | null; conflict: boolean }>(
             `select (select ${openShopifyNumber("$1", "$2")}) as tracking,
@@ -616,6 +608,11 @@ export class BostaService {
           if (doubt.tracking) return { kind: "refused", why: `Shopify already shows tracking number ${doubt.tracking} for this order. Link it, or say on the To ship page that there is no parcel.` };
           if (doubt.conflict) return { kind: "refused", why: DOUBTFUL_PARCEL };
         }
+        // No parcel can exist now, also not one that was cancelled or ruled out:
+        // what was paid meanwhile comes off before the amount is read.
+        await applySavedMoney(c, tenantId, orderId);
+        const cash = await cashToAsk(c, tenantId, orderId);
+        if (cash.kind === "refused") return cash;
         // A new reference only after a parcel that Bosta itself reports as
         // cancelled; every other try repeats the last one.
         const uniqueReference = `SATURN-${orderId}-${parcels.length + 1}`;
@@ -626,7 +623,7 @@ export class BostaService {
                                    and q.status in ('released', 'superseded')
                                    and coalesce(q.unique_reference, $4) = $4) as again`,
           [tenantId, createRequestKey(orderId), orderId, uniqueReference]);
-        return { kind: "send", requestId: rows[0]!.id, uniqueReference, again: rows[0]!.again };
+        return { kind: "send", requestId: rows[0]!.id, uniqueReference, again: rows[0]!.again, codMinor: cash.codMinor };
       }),
     );
   }
@@ -965,7 +962,17 @@ export class BostaService {
     if (last && last.carrierStatus === String(delivery.stateCode)) {
       // Nothing new from Bosta, but an earlier run may have stopped between
       // saving the update and moving the order: finish that.
-      return this.advanceOrder(tenantId, shipment, shipment.status as CarrierStatus, delivery.stateValue, last.occurredAt);
+      // It may also have stopped before the parcel itself was moved: finish
+      // that first, by the same rules, or the parcel shows the old state for good.
+      const now = shipment.status as CarrierStatus;
+      const newestBefore = lastEvents.slice(0, -1).reduce<Date | null>(
+        (newest, e) => (newest === null || e.occurredAt.getTime() > newest.getTime() ? e.occurredAt : newest), null);
+      if (status && status !== now && mayChangeStatus({ current: now, next: status, occurredAt: last.occurredAt, newestRecordedAt: newestBefore })) {
+        await this.shipments.updateStatus(tenantId, shipmentId, status);
+        await this.advanceOrder(tenantId, shipment, status, delivery.stateValue, last.occurredAt);
+        return true;
+      }
+      return this.advanceOrder(tenantId, shipment, now, delivery.stateValue, last.occurredAt);
     }
 
     await this.shipments.addEvent(tenantId, shipmentId, {
@@ -1069,6 +1076,13 @@ export class BostaService {
       linkMethod,
     });
     await this.settleCreateRequest(tenantId, orderId, delivery);
+    const state = BOSTA_STATES[delivery.stateCode];
+    if (typeof delivery.codMinor === "number" && !(state && (TERMINAL as readonly string[]).includes(state))) {
+      const parcel = { trackingNumber: delivery.trackingNumber, codMinor: delivery.codMinor };
+      // Only a warning: the parcel is linked whether or not it can be written.
+      await runAsServer(() => withOrg(this.pool, tenantId, (c) => checkParcelCash(c, tenantId, orderId, parcel)))
+        .catch((error: unknown) => console.warn(`[bosta] cash of parcel ${parcel.trackingNumber} could not be compared: ${error instanceof Error ? error.message : String(error)}`));
+    }
     // Keep the steps Bosta already went through, so the history starts complete.
     // The current step is recorded by apply(), which also moves the order.
     const earlier = delivery.timeline.filter(
@@ -1453,22 +1467,26 @@ export class BostaService {
         }
         confirming = deliveries.length < 50;
       }
+      const fromPages = unsaved.size;
       firstFailure = (await this.retryUnsaved(tenantId, client, summary, row.history_unsaved, seen, unsaved)) ?? firstFailure;
       // Every page was read but not every delivery saved: not complete. The
-      // next run goes through the older pages again.
-      if (unsaved.size > 0 && summary.historyStatus === "complete") {
+      // next run goes through the older pages again. One asked for by its number
+      // is asked again the same way, which needs no page.
+      if (fromPages > 0 && summary.historyStatus === "complete") {
         summary.historyStatus = "partial";
         if (reachedEnd) historyPage = RECENT_PAGES + 1;
       }
       summary.historyComplete = summary.historyStatus === "complete";
-      await withOrg(this.pool, tenantId, (c) =>
+      const saveProgress = () => withOrg(this.pool, tenantId, (c) =>
         c.query(
           `update bosta_connections set history_page = $2, history_done = $3, history_status = $4, history_unsaved = $5 where organization_id = $1`,
           [tenantId, historyPage, summary.historyComplete, summary.historyStatus, [...unsaved].slice(0, UNSAVED_LIMIT)],
         ),
       );
+      await saveProgress();
+      const before = unsaved.size;
       try {
-        firstFailure = (await this.lookUpSavedNumbers(tenantId, client, summary)) ?? firstFailure;
+        firstFailure = (await this.lookUpSavedNumbers(tenantId, client, summary, unsaved)) ?? firstFailure;
 
         // Parcels still on their way that the list didn't show, the longest
         // unchecked first, so every one of them gets its turn.
@@ -1480,7 +1498,21 @@ export class BostaService {
               order by checked_at asc nulls first, created_at desc limit $4`,
             [tenantId, [...seen], TERMINAL, REFRESH_LIMIT],
           )).rows);
-        for (const shipment of active) {
+        // A finished parcel can still change (delivered by mistake, then
+        // returned; lost, then found): asked about once a day for a month.
+        const finished = await withOrg(this.pool, tenantId, async (c) =>
+          (await c.query<{ id: string; tracking_number: string }>(
+            `select s.id, s.tracking_number from shipments s
+              where s.organization_id = $1 and s.carrier = 'bosta' and s.tracking_number is not null
+                and s.tracking_number <> all($2::text[]) and s.status = any($3::text[])
+                and (s.checked_at is null or s.checked_at < now() - interval '1 day')
+                and s.created_at > now() - interval '90 days'
+                and exists (select 1 from shipment_events e where e.organization_id = $1 and e.shipment_id = s.id
+                             and e.occurred_at > now() - interval '30 days')
+              order by s.checked_at asc nulls first, s.created_at desc limit $4`,
+            [tenantId, [...seen], TERMINAL, FINISHED_LIMIT],
+          )).rows);
+        for (const shipment of [...active, ...finished]) {
           // Marked first: one that Bosta can't answer goes to the back of the queue.
           await withOrg(this.pool, tenantId, (c) =>
             c.query(`update shipments set checked_at = now() where organization_id = $1 and id = $2`, [tenantId, shipment.id]));
@@ -1490,16 +1522,20 @@ export class BostaService {
             if (await this.apply(tenantId, shipment.id, delivery, delivery.updatedAt ?? new Date())) summary.updated++;
           } catch (error) {
             if (error instanceof BostaApiError && !error.refused) throw error;
+            // Bosta answered and SATURN couldn't save it: asked again next run,
+            // also when the parcel is finished by then and no longer in this list.
+            if (!(error instanceof BostaApiError)) unsaved.add(shipment.tracking_number);
             if (!(error instanceof BostaApiError && error.code === "bosta-not-found") && summary.failed++ === 0) {
               firstFailure = error instanceof Error ? error.message : String(error);
             }
           }
         }
       } finally {
+        if (unsaved.size > before) await saveProgress();
         // Needs nothing from Bosta: people see what to check even when Bosta stops answering.
         await checkShipmentLinks(this.pool, tenantId);
       }
-      await this.recordSync(tenantId, summary.failed > 0 ? `${summary.failed} deliveries could not be saved: ${firstFailure}` : null);
+      await this.recordSync(tenantId, summary.failed > 0 ? `${summary.failed} of ${Math.max(summary.checked, summary.failed)} deliveries could not be saved: ${firstFailure}` : null);
       return summary;
     } catch (error) {
       await this.recordSync(
@@ -1557,6 +1593,7 @@ export class BostaService {
     tenantId: string,
     client: ReturnType<ClientFactory>,
     summary: SyncSummary,
+    unsaved: Set<string>,
   ): Promise<string | null> {
     const rows = await withOrg(this.pool, tenantId, async (c) =>
       (await c.query<{ id: string; tracking_number: string }>(
@@ -1594,6 +1631,7 @@ export class BostaService {
           throw error;
         }
         check = error instanceof BostaApiError && error.code === "bosta-not-found" ? "not_found" : null;
+        if (!(error instanceof BostaApiError)) unsaved.add(row.tracking_number);
         if (check === null) {
           summary.failed++;
           failure ??= error instanceof Error ? error.message : String(error);

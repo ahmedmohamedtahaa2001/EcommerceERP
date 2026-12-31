@@ -63,20 +63,20 @@ export async function recomputeCollections(
   }
   const before = new Map(locked.rows.map((r) => [r.id, r]));
   // A collected payment keeps its due when the order's total goes down
-  // (trg_payment_follows_total). Once reopened it follows the total again, so
-  // it catches up now, except for a Shopify refund: that never lowers what the
+  // (trg_payment_follows_total). Once reopened it follows the total less the
+  // deposit again, so it catches up now, except for a Shopify refund: that never lowers what the
   // courier must hand over.
   const reopened = updated.rows
     .filter((r) => before.get(r.id)!.status === "collected" && r.status !== "collected")
     .map((r) => r.id);
   const caughtUp = reopened.length === 0 ? [] : (await client.query<PaymentRow>(
     `update payments p
-        set amount_minor = o.total_minor, updated_at = now()
+        set amount_minor = greatest(o.total_minor - p.prepaid_minor, least(o.total_minor, 0)), updated_at = now()
        from orders o
       where p.organization_id = $1 and p.id = any($2::uuid[])
         and o.organization_id = p.organization_id and o.id = p.order_id
-        and p.amount_minor is distinct from o.total_minor
-        and not (o.total_minor < p.amount_minor and exists (
+        and p.amount_minor is distinct from greatest(o.total_minor - p.prepaid_minor, least(o.total_minor, 0))
+        and not (greatest(o.total_minor - p.prepaid_minor, least(o.total_minor, 0)) < p.amount_minor and exists (
               select 1 from shopify_order_imports i
                where i.organization_id = o.organization_id and i.order_id = o.id and i.refunded_minor > 0))
         and not exists (select 1 from payments other

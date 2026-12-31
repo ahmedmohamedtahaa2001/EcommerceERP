@@ -47,20 +47,29 @@ export function advisoryJobLock(pool: Pool): JobLock {
     });
 }
 
+/** Taking or freeing a lock is instant; longer means the connection is dead. */
+const ANSWER_MS = 10_000;
+
 interface Line { client: PoolClient; users: number; broken: boolean; turn: Promise<unknown>; lost: () => void }
 
+/** Told to the work under a lock: whether the lock was lost meanwhile. */
+export interface LockGuard { lost(): boolean }
+export type SharedLock = <T>(key: string, work: (guard: LockGuard) => Promise<T>) => Promise<T | null>;
+
 /**
- * The same locks, all held on one connection: so many jobs at once must not
- * use up the few connections kept for them. When that connection breaks the
- * locks are gone, as they are with the one above.
+ * Advisory locks that all live on one connection of `pool`: so many jobs and
+ * syncs at once must not use up the few connections kept for them, and work
+ * that needs a second lock must not wait for a second connection. When that
+ * connection breaks, Postgres lets go of the locks: the work is told through
+ * its guard, and the process goes on.
  */
-export function sharedJobLock(pool: Pool): JobLock {
+export function sharedLock(pool: Pool): SharedLock {
   const held = new Set<string>();
   let line: Line | null = null;
   let opening: Promise<Line> | null = null;
   const open = async (): Promise<Line> => {
     if (line && !line.broken) { line.users++; return line; }
-    opening ??= pool.connect().then((client) => {
+    opening ??= runAsServer(() => pool.connect()).then((client) => {
       const fresh: Line = { client, users: 0, broken: false, turn: Promise.resolve(), lost: () => { fresh.broken = true; } };
       client.on("error", fresh.lost);
       line = fresh;
@@ -70,40 +79,63 @@ export function sharedJobLock(pool: Pool): JobLock {
     on.users++;
     return on;
   };
-  /** One question at a time on the one connection. */
-  const ask = (on: Line, sql: string, name: string): Promise<boolean> => {
-    const answer = on.turn.then(async () => (await on.client.query<{ ok: boolean }>(sql, [`saturn-job:${name}`])).rows[0]?.ok === true);
+  /** One question at a time on the one connection. No answer: given up, so the others get a new connection. */
+  const ask = (on: Line, sql: string, key: string): Promise<boolean> => {
+    const answer = on.turn.then(async () => {
+      if (on.broken) throw new Error("The connection that held the locks was lost.");
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const late = new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => { on.broken = true; reject(new Error("The database did not answer a lock question.")); }, ANSWER_MS);
+        });
+        return (await Promise.race([on.client.query<{ ok: boolean }>(sql, [key]), late])).rows[0]?.ok === true;
+      } finally {
+        clearTimeout(timer);
+      }
+    });
     on.turn = answer.catch(() => undefined);
     return answer;
   };
-  return async <T>(name: string, work: () => Promise<T>): Promise<T | null> => {
+  return async <T>(key: string, work: (guard: LockGuard) => Promise<T>): Promise<T | null> => {
     // Postgres gives the same connection the same lock twice.
-    if (held.has(name)) return null;
-    held.add(name);
+    if (held.has(key)) return null;
+    held.add(key);
     try {
-      return await runAsServer(async () => {
-        const on = await open();
+      const on = await open();
+      try {
+        const locked = await ask(on, "select pg_try_advisory_lock(hashtext($1)) as ok", key).catch((error: unknown) => { on.broken = true; throw error; });
+        if (!locked) return null;
         try {
-          const locked = await ask(on, "select pg_try_advisory_lock(hashtext($1)) as ok", name).catch((error: unknown) => { on.broken = true; throw error; });
-          if (!locked) return null;
-          try {
-            return await work();
-          } finally {
-            await ask(on, "select pg_advisory_unlock(hashtext($1)) as ok", name).catch(() => { on.broken = true; });
-          }
+          return await work({ lost: () => on.broken });
         } finally {
-          on.users--;
-          if (on.users === 0) {
-            if (line === on) line = null;
-            if (!on.broken) on.client.off("error", on.lost);
-            on.client.release(on.broken ? true : undefined);
-          }
+          await ask(on, "select pg_advisory_unlock(hashtext($1)) as ok", key).catch(() => { on.broken = true; });
         }
-      });
+      } finally {
+        on.users--;
+        if (on.users === 0) {
+          if (line === on) line = null;
+          // A connection that may still hold a lock is destroyed, not reused.
+          if (!on.broken) on.client.off("error", on.lost);
+          on.client.release(on.broken ? true : undefined);
+        }
+      }
     } finally {
-      held.delete(name);
+      held.delete(key);
     }
   };
+}
+
+const perPool = new WeakMap<Pool, SharedLock>();
+/** The shared lock of a pool: everyone who asks for the same pool gets the same one. */
+export function poolLock(pool: Pool): SharedLock {
+  let lock = perPool.get(pool);
+  if (!lock) perPool.set(pool, (lock = sharedLock(pool)));
+  return lock;
+}
+
+/** `advisoryJobLock` on the pool's shared connection. */
+export function sharedJobLock(pool: Pool): JobLock {
+  return (name, work) => runAsServer(() => poolLock(pool)(`saturn-job:${name}`, work));
 }
 
 /** A lock that always runs the work (single process, tests). */

@@ -22,6 +22,7 @@ import {
 import { When } from "./bits";
 import { FreshnessTable, IssueList, ProviderCard, SummaryTiles, SyncNow } from "./overview-parts";
 import { JobsCard } from "./JobsCard";
+import { ItemsPanel } from "./ItemsPanel";
 import { RecoveryPanels } from "./Recovery";
 import { EMPTY_FILTER, RunDrawer, RunHistory, type HistoryFilter } from "./RunHistory";
 import { SyncTrends } from "./SyncTrends";
@@ -249,6 +250,7 @@ export function IntegrationHealthPage() {
                 <CardHeader className="px-5 pb-3" title={t("hc.issues.title")} hint={t("hc.issues.hint")} />
                 <IssueList issues={data.issues} onAction={issueAction.act} canWrite={canWrite} canRun={canRun} />
               </Card>
+              <ItemsPanel />
               <RecoveryPanels canWrite={canWrite} canSeeWebhooks={data.visibility.webhooks} />
             </div>
           ) : tab === "jobs" && canSeeJobs ? (

@@ -5,9 +5,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { formatDate } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Skeleton } from "../../../components/ui";
-import { Count, Fact, formatDuration, ProviderMark, StateBadge, When } from "./bits";
+import { Count, Fact, formatDuration, ProviderMark, StateBadge, STOPPED, When } from "./bits";
 import { CheckedLine, useHealthOverview, useHealthPermissions, useIssueAction } from "./IntegrationHealthPage";
 import { FreshnessTable, IssueList, ProviderCard } from "./overview-parts";
+import { ItemsPanel } from "./ItemsPanel";
 import { RecoveryPanels } from "./Recovery";
 import { EMPTY_FILTER, RunDrawer, RunHistory, type HistoryFilter } from "./RunHistory";
 
@@ -113,7 +114,7 @@ export function ProviderHealthPage() {
                     ? "—"
                     : p.history.complete
                       ? t("hc.history.complete")
-                      : p.history.status === "partial" || p.history.status === "failed"
+                      : p.history.status && STOPPED.includes(p.history.status)
                       ? t(`hc.history.${p.history.status}`)
                       : p.history.readBackTo
                         ? t("hc.history.backTo", { date: formatDate(p.history.readBackTo, undefined, { year: "numeric", month: "short", day: "numeric" }) })
@@ -163,6 +164,7 @@ export function ProviderHealthPage() {
             <RunHistory provider={provider} filter={history} onFilterChange={setHistory} onOpenRun={setRunId} />
           </Card>
 
+          {connected ? <ItemsPanel provider={provider} /> : null}
           {connected ? <RecoveryPanels canWrite={canWrite} canSeeWebhooks={data.visibility.webhooks} provider={provider} /> : null}
         </>
       ) : null}

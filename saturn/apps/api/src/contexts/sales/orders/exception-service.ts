@@ -6,7 +6,7 @@ import { OrderValidationError } from "./errors";
 import { WAITING_FOR, type ExceptionRecord, type ExceptionStore, type WaitingFor } from "./types";
 
 /** Problems about where a parcel is; closing one records what the person found. */
-const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN", "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER"];
+const SHIPMENT_REVIEWS = ["SHIPMENT_NOT_LINKED", "SHIPMENT_MATCH_CONFLICT", "SHIPMENT_BEFORE_CONFIRMATION", "DELIVERY_RESULT_CONFLICT", "FINAL_RESULT_UNKNOWN", "SHIPMENT_DUPLICATE", "SHIPMENT_OF_CANCELLED_ORDER", "SHIPMENT_LOST"];
 export const isShipmentReview = (code: string): boolean => SHIPMENT_REVIEWS.includes(code);
 
 /**
@@ -14,7 +14,7 @@ export const isShipmentReview = (code: string): boolean => SHIPMENT_REVIEWS.incl
  * never moves the order, its stock or its cash.
  */
 export const PARCEL_OUTCOMES = [
-  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "other",
+  "delivered", "returned", "cancelled", "in_transit", "not_found", "other_courier", "cod_unknown", "lost", "other",
   // Only for SHIPMENT_MATCH_CONFLICT: that parcel no longer stops this order.
   "not_this_order",
 ] as const;

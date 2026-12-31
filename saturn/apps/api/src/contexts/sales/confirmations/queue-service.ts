@@ -3,6 +3,7 @@ import { addressProblems, AWAITING_ANSWER, type AddressProblem } from "@saturn/d
 import type { Pool } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { askedOfCustomer } from "../../finance/payments/collection-sql";
 import { LOCK_TTL_SECONDS } from "../../support/work-locks/service";
 import { CodError } from "../risk/service";
 
@@ -49,7 +50,10 @@ export interface QueueRow {
   address: string | null;
   /** What a courier would miss. Empty also when this person may not see the address. */
   addressProblems: AddressProblem[];
+  /** To pay on delivery; 0 when the order is paid. */
   amountMinor: number;
+  /** Paid before delivery. */
+  paidMinor: number;
   currency: string;
   items: { name: string; sku: string; quantity: number }[];
   status: string;
@@ -117,9 +121,7 @@ export class CallQueueService {
       const total = (await c.query<{ n: number }>(`select count(*)::int as n ${OPEN} ${search}`, params)).rows[0]!.n;
       const { rows } = await c.query(
         `select t.id, t.order_id, o.order_number, o.status as order_status, cu.full_name, cu.phone, o.currency,
-                coalesce((select p.amount_minor from payments p
-                           where p.organization_id = t.organization_id and p.order_id = o.id and p.method = 'cod'
-                           order by p.created_at limit 1), o.total_minor) as amount_minor,
+                ${askedOfCustomer("o", "p")},
                 a.governorate_code, a.city, a.id as address_id, a.line1, a.line2,
                 (select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(pr.name_ar, pr.name_en, l.sku), 'sku', l.sku, 'quantity', l.quantity)
                                            order by l.id), '[]')
@@ -131,7 +133,7 @@ export class CallQueueService {
                 coalesce(t.last_send_error, case when d.status = 'failed' then coalesce(d.error_detail, '') end) as message_problem,
                 app_member_name(t.organization_id, t.assigned_to) as assigned_name,
                 t.next_attempt_at, t.due_at, t.created_at
-           ${OPEN.replace("  where", "   left join addresses a on a.id = o.address_id\n   left join message_deliveries d on d.organization_id = t.organization_id and d.provider_message_id = t.last_message_id and d.channel = t.last_channel\n  where")} ${search}
+           ${OPEN.replace("  where", "   left join addresses a on a.id = o.address_id\n   left join lateral (select * from payments c where c.organization_id = o.organization_id and c.order_id = o.id and c.method = 'cod' order by c.id limit 1) p on true\n   left join message_deliveries d on d.organization_id = t.organization_id and d.provider_message_id = t.last_message_id and d.channel = t.last_channel\n  where")} ${search}
           order by ${DECIDE} desc, coalesce(t.next_attempt_at, t.created_at), t.id
           limit $8 offset $9`,
         [...params, input.pageSize, (input.page - 1) * input.pageSize]);
@@ -142,7 +144,7 @@ export class CallQueueService {
           customerName: r.full_name, phone: r.phone ?? "", otherPhones: r.other_phones, governorateCode: r.governorate_code, city: r.city,
           address: [r.line1, r.line2].filter(Boolean).join("، ") || null,
           addressProblems: r.address_id ? addressProblems({ governorateCode: r.governorate_code, city: r.city, line1: r.line1, line2: r.line2 }) : [],
-          amountMinor: Number(r.amount_minor), currency: r.currency, items: r.items,
+          amountMinor: Number(r.amount_minor), paidMinor: Number(r.paid_minor), currency: r.currency, items: r.items,
           status: r.status, lastResult: r.last_result, attempts: r.attempts, unanswered: r.unanswered,
           sends: r.sends, lastSentAt: r.last_sent_at, messageStatus: r.message_status, messageProblem: r.message_problem, assignedTo: r.assigned_to, assignedName: r.assigned_name,
           nextCallAt: r.next_attempt_at, dueAt: r.due_at, createdAt: r.created_at,

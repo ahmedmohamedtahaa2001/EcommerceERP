@@ -128,7 +128,7 @@ describe.skipIf(!runDbTests)("RBAC guards in the database", () => {
        values ($1, 'fake', 'x', 'x', true)`, [ORG_A]))
       .toMatch(/system_role_is_read_only/);
     // Not even the owner puts the reserved rights in a custom role, or changes a row in place.
-    const hrRole = (await client.query<{ id: string }>("select id from roles where organization_id = $1 and name like 'custom_%'", [ORG_A])).rows[0]!.id;
+    const hrRole = (await client.query<{ id: string }>("select id from roles where organization_id = $1 and name like 'custom\\_%'", [ORG_A])).rows[0]!.id;
     for (const right of ["roles:manage", "orders:cancel", "settings:manage", "supplier_bills:override"]) {
       expect(await attempt(owner, "insert into role_permissions (organization_id, role_id, permission_key) values ($1, $2, $3)", [ORG_A, hrRole, right]), right)
         .toMatch(/right_not_for_custom_roles/);

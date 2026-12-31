@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import type { Pool } from "pg";
 
 import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
+import { adminGraphqlUrl } from "./admin-api";
 import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
 import { isMoneyPushBlockCode, MoneyPushBlockedError, waitsForCurrency } from "./currency-guard";
@@ -10,9 +13,8 @@ import type { ShopifyOrderEdits } from "./order-edits";
 import type { ShopifyOrderSync } from "./order-sync";
 import type { ShopifyProductSync } from "./product-sync";
 import { ProductNotSentError, type NotSentCode } from "./product-variants";
-import { asPersonEdit } from "./write-guard";
+import { asPersonEdit, ShopifyReadOnlyError } from "./write-guard";
 
-const API_VERSION = "2026-01";
 /** After this many failed tries an edit is left for a person to look at. */
 const MAX_ATTEMPTS = 5;
 const BATCH = 200;
@@ -26,30 +28,40 @@ const ADJUST_STOCK = `
   }
 `;
 
-/** Lets a location stock the item (2026-01 refuses quantities at a location that doesn't). */
+/**
+ * Whether a location carries an item. From 2026-04 on Shopify takes a quantity
+ * for a location that does not, without an error, and the item cannot be sold
+ * there: so this is asked, and put right, before the quantity is sent.
+ */
+const STOCKED_HERE = `
+  query saturnStockedHere($inventoryItemId: ID!, $locationId: ID!) {
+    inventoryItem(id: $inventoryItemId) { inventoryLevel(locationId: $locationId, includeInactive: true) { isActive } }
+  }
+`;
+
+/** Makes a location carry the item. No quantity is given, so what Shopify already holds there stays. */
 const ACTIVATE_STOCK = `
-  mutation saturnStockActivate($inventoryItemId: ID!, $locationId: ID!) {
-    inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) {
+  mutation saturnStockActivate($inventoryItemId: ID!, $locationId: ID!, $key: String!) {
+    inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) @idempotent(key: $key) {
       inventoryLevel { id }
       userErrors { field message }
     }
   }
 `;
 
-/**
- * Whether Shopify refused a stock change because the location doesn't stock
- * the item yet (e.g. the first transfer into a second Shopify location). Pure.
- */
-export function isNotStockedAtLocation(error: { code?: string | null; message?: string } | undefined): boolean {
-  if (!error) return false;
-  return error.code === "ITEM_NOT_STOCKED_AT_LOCATION" || /not stocked at the location/i.test(error.message ?? "");
-}
-
 interface PendingRow {
   id: string;
   kind: "order" | "stock" | "customer" | "cost" | "product" | "order_address" | "order_lines";
   entity_id: string;
-  detail: { delta?: number; location_id?: string; movement_id?: string };
+  detail: {
+    delta?: number; location_id?: string; movement_id?: string;
+    /** Stock: how often Shopify refused it. A refused key can never succeed, so the next try takes a new one. */
+    round?: number;
+    /** Stock: when it was first sent with the current key; gone once Shopify gave a clear "no". */
+    sent_at?: string;
+    /** Stock: a person was asked to compare the numbers; their "send again" is the answer. */
+    asked?: boolean;
+  };
   requested_by: string | null;
   attempts: number;
   /** Changes whenever the row does: tells a newer save made while this one was being sent. */
@@ -74,6 +86,36 @@ class WaitsForProductError extends Error {
   }
 }
 
+/**
+ * Shopify remembers the key of a stock change for 24 hours. After that the
+ * same key counts as a new change, so one whose answer never came must not be
+ * sent again by itself: it may be in Shopify already.
+ */
+const KEY_REMEMBERED_MS = 23 * 3_600_000;
+/** Sent at a time nobody wrote down: the person's "send again" takes a new key. */
+const LONG_AGO = new Date(0).toISOString();
+export class StockOutcomeUnknownError extends Error {
+  constructor() {
+    super("Shopify never confirmed this stock change, so it may already be there. Compare the quantity in Shopify; send it again only if the change is missing.");
+  }
+}
+
+const MAYBE_SENT = "(kind = 'stock' and status = 'failed' and done_at is null and detail ? 'sent_at')";
+
+/** What to do with a stock change before it is sent. Pure. */
+export function stockSendPlan(detail: { round?: number; sent_at?: string; asked?: boolean }, now: Date): { round: number; ask: boolean } {
+  const round = detail.round ?? 0;
+  const late = detail.sent_at !== undefined && now.getTime() - Date.parse(detail.sent_at) > KEY_REMEMBERED_MS;
+  if (!late) return { round, ask: false };
+  return detail.asked ? { round: round + 1, ask: false } : { round, ask: true };
+}
+
+/** Whether an HTTP answer proves that Shopify did not carry out the call. Pure. */
+export function surelyNotDone(status: number, codes: readonly (string | undefined)[]): boolean {
+  if (status >= 400 && status < 500 && status !== 408) return true;
+  return status < 400 && codes.length > 0 && codes.every((c) => c === "THROTTLED" || c === "ACCESS_DENIED");
+}
+
 /** One queued edit as the console shows it. */
 export interface PendingWriteView {
   id: string;
@@ -86,6 +128,10 @@ export interface PendingWriteView {
   lastAttemptAt: string | null;
   nextAttemptAt: string | null;
   doneAt: string | null;
+  /** Stock: which number to look at in Shopify. */
+  stock: { sku: string | null; delta: number; location: string | null } | null;
+  /** Shopify may have it already: only a person who looked there can say. */
+  maybeSent: boolean;
 }
 
 /**
@@ -173,7 +219,7 @@ export class ShopifyPendingWrites {
           await withOrg(this.pool, tenantId, (client) =>
             client.query(
               `update shopify_pending_writes set last_error = $3, last_attempt_at = now(), next_attempt_at = null
-                where organization_id = $1 and id = $2 and (kind <> 'product' or xmin::text = $4)`,
+                where organization_id = $1 and id = $2 and done_at is null and (kind = 'stock' or xmin::text = $4)`,
               [tenantId, row.id, error.message.slice(0, 500), row.version],
             ),
           );
@@ -189,7 +235,8 @@ export class ShopifyPendingWrites {
         const message = error instanceof Error ? error.message : String(error);
         report.failed += 1;
         if (report.errors.length < 5) report.errors.push(message);
-        const attempts = row.attempts + 1;
+        // Only a person can say whether it arrived: no further tries by itself.
+        const attempts = error instanceof StockOutcomeUnknownError ? MAX_ATTEMPTS : row.attempts + 1;
         const code = error instanceof ProductNotSentError ? error.code : null;
         await withOrg(this.pool, tenantId, (client) =>
           client.query(
@@ -197,7 +244,7 @@ export class ShopifyPendingWrites {
                 set attempts = $4, last_error = $3, last_attempt_at = now(), status = $5,
                     next_attempt_at = now() + ($6::double precision * interval '1 millisecond'),
                     detail = case when kind = 'product' then detail || jsonb_build_object('code', $7::text) else detail end
-              where organization_id = $1 and id = $2 and (kind <> 'product' or xmin::text = $8)`,
+              where organization_id = $1 and id = $2 and done_at is null and (kind = 'stock' or xmin::text = $8)`,
             [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts), code, row.version],
           ),
         );
@@ -265,14 +312,22 @@ export class ShopifyPendingWrites {
     if (locationId && !target?.inventory_item_id && target?.product_waits) throw new WaitsForProductError();
     if (!target?.inventory_item_id || !locationId) return false;
     const token = await this.tokens.getAccessToken(tenantId);
+    /** Whether Shopify may have carried out the last call without telling us. */
+    let unclear = false;
     const graphql = async <T>(query: string, variables: Record<string, unknown>): Promise<T> => {
-      const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+      unclear = true;
+      const response = await this.fetchImpl(adminGraphqlUrl(shop), {
         method: "POST",
         headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
         body: JSON.stringify({ query, variables }),
         signal: AbortSignal.timeout(20_000),
+      }).catch((error: unknown) => {
+        if (error instanceof ShopifyReadOnlyError) unclear = false; // SATURN itself kept it back
+        throw error;
       });
-      const payload = (await response.json().catch(() => null)) as { data?: T; errors?: Array<{ message?: string }> } | null;
+      const payload = (await response.json().catch(() => null)) as { data?: T; errors?: Array<{ message?: string; extensions?: { code?: string } }> } | null;
+      if (payload?.data) unclear = false;
+      else unclear = !surelyNotDone(response.status, (payload?.errors ?? []).map((e) => e.extensions?.code));
       if (!response.ok || !payload?.data) {
         throw new Error(payload?.errors?.[0]?.message ?? `Shopify answered ${response.status}.`);
       }
@@ -288,34 +343,84 @@ export class ShopifyPendingWrites {
           name: "available",
           reason: "correction",
           referenceDocumentUri: `gid://saturn/StockMovement/${movement}`,
-          changes: [{ delta, inventoryItemId, locationId }],
+          // A change on top of whatever is there now, so no earlier number to compare.
+          changes: [{ delta, inventoryItemId, locationId, changeFromQuantity: null }],
         },
       });
-    let err = (await adjust(`saturn-stock-${movement}`)).inventoryAdjustQuantities?.userErrors[0];
-    if (isNotStockedAtLocation(err)) {
-      // First stock at this Shopify location: let it stock the item, then
-      // apply the change. The refused call changed nothing, so a new key is safe.
-      const activated = await graphql<{ inventoryActivate?: { userErrors: Array<{ message: string }> } }>(ACTIVATE_STOCK, {
-        inventoryItemId,
-        locationId,
-      });
+    const remember = (change: Record<string, unknown>) =>
+      withOrg(this.pool, tenantId, (client) => client.query(
+        `update shopify_pending_writes set detail = (detail - 'sent_at' - 'asked') || $3::jsonb where organization_id = $1 and id = $2`,
+        [tenantId, row.id, JSON.stringify(change)]));
+    const plan = stockSendPlan(row.detail, new Date());
+    if (plan.ask) {
+      await remember({ sent_at: row.detail.sent_at, asked: true });
+      throw new StockOutcomeUnknownError();
+    }
+    // Asking again changes nothing in Shopify, so this may break off anywhere.
+    // Only for stock coming in: writing off what is left there must not put the item on sale again.
+    const level = delta > 0
+      ? (await graphql<{ inventoryItem: { inventoryLevel: { isActive: boolean } | null } | null }>(STOCKED_HERE, { inventoryItemId, locationId })).inventoryItem?.inventoryLevel
+      : undefined;
+    if (delta > 0 && level?.isActive !== true) {
+      const activated = await graphql<{ inventoryActivate?: { userErrors: Array<{ message: string }> } }>(ACTIVATE_STOCK, { inventoryItemId, locationId, key: randomUUID() });
       const activateError = activated.inventoryActivate?.userErrors[0];
       if (activateError) throw new Error(activateError.message);
-      err = (await adjust(`saturn-stock-${movement}-activated`)).inventoryAdjustQuantities?.userErrors[0];
+    }
+    let round = plan.round;
+    // Written down before it goes out, so even a crash leaves its trace.
+    const sentAt = round === (row.detail.round ?? 0) ? row.detail.sent_at : undefined;
+    await remember({ round, sent_at: sentAt ?? new Date().toISOString() });
+    const keyOf = (n: number) => `saturn-stock-${movement}${n ? `-${n}` : ""}`;
+    /** One try; a clear "no" changed nothing, and the next try needs a new key. */
+    const attempt = async () => {
+      try {
+        const error = (await adjust(keyOf(round))).inventoryAdjustQuantities?.userErrors[0];
+        // Shopify knows this key from a call written differently (an older SATURN), and does not say how that one ended.
+        if (error?.code === "IDEMPOTENCY_KEY_PARAMETER_MISMATCH") {
+          await remember({ round, sent_at: LONG_AGO, asked: true });
+          throw new StockOutcomeUnknownError();
+        }
+        // Our earlier call is still being worked on: ask again later, with the same key.
+        if (error && error.code !== "IDEMPOTENCY_CONCURRENT_REQUEST") {
+          round += 1;
+          await remember({ round });
+        }
+        return error;
+      } catch (error) {
+        // This call did nothing; an earlier one with the same key may still have.
+        if (!unclear && !(error instanceof StockOutcomeUnknownError)) await remember({ round, ...(sentAt ? { sent_at: sentAt } : {}) });
+        throw error;
+      }
+    };
+    let err = await attempt();
+    // An earlier try with this key was refused (from before SATURN counted them).
+    if (err?.code === "IDEMPOTENCY_PREVIOUS_ATTEMPT_FAILED") {
+      await remember({ round, sent_at: new Date().toISOString() });
+      err = await attempt();
     }
     if (err) throw new Error(err.message);
     return true;
   }
 
-  /** A product saved again while it was being sent keeps its place: that newer save still has to go. */
-  private finish(tenantId: string, row: PendingRow, note: string | null, status: "succeeded" | "skipped"): Promise<unknown> {
-    return withOrg(this.pool, tenantId, (client) =>
-      client.query(
+  /** A record saved again while it was being sent keeps its place: that newer save still has to go. */
+  private finish(tenantId: string, row: PendingRow, note: string | null, status: "succeeded" | "skipped"): Promise<boolean> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const closed = await client.query(
         `update shopify_pending_writes set done_at = now(), last_error = $3, status = $4, last_attempt_at = now()
-          where organization_id = $1 and id = $2 and (kind <> 'product' or (done_at is null and xmin::text = $5))`,
+          where organization_id = $1 and id = $2 and done_at is null and (kind = 'stock' or xmin::text = $5)`,
         [tenantId, row.id, note, status, row.version],
-      ),
-    );
+      );
+      // Both sides have the change now: the number they agree on moves with it,
+      // or the stock step would take it for two changes and add it twice.
+      if (row.kind === "stock" && status === "succeeded" && closed.rowCount) {
+        await client.query(
+          `update shopify_stock_state set last_quantity = last_quantity + $4
+            where organization_id = $1 and variant_id = $2 and location_id = $3`,
+          [tenantId, row.entity_id, row.detail.location_id, Number(row.detail.delta ?? 0)],
+        );
+      }
+      return (closed.rowCount ?? 0) > 0;
+    });
   }
 
   /**
@@ -349,8 +454,13 @@ export class ShopifyPendingWrites {
       const r = await client.query<{
         id: string; kind: PendingRow["kind"]; entity_id: string; status: PendingWriteStatus; attempts: number;
         last_error: string | null; created_at: Date; last_attempt_at: Date | null; next_attempt_at: Date | null; done_at: Date | null;
+        sku: string | null; delta: string | null; location: string | null; maybe_sent: boolean;
       }>(
-        `select id, kind, entity_id, status, attempts, last_error, created_at, last_attempt_at, next_attempt_at, done_at
+        `select id, kind, entity_id, status, attempts, last_error, created_at, last_attempt_at, next_attempt_at, done_at,
+                case when kind = 'stock' then detail ->> 'delta' end as delta,
+                case when kind = 'stock' then (select v.sku from variants v where v.organization_id = $1 and v.id = entity_id) end as sku,
+                case when kind = 'stock' then (select l.name from locations l where l.organization_id = $1 and l.id::text = detail ->> 'location_id') end as location,
+                ${MAYBE_SENT} as maybe_sent
            from shopify_pending_writes
           where organization_id = $1
             and (case when $2 = 'open' then done_at is null else status = $2 end)
@@ -370,6 +480,8 @@ export class ShopifyPendingWrites {
         lastAttemptAt: row.last_attempt_at?.toISOString() ?? null,
         nextAttemptAt: row.next_attempt_at?.toISOString() ?? null,
         doneAt: row.done_at?.toISOString() ?? null,
+        stock: row.delta === null ? null : { sku: row.sku, delta: Number(row.delta), location: row.location },
+        maybeSent: row.maybe_sent,
       }));
     });
   }
@@ -407,6 +519,20 @@ export class ShopifyPendingWrites {
       await client.query("select queue_shopify_write($1, 'order', $2, jsonb_build_object('to', 'cancelled'), $3)", [tenantId, orderId, userId]);
       return ((await client.query("select 1 from shopify_pending_writes where organization_id = $1 and kind = 'order' and entity_id = $2 and done_at is null and status = 'pending'", [tenantId, orderId])).rowCount ?? 0) > 0;
     }));
+  }
+
+  /**
+   * A person looked in Shopify and found a stock change there whose answer
+   * never came: closed as sent, and never sent again. Only where that is in
+   * doubt; false otherwise.
+   */
+  async markArrived(tenantId: string, id: string): Promise<boolean> {
+    return runAsServer(async () => {
+      const row = await withOrg(this.pool, tenantId, async (client) => (await client.query<PendingRow>(
+        `select id, kind, entity_id, detail, requested_by, attempts, xmin::text as version
+           from shopify_pending_writes where organization_id = $1 and id = $2 and ${MAYBE_SENT}`, [tenantId, id])).rows[0]);
+      return row ? this.finish(tenantId, row, "A person found it in Shopify.", "succeeded") : false;
+    });
   }
 
   /**

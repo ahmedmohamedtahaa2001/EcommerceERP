@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { graphUrl, metaVersionNotice } from "./meta-api";
 import { defaultProviderFetch, type ProviderFetch } from "./providers";
 import type { ConnectionService } from "./service";
 import { redactSecrets } from "./vault";
@@ -90,7 +91,6 @@ export function templateState(
   return { state: "ready", status };
 }
 
-const GRAPH = "https://graph.facebook.com/v21.0";
 const MAX_PAGES = 20;
 
 export class TemplateRegistry {
@@ -121,6 +121,8 @@ export class TemplateRegistry {
     const now = this.deps.now?.() ?? new Date();
     return {
       connected: creds !== null,
+      /** Meta ends each version of its interface; near the end SATURN needs an update. */
+      apiNotice: metaVersionNotice(now),
       hasAccount: account !== null,
       language,
       checkedAt: list?.checkedAt ?? null,
@@ -143,7 +145,7 @@ export class TemplateRegistry {
       const query = new URLSearchParams({ limit: "100", ...(after ? { after } : {}) });
       let body: Json | null;
       try {
-        const res = await (this.deps.fetch ?? defaultProviderFetch)(`${GRAPH}/${encodeURIComponent(account)}/message_templates?${query}`,
+        const res = await (this.deps.fetch ?? defaultProviderFetch)(`${graphUrl(account, "message_templates")}?${query}`,
           { headers: { authorization: `Bearer ${creds.secrets.access_token}` } });
         body = (await res.json().catch(() => null)) as Json | null;
         if (!res.ok) throw failed(text((body?.error as Json | undefined)?.message) || `HTTP ${res.status}`);

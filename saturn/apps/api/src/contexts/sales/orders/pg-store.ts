@@ -73,6 +73,7 @@ interface PaymentRow {
   order_id: string;
   method: string;
   amount_minor: number;
+  prepaid_minor: number;
   collected_minor: number;
   collected_at: Date | null;
   currency: string;
@@ -165,6 +166,7 @@ function toPayment(row: PaymentRow): PaymentRecord {
     orderId: row.order_id,
     method: row.method,
     amountMinor: row.amount_minor,
+    prepaidMinor: row.prepaid_minor,
     collectedMinor: row.collected_minor,
     currency: row.currency,
     status: row.status,
@@ -381,12 +383,12 @@ export class PgOrderStore implements OrderStore {
                 count(*)::int as count,
                 coalesce(sum(o.total_minor), 0)::bigint as total_minor,
                 count(*) filter (where p.method = 'cod')::int as cod_count,
-                coalesce(sum(o.total_minor) filter (where p.method = 'cod'), 0)::bigint as cod_minor,
+                coalesce(sum(greatest(o.total_minor - p.prepaid_minor, least(o.total_minor, 0))) filter (where p.method = 'cod'), 0)::bigint as cod_minor,
                 count(*) filter (where o.created_at < now() - interval '3 days')::int as stale_count,
                 mode() within group (order by o.currency) as currency
            from orders o
            left join customers c on c.id = o.customer_id
-           left join lateral (select method from payments where order_id = o.id limit 1) p on true
+           left join lateral (select method, prepaid_minor from payments where order_id = o.id limit 1) p on true
           where ${conditions.join(" and ")}
           group by o.status`,
         params,

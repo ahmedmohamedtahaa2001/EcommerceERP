@@ -45,6 +45,7 @@ interface Row {
   full_name: string | null;
   currency: string;
   method: string | null;
+  prepaid_minor: number | null;
   total_minor: string;
   handed_over: boolean;
   saturn_refunds: string;
@@ -92,6 +93,8 @@ export function computeProfit(
     productCostMinor: number | null;
     status: string;
     paymentMethod: string | null;
+    /** Paid before delivery (a deposit): the courier takes no commission on it. */
+    prepaidMinor?: number;
     settled: { shippingMinor: number; codFeeMinor: number } | null;
   },
   estimates: FeeEstimates,
@@ -107,7 +110,7 @@ export function computeProfit(
     feesEstimated = true;
     shippingMinor = estimates.shippingMinor;
     if (parts.paymentMethod === "cod" && parts.status !== "returned_to_sender") {
-      codFeeMinor = Math.round((parts.revenueMinor * estimates.codFeePercent) / 100);
+      codFeeMinor = Math.round((Math.max(parts.revenueMinor - (parts.prepaidMinor ?? 0), 0) * estimates.codFeePercent) / 100);
     }
   }
   // A parcel refused at the door earns nothing but still costs the trip.
@@ -154,7 +157,7 @@ export async function loadOrderProfits(
   params.push(filter.limit);
   const { rows } = await c.query<Row>(
     `select o.id, o.order_number, o.status, ${orderHandedOver("o")} as handed_over, o.created_at, o.currency, o.total_minor,
-            cu.full_name, p.method,
+            cu.full_name, p.method, p.prepaid_minor,
             ${saturnRefunds("o")} as saturn_refunds,
             ${shopifyRefunds("o")} as shopify_refunds,
             ${shopifyOriginalTotal("o")} as shopify_original,
@@ -169,7 +172,7 @@ export async function loadOrderProfits(
                     where sl.organization_id = o.organization_id and sl.order_id = o.id) as has_settlement
        from orders o
        left join customers cu on cu.id = o.customer_id
-       left join lateral (select method from payments pa
+       left join lateral (select method, prepaid_minor from payments pa
                            where pa.organization_id = o.organization_id and pa.order_id = o.id
                            order by pa.created_at limit 1) p on true
        left join lateral (select sum(x.quantity * x.unit_cost) as cogs, count(*) filter (where x.unit_cost is null) as missing
@@ -198,6 +201,7 @@ export async function loadOrderProfits(
         productCostMinor,
         status: refused ? "returned_to_sender" : r.status,
         paymentMethod: r.method,
+        prepaidMinor: r.prepaid_minor ?? 0,
         settled: r.has_settlement ? { shippingMinor: Number(r.shipping_actual), codFeeMinor: Number(r.cod_actual) } : null,
       },
       estimates,

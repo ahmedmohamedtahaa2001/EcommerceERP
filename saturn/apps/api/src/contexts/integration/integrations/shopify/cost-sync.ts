@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "./admin-api";
 import type { Pool } from "pg";
 import { writableShops } from "./write-guard";
 
@@ -7,8 +8,8 @@ import { businessCurrencyOf, storeCurrencyOf } from "../../../platform/company/b
 import { ShopifyAdminAuthError } from "./admin-auth";
 import { moneyPushBlock, MoneyPushBlockedError } from "./currency-guard";
 import type { AdminTokenManager } from "./admin-token";
+import { ItemProblems } from "../../sync/item-problems";
 
-const API_VERSION = "2026-01";
 
 export interface CostSyncReport {
   fromShopify: number;
@@ -82,6 +83,8 @@ export class ShopifyCostSync {
     const byItem = new Map(local.map((row) => [row.inventory_item_id, row]));
     let cursor: string | null = null;
     const agreedUpdates: Array<{ variantId: string; cost: number | null }> = [];
+    const problems = await new ItemProblems(this.pool, tenantId, { provider: "shopify", entity: "cost", operation: "pull" }).begin();
+    const seen = new Set<string>();
     for (;;) {
       const data: {
         inventoryItems: {
@@ -97,6 +100,7 @@ export class ShopifyCostSync {
       for (const item of data.inventoryItems.nodes) {
         const row = byItem.get(item.id);
         if (!row) continue;
+        seen.add(item.id);
         const block = moneyPushBlock({
           itemCurrencies: [row.variant_currency, ...(row.cost_currency ? [row.cost_currency] : [])],
           shopCurrency,
@@ -120,6 +124,7 @@ export class ShopifyCostSync {
           } else if (d.send !== null && !writableShops()(shop)) {
             // Read-only store: SATURN keeps its cost and Shopify is not touched.
             report.inStep += 1;
+            problems.ok(item.id);
             continue;
           } else if (d.send !== null) {
             const r = await this.graphql<{ inventoryItemUpdate: { userErrors: Array<{ message: string }> } }>(
@@ -138,13 +143,16 @@ export class ShopifyCostSync {
           if (d.agreed !== (row.agreed === null ? null : Number(row.agreed))) {
             agreedUpdates.push({ variantId: row.variant_id, cost: d.agreed });
           }
-        } catch {
+          problems.ok(item.id);
+        } catch (error) {
           report.failed += 1;
+          problems.failed(item.id, error, { internalId: row.variant_id, wrote: d.take === null });
         }
       }
       if (!data.inventoryItems.pageInfo.hasNextPage) break;
       cursor = data.inventoryItems.pageInfo.endCursor;
     }
+    await problems.save({ whole: true, seen });
     if (agreedUpdates.length > 0) {
       await withOrg(this.pool, tenantId, (client) =>
         client.query(
@@ -211,7 +219,7 @@ export class ShopifyCostSync {
   }
 
   private async graphql<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query, variables }),

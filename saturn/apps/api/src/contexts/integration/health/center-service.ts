@@ -11,6 +11,8 @@ import type {
 } from "@saturn/contracts";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { coverageVerdict, type OrderAccess } from "../integrations/shopify/history-coverage";
+import { listHealthItems } from "./items";
 import type { SyncObservation } from "../sync/sync-service";
 import { lockHeldSql, syncLockKey } from "../sync/tenant-lock";
 import {
@@ -28,12 +30,14 @@ import {
   stateOf,
   successRate,
   type ProviderFacts,
+  type WebhookWatchFacts,
   type RunView,
   type StepRecord,
 } from "./center-rules";
 
 /** Freshness and step records look back this far in `sync_runs`. */
 export const WINDOW_DAYS = 30;
+const HISTORY_STATUS = { complete: "complete", limited_60_days: "limited", in_progress: "running", unknown: "unknown" } as const;
 type BostaHistoryStatus = "not_started" | "running" | "partial" | "complete" | "failed";
 
 /** Longest range the metrics and history filters accept. */
@@ -168,6 +172,7 @@ export class IntegrationHealthCenterService {
       const records = await this.stepRecords(client, tenantId);
       const results = await this.lastResults(client, tenantId);
       const queue = await this.queues(client, tenantId, canManage);
+      const watch = canManage ? await this.webhookWatch(client, tenantId) : null;
       const running = observation.activeRun !== null || observation.lockHeld;
 
       const providers: ProviderOverview[] = [];
@@ -225,6 +230,7 @@ export class IntegrationHealthCenterService {
               }),
           ...queue.webhooks[provider],
           currency: link.currency,
+          webhookWatch: provider === "shopify" ? watch : null,
         };
         const issues = issuesOf(facts, now);
         const hidden = takesPart && !canManage;
@@ -253,7 +259,7 @@ export class IntegrationHealthCenterService {
               .map((st) => st.name),
             activeElapsedMs: syncState === "running" ? (observation.activeRun?.elapsedMs ?? null) : null,
           },
-          history: { complete: link.historyComplete, readBackTo: link.historyReadBackTo, status: link.historyStatus },
+          history: { complete: link.historyComplete, readBackTo: link.historyReadBackTo, status: link.historyStatus, oldestReadAt: link.historyOldestAt },
           pending: {
             editsWaiting: facts.editsWaiting,
             editsFailed: facts.editsFailed,
@@ -264,6 +270,7 @@ export class IntegrationHealthCenterService {
             lastWebhookAt: queue.lastWebhookAt[provider],
             failedImports: provider === "shopify" ? facts.failedImports : null,
           },
+          webhookWatch: provider === "shopify" && watch ? { checkedAt: watch.checkedAt, missing: watch.missing, restoredAt: watch.restoredAt, missedOrders: watch.missedOrders, error: watch.error } : null,
           freshness,
         });
       }
@@ -357,6 +364,29 @@ export class IntegrationHealthCenterService {
         nextCursor: r.rows.length > limit && last ? encodeRunCursor(last.started_at.toISOString(), last.id) : null,
       };
     });
+  }
+
+  items(tenantId: string, filter: Parameters<typeof listHealthItems>[2], callerMaySeeWebhooks: boolean) {
+    return listHealthItems(this.deps.pool, tenantId, filter, callerMaySeeWebhooks);
+  }
+
+  /** What Shopify sends us, as last looked at, and orders whose webhook never came. */
+  private async webhookWatch(client: PoolClient, tenantId: string): Promise<WebhookWatchFacts | null> {
+    const row = (await client.query<{ checked_at: Date | null; missing: string[] | null; restored_at: Date | null; failures: number; last_error: string | null; missed: number }>(
+      `select w.checked_at, w.missing, w.restored_at, w.failures, w.last_error,
+              -- An hour of patience: Shopify repeats a delivery that failed.
+              (select count(*)::int from orders o join shopify_order_imports i on i.organization_id = $1 and i.order_id = o.id
+                where o.organization_id = $1 and o.created_at > greatest(w.whole_since, now() - interval '24 hours') and o.created_at < now() - interval '1 hour'
+                  and not exists (select 1 from integration_inbox b where b.organization_id = $1 and b.provider = 'shopify'
+                                     and b.topic = 'orders/create' and b.external_resource_id = i.shopify_order_id)) as missed
+         from shopify_webhook_watch w
+         join shopify_connections c on c.organization_id = w.organization_id and c.shop_domain = w.shop_domain
+        where w.organization_id = $1`, [tenantId])).rows[0];
+    return row ? {
+      checkedAt: iso(row.checked_at), missing: row.missing ?? [], restoredAt: iso(row.restored_at),
+      // Not whole at the last look: the reason is known, so nothing is counted.
+      missedOrders: row.missing?.length === 0 ? row.missed : 0, failures: row.failures, error: row.last_error,
+    } : null;
   }
 
   async run(tenantId: string, id: string): Promise<HealthRun | null> {
@@ -483,6 +513,8 @@ export class IntegrationHealthCenterService {
       s_products_mark: Date | null;
       s_history_done: boolean | null;
       s_history_before: Date | null;
+      s_history_access: OrderAccess | null;
+      s_history_oldest: Date | null;
       s_currency: string | null;
       s_currency_seen: Date | null;
       business_currency: string | null;
@@ -499,6 +531,7 @@ export class IntegrationHealthCenterService {
               s.uninstalled_at as s_uninstalled, s.orders_pulled_at as s_orders_mark,
               s.products_pulled_at as s_products_mark, s.orders_history_done as s_history_done,
               s.orders_history_before as s_history_before,
+              s.orders_history_access as s_history_access, s.orders_history_oldest_at as s_history_oldest,
               s.shop_currency as s_currency, s.shop_currency_seen_at as s_currency_seen,
               (select o.default_currency from organizations o where o.id = $1) as business_currency,
               b.found as b_found, b.active as b_active, b.created_at as b_since, b.last_synced_at as b_pass,
@@ -508,6 +541,7 @@ export class IntegrationHealthCenterService {
            select true as found, shop_domain, active, auth_type is not null as ready,
                   coalesce(linked_at, created_at) as since, last_test_at, last_test_error, uninstalled_at,
                   orders_pulled_at, products_pulled_at, orders_history_done, orders_history_before,
+                  orders_history_access, orders_history_oldest_at,
                   shop_currency, shop_currency_seen_at
              from shopify_connections where organization_id = $1
             order by active desc, updated_at desc limit 1) s on true
@@ -526,6 +560,8 @@ export class IntegrationHealthCenterService {
           : row.s_error
             ? "error"
             : "connected";
+    // "Read to the end" is not "all": without the right, Shopify gives 60 days.
+    const verdict = row.s_found ? coverageVerdict({ done: row.s_history_done ?? false, access: row.s_history_access }) : null;
     const bostaState: ConnectionState = !row.b_found ? "not-set-up" : !row.b_active ? "disconnected" : "connected";
     return {
       shopify: {
@@ -537,9 +573,10 @@ export class IntegrationHealthCenterService {
         uninstalledAt: iso(row.s_uninstalled),
         ordersReadUpTo: iso(row.s_orders_mark),
         productsReadUpTo: iso(row.s_products_mark),
-        historyComplete: row.s_found ? row.s_history_done : null,
+        historyComplete: verdict === null ? null : verdict === "complete",
         historyReadBackTo: iso(row.s_history_before),
-        historyStatus: null as BostaHistoryStatus | null,
+        historyStatus: verdict && HISTORY_STATUS[verdict],
+        historyOldestAt: iso(row.s_history_oldest),
         currency: row.business_currency
           ? { business: row.business_currency, shop: row.s_currency, seenAt: iso(row.s_currency_seen) }
           : null,
@@ -558,6 +595,7 @@ export class IntegrationHealthCenterService {
         productsReadUpTo: null,
         historyComplete: row.b_found ? row.b_history_done : null,
         historyStatus: row.b_history_status,
+        historyOldestAt: null,
         historyReadBackTo: null,
         currency: null,
         passAt: iso(row.b_pass),

@@ -29,6 +29,8 @@ export function resolveTeamNotices(stored: unknown): TeamNoticeSettings {
 }
 
 const ALERT_WORDS: Record<string, { ar: string; en: string }> = {
+  STORE_NOT_SYNCED: { ar: "{n} ربط (شوبيفاي أو بوسطة) ما جابش جديد من ساعات.", en: "{n} connections (Shopify or Bosta) brought no news for hours." },
+  EDITS_NOT_SENT: { ar: "{n} تعديل اتعمل في ساتورن وما وصلش شوبيفاي.", en: "{n} changes made in SATURN could not be sent to Shopify." },
   OVERSOLD: { ar: "{n} صنف رصيده أقل من صفر.", en: "{n} items have less than zero in stock." },
   LOW_STOCK: { ar: "{n} صنف بيتباع وقرب يخلص.", en: "{n} selling items are about to run out." },
   ORDERS_HELD: { ar: "{n} طلب من المتجر ما دخلش ساتورن.", en: "{n} store orders did not enter SATURN." },

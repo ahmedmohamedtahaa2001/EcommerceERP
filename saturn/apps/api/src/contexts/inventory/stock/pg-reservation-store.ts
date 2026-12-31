@@ -91,6 +91,49 @@ export class PgReservationStore implements ReservationStore {
     });
   }
 
+  async shipByOrder(
+    tenantId: string,
+    orderId: string,
+    actor: { type: "user" | "api_key"; id: string } | null,
+  ): Promise<number> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const result = await client.query<{ shipped: number }>(
+        `select app_ship_order_reservations($1, $2, $3, $4) as shipped`,
+        [tenantId, orderId, actor?.type ?? null, actor?.id ?? null],
+      );
+      return result.rows[0]!.shipped;
+    });
+  }
+
+  async shippedStillHeld(): Promise<Array<{ tenantId: string; orderId: string; byShopify: boolean; mirrored: boolean; shop: string | null }>> {
+    return runAsServer(async () => {
+      const result = await this.pool.query<{ organization_id: string; id: string; by_shopify: boolean; mirrored: boolean; shop: string | null }>(
+        `select o.organization_id, o.id, coalesce(e.source = 'shopify', false) as by_shopify,
+                (select c.shop_domain from shopify_connections c where c.organization_id = o.organization_id limit 1) as shop,
+                -- Shopify sent it out in the meantime, and the stock step already took its lower number for every line.
+                (exists (select 1 from shopify_order_imports i where i.organization_id = o.organization_id and i.order_id = o.id
+                             and i.shopify_status in ('fulfilled', 'delivered'))
+                    and not exists (select 1 from stock_reservations r
+                     where r.organization_id = o.organization_id and r.order_id = o.id and r.status = 'active'
+                       and not exists (select 1 from stock_movements m
+                            where m.organization_id = r.organization_id and m.variant_id = r.variant_id and m.location_id = r.location_id
+                              and m.bucket = 'on_hand' and m.reference = 'shopify-stock-sync' and m.delta <= -r.quantity
+                              and m.created_at > e.recorded_at))) as mirrored
+           from orders o
+           join lateral (select source, recorded_at from order_events
+                          where organization_id = o.organization_id and order_id = o.id
+                            and to_status in ('shipped', 'out_for_delivery', 'delivered')
+                          order by recorded_at limit 1) e on true
+          where o.status in ('shipped', 'out_for_delivery', 'delivered')
+            and e.recorded_at between now() - interval '2 days' and now() - interval '5 minutes'
+            and exists (select 1 from stock_reservations r
+                         where r.organization_id = o.organization_id and r.order_id = o.id and r.status = 'active')
+          limit 200`,
+      );
+      return result.rows.map((r) => ({ tenantId: r.organization_id, orderId: r.id, byShopify: r.by_shopify, mirrored: r.mirrored, shop: r.shop }));
+    });
+  }
+
   async getById(
     tenantId: string,
     id: string,

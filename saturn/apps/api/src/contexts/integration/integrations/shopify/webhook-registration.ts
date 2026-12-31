@@ -1,6 +1,6 @@
+import { adminGraphqlUrl } from "./admin-api";
 import type { AdminTokenManager } from "./admin-token";
 
-const API_VERSION = "2026-01";
 
 /** Where Shopify sends one business's new orders. */
 export function orderWebhookUrl(publicBaseUrl: string, tenantId: string): string {
@@ -49,6 +49,24 @@ const CREATE_CHANGE = `
     }
   }
 `;
+
+/** Every subscription of SATURN's app in the store, wherever it points. */
+const WATCH = `
+  query saturnWebhookWatch($topics: [WebhookSubscriptionTopic!], $cursor: String) {
+    webhookSubscriptions(first: 100, topics: $topics, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id topic uri apiVersion { handle } }
+    }
+  }
+`;
+const WATCHED_TOPICS = ["ORDERS_CREATE", "APP_UNINSTALLED", ...CHANGE_TOPICS];
+
+export interface FoundSubscription {
+  topic: string;
+  uri: string | null;
+  /** The version Shopify writes this delivery in. It is set in the app, not by the request. */
+  apiVersion: string | null;
+}
 
 export interface WebhookRegistration {
   registered: boolean;
@@ -222,6 +240,32 @@ export class ShopifyWebhookRegistrar {
     return { ...now, errors: [...errors, ...now.errors] };
   }
 
+  /** All of them, or an error: half a list would show healthy ones as lost. */
+  async subscriptions(tenantId: string, shop: string): Promise<FoundSubscription[]> {
+    const token = await this.tokens.getAccessToken(tenantId);
+    const out: FoundSubscription[] = [];
+    for (let cursor: string | null = null, page = 0; ; page += 1) {
+      if (page >= 20) throw new Error("Shopify's list of webhooks does not end.");
+      const { webhookSubscriptions: list }: { webhookSubscriptions: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { topic: string; uri: string | null; apiVersion: { handle: string } | null }[] } } =
+        await this.call(shop, token, WATCH, { topics: WATCHED_TOPICS, cursor });
+      out.push(...list.nodes.map((n) => ({ topic: n.topic, uri: n.uri, apiVersion: n.apiVersion?.handle ?? null })));
+      if (!list.pageInfo.hasNextPage) return out;
+      if (!list.pageInfo.endCursor || list.pageInfo.endCursor === cursor) throw new Error("Shopify's list of webhooks can't be read to the end.");
+      cursor = list.pageInfo.endCursor;
+    }
+  }
+
+  /** Asks for one subscription. The reason when Shopify says no; whether it is there, `subscriptions` tells. */
+  async subscribe(tenantId: string, shop: string, topic: string, uri: string): Promise<string | null> {
+    try {
+      const { webhookSubscriptionCreate: r } = await this.call<{ webhookSubscriptionCreate: { webhookSubscription: { id: string } | null; userErrors: Array<{ message: string }> } }>(
+        shop, await this.tokens.getAccessToken(tenantId), CREATE_CHANGE, { topic, url: uri });
+      return r.webhookSubscription ? null : (r.userErrors[0]?.message ?? "not created");
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
   private async listChanges(shop: string, token: string): Promise<Array<{ id: string; topic: string; uri: string }>> {
     const data = await this.call<{ webhookSubscriptions: { nodes: Array<{ id: string; topic: string; uri: string }> } }>(
       shop,
@@ -238,7 +282,7 @@ export class ShopifyWebhookRegistrar {
   }
 
   private async call<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query, variables }),

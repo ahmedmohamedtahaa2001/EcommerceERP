@@ -1,4 +1,5 @@
-import type { Pool } from "pg";
+import { adminGraphqlUrl } from "./admin-api";
+import type { Pool, PoolClient } from "pg";
 
 import type { OrderStockReleaser } from "../../../sales/orders/lifecycle-service";
 import type { OrderStore } from "../../../sales/orders/types";
@@ -9,8 +10,9 @@ import { runAsServer } from "../../../../infrastructure/supabase/request-context
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
+import { orderAccess } from "./history-coverage";
+import { FULL_PAGE, readAllPages, type Connection } from "./read-all";
 
-const API_VERSION = "2026-01";
 
 /** Where an order stands on Shopify's side. */
 export type ShopifySideStatus = "open" | "fulfilled" | "delivered" | "returned" | "cancelled";
@@ -153,6 +155,53 @@ interface PushRow {
   carrier: string | null;
 }
 
+interface FulfillmentOrderLine {
+  id: string;
+  remainingQuantity: number;
+  variant: { id: string } | null;
+}
+
+/** One part of an order waiting to be sent from one place. */
+interface FulfillmentOrder {
+  id: string;
+  status: string;
+  assignedLocation: { location: { id: string } | null } | null;
+  lineItems: Connection<FulfillmentOrderLine>;
+}
+
+/** Fulfillment orders whose items can still be sent. */
+const FULFILLABLE = ["OPEN", "IN_PROGRESS"];
+/** Shopify takes no shipment for these until someone releases them there, or their day comes. */
+const HELD = ["ON_HOLD", "SCHEDULED"];
+
+const FO_LINE_FIELDS = `pageInfo { hasNextPage endCursor } nodes { id remainingQuantity variant { id } }`;
+
+const FULFILLMENT_ORDERS = `
+  query fos($id: ID!, $cursor: String) {
+    order(id: $id) {
+      fulfillmentOrders(first: 10, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id status assignedLocation { location { id } } lineItems(first: 100) { ${FO_LINE_FIELDS} } }
+      }
+    }
+  }
+`;
+
+const FULFILLMENT_ORDER_LINES = `
+  query foLines($id: ID!, $cursor: String!) {
+    fulfillmentOrder(id: $id) { lineItems(first: ${FULL_PAGE}, after: $cursor) { ${FO_LINE_FIELDS} } }
+  }
+`;
+
+const FULFILLMENT_ORDER_STATUS = `
+  query foStatus($ids: [ID!]!) { nodes(ids: $ids) { ... on FulfillmentOrder { id status } } }
+`;
+
+/** Shopify gives this list whole, without pages. */
+const FULFILLMENTS = `
+  query f($id: ID!) { order(id: $id) { fulfillments(first: ${FULL_PAGE}) { id status createdAt displayStatus } } }
+`;
+
 export interface OrderPushReport {
   pushed: number;
   failed: number;
@@ -194,6 +243,11 @@ export function orderFacts(order: { cancelledAt: string | null; displayFulfillme
  * Each import row remembers what Shopify last said and what SATURN last sent,
  * so nothing is sent back to where it came from.
  */
+/** Order states before the parcel left: a deleted order can still be stopped. */
+const NOT_YET_SENT = ["pending", "validated", "on_hold", "confirmed", "allocated", "label_created"];
+const PRESENCE_BATCH = 100;
+const ORDERS_THERE = `query ordersThere($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id } } }`;
+
 export class ShopifyOrderSync {
   constructor(
     private readonly pool: Pool,
@@ -306,6 +360,7 @@ export class ShopifyOrderSync {
     });
 
     const token = rows.length > 0 ? await this.tokens.getAccessToken(tenantId) : "";
+    const unsettled = await this.settleAttempts(tenantId, shop);
     for (const row of rows) {
       const target = pushTarget(row.saturn_status, row.handed_over);
       if (!target) continue;
@@ -314,6 +369,7 @@ export class ShopifyOrderSync {
       if (RANK[shopifyNow] > RANK[target] || shopifyNow === "cancelled") continue;
       const gid = `gid://shopify/Order/${row.shopify_order_id}`;
       try {
+        if (unsettled.has(row.order_id)) throw new Error("Shopify has not said yet whether the last try arrived, so nothing was sent again.");
         if (target === "cancelled") {
           if (shopifyNow !== "open") throw new Error("Shopify has already fulfilled this order; cancel it there by hand.");
           // What was read last may be hours old: it may have been shipped or paid there since.
@@ -324,13 +380,13 @@ export class ShopifyOrderSync {
           if (really.paid) throw new Error("This order is paid in Shopify; cancel it there by hand, with the refund.");
           await this.cancel(shop, token, gid);
         } else {
-          let fulfillmentId: string | null = null;
+          let made: string[] = [];
           if (shopifyNow === "open") {
-            fulfillmentId = await this.fulfill(tenantId, shop, token, gid, row.tracking_number, row.carrier);
+            made = await this.fulfill(tenantId, row.order_id, shop, token, gid, row.tracking_number, row.carrier);
           }
           if (target === "delivered") {
-            fulfillmentId ??= await this.latestFulfillmentId(shop, token, gid);
-            if (fulfillmentId) await this.markDelivered(shop, token, fulfillmentId);
+            if (made.length === 0) made = await this.latestFulfillment(shop, token, gid);
+            for (const id of made) await this.markDelivered(shop, token, id);
           }
         }
         await withOrg(this.pool, tenantId, (client) =>
@@ -389,6 +445,63 @@ export class ShopifyOrderSync {
     }));
   }
 
+  /**
+   * Open orders that are no longer in Shopify: deleted there, which sends no
+   * change a sync would read. Asked for by id, each about once a day. Nothing
+   * is cancelled: one problem per order, for a person to decide.
+   *
+   * No answer about an order is not yet "deleted": without `read_all_orders`
+   * Shopify hides those older than 60 days, and another store knows none.
+   */
+  async checkPresence(tenantId: string): Promise<{ asked: number; opened: number; closed: number }> {
+    return runAsServer(async () => {
+      const facts = await withOrg(this.pool, tenantId, async (c) => {
+        const link = (await c.query<{ shop: string; scopes: string | null }>(
+          "select shop_domain as shop, token_scopes as scopes from shopify_connections where organization_id = $1 and active limit 1", [tenantId])).rows[0];
+        if (!link) return null;
+        const rows = (await c.query<{ id: string; ours: boolean }>(
+          `select i.shopify_order_id as id, i.seen_in_shop is not distinct from $5 as ours from shopify_order_imports i join orders o on o.id = i.order_id and o.organization_id = $1
+            where i.organization_id = $1 and i.status = 'imported' and o.status = any($2::text[])
+              and coalesce(i.shopify_status, 'open') <> 'cancelled'
+              and ($3 or o.created_at > now() - interval '58 days')
+              and (i.presence_checked_at is null or i.presence_checked_at < now() - interval '20 hours')
+            order by i.presence_checked_at nulls first, o.created_at desc limit $4`,
+          [tenantId, NOT_YET_SENT, orderAccess(link.scopes) === "all", PRESENCE_BATCH, link.shop])).rows;
+        return { ...link, ids: rows.map((r) => r.id), ours: new Set(rows.filter((r) => r.ours).map((r) => r.id)) };
+      });
+      if (!facts || facts.ids.length === 0) return { asked: 0, opened: 0, closed: 0 };
+      const token = await this.tokens.getAccessToken(tenantId);
+      const { nodes } = await this.graphql<{ nodes: Array<{ id: string } | null> }>(facts.shop, token, ORDERS_THERE,
+        { ids: facts.ids.map((id) => `gid://shopify/Order/${id}`) });
+      if (!Array.isArray(nodes) || nodes.length !== facts.ids.length) throw new Error("Shopify did not say which orders it still has.");
+      const there = facts.ids.filter((_, i) => nodes[i]?.id);
+      // An order this store never showed us may belong to a store linked before: its absence says nothing.
+      const gone = facts.ids.filter((id, i) => !nodes[i]?.id && facts.ours.has(id));
+      await withOrg(this.pool, tenantId, (c) => c.query(
+        `update shopify_order_imports set presence_checked_at = now(), seen_in_shop = case when shopify_order_id = any($3::text[]) then $4 else seen_in_shop end
+          where organization_id = $1 and shopify_order_id = any($2::text[])`, [tenantId, facts.ids, there, facts.shop]));
+      // Most of them missing says something about the link, not about the orders.
+      if (gone.length > 3 && gone.length > there.length) throw new Error(`Shopify knows only ${there.length} of ${facts.ids.length} open orders it was asked about; nothing was marked as deleted.`);
+      return withOrg(this.pool, tenantId, async (c) => {
+        const closed = await c.query(
+          `update exceptions x set status = 'resolved', resolved_at = now(), resolution = 'auto: the order is in Shopify, or no longer open here'
+            where x.organization_id = $1 and x.status = 'open' and x.reason_code = 'SHOPIFY_ORDER_GONE'
+              and (exists (select 1 from shopify_order_imports i where i.organization_id = $1 and i.order_id = x.order_id and i.shopify_order_id = any($2::text[]))
+                or exists (select 1 from orders o where o.organization_id = $1 and o.id = x.order_id and not o.status = any($3::text[])))`, [tenantId, there, NOT_YET_SENT]);
+        const opened = await c.query(
+          `insert into exceptions (organization_id, order_id, reason_code, status, metadata, due_at)
+           select $1, i.order_id, 'SHOPIFY_ORDER_GONE', 'open', jsonb_build_object('shopifyOrder', i.shopify_order_name), $3
+             from shopify_order_imports i
+            where i.organization_id = $1 and i.shopify_order_id = any($2::text[])
+              -- Open already, or closed by a person: they have decided.
+              and not exists (select 1 from exceptions x where x.organization_id = $1 and x.order_id = i.order_id and x.reason_code = 'SHOPIFY_ORDER_GONE'
+                                 and (x.status = 'open' or coalesce(x.resolution, '') not like 'auto:%'))
+           on conflict do nothing`, [tenantId, gone, defaultDueAt(new Date())]);
+        return { asked: facts.ids.length, opened: opened.rowCount ?? 0, closed: closed.rowCount ?? 0 };
+      });
+    });
+  }
+
   /** The order in Shopify right now, before a cancellation. Null when it isn't from the linked store. Throws when Shopify doesn't answer. */
   async now(tenantId: string, orderId: string): Promise<ShopifyOrderFacts | null> {
     const row = await withOrg(this.pool, tenantId, async (c) => (await c.query<{ shop: string | null; id: string }>(
@@ -399,7 +512,7 @@ export class ShopifyOrderSync {
     if (!row.shop) throw new Error("The store is not connected, so its order can't be checked.");
     const { order } = await this.graphql<{ order: { cancelledAt: string | null; displayFulfillmentStatus: string; displayFinancialStatus: string | null; fulfillments: { status: string }[] } | null }>(
       row.shop, await this.tokens.getAccessToken(tenantId),
-      `query orderNow($id: ID!) { order(id: $id) { cancelledAt displayFulfillmentStatus displayFinancialStatus fulfillments(first: 10) { status } } }`,
+      `query orderNow($id: ID!) { order(id: $id) { cancelledAt displayFulfillmentStatus displayFinancialStatus fulfillments(first: ${FULL_PAGE}) { status } } }`,
       { id: `gid://shopify/Order/${row.id}` });
     if (!order) throw new Error("Shopify does not find this order.");
     return orderFacts(order);
@@ -424,97 +537,167 @@ export class ShopifyOrderSync {
    * Fulfils every open fulfillment order of the order, with tracking. Shopify
    * then lowers its on-hand stock; the agreed stock baseline is lowered by the
    * same amount so the stock sync doesn't count that parcel twice.
+   *
+   * Everything is read before anything is sent. Shopify takes one location
+   * per fulfillment, so an order sent from several places becomes several; one
+   * that breaks off halfway goes on with what is still open next time.
    */
   private async fulfill(
     tenantId: string,
+    orderId: string,
     shop: string,
     token: string,
     orderGid: string,
     trackingNumber: string | null,
     carrier: string | null,
-  ): Promise<string | null> {
-    const data = await this.graphql<{
-      order: {
-        fulfillmentOrders: {
-          nodes: Array<{
-            id: string;
-            status: string;
-            assignedLocation: { location: { id: string } | null } | null;
-            lineItems: { nodes: Array<{ remainingQuantity: number; variant: { id: string } | null }> };
-          }>;
-        };
-      } | null;
-    }>(
-      shop,
-      token,
-      `query fos($id: ID!) {
-         order(id: $id) {
-           fulfillmentOrders(first: 10) {
-             nodes {
-               id status
-               assignedLocation { location { id } }
-               lineItems(first: 100) { nodes { remainingQuantity variant { id } } }
-             }
-           }
-         }
-       }`,
-      { id: orderGid },
-    );
-    const open = (data.order?.fulfillmentOrders.nodes ?? []).filter((fo) => ["OPEN", "IN_PROGRESS"].includes(fo.status));
-    if (open.length === 0) return null;
-    const result = await this.graphql<{
-      fulfillmentCreate: { fulfillment: { id: string } | null; userErrors: Array<{ message: string }> };
-    }>(
-      shop,
-      token,
-      `mutation fulfil($f: FulfillmentInput!) {
-         fulfillmentCreate(fulfillment: $f) { fulfillment { id } userErrors { message } }
-       }`,
-      {
-        f: {
-          lineItemsByFulfillmentOrder: open.map((fo) => ({ fulfillmentOrderId: fo.id })),
-          notifyCustomer: false,
-          ...(trackingNumber
-            ? { trackingInfo: { number: trackingNumber, company: carrier ? carrier[0]!.toUpperCase() + carrier.slice(1) : "Bosta" } }
-            : {}),
-        },
-      },
-    );
-    const err = result.fulfillmentCreate.userErrors[0];
-    if (err) throw new Error(`Shopify: ${err.message}`);
-
-    // Lower the agreed stock baseline by what Shopify just took out of stock.
-    for (const fo of open) {
-      const locationGid = fo.assignedLocation?.location?.id;
-      if (!locationGid) continue;
-      const code = `SHOPIFY-${locationGid.slice(locationGid.lastIndexOf("/") + 1)}`;
-      for (const line of fo.lineItems.nodes) {
-        const variantGid = line.variant?.id;
-        if (!variantGid || line.remainingQuantity <= 0) continue;
-        await withOrg(this.pool, tenantId, (client) =>
-          client.query(
-            `update shopify_stock_state s set last_quantity = s.last_quantity - $4
-               from shopify_variant_links v, locations l
-              where s.organization_id = $1 and v.organization_id = $1 and l.organization_id = $1
-                and v.shopify_variant_id = $2 and l.code = $3
-                and s.variant_id = v.variant_id and s.location_id = l.id`,
-            [tenantId, variantGid, code, line.remainingQuantity],
-          ),
-        );
+  ): Promise<string[]> {
+    const pageOf = async (cursor: string | null) => {
+      const { order } = await this.graphql<{ order: { fulfillmentOrders: Connection<FulfillmentOrder> } | null }>(
+        shop, token, FULFILLMENT_ORDERS, { id: orderGid, cursor });
+      if (!order) throw new Error("Shopify does not find this order.");
+      return order.fulfillmentOrders;
+    };
+    const all = await readAllPages("this order's parts to send", await pageOf(null), pageOf);
+    const byLocation = new Map<string, { ids: string[]; units: Map<string, number> }>();
+    for (const fo of all.filter((f) => FULFILLABLE.includes(f.status))) {
+      const lines = await readAllPages("the items to send", fo.lineItems, async (cursor) =>
+        (await this.graphql<{ fulfillmentOrder: { lineItems: Connection<FulfillmentOrderLine> } | null }>(
+          shop, token, FULFILLMENT_ORDER_LINES, { id: fo.id, cursor })).fulfillmentOrder?.lineItems);
+      const location = fo.assignedLocation?.location?.id ?? "";
+      const group = byLocation.get(location) ?? { ids: [], units: new Map<string, number>() };
+      byLocation.set(location, group);
+      group.ids.push(fo.id);
+      for (const l of lines) {
+        if (l.variant && l.remainingQuantity > 0) group.units.set(l.variant.id, (group.units.get(l.variant.id) ?? 0) + l.remainingQuantity);
       }
     }
-    return result.fulfillmentCreate.fulfillment?.id ?? null;
+    const made: string[] = [];
+    for (const [location, group] of byLocation) {
+      // Written down first: a crash or a lost answer leaves a trace to ask about.
+      await this.attempts(tenantId, (c) => c.query(
+        `insert into shopify_shipping_attempts (organization_id, order_id, location_gid, fulfillment_order_ids, units) values ($1, $2, $3, $4, $5)
+         on conflict (organization_id, order_id, location_gid) do update
+            set fulfillment_order_ids = excluded.fulfillment_order_ids, units = excluded.units, asked_at = now()`,
+        [tenantId, orderId, location, group.ids, JSON.stringify(Object.fromEntries(group.units))]));
+      const result = await this.createFulfillment(shop, token, orderGid, group.ids, trackingNumber, carrier);
+      await this.settle(tenantId, orderId, location, result.refused ? null : group.units);
+      if (result.refused) throw new Error(`Shopify: ${result.refused}`);
+      if (result.id) made.push(result.id);
+    }
+    if (all.some((f) => HELD.includes(f.status))) throw new Error("Shopify holds a part of this order (on hold or planned for later), so it isn't sent there. Release it in Shopify.");
+    return made;
   }
 
-  private async latestFulfillmentId(shop: string, token: string, orderGid: string): Promise<string | null> {
-    const data = await this.graphql<{ order: { fulfillments: Array<{ id: string }> } | null }>(
-      shop,
-      token,
-      `query f($id: ID!) { order(id: $id) { fulfillments(first: 5) { id } } }`,
-      { id: orderGid },
+  /**
+   * Sends one location's part. When the answer does not arrive, Shopify may
+   * have done it: it is asked, and the mutation is never simply repeated.
+   */
+  private async createFulfillment(
+    shop: string, token: string, orderGid: string, fulfillmentOrderIds: string[], trackingNumber: string | null, carrier: string | null,
+  ): Promise<{ id: string | null; refused?: string }> {
+    let result: { fulfillmentCreate: { fulfillment: { id: string } | null; userErrors: Array<{ message: string }> } };
+    try {
+      result = await this.graphql(
+        shop,
+        token,
+        `mutation fulfil($f: FulfillmentInput!) {
+           fulfillmentCreate(fulfillment: $f) { fulfillment { id } userErrors { message } }
+         }`,
+        {
+          f: {
+            lineItemsByFulfillmentOrder: fulfillmentOrderIds.map((id) => ({ fulfillmentOrderId: id })),
+            notifyCustomer: false,
+            ...(trackingNumber
+              ? { trackingInfo: { number: trackingNumber, company: carrier ? carrier[0]!.toUpperCase() + carrier.slice(1) : "Bosta" } }
+              : {}),
+          },
+        },
+      );
+    } catch (error) {
+      if (error instanceof ShopifyAdminAuthError || !(await this.allSent(shop, token, fulfillmentOrderIds))) throw error;
+      return { id: (await this.latestFulfillment(shop, token, orderGid).catch(() => []))[0] ?? null };
+    }
+    const err = result.fulfillmentCreate.userErrors[0];
+    if (err) {
+      // Refused because it is sent already: an earlier try arrived after all.
+      // No answer to this question: the attempt stays written down, to be asked again.
+      if (await this.closedThere(shop, token, fulfillmentOrderIds)) return { id: (await this.latestFulfillment(shop, token, orderGid).catch(() => []))[0] ?? null };
+      return { id: null, refused: err.message };
+    }
+    return { id: result.fulfillmentCreate.fulfillment?.id ?? null };
+  }
+
+  /** Whether Shopify has closed all these parts, i.e. a call without an answer was carried out. No answer again: not known, so no. */
+  private async allSent(shop: string, token: string, ids: string[]): Promise<boolean> {
+    return this.closedThere(shop, token, ids).catch(() => false);
+  }
+
+  private async closedThere(shop: string, token: string, ids: string[]): Promise<boolean> {
+    const { nodes } = await this.graphql<{ nodes: Array<{ id: string; status: string } | null> }>(shop, token, FULFILLMENT_ORDER_STATUS, { ids });
+    return nodes.length === ids.length && nodes.every((n) => n?.status === "CLOSED");
+  }
+
+  /** The table is the server's own, whoever's edit started this. */
+  private attempts<T>(tenantId: string, work: (c: PoolClient) => Promise<T>): Promise<T> {
+    return runAsServer(() => withOrg(this.pool, tenantId, work));
+  }
+
+  /** The outcome is known: forgets the attempt and, when Shopify took it, lowers the baseline, in one step. */
+  private settle(tenantId: string, orderId: string, location: string, units: ReadonlyMap<string, number> | null): Promise<void> {
+    return this.attempts(tenantId, async (c) => {
+      // Whoever removes the row counts it, so it is counted once.
+      const gone = await c.query("delete from shopify_shipping_attempts where organization_id = $1 and order_id = $2 and location_gid = $3", [tenantId, orderId, location]);
+      if (gone.rowCount && units && location) await this.lowerBaseline(c, tenantId, location, units);
+    });
+  }
+
+  /**
+   * Asks Shopify about shipments whose answer was lost, also when the order
+   * has moved on since. Returns the orders it can't tell about; the stock
+   * step leaves the pieces of every open attempt alone.
+   */
+  async settleAttempts(tenantId: string, shop: string): Promise<Set<string>> {
+    const open = await this.attempts(tenantId, async (c) => (await c.query<{ order_id: string; location_gid: string; ids: string[]; units: Record<string, number>; old: boolean }>(
+      `select order_id, location_gid, fulfillment_order_ids as ids, units, asked_at < now() - interval '5 minutes' as old
+         from shopify_shipping_attempts where organization_id = $1 order by asked_at`, [tenantId])).rows);
+    const unknown = new Set<string>();
+    if (open.length === 0) return unknown;
+    const token = await this.tokens.getAccessToken(tenantId);
+    for (const a of open) {
+      try {
+        if (await this.closedThere(shop, token, a.ids)) await this.settle(tenantId, a.order_id, a.location_gid, new Map(Object.entries(a.units)));
+        // Still open there after a while: the call never arrived. Before that it may be on its way.
+        else if (a.old) await this.settle(tenantId, a.order_id, a.location_gid, null);
+      } catch (error) {
+        if (error instanceof ShopifyAdminAuthError) throw error;
+        unknown.add(a.order_id);
+      }
+    }
+    return unknown;
+  }
+
+  /** Lowers the agreed stock baseline by what Shopify just took out of stock at one location. */
+  private async lowerBaseline(client: PoolClient, tenantId: string, locationGid: string, units: ReadonlyMap<string, number>): Promise<void> {
+    if (units.size === 0) return;
+    await client.query(
+        `update shopify_stock_state s set last_quantity = s.last_quantity - d.units
+           from unnest($2::text[], $4::int[]) as d(variant_gid, units), shopify_variant_links v, locations l
+          where s.organization_id = $1 and v.organization_id = $1 and l.organization_id = $1
+            and v.shopify_variant_id = d.variant_gid and l.code = $3
+            and s.variant_id = v.variant_id and s.location_id = l.id`,
+        [tenantId, [...units.keys()], `SHOPIFY-${locationGid.slice(locationGid.lastIndexOf("/") + 1)}`, [...units.values()]],
     );
+  }
+
+  /** The newest shipment that was not cancelled, unless it is delivered already (then: none). */
+  private async latestFulfillment(shop: string, token: string, orderGid: string): Promise<string[]> {
+    const data = await this.graphql<{
+      order: { fulfillments: Array<{ id: string; status: string; createdAt: string; displayStatus: string | null }> } | null;
+    }>(shop, token, FULFILLMENTS, { id: orderGid });
     const list = data.order?.fulfillments ?? [];
-    return list[list.length - 1]?.id ?? null;
+    if (list.length >= FULL_PAGE) throw new Error("This order has too many shipments in Shopify to know its last one; mark it delivered there.");
+    const last = list.filter((f) => f.status !== "CANCELLED").sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).at(-1);
+    return last && last.displayStatus !== "DELIVERED" ? [last.id] : [];
   }
 
   private async markDelivered(shop: string, token: string, fulfillmentId: string): Promise<void> {
@@ -531,7 +714,7 @@ export class ShopifyOrderSync {
   }
 
   private async graphql<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query, variables }),

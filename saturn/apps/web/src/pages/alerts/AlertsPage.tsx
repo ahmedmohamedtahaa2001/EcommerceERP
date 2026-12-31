@@ -18,6 +18,8 @@ const SEVERITY_STYLE: Record<string, string> = {
 
 /** Where each alert SATURN raises itself is dealt with. */
 const WHERE: Record<string, string> = {
+  STORE_NOT_SYNCED: "/integrations/health",
+  EDITS_NOT_SENT: "/integrations/health",
   OVERSOLD: "/inventory/availability",
   ORDERS_HELD: "/orders/held",
   PROBLEMS_LATE: "/exceptions",

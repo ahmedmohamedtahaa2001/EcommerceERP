@@ -51,7 +51,8 @@ const shopifyOrders = Array.from({ length: TOTAL }, (_, i) => {
     },
     billingAddress: null,
     lineItems: {
-      nodes: [{ sku: "HIST-SKU", title: "Old dress", quantity: 1, originalUnitPriceSet: { shopMoney: { amount: "100.00" } } }],
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [{ id: "gid://shopify/LineItem/1", sku: "HIST-SKU", title: "Old dress", quantity: 1, originalUnitPriceSet: { shopMoney: { amount: "100.00" } } }],
     },
   };
 });
@@ -203,6 +204,24 @@ describe.skipIf(!runDbTests)("Shopify order history, newest first", () => {
     );
     expect(fixed.rows[0]!.created_at.toISOString()).toBe(shopifyOrders[100]!.createdAt);
     expect(fixed.rows[0]).toMatchObject({ total_minor: 14_000, shipping_fee_minor: 5_000 });
+  });
+
+  it("an order whose status cannot be taken is asked for once a run, until it works", async () => {
+    let fails = true;
+    let asked = 0;
+    const own = Object.create(backfill, { orderSync: { value: { applyPull: async (_t: string, id: string) => {
+      if (id !== "9115") return false;
+      asked += 1;
+      if (fails) throw new Error("no answer from the database");
+      return true;
+    } } } }) as typeof backfill;
+    const open = async () => (await client.query("select facts_checked_at from shopify_order_imports where organization_id = $1 and shopify_order_id = '9115'", [tenantId])).rows[0].facts_checked_at === null;
+    await client.query("update shopify_order_imports set facts_checked_at = null where organization_id = $1 and shopify_order_id = '9115'", [tenantId]);
+    await own.run(tenantId);
+    expect([asked, await open()]).toEqual([1, true]);
+    fails = false;
+    await own.run(tenantId);
+    expect([asked, await open()]).toEqual([2, false]);
   });
 
   it("an order showing its import time takes the time it was placed, without walking history again", async () => {

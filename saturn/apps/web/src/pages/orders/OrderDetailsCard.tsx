@@ -61,6 +61,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const t = useT();
   const { order, customer, address, payment } = detail;
   const cod = codState(payment);
+  const deposit = payment.prepaidMinor ?? 0;
   const [editing, setEditing] = useState<"address" | "items" | null>(null);
   const canWrite = useCan("orders:write");
   const canEditAddress = canWrite && ADDRESS_EDITABLE.includes(order.status);
@@ -231,6 +232,16 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
           {formatMoney(totalMinor, order.currency)}
         </span>
       </div>
+      {deposit > 0 ? (
+        <dl className="mt-2 flex flex-col gap-1 px-4">
+          {([["alreadyPaid", deposit], ["courierCollects", payment.amountMinor]] as const).map(([key, minor]) => (
+            <div key={key} className="flex items-center justify-between text-body2">
+              <dt className="text-ink-600">{t(`orders.detail.${key}`)}</dt>
+              <dd className="font-semibold text-ink-900">{formatMoney(minor, payment.currency)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </Card>
   );
 }

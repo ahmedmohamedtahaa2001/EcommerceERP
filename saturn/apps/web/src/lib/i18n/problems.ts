@@ -518,6 +518,8 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["offer-product", "المنتج ده مش متاح للعرض.", "This product can't be offered."],
   ["tag-rule-name", "اكتب اسم للقاعدة.", "Give the rule a name."],
   ["tag-rule-tag", "اختار علامة موجودة.", "Choose a tag that exists."],
+  ["order-changed-meanwhile", "حد عدّل الطلب ده وإنت بتعدّله. اقفل النافذة، راجع الطلب، وعدّل من جديد.", "Somebody changed this order while you were editing it. Close this window, look at the order again, then make your change."],
+  ["shopify-order-incomplete", "الطلب طويل ومقدرناش نقرا كل منتجاته من Shopify. هنجرّب تاني لوحدنا.", "This is a long order and not all its items could be read from Shopify. It is tried again by itself."],
   ["tag-rule-rules", "كمّل الشروط.", "Complete the conditions."],
 ];
 

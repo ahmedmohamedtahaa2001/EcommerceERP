@@ -150,7 +150,10 @@ export interface ConfirmationRow {
   orderStatus: string;
   customerName: string | null;
   phone: string;
+  /** To pay on delivery; 0 when the order is paid. */
   amountMinor: number;
+  /** Paid before delivery. */
+  paidMinor: number;
   currency: string;
   status: string;
   outcome: ConfirmationOutcome | null;
@@ -226,6 +229,10 @@ export const getFeeEstimates = async (): Promise<FeeEstimates> => {
   const r = await apiFetch<{ value: FeeEstimates | null }>("/v1/settings/operations/finance.estimates");
   return r.value ?? { shippingMinor: 0, codFeePercent: 0 };
 };
+/** Whether a deposit paid in the shop comes off what the courier collects (packages/contracts/src/deposits.ts). */
+export const getDeposits = () => apiFetch<{ enabled: boolean }>("/v1/finance/deposits");
+export const setDeposits = (enabled: boolean) =>
+  apiFetch<{ enabled: boolean; ordersChanged: number; ordersToRead: number }>("/v1/finance/deposits", { method: "PUT", body: { enabled } });
 export const saveFeeEstimates = (value: FeeEstimates) =>
   apiFetch("/v1/settings/operations/finance.estimates", { method: "PUT", body: { value } });
 

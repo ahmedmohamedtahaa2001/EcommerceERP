@@ -1,4 +1,5 @@
 import { openField, sealField } from "../../connections/vault";
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 
 import type { Pool } from "pg";
@@ -7,6 +8,22 @@ import {
   ShopifyAdminAuthError,
   requestClientCredentialsToken,
 } from "./admin-auth";
+
+/**
+ * A fetch that reports a refused Admin API token (HTTP 401) to `forget`. The
+ * refused call itself still fails; the next step of the sync has a new token.
+ */
+export function noticeRefusedToken(fetchImpl: typeof fetch, forget: (shop: string, token: string) => Promise<void>): typeof fetch {
+  return async (input, init) => {
+    const response = await fetchImpl(input, init);
+    if (response.status === 401) {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const token = new Headers(init?.headers).get("x-shopify-access-token");
+      if (token && url.pathname.startsWith("/admin/api/")) await forget(url.hostname, token).catch(() => undefined);
+    }
+    return response;
+  };
+}
 
 interface ConnectionRow {
   shop_domain: string;
@@ -46,6 +63,25 @@ export class AdminTokenManager {
     });
     this.inFlight.set(tenantId, lookup);
     return lookup;
+  }
+
+  /**
+   * Shopify refused this token (the app was installed again, or its rights
+   * changed): the saved copy counts as expired, so the next call asks for a
+   * new one instead of failing until the day is over. A pasted token has no
+   * replacement and stays.
+   */
+  async forgetRefused(shop: string, token: string): Promise<void> {
+    await runAsServer(async () => {
+      const r = await this.pool.query<{ organization_id: string; token: string }>(
+        `select organization_id, token from shopify_connections
+          where shop_domain = $1 and active and auth_type = 'dev_dashboard' and token is not null`, [shop]);
+      for (const row of r.rows) {
+        if (openField(row.token) !== token) continue;
+        await this.pool.query(
+          `update shopify_connections set token_expires_at = now() where organization_id = $1 and token = $2`, [row.organization_id, row.token]);
+      }
+    });
   }
 
   private async lookup(tenantId: string, now: Date): Promise<string> {

@@ -9,7 +9,7 @@ import {
 import { bulkSendConfirmations, getConfirmationsReport, listConfirmations } from "../../lib/api/finance";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useSession } from "../../lib/auth/store";
-import { formatDayAndTime, formatMoney, formatNumber, formatRelative } from "../../lib/format";
+import { formatDayAndTime, formatNumber, formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { useWorkLocks } from "../../lib/work-locks/useWorkLocks";
 import { WorkLockBadge } from "../../components/work-lock/WorkLockControl";
@@ -18,6 +18,7 @@ import {
   THead, TR, useToast,
 } from "../../components/ui";
 import { CallDrawer } from "./CallDrawer";
+import { DueAmount } from "./DueAmount";
 
 const PAGE_SIZE = 25;
 type View = QueueFilter | "resolved";
@@ -231,7 +232,7 @@ export function ConfirmationsPage() {
                         <div>{row.customerName ?? "—"}</div>
                         {row.phone ? <PhoneLink phone={row.phone} className="text-caption" /> : null}
                       </TD>
-                      <TD>{formatMoney(row.amountMinor, row.currency)}</TD>
+                      <TD><DueAmount row={row} /></TD>
                       <TD>
                         {row.lastResult ? t(`call.result.${row.lastResult}`) : <span className="text-ink-600">{t("call.never")}</span>}
                         {row.unanswered > 1 ? <div className="text-caption text-ink-600">{t("call.tries", { n: formatNumber(row.unanswered) })}</div> : null}
@@ -289,7 +290,7 @@ export function ConfirmationsPage() {
                   <TR key={row.taskId}>
                     <TD><Link className="font-mono text-primary hover:underline" to={`/orders/${encodeURIComponent(row.orderId)}`}>{row.orderNumber}</Link></TD>
                     <TD>{row.customerName ?? "—"}</TD>
-                    <TD>{formatMoney(row.amountMinor, row.currency)}</TD>
+                    <TD><DueAmount row={row} /></TD>
                     <TD className={row.outcome === "confirmed" ? "text-success" : row.outcome === "cancelled" ? "text-alert" : ""}>
                       {row.outcome === "closed_elsewhere" ? t("call.outcome.closed_elsewhere") : t(`confirm.outcome.${row.outcome ?? "no_answer"}`)}
                     </TD>

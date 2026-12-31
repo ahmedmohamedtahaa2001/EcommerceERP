@@ -208,8 +208,9 @@ export class FinanceService {
                 coalesce(sum(o.total_minor) filter (where o.status <> 'cancelled'), 0) as placed,
                 count(*) filter (where ${orderHandedOver("o")}) as delivered_n,
                 coalesce(sum(o.total_minor) filter (where ${orderHandedOver("o")}), 0) as delivered,
-                coalesce(sum(o.total_minor) filter (
-                  where ${orderHandedOver("o")} and p.method = 'prepaid'), 0) as prepaid_delivered,
+                -- Paid before delivery: the whole of a prepaid order, the deposit of a COD one.
+                coalesce(sum(case when p.method = 'prepaid' then o.total_minor else least(coalesce(p.prepaid_minor, 0), o.total_minor) end)
+                  filter (where ${orderHandedOver("o")}), 0) as prepaid_delivered,
                 count(*) filter (where ${orderHandedOver("o")} and p.method = 'cod'
                   and ${codOpen("p")}) as delivered_not_settled,
                 max(o.currency) as currency
@@ -242,7 +243,8 @@ export class FinanceService {
       );
 
       // Money given back after it came in. A prepaid total already leaves out
-      // some refunds; on COD the whole refund came out of the collected cash.
+      // some refunds; on COD the whole refund came out of the collected cash
+      // and the deposit.
       // Never more than the order brought: with nothing collected yet, there
       // is nothing to take it from.
       const { rows: [refunded] } = await c.query(
@@ -252,7 +254,7 @@ export class FinanceService {
                              else least(m.refunds, greatest(coalesce((
                                     select sum(sl.amount_minor) from settlement_lines sl
                                      where sl.organization_id = m.organization_id and sl.order_id = m.id
-                                       and sl.currency = m.currency), 0), 0)) end as amount
+                                       and sl.currency = m.currency), 0), 0) + p.prepaid_minor) end as amount
                    from money_orders m
                    join payments p on p.organization_id = m.organization_id and p.order_id = m.id) x`,
         params,

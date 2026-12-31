@@ -55,6 +55,7 @@ export function TemplatesCard() {
         </div>
         <Button size="sm" variant="outlined" loading={check.isPending} disabled={!d.hasAccount} onClick={() => check.mutate()}>{t("tpl.check")}</Button>
       </div>
+      {d.apiNotice ? <p role="alert" className="text-body2 text-warning">{t(`tpl.api.${d.apiNotice}`)}</p> : null}
       {!d.hasAccount ? <p className="text-body2 text-warning">{t("tpl.noAccount")}</p> : null}
       <h3 className="font-semibold">{t("tpl.used")}</h3>
       {d.uses.length === 0 ? <p className="text-body2 text-ink-600">{t("tpl.noUses")}</p> : (

@@ -99,7 +99,11 @@ deliveries** (floating button, hourly, ~20 s after changes).
   Details: `saturn/docs/architecture/shopify-app-lifecycle.md`.
 - Order items change in SATURN only while `pending`/`on_hold` with no active
   reservation; later Shopify item changes become an order note instead.
-- Shopify Admin API version is pinned to `2026-01` in each Shopify file.
+- The Shopify Admin API version (`2026-07`) and its end date live in one file,
+  `admin-api.ts`; the Health page warns 60 days before the end. Meta's version is in
+  `contexts/integration/connections/meta-api.ts`.
+- What a sync could not bring over is written per record (`sync/item-problems.ts`) and shown
+  on Health; a list from Shopify is read to its end (`read-all.ts`) or nothing is taken.
 
 ## Folder structure
 
@@ -163,7 +167,7 @@ saturn/
 | New to the project | root `README.md` (§2 what it does, §6 sync, §12 layout), then `saturn/docs/product/FEATURES.md` |
 | Adding a module, moving code, or importing across contexts | `saturn/docs/architecture/ddd.md`, `apps/api/src/contexts/context-map.ts` |
 | Running it locally | `saturn/RUNNING.md` |
-| Changing anything Shopify | the section above, `saturn/docs/shopify-connection.md`, `write-guard.ts`, `contexts/integration/sync/sync-service.ts` |
+| Changing anything Shopify | the section above, `saturn/docs/architecture/sync-reliability.md`, `saturn/docs/shopify-connection.md`, `write-guard.ts`, `contexts/integration/sync/sync-service.ts` |
 | Writing a migration or SQL | `saturn/docs/database.md`, `saturn/docs/architecture/rbac-schema.md` |
 | Following data between modules | `saturn/docs/architecture/data-flow.md` |
 | Deploying or touching hosting | `saturn/docs/hosting.md`, `render.yaml` |
@@ -213,7 +217,7 @@ saturn/
   A new SATURN → Shopify edit goes through the `shopify_pending_writes` queue and
   `asPersonEdit`, never a direct write from background code. Keep echo prevention
   and merge rules as pure functions with unit tests. Check new Shopify GraphQL
-  with the `shopify-plugin:shopify` skill (validate against `2026-01`).
+  with the `shopify-plugin:shopify` skill (validate against the version in `admin-api.ts`).
 - **i18n:** every UI string goes in the page's `i18n.ts`, in both `ar` and `en`
   (a test fails on Latin-only Arabic strings, brand names aside).
 - **Live system:** never run tests or unscoped writes against the live database.

@@ -156,7 +156,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     const result = await runWithUser(ids.sales!, () =>
       messenger.send(ORG, { to: "+201011112222", body: "hello", purpose: "transactional" }));
     expect(result).toEqual({ channel: "whatsapp", providerMessageId: "wamid.1" });
-    expect(sent[0]!.url).toBe("https://graph.facebook.com/v21.0/1098765/messages");
+    expect(sent[0]!.url).toBe("https://graph.facebook.com/v25.0/1098765/messages");
     expect(sent[0]!.body).toMatchObject({ to: "201011112222", type: "text", text: { body: "hello" } });
   });
 
@@ -480,6 +480,21 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     expect(await kept()).toEqual([]);
     expect((await send(`sha256=${createHmac("sha256", "meta-app-secret").update(payload).digest("hex")}`)).statusCode).toBe(200);
     expect(await kept()).toEqual([{ status: "delivered" }]);
+  });
+
+  it("a message without a phone number is written down once, and touches nobody", async () => {
+    const id = `wamid.nonumber.${Date.now()}`;
+    const payload = JSON.stringify({ entry: [{ changes: [{ value: {
+      contacts: [{ profile: { name: "A", username: "someone" }, user_id: "EG.123" }],
+      messages: [{ from_user_id: "EG.123", id, type: "text", text: { body: "stop" } }] } }] }] });
+    const send = () => app.inject({ method: "POST", url: `/v1/webhooks/connections/${ids.connection}`,
+      headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", "meta-app-secret").update(payload).digest("hex")}` }, payload });
+    const optOuts = async () => (await client.query<{ n: number }>("select count(*)::int as n from marketing_opt_outs where organization_id = $1", [ORG])).rows[0]!.n;
+    const before = await optOuts();
+    for (let i = 0; i < 2; i++) expect((await send()).statusCode).toBe(200);
+    const audit = (await client.query<{ after: unknown }>("select after from audit_log where organization_id = $1 and action = 'connection.message_without_number' and after->>'messageId' = $2", [ORG, id])).rows;
+    expect(audit).toEqual([{ after: { messageId: id, askedToStop: true } }]);
+    expect(await optOuts()).toBe(before);
   });
 
   it("a tapped WhatsApp button is read as the answer", () => {

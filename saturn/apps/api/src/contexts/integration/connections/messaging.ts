@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { defaultProviderFetch, type ProviderFetch } from "./providers";
 import type { MarketingGate } from "./marketing-gate";
+import { graphUrl } from "./meta-api";
 import type { MessageLog } from "./message-log";
 import type { ConnectionService, Credentials } from "./service";
 import { smtpTransport } from "./service";
@@ -103,8 +104,6 @@ const META_ACCOUNT = new Set([0, 3, 10, 190, 368, 131005, 131031, 131042, 131045
 export const ACCOUNT_WAIT_MINUTES = 60;
 /** The connection was never made, so nothing was sent. */
 const NOT_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
-
-const GRAPH = "https://graph.facebook.com/v21.0";
 
 /** "+20 101-234-5678" → "201012345678" (Meta and Twilio formats). */
 export const digitsOnly = (phone: string) => phone.replace(/\D/g, "");
@@ -335,7 +334,7 @@ export class OrgMessenger {
               type: "text",
               text: { body: message.body, preview_url: false },
             };
-    const body = await this.call("WhatsApp", `${GRAPH}/${encodeURIComponent(creds.config.phone_number_id ?? "")}/messages`, {
+    const body = await this.call("WhatsApp", graphUrl(creds.config.phone_number_id ?? "", "messages"), {
       method: "POST",
       headers: { authorization: `Bearer ${creds.secrets.access_token}`, "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -376,31 +375,47 @@ export interface InboundText {
   answersTo?: string;
 }
 
+const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
+/** Whatever is not the documented shape is passed over: an error here would make Meta send it again and again. */
+const inboundMessages = (body: unknown) => objects((body as { entry?: unknown } | null | undefined)?.entry)
+  .flatMap((e) => objects(e.changes))
+  .flatMap((c) => objects((c.value as { messages?: unknown } | null | undefined)?.messages));
+
+/**
+ * Messages whose writer WhatsApp names by a user id only. Since April 2026 a
+ * person may have a username, and then the phone number is left out unless we
+ * wrote to them, or they to us, in the last 30 days. They can't be tied to a
+ * customer or an order, so nobody acts on them, but they must not vanish.
+ */
+export function inboundWithoutNumber(body: unknown): { messageId: string; userId: string | null; text: string | null }[] {
+  return inboundMessages(body)
+    // "system" is WhatsApp telling us about the person (a new number), not the person writing.
+    .filter((m) => typeof m.id === "string" && m.id !== "" && !(typeof m.from === "string" && m.from !== "") && m.type !== "system")
+    .map((m) => {
+      const text = (m.text as { body?: unknown } | undefined)?.body;
+      return { messageId: m.id as string, userId: typeof m.from_user_id === "string" ? m.from_user_id.slice(0, 200) : null, text: typeof text === "string" ? text : null };
+    });
+}
+
 /** Customer messages in a WhatsApp Cloud API webhook (text, button, list replies). */
 export function inboundWhatsAppTexts(body: unknown): InboundText[] {
   const out: InboundText[] = [];
-  const entries = (body as { entry?: unknown[] })?.entry ?? [];
-  for (const entry of Array.isArray(entries) ? entries : []) {
-    for (const change of (entry as { changes?: unknown[] }).changes ?? []) {
-      const messages = (change as { value?: { messages?: unknown[] } }).value?.messages ?? [];
-      for (const m of messages as Record<string, unknown>[]) {
-        const interactive = m.interactive as { button_reply?: { id?: string }; list_reply?: { id?: string } } | undefined;
-        const buttonId = interactive?.button_reply?.id ?? interactive?.list_reply?.id;
-        const answersTo = (m.context as { id?: unknown } | undefined)?.id;
-        const text =
-          (/^cod_confirm\b/.test(buttonId ?? "") ? "1" : /^cod_cancel\b/.test(buttonId ?? "") ? "2" : undefined) ??
-          (m.text as { body?: string } | undefined)?.body ??
-          (m.button as { text?: string } | undefined)?.text ??
-          (m.interactive as { button_reply?: { title?: string } } | undefined)?.button_reply?.title ??
-          (m.interactive as { list_reply?: { title?: string } } | undefined)?.list_reply?.title;
-        if (typeof m.from === "string" && typeof text === "string" && typeof m.id === "string") {
-          out.push({
-            from: m.from, text, messageId: m.id,
-            ...(buttonId ? { choiceId: buttonId } : {}),
-            ...(typeof answersTo === "string" ? { answersTo } : {}),
-          });
-        }
-      }
+  for (const m of inboundMessages(body)) {
+    const interactive = m.interactive as { button_reply?: { id?: string }; list_reply?: { id?: string } } | undefined;
+    const buttonId = interactive?.button_reply?.id ?? interactive?.list_reply?.id;
+    const answersTo = (m.context as { id?: unknown } | undefined)?.id;
+    const text =
+      (/^cod_confirm\b/.test(buttonId ?? "") ? "1" : /^cod_cancel\b/.test(buttonId ?? "") ? "2" : undefined) ??
+      (m.text as { body?: string } | undefined)?.body ??
+      (m.button as { text?: string } | undefined)?.text ??
+      (m.interactive as { button_reply?: { title?: string } } | undefined)?.button_reply?.title ??
+      (m.interactive as { list_reply?: { title?: string } } | undefined)?.list_reply?.title;
+    if (typeof m.from === "string" && m.from !== "" && typeof text === "string" && typeof m.id === "string") {
+      out.push({
+        from: m.from, text, messageId: m.id,
+        ...(buttonId ? { choiceId: buttonId } : {}),
+        ...(typeof answersTo === "string" ? { answersTo } : {}),
+      });
     }
   }
   return out;

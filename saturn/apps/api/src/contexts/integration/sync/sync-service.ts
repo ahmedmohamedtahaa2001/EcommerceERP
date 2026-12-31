@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 
 import type { AuditWriter } from "../../platform/audit/types";
+import type { LockGuard } from "../../../infrastructure/jobs/exclusive";
 import { isSyncLockHeld, lockHeldSql, syncLockKey, tenantSyncLock } from "./tenant-lock";
 
 /** Why a run was closed as interrupted (shown with the run). */
@@ -18,6 +19,7 @@ import type { ShopifyCustomerSync } from "../integrations/shopify/customer-sync"
 import type { EventBus } from "../../../infrastructure/realtime/event-bus";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { countCalls } from "../../../infrastructure/net/call-counter";
+import { coverageNote } from "../integrations/shopify/history-coverage";
 import { writableShops } from "../integrations/shopify/write-guard";
 
 export type SyncTrigger = "manual" | "scheduled" | "change" | "startup";
@@ -30,7 +32,12 @@ export interface SyncStep {
   /** Short human summary, e.g. "51 read · 0 created · 2 updated". */
   summary: string;
   error: string | null;
+  /** What it did went well, but it stopped at a limit: more is waiting, read next. */
+  partial?: boolean;
 }
+
+/** Said in a step that stopped at the limit of one run. */
+const MORE_WAITING = " · partial: more waiting in Shopify, read next";
 
 /**
  * The parts of a sync a store-change webhook can ask for. A run limited to
@@ -113,6 +120,8 @@ export interface SyncRun {
   error: string | null;
   /** More order history is waiting in Shopify: run again soon (not stored). */
   continues?: boolean;
+  /** More orders changed in Shopify than one run reads: the rest is read next. */
+  moreOrders?: boolean;
   /** Shopify Admin API calls this run made (not stored; in the audit entry and server log). */
   shopifyCalls?: number;
 }
@@ -258,7 +267,7 @@ export class SyncService {
     areas: ReadonlySet<SyncArea> | null = null,
   ): Promise<SyncRun | null> {
     const lock = tenantSyncLock(this.deps.lockPool ?? this.deps.pool);
-    return runAsServer(() => lock(tenantId, () => this.execute(tenantId, trigger, requestedBy, areas)));
+    return runAsServer(() => lock(tenantId, (guard) => this.execute(tenantId, trigger, requestedBy, areas, guard)));
   }
 
   private async execute(
@@ -266,6 +275,7 @@ export class SyncService {
     trigger: SyncTrigger,
     requestedBy: string | null,
     areas: ReadonlySet<SyncArea> | null,
+    guard: LockGuard,
   ): Promise<SyncRun> {
     const { pool, events } = this.deps;
     const id = randomUUID();
@@ -296,10 +306,11 @@ export class SyncService {
     const connections = await this.connections(tenantId);
     const steps: SyncStep[] = [];
     let continues = false;
+    let moreOrders = false;
     const step = async (
       name: SyncStep["name"],
       enabled: boolean,
-      work: () => Promise<{ ok: boolean; summary: string; error: string | null }>,
+      work: () => Promise<{ ok: boolean; summary: string; error: string | null; partial?: boolean }>,
     ) => {
       // A targeted run does only its areas (and people's edits, always first).
       const area = stepArea(name);
@@ -310,6 +321,8 @@ export class SyncService {
       }
       const t0 = Date.now();
       try {
+        // Without its lock, another run may be working on this business.
+        if (guard.lost()) throw new Error("The database connection broke during this sync; the rest runs with the next one.");
         const r = await work();
         steps.push({
           name,
@@ -317,6 +330,7 @@ export class SyncService {
           durationMs: Date.now() - t0,
           summary: r.summary,
           error: r.error,
+          ...(r.partial ? { partial: true } : {}),
         });
       } catch (error) {
         steps.push({
@@ -366,11 +380,25 @@ export class SyncService {
         onProgress: () => events.changed(tenantId, "orders", null),
       });
       // Only after Shopify's side was read just now.
-      if (r.status === "success") await shopifyOrderSync?.checkCancelled(tenantId);
+      let presence = "";
+      if (r.status === "success") {
+        await shopifyOrderSync?.checkCancelled(tenantId);
+        // Also for a store that takes only people's edits: a lost answer is looked up here, before the stock is read.
+        await shopifyOrderSync?.settleAttempts(tenantId, connections.shopDomain!).catch((error: unknown) =>
+          console.warn("[shopify] shipments without an answer could not be looked up", tenantId, error instanceof Error ? error.message : String(error)));
+        // An extra look; when Shopify doesn't answer it, the next sync asks again.
+        await shopifyOrderSync?.checkPresence(tenantId).catch((error: unknown) => {
+          const why = error instanceof Error ? error.message : String(error);
+          console.warn("[shopify] open orders could not be looked up", tenantId, why);
+          presence = ` · open orders not checked: ${why}`;
+        });
+      }
+      moreOrders = r.moreChanges;
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.refreshed} items or address updated${r.retried ? ` · ${r.retried} earlier failures retried` : ""} · ${r.failed} failed`,
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.refreshed} items or address updated${r.retried ? ` · ${r.retried} earlier failures retried` : ""} · ${r.failed} failed${r.moreChanges ? MORE_WAITING : ""}${presence}`,
         error: r.error,
+        partial: r.moreChanges,
       };
     });
     await step("customers", connections.shopify && !!customerSync, async () => {
@@ -394,9 +422,9 @@ export class SyncService {
     await step("stock", connections.shopify && !!stockSync, async () => {
       const r = await stockSync!.run(tenantId, requestedBy);
       return {
-        ok: r.status === "success",
-        summary: `${r.locations} locations · ${r.adjusted} updated from Shopify · ${r.pushed} sent to Shopify · ${r.unchanged} in step${r.conflicts ? ` · ${r.conflicts} to merge next sync` : ""}`,
-        error: r.error,
+        ok: r.status === "success" && r.failed === 0,
+        summary: `${r.locations} locations · ${r.adjusted} updated from Shopify · ${r.pushed} sent to Shopify · ${r.unchanged} in step${r.conflicts ? ` · ${r.conflicts} to merge next sync` : ""}${r.failed ? ` · ${r.failed} could not be saved` : ""}`,
+        error: r.error ?? (r.failed ? `${r.failed} stock quantities could not be saved` : null),
       };
     });
     await step("deliveries", connections.bosta && !!bosta, async () => {
@@ -427,16 +455,13 @@ export class SyncService {
         phase: "history",
         onProgress: () => events.changed(tenantId, "orders", null),
       });
-      continues = continues || (r.status === "success" && !r.historyComplete);
-      const history = r.historyComplete
-        ? "all history in"
-        : r.historyFrom
-          ? `history back to ${r.historyFrom.slice(0, 10)}, more next sync`
-          : "history pending";
+      const more = r.status === "success" && (!r.historyComplete || r.moreToRecheck);
+      continues = continues || more;
       return {
         ok: r.status === "success",
-        summary: `${r.fetched} read · ${r.imported} imported · ${r.rechecked} dates checked · ${r.failed} failed · ${history}`,
+        summary: `${r.fetched} read · ${r.imported} imported · ${r.rechecked} dates checked · ${r.failed} failed · ${coverageNote(r.coverage, r.historyFrom)}${more ? MORE_WAITING : ""}`,
         error: r.error,
+        partial: more,
       };
     });
     });
@@ -451,7 +476,7 @@ export class SyncService {
         returning id, trigger, status, requested_by, started_at, finished_at, duration_ms, steps, error`,
       [id, status, durationMs, JSON.stringify(steps), error],
     );
-    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}), shopifyCalls };
+    const run: SyncRun = { ...toRun(updated.rows[0]!), ...(continues ? { continues } : {}), ...(moreOrders ? { moreOrders } : {}), shopifyCalls };
 
     await this.deps.audit
       .record({

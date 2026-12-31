@@ -618,8 +618,17 @@ and syncing (two separate answers), whether a sync is running now, how old
 each kind of data is (orders, products, stock, customers, costs, deliveries),
 what failed and what to do, with the sync history and trends. Numbers a role
 may not see show as "Hidden", never as 0.
+It also lists every single record that is not in step, with the reason and
+what happens next, says truthfully how far back orders go, and notices when
+Shopify stops sending its notifications.
 **How it helps:** you know your data is current, or exactly what is stuck,
 without reading logs.
+
+### Deposits
+**What it is:** what a customer already paid in the shop comes off the cash
+the courier collects. Off until switched on (Money → Costs). When the amount
+is not certain, SATURN makes no parcel and asks a person.
+**How it helps:** nobody is asked to pay twice at the door.
 
 ---
 

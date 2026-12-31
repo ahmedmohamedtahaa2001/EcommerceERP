@@ -1,8 +1,10 @@
 import { z, type ZodType } from "zod";
 
+import { depositSettingSchema, depositSwitchResponseSchema } from "./deposits";
 import { syncStatusResponseSchema } from "./sync";
 import {
   healthMetricsResponseSchema,
+  healthItemsResponseSchema,
   healthOverviewResponseSchema,
   healthRunResponseSchema,
   healthRunsResponseSchema,
@@ -543,6 +545,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     platformAdmin: true,
   },
   {
+    method: "post",
+    path: "/v1/platform/stores/:id/shopify/webhooks/check",
+    summary: "Compare the store's webhooks with what SATURN asked Shopify for; body { repair: true } puts lost ones back (platform administrator)",
+    tag: "Platform",
+    platformAdmin: true,
+  },
+  {
     method: "put",
     path: "/v1/platform/stores/:id/shopify",
     summary:
@@ -722,6 +731,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/integrations/health/items",
+    summary: "Every record that is not in step with Shopify or Bosta: what failed, why, tries, and what happens next (`provider`, `limit` up to 200, `view=records` without edits and webhooks)",
+    tag: "Integrations",
+    scope: "orders:read",
+    response: healthItemsResponseSchema,
+  },
+  {
+    method: "get",
     path: "/v1/integrations/health/overview",
     summary:
       "Integration Health Center: each integration's connection and sync state (separately), the active sync by its lock, per-area data freshness, open issues; webhook and dead-letter counts are null without settings:manage",
@@ -787,6 +804,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     method: "post",
     path: "/v1/integrations/shopify/pending-writes/:id/retry",
     summary: "Send a failed edit to Shopify again at the next sync",
+    tag: "Integrations",
+    scope: "settings:write",
+  },
+  {
+    method: "post",
+    path: "/v1/integrations/shopify/pending-writes/:id/arrived",
+    summary: "Close a stock edit a person found in Shopify, without sending it again",
     tag: "Integrations",
     scope: "settings:write",
   },
@@ -2779,6 +2803,23 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     summary: "Orders to cash to real profit, each line with its source",
     tag: "Finance",
     scope: "finance:read",
+  },
+  {
+    method: "get",
+    path: "/v1/finance/deposits",
+    summary: "Whether a deposit paid in the shop comes off what the courier collects",
+    tag: "Finance",
+    scope: "finance:read",
+    response: depositSettingSchema,
+  },
+  {
+    method: "put",
+    path: "/v1/finance/deposits",
+    summary: "Switch deposits on or off; on also counts for orders still waiting to be sent",
+    tag: "Finance",
+    scope: "settings:write",
+    body: depositSettingSchema,
+    response: depositSwitchResponseSchema,
   },
   {
     method: "get",

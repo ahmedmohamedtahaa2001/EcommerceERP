@@ -141,6 +141,7 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
   it("sends each queued edit once, as that person's edit, and marks it done", async () => {
     const sent: Array<{ query: string; variables: Record<string, unknown> }> = [];
     const shopify = (async (_url: unknown, init?: RequestInit) => {
+      if (String(init?.body).includes("saturnStockedHere")) return stocked(true);
       sent.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [], inventoryAdjustmentGroup: { id: "g" } } } }));
     }) as unknown as typeof fetch;
@@ -166,6 +167,172 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     });
     expect(await queued()).toEqual([]);
     expect((await writes.run(tenantId, SHOP)).sent).toBe(0);
+  });
+
+  function stocked(isActive: boolean | null) {
+    return new Response(JSON.stringify({ data: { inventoryItem: { inventoryLevel: isActive === null ? null : { isActive } } } }));
+  }
+
+  describe("a stock change and Shopify's memory of it", () => {
+    type Sent = { query: string; key: string; change?: { delta: number; changeFromQuantity: number | null } };
+    async function edit(detail: Record<string, unknown> = {}) {
+      await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
+      const r = await client.query<{ id: string }>(
+        `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by) values ($1, 'stock', $2, $3, $4) returning id`,
+        [tenantId, ids.variant, JSON.stringify({ delta: -3, location_id: ids.shopLocation, movement_id: "m1", ...detail }), userId]);
+      return r.rows[0]!.id;
+    }
+    function shopify(answers: Array<{ code?: string; status?: number; dies?: boolean }>) {
+      const sent: Sent[] = [];
+      const impl = (async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { query: string; variables: { key: string; input?: { changes: Sent["change"][] } } };
+        if (body.query.includes("saturnStockedHere")) return stocked(true);
+        sent.push({ query: body.query, key: body.variables.key, ...(body.variables.input ? { change: body.variables.input.changes[0]! } : {}) });
+        if (body.query.includes("inventoryActivate")) return new Response(JSON.stringify({ data: { inventoryActivate: { userErrors: [] } } }));
+        const a = answers.shift() ?? {};
+        if (a.dies) throw new Error("The operation timed out.");
+        if (a.status) return new Response(JSON.stringify({ errors: [{ message: "no" }] }), { status: a.status });
+        return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: a.code ? [{ message: a.code, code: a.code }] : [] } } }));
+      }) as unknown as typeof fetch;
+      return { sent, writes: new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {}, impl) };
+    }
+    const again = () => client.query("update shopify_pending_writes set next_attempt_at = null where organization_id = $1", [tenantId]);
+    const row = async () => (await client.query<{ status: string; last_error: string | null; attempts: number }>(
+      "select status, last_error, attempts from shopify_pending_writes where organization_id = $1", [tenantId])).rows[0]!;
+    const keys = (sent: Sent[]) => sent.filter((c) => c.change).map((c) => c.key);
+
+    it("names its key and says on what number it builds, as Shopify asks from 2026-04 on", async () => {
+      await edit();
+      const { sent, writes } = shopify([]);
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(sent[0]!.query).toContain("@idempotent(key: $key)");
+      expect(sent[0]!.change).toMatchObject({ delta: -3, changeFromQuantity: null });
+    });
+
+    it("a refused change is tried again with a new key: Shopify never accepts a refused one", async () => {
+      await edit();
+      const { sent, writes } = shopify([{ code: "INTERNAL_ERROR" }]);
+      await writes.run(tenantId, SHOP);
+      await again();
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(new Set(keys(sent)).size).toBe(2);
+    });
+
+    it("one refused before SATURN counted tries goes through at once", async () => {
+      await edit();
+      const { sent, writes } = shopify([{ code: "IDEMPOTENCY_PREVIOUS_ATTEMPT_FAILED" }]);
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(new Set(keys(sent)).size).toBe(2);
+    });
+
+    it("no answer, an error of Shopify's own, or a call still running: the same key, so never twice", async () => {
+      await edit();
+      const { sent, writes } = shopify([{ dies: true }, { status: 502 }, { code: "IDEMPOTENCY_CONCURRENT_REQUEST" }]);
+      for (let i = 0; i < 4; i += 1) { await writes.run(tenantId, SHOP); await again(); }
+      expect(keys(sent)).toEqual(Array(4).fill("saturn-stock-m1"));
+      expect((await row()).status).toBe("succeeded");
+    });
+
+    it("no answer and a day later: not sent by itself, a person compares and decides", async () => {
+      const id = await edit({ round: 0, sent_at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+      const { sent, writes } = shopify([]);
+      await writes.run(tenantId, SHOP);
+      expect(sent).toEqual([]);
+      expect(await row()).toMatchObject({ status: "failed", last_error: expect.stringMatching(/Compare the quantity/) });
+      expect(await writes.retry(tenantId, id)).toBe(true);
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(keys(sent)).toEqual(["saturn-stock-m1-1"]);
+    });
+
+    it("a refused login a day ago changed nothing: sent normally", async () => {
+      await edit();
+      const { sent, writes } = shopify([{ status: 401 }]);
+      await writes.run(tenantId, SHOP);
+      const kept = await client.query<{ detail: Record<string, unknown> }>("select detail from shopify_pending_writes where organization_id = $1", [tenantId]);
+      expect(kept.rows[0]!.detail.sent_at).toBeUndefined();
+      await again();
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(sent).toHaveLength(2);
+    });
+
+    it("a key Shopify knows from an older SATURN: a person compares, and only their word sends it again", async () => {
+      const id = await edit();
+      const { sent, writes } = shopify([{ code: "IDEMPOTENCY_KEY_PARAMETER_MISMATCH" }]);
+      await writes.run(tenantId, SHOP);
+      expect(sent).toHaveLength(1);
+      expect(await row()).toMatchObject({ status: "failed", last_error: expect.stringMatching(/Compare the quantity/) });
+      expect(await writes.retry(tenantId, id)).toBe(true);
+      expect((await writes.run(tenantId, SHOP)).sent).toBe(1);
+      expect(keys(sent)).toEqual(["saturn-stock-m1", "saturn-stock-m1-1"]);
+    });
+
+    it("a clear no does not make an earlier unclear call certain", async () => {
+      const sent_at = new Date(Date.now() - 22 * 3_600_000).toISOString();
+      await edit({ round: 0, sent_at });
+      const { writes } = shopify([{ status: 401 }]);
+      await writes.run(tenantId, SHOP);
+      const kept = await client.query<{ detail: Record<string, unknown> }>("select detail from shopify_pending_writes where organization_id = $1", [tenantId]);
+      expect(kept.rows[0]!.detail.sent_at).toBe(sent_at);
+    });
+
+    it("a person who finds it in Shopify closes it, only while it is in doubt", async () => {
+      const id = await edit({ sent_at: new Date(0).toISOString() });
+      const { sent, writes } = shopify([]);
+      expect(await writes.markArrived(tenantId, id)).toBe(false); // still being tried
+      await writes.run(tenantId, SHOP);
+      expect((await writes.list(tenantId))[0]).toMatchObject({ maybeSent: true, stock: { delta: -3 } });
+      expect(await writes.markArrived(randomUUID(), id)).toBe(false); // another business
+      expect(await writes.markArrived(tenantId, id)).toBe(true);
+      expect(await writes.markArrived(tenantId, id)).toBe(false);
+      expect((await row()).status).toBe("succeeded");
+      await writes.run(tenantId, SHOP);
+      expect(sent).toEqual([]);
+    });
+
+    it("writing off stock never puts an item on sale at a location again", async () => {
+      await edit();
+      const asked: string[] = [];
+      const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {}, (async (_url: unknown, init?: RequestInit) => {
+        const { query } = JSON.parse(String(init?.body)) as { query: string };
+        asked.push(query.includes("inventoryAdjustQuantities") ? "adjust" : "other");
+        return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [] } } }));
+      }) as unknown as typeof fetch);
+      await writes.run(tenantId, SHOP);
+      expect(asked).toEqual(["adjust"]);
+    });
+
+    it("a store SATURN may not write to: nothing went out, and nobody is told it may have", async () => {
+      await edit();
+      const { sent, writes } = shopify([]);
+      const readOnly = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {},
+        guardShopifyWrites((writes as unknown as { fetchImpl: typeof fetch }).fetchImpl, mayWrite({ SHOPIFY_READ_ONLY_SHOPS: SHOP } as unknown as NodeJS.ProcessEnv)));
+      await readOnly.run(tenantId, SHOP);
+      expect(sent).toEqual([]);
+      const kept = await client.query<{ detail: Record<string, unknown> }>("select detail from shopify_pending_writes where organization_id = $1", [tenantId]);
+      expect(kept.rows[0]!.detail.sent_at).toBeUndefined();
+    });
+  });
+
+  it("an edit saved while the older one is being sent is sent too", async () => {
+    await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
+    const save = (name: string) => asUser(() => client.query("update customers set full_name = $2 where id = $1", [ids.customer, name]));
+    const inShopify: string[] = [];
+    let during: (() => Promise<unknown>) | null = () => save("Second name");
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {
+      customers: { pushOne: async () => {
+        const name = (await client.query<{ full_name: string }>("select full_name from customers where id = $1", [ids.customer])).rows[0]!.full_name;
+        await during?.();
+        during = null;
+        inShopify.push(name);
+        return true;
+      } },
+    });
+    await save("First name");
+    await writes.run(tenantId, SHOP);
+    expect(await queued()).toHaveLength(1);
+    await writes.run(tenantId, SHOP);
+    expect(inShopify).toEqual(["First name", "Second name"]);
+    expect(await queued()).toEqual([]);
   });
 
   it("200 edits that must wait for the store's currency don't hold back a later one", async () => {
@@ -211,7 +378,8 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
            values ($1, $2, 'gid://shopify/ProductVariant/2', 'gid://shopify/InventoryItem/56', now())`, [tenantId, variant]);
         return { pushed: 1, problems: [] };
       }) as never },
-    }, (async () => {
+    }, (async (_url: unknown, init?: RequestInit) => {
+      if (String(init?.body).includes("saturnStockedHere")) return stocked(true);
       sent.push("stock");
       return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [] } } }));
     }) as typeof fetch);
@@ -234,37 +402,31 @@ describe.skipIf(!runDbTests)("People's edits go to Shopify; background work does
     await client.query("delete from shopify_pending_writes where organization_id = $1", [tenantId]);
   });
 
-  it("first stock at a Shopify location that doesn't stock the item: activates it there, then applies the change", async () => {
-    await asUser(() =>
-      client.query(
-        `insert into stock_movements (organization_id, variant_id, location_id, delta, reason, actor_type, actor_id)
-         values ($1, $2, $3, 5, 'FOUND', 'user', $4)`,
-        [tenantId, ids.variant, ids.shopLocation, userId],
-      ),
-    );
-    const sent: Array<{ query: string; variables: Record<string, unknown> }> = [];
-    let adjusts = 0;
-    const shopify = (async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
-      sent.push(body);
-      if (body.query.includes("inventoryActivate")) {
-        return new Response(JSON.stringify({ data: { inventoryActivate: { userErrors: [], inventoryLevel: { id: "l" } } } }));
-      }
-      adjusts += 1;
-      const userErrors = adjusts === 1
-        ? [{ field: ["input"], message: "The specified inventory item is not stocked at the location.", code: "ITEM_NOT_STOCKED_AT_LOCATION" }]
-        : [];
-      return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors, inventoryAdjustmentGroup: null } } }));
-    }) as unknown as typeof fetch;
-    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {}, guardShopifyWrites(shopify, mayWrite({} as NodeJS.ProcessEnv)));
-    expect(await writes.run(tenantId, SHOP)).toMatchObject({ sent: 1, failed: 0 });
-    expect(sent.map((b) => (b.query.includes("inventoryActivate") ? "activate" : "adjust"))).toEqual(["adjust", "activate", "adjust"]);
-    expect(sent[1]!.variables).toEqual({ inventoryItemId: "gid://shopify/InventoryItem/55", locationId: "gid://shopify/Location/9" });
-    // the retried change carries its own idempotency key and the same delta
-    expect(sent[2]!.variables.key).not.toBe(sent[0]!.variables.key);
-    expect(sent[2]!.variables).toMatchObject({ input: { changes: [{ delta: 5 }] } });
-    expect(await queued()).toEqual([]);
-  });
+  it.each([["never there", null], ["taken off", false]] as const)(
+    "stock at a location that does not carry the item (%s): the location gets the item first, without a number", async (_n, level) => {
+      await client.query(
+        `insert into shopify_pending_writes (organization_id, kind, entity_id, detail, requested_by) values ($1, 'stock', $2, $3, $4)`,
+        [tenantId, ids.variant, JSON.stringify({ delta: 5, location_id: ids.shopLocation }), userId]);
+      const sent: Array<{ query: string; variables: Record<string, unknown> }> = [];
+      const shopify = (async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+        if (body.query.includes("saturnStockedHere")) return stocked(level);
+        sent.push(body);
+        if (body.query.includes("inventoryActivate")) {
+          return new Response(JSON.stringify({ data: { inventoryActivate: { userErrors: [], inventoryLevel: { id: "l" } } } }));
+        }
+        return new Response(JSON.stringify({ data: { inventoryAdjustQuantities: { userErrors: [], inventoryAdjustmentGroup: null } } }));
+      }) as unknown as typeof fetch;
+      const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "token" }, {}, guardShopifyWrites(shopify, mayWrite({} as NodeJS.ProcessEnv)));
+      expect(await writes.run(tenantId, SHOP)).toMatchObject({ sent: 1, failed: 0 });
+      expect(sent.map((b) => (b.query.includes("inventoryActivate") ? "activate" : "adjust"))).toEqual(["activate", "adjust"]);
+      expect(sent[0]!.variables).toMatchObject({ inventoryItemId: "gid://shopify/InventoryItem/55", locationId: "gid://shopify/Location/9" });
+      // Naming a number would wipe what Shopify already holds there.
+      expect(sent[0]!.query).not.toContain("available");
+      expect(sent[0]!.query).toContain("@idempotent");
+      expect(sent[1]!.variables).toMatchObject({ input: { changes: [{ delta: 5 }] } });
+      expect(await queued()).toEqual([]);
+    });
 
   it("a failing edit waits longer each time, shows as failed after 5 tries, and comes back on retry or a new edit", async () => {
     await asUser(() => client.query(`update customers set full_name = 'Edit That Fails' where id = $1`, [ids.customer]));

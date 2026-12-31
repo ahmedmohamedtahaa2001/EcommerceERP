@@ -138,6 +138,10 @@ export class SyncScheduler {
       // The waiting request is done by this run (folded into it).
       areas = mergeSyncAreas(areas, pending.areas);
     }
+    const askAgain = () => {
+      if (trigger === "change") this.requestSoon(tenantId, requestedBy, areas === null ? null : [...areas]);
+      else if (pending) this.requestSoon(tenantId, pending.requestedBy, pending.areas === null ? null : [...pending.areas]);
+    };
     this.running.add(tenantId);
     this.lastStart.set(tenantId, Date.now());
     try {
@@ -149,9 +153,15 @@ export class SyncScheduler {
         );
       }
       if (run?.continues) this.continueSoon(tenantId);
+      if (run?.moreOrders) this.requestSoon(tenantId, null, ["orders"]);
+      // Something else holds this business's lock (a manual import, another
+      // server): what was asked for is still to be done.
+      // The hourly run comes back by itself; a change folded into it does not.
+      if (!run) askAgain();
       return run;
     } catch (error) {
       this.options.log?.warn({ tenantId, trigger, err: error }, "sync failed");
+      askAgain();
       return null;
     } finally {
       this.running.delete(tenantId);

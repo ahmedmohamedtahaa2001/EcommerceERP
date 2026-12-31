@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CostImportCard, FeeEstimatesCard } from "./ProfitWidgets";
+import { DepositsCard } from "./DepositsCard";
 
 import {
   COST_CATEGORIES,
@@ -41,6 +42,7 @@ export function CostsPage() {
         <CostImportCard />
         <FeeEstimatesCard />
       </div>
+      <DepositsCard />
       <BusinessCostsCard month={month} onMonth={setMonth} />
       <UnitCostsCard />
     </div>

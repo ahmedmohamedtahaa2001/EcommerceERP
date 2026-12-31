@@ -70,6 +70,8 @@ const OUTBOX_BASELINE = new Set<string>([
   "auth/routes.ts",
   // Supabase backend bootstrap; emits once the Supabase outbox port lands.
   "supabase/routes.ts",
+  // Switching deposits on or off is audited; the orders it changes are written to the audit log one by one.
+  "payments/deposit-routes.ts",
   // Cost edits are audited; no consumer needs them as domain events yet.
   "finance/routes.ts",
   // Cart-recovery runs are audited and keep their own state per cart; no

@@ -51,6 +51,8 @@ export class ExportService {
       select o.order_number, o.created_at, o.status, o.channel, o.currency,
              o.total_minor, c.full_name as customer_name, c.phone as customer_phone,
              a.raw_governorate as governorate, p.method as payment_method,
+             case when p.method = 'prepaid' then o.total_minor else p.prepaid_minor end as already_paid_minor,
+             case when p.method = 'cod' then p.amount_minor else 0 end as courier_collects_minor,
              (select count(*)::int from order_lines l where l.order_id = o.id) as items_count
         from orders o
         left join customers c on c.id = o.customer_id
@@ -74,6 +76,8 @@ export class ExportService {
         "governorate",
         "payment_method",
         "items_count",
+        "already_paid_minor",
+        "courier_collects_minor",
       ],
       rows,
     );

@@ -9,9 +9,11 @@ import { IntegrationHealthService } from "./contexts/integration/health/service"
 import { IntegrationHealthCenterService } from "./contexts/integration/health/center-service";
 import { InboxRetryLater } from "./contexts/integration/webhook-inbox/types";
 import type { ShopifyOrderPayload } from "./contexts/integration/integrations/shopify/inbound";
+import { pruneItemProblems } from "./contexts/integration/sync/item-problems";
 import { tenantSyncLock } from "./contexts/integration/sync/tenant-lock";
 import { countingFetch, SHOPIFY_ADMIN_URL } from "./infrastructure/net/call-counter";
 import { ShopifyWebhookRegistrar } from "./contexts/integration/integrations/shopify/webhook-registration";
+import { ShopifyWebhookWatch } from "./contexts/integration/integrations/shopify/webhook-watch";
 import { ShopifyAppLifecycle } from "./contexts/integration/integrations/shopify/app-lifecycle";
 import { storeChangeHandler } from "./contexts/integration/integrations/shopify/store-change-handler";
 import { buildApp, type BuildAppOptions } from "./app";
@@ -88,6 +90,7 @@ import {
 } from "./contexts/fulfillment/delivery-analytics/exception-routing";
 import { DeliveryAnalyticsService } from "./contexts/fulfillment/delivery-analytics/service";
 import { FinanceService } from "./contexts/finance/finance/service";
+import { DepositService } from "./contexts/finance/payments/deposit-service";
 import { DashboardService } from "./contexts/analytics/dashboard/service";
 import { CallQueueService } from "./contexts/sales/confirmations/queue-service";
 import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
@@ -145,7 +148,7 @@ import { UserAdminService } from "./contexts/platform/users/service";
 import { businessCurrencyReader } from "./contexts/platform/company/business-currency";
 import { CompanyService } from "./contexts/platform/company/service";
 import { ShopifyService } from "./contexts/integration/integrations/shopify/service";
-import { AdminTokenManager } from "./contexts/integration/integrations/shopify/admin-token";
+import { AdminTokenManager, noticeRefusedToken } from "./contexts/integration/integrations/shopify/admin-token";
 import { ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
 import { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
@@ -349,6 +352,8 @@ export function buildFullApp(
   const supplierAccounts = new SupplierAccountService(pool, cash);
   const finance = new FinanceService(pool);
   const shopifyTokens = new AdminTokenManager(pool);
+  const webhookRegistrar = new ShopifyWebhookRegistrar(shopifyTokens);
+  const webhookWatch = new ShopifyWebhookWatch({ pool, registrar: webhookRegistrar, audit, repair: process.env.SHOPIFY_WEBHOOK_REPAIR === "1" });
   const shipmentStore = new PgShipmentStore(pool);
   const orderLifecycle = new OrderLifecycleService({
     store: orderStore,
@@ -502,7 +507,10 @@ export function buildFullApp(
   // Counts Shopify Admin calls inside a sync run (shown in its audit entry).
   // Looks up the global fetch on every call, so it always goes through the
   // Shopify write guard installed on it (`installShopifyWriteGuard`).
-  const shopifyFetch = countingFetch((input, init) => globalThis.fetch(input, init), SHOPIFY_ADMIN_URL);
+  const shopifyFetch = noticeRefusedToken(
+    countingFetch((input, init) => globalThis.fetch(input, init), SHOPIFY_ADMIN_URL),
+    (shop, token) => shopifyTokens.forgetRefused(shop, token),
+  );
   const productSync = new ShopifyProductSync(pool, shopifyTokens, shopifyFetch, controlPool);
   const shopifyOrderSync = new ShopifyOrderSync(pool, shopifyTokens, orderStore, reservations, shopifyFetch);
   const orderBackfill = new ShopifyOrderBackfill(pool, shopifyTokens, shopifyService, shopifyFetch, shopifyOrderSync);
@@ -517,7 +525,7 @@ export function buildFullApp(
     costs: costSync,
     products: productSync,
     orderEdits: new ShopifyOrderEdits(pool, shopifyTokens, shopifyFetch),
-  });
+  }, shopifyFetch);
   const syncService = new SyncService({
     pool,
     lockPool: controlPool,
@@ -640,7 +648,8 @@ export function buildFullApp(
       users: userAdmin,
       hasher: argon2Hasher,
       sessions: sessionStore,
-      webhooks: new ShopifyWebhookRegistrar(shopifyTokens),
+      webhooks: webhookRegistrar,
+      webhookWatch,
     }),
     company: new CompanyService(pool),
     shopify: shopifyService,
@@ -695,6 +704,7 @@ export function buildFullApp(
       leads,
       deliveryAnalytics: new DeliveryAnalyticsService(pool),
       finance,
+      deposits: new DepositService(pool),
       dashboard: new DashboardService(pool),
       confirmations,
       callQueue,
@@ -745,7 +755,7 @@ export function buildFullApp(
     pool,
     lock: sharedJobLock(controlPool),
     log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
-    jobs: backgroundJobs({ bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, () => jobs.clean()),
+    jobs: backgroundJobs({ webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
   });
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => jobs.start());

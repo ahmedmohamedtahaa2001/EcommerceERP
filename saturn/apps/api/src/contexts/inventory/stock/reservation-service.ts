@@ -112,36 +112,40 @@ export class ReservationService {
 
   /**
    * The order has left the warehouse: each held reservation closes and the
-   * units come off on-hand, so stock and availability stay true after shipping.
+   * units come off on-hand, all of them or none, so stock and availability stay
+   * true after shipping.
    */
   async fulfillForOrder(
     tenantId: string,
     orderId: string,
     actor: { type: "user" | "api_key"; id: string } | null,
   ): Promise<number> {
-    const active = await this.deps.store.listActiveByOrder(tenantId, orderId);
-    for (const reservation of active) {
-      await this.close(
-        tenantId,
-        reservation.id,
-        "released",
-        "RESERVATION_FULFILLED",
-        actor,
-      );
-      await this.deps.movements.recordMovement(
-        {
-          variantId: reservation.variantId,
-          locationId: reservation.locationId,
-          bucket: "on_hand",
-          delta: -reservation.quantity,
-          reason: "ORDER_SHIPPED",
-          reference: orderId,
-        },
-        tenantId,
-        actor,
-      );
+    return this.deps.store.shipByOrder(tenantId, orderId, actor);
+  }
+
+  /**
+   * Orders that left in the last two days while their stock is still held:
+   * the server stopped, or the database failed, between moving the order and
+   * taking its stock. Returns how many orders were put right. Older ones are
+   * not touched: changing history is a person's decision.
+   */
+  async finishShipped(
+    problem: (tenantId: string, error: unknown) => void = () => undefined,
+    /** Stores whose stock is merged both ways: a lower number from there is never this order's own. */
+    twoWay: (shop: string) => boolean = () => false,
+  ): Promise<number> {
+    let done = 0;
+    for (const o of await this.deps.store.shippedStillHeld()) {
+      try {
+        // Shopify's own number already lost the stock, and SATURN took that number.
+        if (o.byShopify || (o.mirrored && !(o.shop && twoWay(o.shop)))) await this.releaseForOrder(o.tenantId, o.orderId, null);
+        else await this.fulfillForOrder(o.tenantId, o.orderId, null);
+        done += 1;
+      } catch (error) {
+        problem(o.tenantId, error);
+      }
     }
-    return active.length;
+    return done;
   }
 
   async release(

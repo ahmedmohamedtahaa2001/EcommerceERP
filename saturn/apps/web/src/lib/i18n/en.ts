@@ -260,6 +260,7 @@ export const en: Record<string, string> = {
 
   "reason.FLOW_ISSUE": "From an automation",
   "reason.FLOW_UNCLEAR": "Not known whether an automation's step happened",
+  "reason.SHOPIFY_ORDER_GONE": "The order is no longer in Shopify",
   "reason.SHOPIFY_STILL_OPEN": "Cancelled here, still open in Shopify",
   "reason.FLOW_NOT_DELIVERED": "An automation's message did not arrive",
   "reason.FLOW_CANCEL_ASKED": "Cancelling needs a decision",

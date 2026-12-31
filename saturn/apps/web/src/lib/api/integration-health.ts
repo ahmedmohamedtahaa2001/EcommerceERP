@@ -1,4 +1,5 @@
 import type {
+  HealthItemsResponse,
   HealthMetricsResponse,
   HealthOverviewResponse,
   HealthRun,
@@ -44,6 +45,9 @@ export interface PendingWrite {
   attempts: number;
   lastError: string | null;
   createdAt: string;
+  stock: { sku: string | null; delta: number; location: string | null } | null;
+  /** Shopify may have it already. */
+  maybeSent: boolean;
 }
 
 export function listFailedEdits(signal?: AbortSignal): Promise<{ items: PendingWrite[] }> {
@@ -55,6 +59,20 @@ export function listFailedEdits(signal?: AbortSignal): Promise<{ items: PendingW
 
 export function retryFailedEdit(id: string): Promise<{ ok: true }> {
   return apiFetch(`/v1/integrations/shopify/pending-writes/${encodeURIComponent(id)}/retry`, { method: "POST" });
+}
+
+/** Every record that is not in step, without edits and webhooks: those have lists of their own. */
+export function listHealthItems(provider: "shopify" | "bosta" | undefined, signal?: AbortSignal): Promise<HealthItemsResponse> {
+  return apiFetch("/v1/integrations/health/items", { searchParams: { provider, limit: 200, view: "records" }, ...(signal ? { signal } : {}) });
+}
+
+export function retryOrderImport(id: string): Promise<{ status: string }> {
+  return apiFetch(`/v1/integrations/shopify/imports/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} });
+}
+
+/** A person found it in Shopify: closed, never sent again. */
+export function closeArrivedEdit(id: string): Promise<{ ok: true }> {
+  return apiFetch(`/v1/integrations/shopify/pending-writes/${encodeURIComponent(id)}/arrived`, { method: "POST" });
 }
 
 export interface InboxDelivery {

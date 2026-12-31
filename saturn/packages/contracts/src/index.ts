@@ -4,3 +4,4 @@ export * from "./manufacturing";
 export * from "./sync";
 export * from "./integration-health";
 export * from "./flows";
+export * from "./deposits";

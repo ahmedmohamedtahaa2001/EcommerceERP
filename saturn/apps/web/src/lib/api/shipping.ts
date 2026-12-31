@@ -10,7 +10,11 @@ export interface ToShipRow {
   governorateCode: string | null;
   city: string | null;
   addressProblems: AddressProblem[];
+  /** What the courier collects. */
   codMinor: number;
+  totalMinor: number;
+  /** Paid before delivery (a deposit). */
+  prepaidMinor: number;
   currency: string;
   items: number;
   trackingNumber: string | null;

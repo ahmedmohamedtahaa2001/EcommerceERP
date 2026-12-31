@@ -21,6 +21,7 @@ import {
   stepList,
   SYNC_TONE,
   When,
+  STOPPED,
 } from "./bits";
 
 /** The six headline figures, each from real, scoped data. */
@@ -200,7 +201,7 @@ export function ProviderCard({ p, compact = false }: { p: ProviderOverview; comp
               <Fact label={t("hc.history.title")}>
                 {p.history.complete === null ? "—" : p.history.complete
                   ? t("hc.history.complete")
-                  : t(p.history.status === "partial" || p.history.status === "failed" ? `hc.history.${p.history.status}` : "hc.history.reading")}
+                  : t(p.history.status && STOPPED.includes(p.history.status) ? `hc.history.${p.history.status}` : "hc.history.reading")}
               </Fact>
             </dl>
           ) : null}

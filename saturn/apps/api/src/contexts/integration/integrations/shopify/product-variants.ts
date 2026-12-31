@@ -6,7 +6,7 @@
  * variant that isn't in what SATURN sends is DELETED in the store, and a
  * variant missing from what SATURN read looks deleted when it isn't. So a
  * list that may be incomplete is an error here, never an answer.
- * https://shopify.dev/docs/api/admin-graphql/2026-01/mutations/productSet
+ * https://shopify.dev/docs/api/admin-graphql/latest/mutations/productSet
  */
 
 /** Shopify's largest page. */

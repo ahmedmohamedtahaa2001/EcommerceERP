@@ -22,6 +22,7 @@ import {
   type LineFact,
   type ShopifyOrderPayload,
 } from "./inbound";
+import { IncompleteReadError } from "./read-all";
 
 /** Order states whose items may still change: nothing is reserved or packed yet. */
 const LINES_EDITABLE = new Set(["pending", "on_hold"]);
@@ -94,6 +95,12 @@ export interface ShopifyOrderImport {
   receivedAt: string;
   updatedAt: string;
 }
+
+/** `error_code` of an order Shopify gave only in part: it is read again from Shopify by its id. */
+export const ORDER_INCOMPLETE = "shopify-order-incomplete";
+
+/** Reads one order from Shopify, every item of it, or throws. */
+export type WholeOrderReader = (tenantId: string, shopifyOrderId: string) => Promise<ShopifyOrderPayload>;
 
 export type WebhookOutcome =
   | { kind: "not-connected" }
@@ -231,6 +238,13 @@ export class ShopifyService {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
+  private readWhole: WholeOrderReader | null = null;
+
+  /** The order import gives its way of reading one order here, for retries. */
+  useOrderReader(reader: WholeOrderReader): void {
+    this.readWhole = reader;
+  }
+
   async getConnection(tenantId: string): Promise<ShopifyConnectionView | null> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
@@ -334,6 +348,14 @@ export class ShopifyService {
     }
 
     await withOrg(this.pool, tenantId, async (client) => {
+      // Another store: what was read of the old one says nothing about its orders.
+      await client.query(
+        `update shopify_connections
+            set orders_pulled_at = null, products_pulled_at = null, products_full_at = null, orders_history_before = null, orders_history_done = false,
+                orders_history_finished_at = null, orders_history_access = null, orders_history_oldest_at = null
+          where organization_id = $1 and shop_domain <> $2`,
+        [tenantId, shopDomain],
+      );
       if (adminFields) {
         // All admin columns are written explicitly, so switching between
         // connection types clears the other type's leftovers. A fresh
@@ -781,6 +803,34 @@ export class ShopifyService {
     return this.importOrder(tenantId, payload);
   }
 
+  /**
+   * Keeps an order Shopify gave only in part on the list of failed imports.
+   * Its items are left out, so nothing can ever be made from the part, and
+   * without its change time any later copy counts as newer. An order already
+   * imported is not touched.
+   */
+  async recordIncomplete(tenantId: string, order: ShopifyOrderPayload, why: string, retry = false): Promise<void> {
+    const { updated_at: _at, ...rest } = order;
+    // Kept under another name: nothing read is thrown away, and nobody imports a part as the whole.
+    const seen = order.line_items?.length ? { line_items_seen: order.line_items } : {};
+    await withOrg(this.pool, tenantId, (client) =>
+      client.query(
+        `insert into shopify_order_imports
+           (organization_id, shopify_order_id, shopify_order_name, status, error_code, error_detail, payload, seen_in_shop)
+         values ($1, $2, $3, 'failed', $4, $5, $6, (select shop_domain from shopify_connections where organization_id = $1))
+         on conflict (organization_id, shopify_order_id) do update
+           set error_code = excluded.error_code, error_detail = excluded.error_detail, payload = case when excluded.payload ? 'line_items_seen' or not shopify_order_imports.payload ? 'line_items_seen' then excluded.payload
+                              else excluded.payload || jsonb_build_object('line_items_seen', shopify_order_imports.payload -> 'line_items_seen') end,
+               attempts = shopify_order_imports.attempts + $7, updated_at = now()
+         where shopify_order_imports.status <> 'imported'`,
+        [
+          tenantId, String(order.id), order.name ?? null, ORDER_INCOMPLETE, why.slice(0, 500),
+          JSON.stringify({ ...rest, ...seen, line_items: [] }), retry ? 1 : 0,
+        ],
+      ),
+    );
+  }
+
   private async importOrder(
     tenantId: string,
     incoming: ShopifyOrderPayload,
@@ -790,8 +840,8 @@ export class ShopifyService {
     const existing = await withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ImportRow & { payload: ShopifyOrderPayload }>(
         `insert into shopify_order_imports
-           (organization_id, shopify_order_id, shopify_order_name, status, payload)
-         values ($1, $2, $3, 'failed', $4)
+           (organization_id, shopify_order_id, shopify_order_name, status, payload, seen_in_shop)
+         values ($1, $2, $3, 'failed', $4, (select shop_domain from shopify_connections where organization_id = $1))
          on conflict (organization_id, shopify_order_id) do update
            set updated_at = shopify_order_imports.updated_at
          returning ${IMPORT_COLUMNS}, payload`,
@@ -905,7 +955,8 @@ export class ShopifyService {
    *
    * - the delivery address always takes Shopify's;
    * - the items are replaced while the order is pending or on hold and holds
-   *   no stock; later, items are never changed under the warehouse's feet:
+   *   no stock (a person's edit still on its way there is kept, unless it was
+   *   made on a list that was cut, see `lines_partial`); later, items are never changed under the warehouse's feet:
    *   the order gets a note with Shopify's items instead (once per change).
    *
    * Nothing here is sent back to Shopify.
@@ -925,14 +976,19 @@ export class ShopifyService {
       unitPriceMinor: l.unitPriceMinor,
     }));
     const note = await withOrg(this.pool, tenantId, async (client) => {
-      const order = await client.query<{ status: string; address_id: string | null; held: boolean; seen: unknown }>(
+      const order = await client.query<{ status: string; address_id: string | null; held: boolean; seen: unknown; noted: unknown; partial: boolean | null }>(
         `select o.status, o.address_id,
                 exists (select 1 from stock_reservations r
                          where r.organization_id = o.organization_id and r.order_id = o.id
                            and r.status = 'active') as held,
                 (select i.payload -> 'line_items' from shopify_order_imports i
                   where i.organization_id = o.organization_id and i.order_id = o.id
-                  limit 1) as seen
+                  limit 1) as seen,
+                (select i.payload -> 'line_items_noted' from shopify_order_imports i
+                  where i.organization_id = o.organization_id and i.order_id = o.id
+                  limit 1) as noted,
+                (select bool_or(i.lines_partial) from shopify_order_imports i
+                  where i.organization_id = o.organization_id and i.order_id = o.id) as partial
            from orders o
           where o.organization_id = $1 and o.id = $2
           for update of o`,
@@ -969,14 +1025,35 @@ export class ShopifyService {
       const saturnLines = current.rows.map((l) => ({ sku: l.sku, quantity: l.quantity, unitPriceMinor: l.unit_price_minor }));
       // What Shopify said last time, so a note is written once per change.
       const before = Array.isArray(row.seen) ? mapShopifyOrderLines(payload, row.seen) : null;
-      if (!before || !sameLines(before, shopifyLines)) {
-        await client.query(
-          `update shopify_order_imports set payload = $3, updated_at = now()
-            where organization_id = $1 and order_id = $2`,
-          [tenantId, orderId, JSON.stringify(payload)],
-        );
+      const said = Array.isArray(row.noted) ? mapShopifyOrderLines(payload, row.noted) : before;
+      const keep = (copy: object) => client.query(
+        `update shopify_order_imports set payload = $3, updated_at = now()
+          where organization_id = $1 and order_id = $2`,
+        [tenantId, orderId, JSON.stringify(copy)],
+      );
+      if (!said || !sameLines(said, shopifyLines)) {
+        // Where SATURN's items may be cut, `line_items` stays the list they came
+        // from: a longer one there would pass them off as whole below.
+        await keep(row.partial ? { ...payload, line_items: row.seen ?? [], line_items_noted: payload.line_items } : payload);
       }
-      if (waits.has("order_lines") || sameLines(saturnLines, shopifyLines)) return null;
+      /** SATURN's items are Shopify's whole list now. */
+      const whole = async () => {
+        if (!row.partial) return;
+        await keep(payload);
+        await client.query(
+          `update shopify_order_imports set lines_partial = false where organization_id = $1 and order_id = $2`,
+          [tenantId, orderId],
+        );
+      };
+      if (sameLines(saturnLines, shopifyLines)) {
+        await whole();
+        return null;
+      }
+      if (waits.has("order_lines")) {
+        // Marked to be sure, but what was read then is the whole list: the person's edit stays.
+        if (row.partial && before && sameLines(before, shopifyLines)) await whole();
+        if (!row.partial || (before && sameLines(before, shopifyLines))) return null;
+      }
 
       if (LINES_EDITABLE.has(row.status) && !row.held) {
         const variants = await client.query<{ id: string; sku: string }>(
@@ -993,10 +1070,11 @@ export class ShopifyService {
             [tenantId, orderId, bySku.get(line.sku), line.sku, line.quantity, line.unitPriceMinor, line.currency],
           );
         }
+        await whole();
         outcome.lines = "replaced";
         return `Items updated from Shopify: ${describeLines(shopifyLines)} (was ${describeLines(saturnLines)}).`;
       }
-      if (before && sameLines(before, shopifyLines)) return null; // already noted
+      if (said && sameLines(said, shopifyLines)) return null; // already noted
       outcome.lines = "noted";
       return `Shopify now has these items: ${describeLines(shopifyLines)}. ` +
         `SATURN kept ${describeLines(saturnLines)} because the order is already ${row.status.replace(/_/g, " ")}; ` +
@@ -1113,17 +1191,34 @@ export class ShopifyService {
     });
   }
 
-  /** Tries a failed import again, e.g. after the missing SKU was added. */
+  /**
+   * Tries a failed import again, e.g. after the missing SKU was added. One
+   * that Shopify gave only in part is read again from Shopify first.
+   */
   async retryImport(tenantId: string, id: string): Promise<ShopifyOrderImport> {
-    const payload = await withOrg(this.pool, tenantId, async (client) => {
-      const r = await client.query<{ payload: ShopifyOrderPayload }>(
-        `select payload from shopify_order_imports where organization_id = $1 and id = $2`,
+    const find = () => withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query<ImportRow & { payload: ShopifyOrderPayload }>(
+        `select ${IMPORT_COLUMNS}, payload from shopify_order_imports where organization_id = $1 and id = $2`,
         [tenantId, id],
       );
-      return r.rows[0]?.payload ?? null;
+      return r.rows[0] ?? null;
     });
-    if (!payload) throw new ShopifyImportNotFoundError();
-    return this.importOrder(tenantId, payload, true);
+    const row = await find();
+    if (!row) throw new ShopifyImportNotFoundError();
+    // Kept without its items (a part is never tried as the whole): read again, whatever the last error was.
+    const cut = !row.payload.line_items?.length && "line_items_seen" in row.payload;
+    if (row.status === "imported" || (row.error_code !== ORDER_INCOMPLETE && !cut)) return this.importOrder(tenantId, row.payload, true);
+    let whole: ShopifyOrderPayload;
+    try {
+      if (!this.readWhole) throw new IncompleteReadError("This order must be read again from Shopify; the next sync does it.");
+      whole = await this.readWhole(tenantId, row.shopify_order_id);
+    } catch (error) {
+      // No access to the store at all is not this order's fault: said, not counted.
+      if (error instanceof DomainError) throw error;
+      await this.recordIncomplete(tenantId, row.payload, error instanceof Error ? error.message : "Shopify did not answer.", true);
+      return toImport((await find())!);
+    }
+    return this.importOrder(tenantId, whole, true);
   }
 }
 

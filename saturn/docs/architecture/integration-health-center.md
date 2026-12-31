@@ -4,8 +4,9 @@ The console page `/integrations/health` (and `/integrations/health/shopify`,
 `/integrations/health/bosta`) answers five questions: are the integrations
 connected, is a sync running, when did data last update, what failed, and is
 SATURN's data up to date. It is a **read-only layer** over data the sync
-already stores. It never runs, schedules or retries a sync on its own, and
-it adds no table and no migration.
+already stores. It never runs, schedules or retries a sync on its own. The
+list of single records (`items.ts`) and the webhook check are described in
+`sync-reliability.md`.
 
 ## Where things are
 
@@ -30,6 +31,7 @@ as well: another business's runs are invisible even if its id is passed.
 | Route | What |
 | --- | --- |
 | `GET /v1/integrations/health/overview` | Summary figures, each integration's connection and sync (separately), freshness per area, open issues, the active run and next scheduled sync |
+| `GET /v1/integrations/health/items` | Every record that is not in step: source, reason, tries, what happens next. `provider`, `limit` ≤ 200; `view=records` leaves out edits and notifications, which have their own lists |
 | `GET /v1/integrations/health/runs` | Run history, newest first. Filters: `from`/`to` (`YYYY-MM-DD`, with `tz`), `status`, `trigger` (comma lists), `provider`. Keyset paged: `cursor`, `limit` ≤ 100. Bad input → 400 `{error}` |
 | `GET /v1/integrations/health/runs/:id` | One run with every step; 404 when not this business's |
 | `GET /v1/integrations/health/metrics` | Runs per day by result, full-run durations, per-step attempts and failures; `from`/`to`/`tz`, at most 92 days (default 14) |

@@ -26,6 +26,7 @@ const badPhone = (item: Pick<ShopifyOrderImport, "errorCode" | "errorDetail">) =
  */
 export function heldFix(item: Pick<ShopifyOrderImport, "errorCode" | "errorDetail">): "shopify" | "product" | "retry" {
   if (item.errorCode === "unknown-sku") return "product";
+  if (item.errorCode === "shopify-order-incomplete") return "retry";
   if (item.errorCode === "invalid-request" || (item.errorCode?.startsWith("shopify-") ?? false)) return "shopify";
   return "retry";
 }

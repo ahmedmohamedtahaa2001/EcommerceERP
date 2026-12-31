@@ -86,6 +86,12 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 
 ## 4. Decisions
 
+- [ ] **Deposits: when to switch them on** (Money → Costs). Today an order with a deposit is refused by SATURN and its parcel is made by hand. Built as the
+  safest choice until you say otherwise: a deposit does not replace the confirmation call; a deposit kept after a refused parcel is not counted as income;
+  SATURN never gives money back by itself.
+- [ ] **Older orders than 60 days:** give the Shopify app the right `read_all_orders` (Shopify has to approve it), if you want them in SATURN.
+- [ ] **Shopify webhooks version:** choose 2026-07 in the app's settings at Shopify.
+
 - [ ] **Save the je-x-store link once (platform screen)** so Shopify sends
   SATURN the `app/uninstalled` webhook. Nothing needs changing: open the
   business, press save. Links saved from now on register it by themselves.

@@ -402,7 +402,7 @@ describe.skipIf(!runDbTests)("Shopify product saves: review (DB)", () => {
       expect(sent).toEqual(["10.00", "20.00"]);
     });
 
-    it.fails("G9: a cost changed again while the first one is being sent reaches Shopify", async () => {
+    it("G9: a cost changed again while the first one is being sent reaches Shopify", async () => {
       await imported(1);
       const { setCost, sent, costs } = await costQueue(async () => {
         if (sent.length === 1) await setCost(2000);

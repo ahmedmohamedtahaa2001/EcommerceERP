@@ -8,7 +8,7 @@
  * for some limits, HTTP 429) and does NOT run the operation, so sending the
  * same request again later is safe, mutations included.
  * Source: https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits
- * and https://shopify.dev/docs/api/admin-graphql/2026-01 (error codes).
+ * and https://shopify.dev/docs/api/admin-graphql/latest (error codes).
  *
  * The wrapper sits on the process's fetch (like the write guard), so every
  * sync module gets it without each copy of its GraphQL helper changing:

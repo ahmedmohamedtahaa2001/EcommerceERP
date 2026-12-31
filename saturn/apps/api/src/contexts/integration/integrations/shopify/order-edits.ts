@@ -1,3 +1,4 @@
+import { adminGraphqlUrl } from "./admin-api";
 import type { Pool } from "pg";
 
 import { GOVERNORATES } from "@saturn/domain";
@@ -5,8 +6,8 @@ import { GOVERNORATES } from "@saturn/domain";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
+import { FULL_PAGE, readAllPages, type Connection } from "./read-all";
 
-const API_VERSION = "2026-01";
 
 const ORDER_SHIPPING = `
   query saturnOrderShipping($id: ID!) {
@@ -22,11 +23,22 @@ const ORDER_ADDRESS = `
   }
 `;
 
+const EDIT_LINE_FIELDS = `pageInfo { hasNextPage endCursor } nodes { id quantity sku variant { id } }`;
+
 const EDIT_BEGIN = `
   mutation saturnOrderEditBegin($id: ID!) {
     orderEditBegin(id: $id) {
-      calculatedOrder { id lineItems(first: 100) { nodes { id quantity sku variant { id } } } }
+      calculatedOrder { id lineItems(first: 100) { ${EDIT_LINE_FIELDS} } }
       userErrors { field message }
+    }
+  }
+`;
+
+/** The rest of a long order's items, in the edit just opened. */
+const EDIT_LINES = `
+  query saturnOrderEditLines($id: ID!, $cursor: String!) {
+    node(id: $id) {
+      ... on CalculatedOrder { lineItems(first: ${FULL_PAGE}, after: $cursor) { ${EDIT_LINE_FIELDS} } }
     }
   }
 `;
@@ -181,8 +193,8 @@ export class ShopifyOrderEdits {
   /** The order's items go to Shopify as one order edit (customer not notified). */
   async sendLines(tenantId: string, shop: string, orderId: string): Promise<boolean> {
     const facts = await withOrg(this.pool, tenantId, async (client) => {
-      const order = await client.query<{ shopify_order_id: string }>(
-        `select shopify_order_id from shopify_order_imports
+      const order = await client.query<{ shopify_order_id: string; lines_partial: boolean }>(
+        `select shopify_order_id, lines_partial from shopify_order_imports
           where organization_id = $1 and order_id = $2 and status = 'imported' limit 1`,
         [tenantId, orderId],
       );
@@ -195,9 +207,13 @@ export class ShopifyOrderEdits {
           group by ol.organization_id, ol.sku, ol.variant_id`,
         [tenantId, orderId],
       );
-      return { shopifyOrderId: order.rows[0]?.shopify_order_id ?? null, lines: lines.rows };
+      return { shopifyOrderId: order.rows[0]?.shopify_order_id ?? null, partial: order.rows[0]?.lines_partial, lines: lines.rows };
     });
     if (!facts.shopifyOrderId) return false;
+    // SATURN's list may be cut: sending it would remove the rest in Shopify.
+    if (facts.partial) {
+      throw new Error("Not sent: SATURN may not have all items of this long order yet. The next sync reads them from Shopify; then change the items again.");
+    }
     const wanted = new Map<string, number>();
     const variants = new Map<string, string>();
     for (const l of facts.lines) {
@@ -208,15 +224,20 @@ export class ShopifyOrderEdits {
     const token = await this.tokens.getAccessToken(tenantId);
     const begun = await this.graphql<{
       orderEditBegin: {
-        calculatedOrder: { id: string; lineItems: { nodes: CalculatedLine[] } } | null;
+        calculatedOrder: { id: string; lineItems: Connection<CalculatedLine> } | null;
         userErrors: UserErrors;
       };
     }>(shop, token, EDIT_BEGIN, { id: `gid://shopify/Order/${facts.shopifyOrderId}` });
     failOn(begun.orderEditBegin.userErrors);
     const calculated = begun.orderEditBegin.calculatedOrder;
     if (!calculated) throw new Error("Shopify did not open the order for editing.");
+    // Every item before the first change: one that is not seen would be added
+    // a second time, or stay when it should go. A list that can't be read to
+    // its end throws here; the edit was not committed, so nothing changed.
+    const now = await readAllPages("this order's items", calculated.lineItems, async (cursor) =>
+      (await this.graphql<{ node: { lineItems?: Connection<CalculatedLine> } | null }>(shop, token, EDIT_LINES, { id: calculated.id, cursor })).node?.lineItems);
 
-    const plan = planLineEdit(calculated.lineItems.nodes, wanted, variants);
+    const plan = planLineEdit(now, wanted, variants);
     if (plan.missing.length > 0) {
       throw new Error(`Not in the Shopify catalog, so it can't be added there: ${plan.missing.join(", ")}.`);
     }
@@ -243,7 +264,7 @@ export class ShopifyOrderEdits {
   }
 
   private async graphql<T>(shop: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
-    const response = await this.fetchImpl(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    const response = await this.fetchImpl(adminGraphqlUrl(shop), {
       method: "POST",
       headers: { "content-type": "application/json", "X-Shopify-Access-Token": token },
       body: JSON.stringify({ query, variables }),

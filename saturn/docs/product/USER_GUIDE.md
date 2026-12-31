@@ -112,6 +112,10 @@ Side exits: `on hold`, `cancelled`, `returned to sender`.
 - Product missing here: add it with the same SKU, or sync products, then press **Retry**.
 - **Try all again** goes through the list, oldest first.
 
+**Somebody changed this order.** If a colleague saved a change while you were editing the same order, yours is not saved. Close the window, look at the order again, then make your change.
+
+**The order is no longer in Shopify** appears in **Exceptions** when an open order was deleted in the store. Check before it ships, and cancel it here if it is not wanted.
+
 ### Orders board
 **Purpose:** see orders as columns by stage (Orders → *Board*).
 - Each column shows its count and the oldest order in it, which reveals bottlenecks.
@@ -332,6 +336,8 @@ The metrics show first response time, resolution time and open tickets per agent
 ### Costs
 - **Unit costs**: set the cost per SKU. A new cost applies **from now on**; past orders keep the cost they had when placed.
 - **Business costs**: monthly costs such as ads, salaries, rent and packaging. Used in "real profit".
+
+- **Deposits**: off at first. When on, what the customer paid in the shop comes off what the courier collects, also for orders that are waiting now. If the customer pays after the parcel was made, the courier's amount stays: you get a problem and change it with Bosta. An order that is reserved, partly refunded or unclear is not sent to Bosta by SATURN; make that parcel at Bosta with the right amount and link its number.
 
 ### Payouts from couriers
 COD page → **Payouts**. Write down each amount that reached your bank or cash box: courier, day, amount and reference. A payout can't be edited; take back a wrong one with a reason. It changes no order and no profit figure.

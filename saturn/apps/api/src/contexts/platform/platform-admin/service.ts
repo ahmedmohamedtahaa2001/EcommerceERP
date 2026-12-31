@@ -18,6 +18,7 @@ import {
   type ShopifyWebhookRegistrar,
   type WebhookRegistration,
 } from "../../integration/integrations/shopify/webhook-registration";
+import type { ShopifyWebhookWatch, WebhookLook } from "../../integration/integrations/shopify/webhook-watch";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { MemberNotFoundError, UserValidationError } from "../users/errors";
 import type { TeamMember, UserAdminService } from "../users/service";
@@ -99,6 +100,8 @@ export interface PlatformAdminDeps {
   hasher: PasswordHasher;
   /** Ends the member's open sessions after a password reset. */
   sessions?: Pick<SessionStore, "deleteAllForUser">;
+  /** Remembers what Shopify was asked to send, and compares it with what it has. */
+  webhookWatch?: Pick<ShopifyWebhookWatch, "remember" | "look" | "forget">;
   /** Registers and removes the store's order (and app-uninstalled) webhooks in Shopify. */
   webhooks?: Pick<ShopifyWebhookRegistrar, "ensureOrderWebhook" | "removeOrderWebhook"> &
     Partial<
@@ -420,7 +423,13 @@ export class PlatformAdminService {
       if (before.connection && before.connection.shopDomain !== normalizedShop(link.shopDomain)) {
         await this.unregisterWebhook(before, options);
       }
-      const saved = await this.deps.shopify.saveConnection(storeId, toConnectionInput(link));
+      const saved = await this.deps.shopify.saveConnection(storeId, toConnectionInput(link)).catch(async (error: unknown) => {
+        // Not taken: the store linked before stays, and needs its webhooks back.
+        if (before.connection && before.connection.shopDomain !== normalizedShop(link.shopDomain)) {
+          await this.registerWebhook(before, options).catch(() => undefined);
+        }
+        throw error;
+      });
       const after = await this.getStore(storeId);
       const webhook = await this.registerWebhook(after, options);
       const currencyChange = saved.businessCurrencyChange;
@@ -434,6 +443,7 @@ export class PlatformAdminService {
   /** Best effort: a store whose webhook could not be registered still syncs on schedule. */
   private async registerWebhook(store: StoreDetail, options: LinkOptions): Promise<WebhookRegistration | null> {
     if (!this.deps.webhooks || !store.connection?.active || !options.publicBaseUrl) return null;
+    await this.deps.webhookWatch?.remember(store.id, store.connection.shopDomain, options.publicBaseUrl).catch(() => undefined);
     const orders = await this.deps.webhooks.ensureOrderWebhook(
       store.id,
       store.connection.shopDomain,
@@ -481,7 +491,21 @@ export class PlatformAdminService {
       const url = changesWebhookUrl(options.publicBaseUrl, store.id);
       const before = await this.instantUpdates(storeId, options);
       const after = await webhooks.setInstantUpdates(store.id, store.connection.shopDomain, url, enabled);
+      await this.deps.webhookWatch?.remember(store.id, store.connection.shopDomain, options.publicBaseUrl, enabled).catch(() => undefined);
       return { before, after };
+    });
+  }
+
+  /** Compares the store's webhooks with what SATURN asked for; `repair` puts lost ones back. */
+  async checkWebhooks(storeId: string, repair: boolean, actor: string | null, options: LinkOptions): Promise<WebhookLook> {
+    return runAsServer(async () => {
+      const store = await this.getStore(storeId);
+      if (!this.deps.webhookWatch || !store.connection?.active) throw new UserValidationError("Link an active Shopify store first.");
+      const look = await this.deps.webhookWatch.look(storeId, repair, actor);
+      if (look.state !== "unknown" || !repair || !options.publicBaseUrl) return look;
+      // Nothing left in Shopify to tell the address by: the administrator's own is the one.
+      await this.deps.webhookWatch.remember(storeId, store.connection.shopDomain, options.publicBaseUrl);
+      return this.deps.webhookWatch.look(storeId, repair, actor);
     });
   }
 
@@ -520,6 +544,8 @@ export class PlatformAdminService {
       // While the credentials still exist: stop Shopify sending orders here.
       await this.unregisterWebhook(before, options);
       await this.deps.shopify.deleteConnection(storeId);
+      // Only now: while a link exists, its missing webhooks must stay visible.
+      await this.deps.webhookWatch?.forget(storeId).catch(() => undefined);
       return { before, after: await this.getStore(storeId) };
     });
   }
