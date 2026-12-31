@@ -173,8 +173,9 @@ export interface ConfirmationsReport {
   byAgent: { userId: string; name: string | null; calls: number; confirmed: number; cancelled: number }[];
   cancelReasons: { reason: string; orders: number }[];
 }
-export const listConfirmations = (view: "open" | "resolved") =>
-  apiFetch<{ confirmations: ConfirmationRow[] }>(`/v1/confirmations?view=${view}`);
+export const listConfirmations = (view: "open" | "resolved", p: { q: string; outcome: string; by: string; page: number; pageSize: number }) =>
+  apiFetch<{ confirmations: ConfirmationRow[]; total: number }>(
+    `/v1/confirmations?${new URLSearchParams({ view, q: p.q, outcome: p.outcome, by: p.by, page: String(p.page), pageSize: String(p.pageSize) })}`);
 export const sendConfirmation = (taskId: string) =>
   apiFetch<{ sends: number; channel: "whatsapp" | "sms" | "simulated" }>(`/v1/confirmations/${encodeURIComponent(taskId)}/send`, { method: "POST", body: {} });
 export const bulkSendConfirmations = (taskIds: string[]) =>

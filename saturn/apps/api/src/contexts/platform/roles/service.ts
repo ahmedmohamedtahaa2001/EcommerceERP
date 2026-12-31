@@ -106,6 +106,8 @@ export class RoleService {
       await this.add(c, tenantId, id, added);
       // Who can't work on orders any more doesn't keep customers waiting for their call.
       if (removed.includes("orders:update")) {
+        // After whoever hands out customers right now (the same lock as the call queue).
+        await c.query("select pg_advisory_xact_lock(hashtextextended('call-queue:' || $1::text, 0))", [tenantId]);
         await c.query(`update cod_tasks set assigned_to = null, assigned_at = null
           where organization_id = $1 and status in ('pending', 'needs_agent') and assigned_to in (select user_id from memberships where organization_id = $1 and role = $2)`, [tenantId, before.key]);
       }

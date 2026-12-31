@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 
+import { writeAudit } from "../../platform/audit/pg";
 import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
 import {
@@ -7,13 +8,14 @@ import {
   principalCan, requirePermission,
   requirePrincipal,
   userCan,
+  type Principal,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
-import { CALL_RESULTS, callbackProblem, CANCEL_REASONS, isCancelReason, type CallResult } from "@saturn/domain";
+import { CALL_RESULTS, callbackProblem, CANCEL_REASONS, isCancelReason, queueRulesProblem, type CallResult, type MoveHow, type QueueRules } from "@saturn/domain";
 import { resolveRange } from "../../finance/finance/service";
 import { askerOf } from "../orders/cancellation-routes";
 import { CodError } from "../risk/service";
-import { QUEUE_FILTERS, type CallQueueService, type QueueFilter } from "./queue-service";
+import { QUEUE_FILTERS, QUEUE_RULES, type CallQueueService, type QueueFilter } from "./queue-service";
 import type { ConfirmationService } from "./service";
 import type { WorkLockService } from "../../support/work-locks/service";
 
@@ -21,8 +23,22 @@ const MAX_BULK = 200;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const uuid = (value: unknown, name: string): string => {
   if (typeof value !== "string" || !UUID.test(value)) throw new CodError(`${name} must be an id.`);
-  return value;
+  return value.toLowerCase();
 };
+
+/** Who leads the callers: runs the team, or decides on cancellations. */
+const leadsCallers = (p: Principal) => p.kind === "user" && (userCan(p.user, "users:write") || userCan(p.user, "orders:approve_cancel"));
+const ids = (value: unknown, name: string, max: number): string[] => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) throw new CodError(`${name} must be a list of 1 to ${max} ids.`);
+  return value.map((v) => uuid(v, name));
+};
+/** The record is saved with the change or not at all. */
+const inside = (c: Parameters<typeof writeAudit>[0]) => ({ record: (entry: Parameters<typeof writeAudit>[1]) => writeAudit(c, entry) });
+const pageOf = (query: Record<string, unknown>, size: number) => ({
+  page: Math.min(1000, Math.max(1, Math.trunc(Number(query.page)) || 1)),
+  pageSize: Math.min(100, Math.max(1, Math.trunc(Number(query.pageSize)) || size)),
+});
+const words = (value: unknown) => (typeof value === "string" ? value.replaceAll("\0", "").slice(0, 100) : "");
 
 export const ASK_BY_MESSAGE = "confirmations.ask_by_message";
 
@@ -58,25 +74,82 @@ export function registerConfirmationRoutes(
       await recordAudit(request, audit, { action: "confirmations.message_options_changed", objectType: "setting", objectId: ASK_BY_MESSAGE, before, after });
       return after;
     });
+
+    /** How often to try, and when untouched customers go back to everyone. */
+    app.get("/v1/confirmations/rules", read, async (request) => queue.rules(actorAndTenant(requirePrincipal(request)).tenantId));
+    app.put("/v1/confirmations/rules", manage, async (request) => {
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      const body = (request.body ?? {}) as Partial<QueueRules>;
+      const after = { maxTries: body.maxTries, giveBackAfterHours: body.giveBackAfterHours ?? null };
+      const problem = queueRulesProblem(after);
+      if (problem) throw new CodError(problem);
+      const before = await queue.rules(tenantId);
+      await settings.set(tenantId, QUEUE_RULES, after);
+      await recordAudit(request, audit, { action: "confirmations.rules_changed", objectType: "setting", objectId: QUEUE_RULES, before, after });
+      return after;
+    });
   }
+
+  /** Who has what and who is behind. Who doesn't lead the callers sees only their own line. */
+  app.get("/v1/confirmations/team", read, async (request) => {
+    const principal = requirePrincipal(request);
+    const { actor, tenantId } = actorAndTenant(principal);
+    const all = actor.kind === "user" ? leadsCallers(principal) : principalCan(principal, "reports:read");
+    if (!all && actor.kind !== "user") throw new CodError("This key may not read reports.", 403);
+    return queue.team(tenantId, all ? null : actor.id);
+  });
+
+  /** Moves many customers at once; `preview` only says what would happen. */
+  app.post("/v1/confirmations/move", write, async (request) => {
+    const principal = requirePrincipal(request);
+    const { tenantId } = actorAndTenant(principal);
+    if (!leadsCallers(principal)) throw new CodError("Only a manager can move customers.", 403);
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const kind = body.how;
+    if (kind !== "all" && kind !== "count" && kind !== "balance") throw new CodError("how must be all, count or balance.");
+    const { count } = body;
+    if (kind === "count" && !(typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 10_000)) throw new CodError("count must be a whole number, 1 or more.");
+    const preview = body.preview === true;
+    if (!preview && (typeof body.seen !== "string" || body.seen === "")) throw new CodError("Look at the result first, and send its seen back.");
+    const { moved: _orders, ...result } = await queue.move(tenantId, {
+      from: body.from === null || body.from === undefined ? null : uuid(body.from, "from"),
+      to: ids(body.to, "to", 50),
+      ...(body.taskIds === undefined ? {} : { taskIds: ids(body.taskIds, "taskIds", MAX_BULK) }),
+      how: (kind === "count" ? { kind, count } : { kind }) as MoveHow,
+      started: body.started !== false, preview,
+      ...(preview ? {} : { seen: body.seen as string }),
+    }, (c, done) => recordAudit(request, inside(c), {
+      action: "confirmation.moved_many", objectType: "cod_task", objectId: null,
+      before: { from: body.taskIds ? "chosen" : (body.from ?? null), customers: done.total }, after: { to: body.to, how: kind, customers: done.customers, moved: done.moved },
+    }));
+    return result;
+  });
 
   /** Orders waiting for the customer's confirmation (oldest first), or answered ones. */
   app.get("/v1/confirmations", read, async (request) => {
     const { tenantId } = actorAndTenant(requirePrincipal(request));
-    const { view } = (request.query ?? {}) as { view?: string };
-    return { confirmations: await confirmations.list(tenantId, view === "resolved" ? "resolved" : "open") };
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const page = pageOf(query, 100);
+    const { rows, total } = await confirmations.list(tenantId, query.view === "resolved" ? "resolved" : "open", {
+      ...page, q: words(query.q),
+      ...(typeof query.outcome === "string" && query.outcome ? { outcome: words(query.outcome) } : {}),
+      ...(query.by ? { by: uuid(query.by, "by") } : {}),
+    });
+    return { confirmations: rows, total, ...page };
   });
 
   /** The call queue: open confirmations by filter, with a count for each. */
   app.get("/v1/confirmations/queue", read, async (request) => {
-    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const principal = requirePrincipal(request);
+    const { actor, tenantId } = actorAndTenant(principal);
     const query = (request.query ?? {}) as Record<string, string | undefined>;
     const filter = query.filter ?? "all";
     if (!(QUEUE_FILTERS as readonly string[]).includes(filter)) throw new CodError(`filter must be one of: ${QUEUE_FILTERS.join(", ")}.`);
-    const page = Math.min(1000, Math.max(1, Math.trunc(Number(query.page)) || 1));
-    const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(query.pageSize)) || 25));
+    const { page, pageSize } = pageOf(query, 25);
+    const one = (name: "result" | "governorate") => (typeof query[name] === "string" && query[name] ? { [name]: words(query[name]) } : {});
     const result = await queue.list(tenantId, actor.kind === "user" ? actor.id : null,
-      { filter: filter as QueueFilter, page, pageSize, ...(typeof query.q === "string" ? { q: query.q.replaceAll("\0", "").slice(0, 100) } : {}) });
+      { filter: filter as QueueFilter, page, pageSize, q: words(query.q), people: principalCan(principal, "customers:read"), ...(query.taskId ? { taskId: uuid(query.taskId, "taskId") } : {}), ...one("result"), ...one("governorate"),
+        ...(query.owner ? { owner: query.owner === "none" ? "none" : uuid(query.owner, "owner") } : {}) });
     return { ...result, page, pageSize };
   });
 
@@ -91,7 +164,7 @@ export function registerConfirmationRoutes(
     const { tenantId } = actorAndTenant(principal);
     const taskId = uuid((request.params as { taskId: string }).taskId, "taskId");
     const [calls, buyer] = await Promise.all([
-      queue.calls(tenantId, taskId),
+      queue.calls(tenantId, taskId, principalCan(principal, "customers:read")),
       principalCan(principal, "customers:read") ? queue.buyer(tenantId, taskId) : null,
     ]);
     return { calls, buyer };
@@ -99,12 +172,15 @@ export function registerConfirmationRoutes(
 
   /** "Give me the next customer to call." Null when nobody is left. */
   app.post("/v1/confirmations/next", write, async (request) => {
-    const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+    const principal = requirePrincipal(request);
+    const { actor, tenantId } = actorAndTenant(principal);
     if (actor.kind !== "user") throw new CodError("Only a signed-in person can take a customer to call.", 403);
-    const taskId = await queue.takeNext(tenantId, actor.id);
-    if (!taskId) return { task: null };
-    const { rows } = await queue.list(tenantId, actor.id, { filter: "all", page: 1, pageSize: 1, taskId });
-    await recordAudit(request, audit, { action: "confirmation.taken", objectType: "cod_task", objectId: taskId, after: { assignedTo: actor.id } });
+    const taken = await queue.takeNext(tenantId, actor.id, (c, { taskId, from }) => recordAudit(request, inside(c), {
+      action: "confirmation.taken", objectType: "cod_task", objectId: taskId, ...(from.length > 0 ? { before: { alsoWith: from } } : {}), after: { assignedTo: actor.id },
+    }));
+    if (!taken) return { task: null };
+    const { taskId } = taken;
+    const { rows } = await queue.list(tenantId, actor.id, { filter: "all", page: 1, pageSize: 1, taskId, people: principalCan(principal, "customers:read") });
     return { task: rows[0] ?? null };
   });
 
@@ -119,12 +195,11 @@ export function registerConfirmationRoutes(
       to: person(body.to, "to"),
       from: person(body.from, "from"),
       by: actor.kind === "user" ? actor.id : null,
-      manager: principal.kind === "user" && userCan(principal.user, "users:write"),
-    });
-    await recordAudit(request, audit, {
+      manager: leadsCallers(principal),
+    }, (c, done) => recordAudit(request, inside(c), {
       action: "confirmation.assigned", objectType: "cod_task", objectId: taskId,
-      before: { assignedTo: result.from }, after: { assignedTo: result.to },
-    });
+      before: { assignedTo: done.from }, after: { assignedTo: done.to, orders: done.orders },
+    }));
     return result;
   });
 
@@ -197,7 +272,8 @@ export function registerConfirmationRoutes(
         await confirmations.send(tenantId, taskId);
         results.push({ taskId, sent: true });
       } catch (error) {
-        results.push({ taskId, sent: false, error: (error as Error).message });
+        if (!(error instanceof CodError)) request.log.warn({ err: error, taskId }, "a confirmation request was not sent");
+        results.push({ taskId, sent: false, error: error instanceof CodError ? error.message : "It could not be sent." });
       }
     }
     await recordAudit(request, audit, {
@@ -218,7 +294,7 @@ export function registerConfirmationRoutes(
       source: "agent",
       actor: { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
       asker: askerOf(requirePrincipal(request)),
-      ...(typeof note === "string" && note.trim() ? { response: note.trim().slice(0, 500) } : {}),
+      ...(typeof note === "string" && note.trim() ? { response: note.replaceAll("\0", "").trim().slice(0, 500) } : {}),
     });
     await recordAudit(request, audit, {
       action: "confirmation.resolved",

@@ -125,6 +125,8 @@ export async function logout(): Promise<void> {
     // Best effort: the session is cleared locally either way.
   }
   clearSession();
+  // What this tab kept for the person (a half-typed call) may name a customer.
+  window.sessionStorage.clear();
 }
 
 /** Boot validation: refreshes the stored user via `GET /v1/auth/me`. */

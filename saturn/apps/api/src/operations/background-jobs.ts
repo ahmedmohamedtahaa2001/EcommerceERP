@@ -15,6 +15,7 @@ import type { ShopifyWebhookWatch } from "../contexts/integration/integrations/s
 import type { ReservationService } from "../contexts/inventory/stock/reservation-service";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../contexts/platform/auth/context";
 import type { CartRecoveryService } from "../contexts/sales/cart-recovery/service";
+import type { CallQueueService } from "../contexts/sales/confirmations/queue-service";
 import type { ConfirmationService } from "../contexts/sales/confirmations/service";
 import type { Job, JobScheduler } from "../infrastructure/jobs/scheduler";
 
@@ -34,7 +35,7 @@ function minutes(env: NodeJS.ProcessEnv, name: string, fallback: number): number
  */
 export function backgroundJobs(
   s: {
-    bosta: BostaService; confirmations: ConfirmationService; leads: LeadService; reservations: ReservationService; recipes: RecipeService;
+    callQueue: CallQueueService; bosta: BostaService; confirmations: ConfirmationService; leads: LeadService; reservations: ReservationService; recipes: RecipeService;
     flowRunner: FlowRunner; tagRules: TagRuleService; catalogChanges: CatalogChangeService; digest: DigestService; alertWatch: AlertWatchService;
     cartRecovery: CartRecoveryService; teamNotices: TeamNoticeService; messageRules: MessageRulesService;
     notifications: { closeCutOff(): Promise<number> };
@@ -65,6 +66,8 @@ export function backgroundJobs(
         gapHours: Number(env.CONFIRMATION_FOLLOWUP_HOURS ?? 4), maxSends: Number(env.CONFIRMATION_MAX_SENDS ?? 3), quietHours: true,
       }),
     },
+    // Only businesses that chose after how many hours.
+    { key: "idle-calls", everySeconds: 10 * MINUTE, run: ({ problem }) => s.callQueue.giveBackIdle(problem) },
     { key: "lead-response-sweep", everySeconds: MINUTE, off: !leadWait, run: async () => (await s.leads.reassignUnanswered(leadWait)).length },
     { key: "reservation-expiry", everySeconds: MINUTE, run: () => s.reservations.expireDueEverywhere() },
     // Finishes orders that left while the server stopped half-way.

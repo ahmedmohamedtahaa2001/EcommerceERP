@@ -108,7 +108,7 @@ export class PgReservationStore implements ReservationStore {
   async shippedStillHeld(): Promise<Array<{ tenantId: string; orderId: string; byShopify: boolean; mirrored: boolean; shop: string | null }>> {
     return runAsServer(async () => {
       const result = await this.pool.query<{ organization_id: string; id: string; by_shopify: boolean; mirrored: boolean; shop: string | null }>(
-        `select o.organization_id, o.id, coalesce(e.source = 'shopify', false) as by_shopify,
+        `select o.organization_id, o.id, coalesce(e.source = 'shopify', false) or o.status = 'cancelled' as by_shopify,
                 (select c.shop_domain from shopify_connections c where c.organization_id = o.organization_id limit 1) as shop,
                 -- Shopify sent it out in the meantime, and the stock step already took its lower number for every line.
                 (exists (select 1 from shopify_order_imports i where i.organization_id = o.organization_id and i.order_id = o.id
@@ -122,9 +122,10 @@ export class PgReservationStore implements ReservationStore {
            from orders o
            join lateral (select source, recorded_at from order_events
                           where organization_id = o.organization_id and order_id = o.id
-                            and to_status in ('shipped', 'out_for_delivery', 'delivered')
+                            and to_status in ('shipped', 'out_for_delivery', 'delivered', 'cancelled')
+                            and (to_status = 'cancelled') = (o.status = 'cancelled')
                           order by recorded_at limit 1) e on true
-          where o.status in ('shipped', 'out_for_delivery', 'delivered')
+          where o.status in ('shipped', 'out_for_delivery', 'delivered', 'cancelled')
             and e.recorded_at between now() - interval '2 days' and now() - interval '5 minutes'
             and exists (select 1 from stock_reservations r
                          where r.organization_id = o.organization_id and r.order_id = o.id and r.status = 'active')

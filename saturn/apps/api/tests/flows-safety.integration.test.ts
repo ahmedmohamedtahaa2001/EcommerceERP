@@ -89,7 +89,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     store: new PgOrderStore(pool), stock: { releaseForOrder: async () => 0, fulfillForOrder: async () => 0 } as never, cancelGate: cancelGate(pool),
   });
   const cancellations = new CancellationService({ pool, lifecycle, approvals: new ApprovalService(pool), shopifyNow: async () => shopify() });
-  const confirmations = new ConfirmationService({ pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
+  const confirmations = new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
   const courier = new BostaService(pool, new PgShipmentStore(pool),
     { transition: (t: string, id: string, status: string) => db.query("update orders set status = $3 where organization_id = $1 and id = $2", [t, id, status]) } as never,
     (key) => new BostaClient(key, bostaUrl, ((u: string, init: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(300) })) as typeof fetch));
@@ -824,7 +824,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
   it.each([true, false])("a parcel that is asked for between the look and the cancellation stops it (open question: %s)", async (task) => {
     const o = await order({ task, status: task ? "validated" : "confirmed" });
     const late = { transition: async (...a: Parameters<typeof lifecycle.transition>) => { await AGAINST["a parcel being asked for"]!(o.id); return lifecycle.transition(...a); } } as unknown as OrderLifecycleService;
-    const ports = flowPorts({ ...portDeps, lifecycle: late, confirmations: new ConfirmationService({ pool, cod: new CodService({ pool, clock }), lifecycle: late, cancellations, exceptions, messenger, clock }) });
+    const ports = flowPorts({ ...portDeps, lifecycle: late, confirmations: new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle: late, cancellations, exceptions, messenger, clock }) });
     expect(await ports.customerSaid(ORG, o.id, "cancelled", "in.race", null)).toBe("refused");
     expect(await statusOf(o.id)).not.toBe("cancelled");
   });
@@ -1113,7 +1113,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await event(waiting.id);
     expect(await off.runFor(ORG)).toEqual({ started: 0, handled: 0 });
     await db.query("insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, asks_confirmation) select organization_id, flow_id, version, $2, gen_random_uuid(), 't', true from flow_runs where order_id = $1", [asked.id, waiting.id]);
-    const quiet = new ConfirmationService({ pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock, flowsOff: true });
+    const quiet = new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock, flowsOff: true });
     await quiet.runFollowUps({ firstDelayMinutes: -1 });
     expect([got(asked.phone).length, got(waiting.phone).length]).toEqual([1, 1]);
     await off.reply(ORG, { from: asked.phone, text: "x", messageId: "in.off", choiceId: choiceIds(asked.phone)[1]! });
@@ -1204,5 +1204,42 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await db.query("insert into cod_tasks (organization_id, order_id, channel, status, due_at, assigned_to) values ($1, $2, 'whatsapp', 'pending', now(), $3)", [ORG, randomUUID(), other]);
     await db.query("update cod_tasks set assigned_to = null where assigned_to = $1", [other]);
     expect((await runner.runFor(ORG)).started).toBe(0);
+  });
+
+  it("typed words that moved the order and then broke off are completed when the message comes again", async () => {
+    for (const [said, status] of [["1", "confirmed"], ["cancel", "cancelled"]] as const) {
+      const o = await order();
+      const task = (await db.query("select id from cod_tasks where order_id = $1", [o.id])).rows[0].id as string;
+      const messageId = `in.half-${status}`;
+      await db.query("insert into inbound_messages (organization_id, message_id) values ($1, $2)", [ORG, messageId]);
+      await db.query(`create or replace function zz_half() returns trigger language plpgsql as $$ begin if new.task_id = '${task}' then raise exception 'cut'; end if; return new; end $$`);
+      await db.query("create trigger zz_half before insert on cod_attempts for each row execute function zz_half()");
+      try {
+        await expect(confirmations.replyFromPhone(ORG, o.phone, said, { messageId })).rejects.toThrow(/cut/);
+      } finally {
+        await db.query("drop trigger zz_half on cod_attempts");
+        await db.query("drop function zz_half()");
+      }
+      expect(await confirmations.replyFromPhone(ORG, o.phone, said, { messageId })).toMatchObject({ taskId: task, understood: true, outcome: status });
+      expect((await db.query("select o.status, t.outcome, t.source, t.attempts from orders o join cod_tasks t on t.order_id = o.id where o.id = $1", [o.id])).rows)
+        .toEqual([{ status, outcome: status, source: "customer_reply", attempts: 1 }]);
+      expect((await db.query("select 1 from order_events where order_id = $1 and note like '%did not change%'", [o.id])).rowCount).toBe(0);
+    }
+  });
+
+  it("an answer to an automation that moved the order and then broke off is completed when it is read again", async () => {
+    const o = await order();
+    const task = (await db.query("select id from cod_tasks where order_id = $1", [o.id])).rows[0].id as string;
+    await db.query(`create or replace function zz_half() returns trigger language plpgsql as $$ begin if new.task_id = '${task}' then raise exception 'cut'; end if; return new; end $$`);
+    await db.query("create trigger zz_half before insert on cod_attempts for each row execute function zz_half()");
+    const ports = flowPorts(portDeps);
+    try {
+      await expect(ports.customerSaid(ORG, o.id, "confirmed", "in.flow-half", null)).rejects.toThrow(/cut/);
+    } finally {
+      await db.query("drop trigger zz_half on cod_attempts");
+      await db.query("drop function zz_half()");
+    }
+    for (let i = 0; i < 2; i++) expect(await ports.customerSaid(ORG, o.id, "confirmed", "in.flow-half", null)).toBe("done");
+    expect((await db.query("select outcome, source, attempts from cod_tasks where id = $1", [task])).rows).toEqual([{ outcome: "confirmed", source: "customer_reply", attempts: 1 }]);
   });
 });

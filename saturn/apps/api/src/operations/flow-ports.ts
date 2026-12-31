@@ -44,6 +44,8 @@ export function flowPorts(deps: {
       const now = await look(tenantId, orderId);
       if (!now) return "refused";
       if (now.status === said) {
+        // An earlier reading may have moved the order and then broken off.
+        await confirmations.finish(tenantId, orderId, said, requestIdOf(messageId));
         if (said === "cancelled" && reason) await confirmations.saveReason(tenantId, orderId, reason);
         return "done";
       }

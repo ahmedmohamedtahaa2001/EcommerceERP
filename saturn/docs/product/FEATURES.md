@@ -107,6 +107,10 @@ different customer. Each call is saved with how it ended, a note and the next
 call time; every cancellation in the console asks for a reason. A manager can
 move customers between people and sees calls per person and why orders are
 cancelled. The call screen also shows how the customer's other orders ended.
+All waiting orders of one customer go to one person. Promised callbacks come
+first, and late ones have their own list. The **Team** tab shows who has what
+and who is behind; a manager can move many customers at once and sees the
+result first. A setting can give untouched customers back to everyone.
 Rules: `docs/product/saturn-v2/CALL_QUEUE.md`.
 
 ### Answers by message (optional)

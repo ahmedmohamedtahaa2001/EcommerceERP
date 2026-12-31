@@ -92,7 +92,8 @@ import { DeliveryAnalyticsService } from "./contexts/fulfillment/delivery-analyt
 import { FinanceService } from "./contexts/finance/finance/service";
 import { DepositService } from "./contexts/finance/payments/deposit-service";
 import { DashboardService } from "./contexts/analytics/dashboard/service";
-import { CallQueueService } from "./contexts/sales/confirmations/queue-service";
+import { CallQueueService, QUEUE_RULES } from "./contexts/sales/confirmations/queue-service";
+import { DEFAULT_QUEUE_RULES, queueRulesProblem } from "@saturn/domain";
 import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
 import { TemplateRegistry } from "./contexts/integration/connections/templates";
@@ -401,11 +402,16 @@ export function buildFullApp(
     cod,
     lifecycle: orderLifecycle,
     cancellations,
+    releaseStock: (tenantId, orderId, actor) => reservations.releaseForOrder(tenantId, orderId, actor),
     exceptions: exceptionStore,
     messenger,
     clock: systemClock,
     flowsOff: process.env.FLOWS_DISABLED === "1",
     asksByMessage: async (tenantId) => (await settings.get(tenantId, ASK_BY_MESSAGE, { enabled: false })).enabled,
+    maxTries: async (tenantId) => {
+      const rules = await settings.get(tenantId, QUEUE_RULES, DEFAULT_QUEUE_RULES);
+      return (queueRulesProblem(rules) ? DEFAULT_QUEUE_RULES : rules).maxTries;
+    },
   });
   const returns = new ReturnsService({
     pool,
@@ -564,7 +570,7 @@ export function buildFullApp(
   const templates = new TemplateRegistry({
     pool, connections, uses: async (tenantId) => [...(await recipes.templateUses(tenantId)), ...(await flows.templateUses(tenantId))],
   });
-  const callQueue = new CallQueueService(pool);
+  const callQueue = new CallQueueService(pool, { rules: (tenantId) => settings.get(tenantId, QUEUE_RULES, null) });
   const orderTags = new OrderTagService(pool);
   const flowRunner = new FlowRunner({
     pool, messenger, words: flowWords, clock: systemClock, off: process.env.FLOWS_DISABLED === "1",
@@ -755,7 +761,7 @@ export function buildFullApp(
     pool,
     lock: sharedJobLock(controlPool),
     log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
-    jobs: backgroundJobs({ webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
+    jobs: backgroundJobs({ callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
   });
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => jobs.start());

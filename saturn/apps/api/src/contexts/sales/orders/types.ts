@@ -371,6 +371,8 @@ export interface OrderEventContext {
   onlyIfFree?: boolean;
   /** Why it is cancelled (`CANCEL_REASONS`); used only for `cancelled`. */
   cancelReason?: RecordedCancelReason;
+  /** The call or message whose answer moved it, so a retry can finish what broke off after this step. */
+  callId?: string;
   /** The authorized cancellation it carries out (approved access policy). */
   cancellationId?: string;
 }

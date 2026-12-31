@@ -126,7 +126,7 @@ export class ReservationService {
   /**
    * Orders that left in the last two days while their stock is still held:
    * the server stopped, or the database failed, between moving the order and
-   * taking its stock. Returns how many orders were put right. Older ones are
+   * taking its stock. A cancelled order that still holds stock is freed. Returns how many orders were put right. Older ones are
    * not touched: changing history is a person's decision.
    */
   async finishShipped(

@@ -139,7 +139,14 @@ If WhatsApp isn't connected, the page shows that messages are **simulated**. Not
 
 While you call, **Their other orders with us** shows how many were delivered, came back, were cancelled or are still open. It counts only orders recorded in SATURN.
 
-A customer who does not answer comes back by themselves later. After six unanswered calls they are under **Needs a decision**. Managers can move a customer to someone else.
+A customer who does not answer comes back by themselves later. After six unanswered calls they are under **Needs a decision**.
+
+If the customer has other orders waiting, they are shown at the top: ask about them in the same call. The keys 1 to 8 choose how the call ended; saving is always a click. If the connection breaks, press save again: the call counts once.
+
+**Leading the callers** (managers):
+1. **Team** shows who has how much, who is late with a promised callback, and who is on a call now.
+2. **Move their work** or **Hand out what nobody has**: choose who receives the customers and look at the result, then move. Customers on a call stay.
+3. **Calling rules** (owner): how many unanswered calls, and whether customers nobody touched go back to everyone.
 
 ### Alerts
 **Purpose:** team notifications (stock running out, overdue work, failed syncs). Mark them read or open the linked item. Each alert is shown once, never duplicated.

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { normalizePhone } from "@saturn/shared";
 
@@ -70,6 +70,8 @@ describe("screenshot phone check: fails closed", () => {
 
 describe("screenshot phone check: staged content", () => {
   const repo = mkdtempSync(join(tmpdir(), "pii-test-"));
+  // A git hook hands its own GIT_DIR to the tests: without this they write into the real repository.
+  for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) vi.stubEnv(name, undefined);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
   git("init", "-q");
   const png = (tag: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`fake-${tag}`)]);

@@ -5,6 +5,24 @@ and what was not.
 
 ---
 
+## The call centre (2026-12-31, not released)
+
+API, console and **one migration** (`20270108000100`, two indexes).
+
+- **One customer, one caller.** All waiting orders of a customer go to the same person. Before, two people could call the same customer about two orders.
+- **An answer is never lost halfway.** If the connection breaks after the order changed, saving again completes the call. Before, it said "already answered" and the call was missing.
+- **Stock of a cancelled order is always freed.** If the server stopped halfway, the units stayed reserved for ever; now trying again frees them, and so does a check every 10 minutes.
+- **Promised callbacks come first,** and late ones have their own list.
+- **Team tab:** who has what, who is late, who is on a call, and what everybody did today.
+- **Move many customers** at once, with the result shown before anything moves.
+- **Calling rules:** how often to try, and giving untouched customers back to everyone after some hours. The second is off until someone chooses it.
+- **The call screen** shows the customer's other waiting orders, colleagues' notes, tags and the delivery fee; keys 1 to 8 choose the result; a refresh loses nothing.
+- **Filters** by person, last call and governorate, kept in the address. The answered list has search and pages.
+- Whoever approves cancellations (Supervisor, once the access rules are switched on) may also move customers.
+- **Checked** with invented data on local databases and in a browser. **Not checked:** real calls and real callers.
+
+---
+
 ## Nothing lost, nothing claimed (2026-12-31)
 
 API, console and **six migrations** (`20270107000100` to `20270107000600`).

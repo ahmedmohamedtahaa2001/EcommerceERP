@@ -489,7 +489,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("deposits (DB)", () => {
       await confirmations.send(org, task);
       const flow = await withOrg(pool, org, (c) => ordersNow(c, org, [order]));
       const queue = (await new CallQueueService(pool).list(org, null, { filter: "all", page: 1, pageSize: 50, taskId: task })).rows[0]!;
-      const row = (await confirmations.list(org, "open")).find((r) => r.taskId === task)!;
+      const row = (await confirmations.list(org, "open")).rows.find((r) => r.taskId === task)!;
       return { message: messages.at(-1)!, word: flow.get(order)!.words("en", new Date()).amount, queue: [queue.amountMinor, queue.paidMinor], row: [row.amountMinor, row.paidMinor] };
     };
 

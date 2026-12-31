@@ -182,6 +182,18 @@ describe.skipIf(!runDbTests)("Order lifecycle against Postgres", () => {
       return id;
     }
 
+    it("is freed later when the order was cancelled and the server stopped before freeing it", async () => {
+      const id = await createOrder();
+      await validationService.validate(tenantA, id, locationId, null);
+      const [reserved, stock] = [await reservedBalance(), await onHand()];
+      await client.query("update orders set status = 'cancelled' where id = $1", [id]);
+      await client.query(
+        `insert into order_events (organization_id, order_id, event_type, from_status, to_status, recorded_at)
+         values ($1, $2, 'status_changed', 'validated', 'cancelled', now() - interval '10 minutes')`, [tenantA, id]);
+      await reservations.finishShipped();
+      expect([await reservedBalance(), await onHand(), await leftHeld(id)]).toEqual([reserved - 2, stock, 0]);
+    });
+
     it("goes completely or not at all", async () => {
       const id = await halfShipped(null);
       const [reserved, stock] = [await reservedBalance(), await onHand()];

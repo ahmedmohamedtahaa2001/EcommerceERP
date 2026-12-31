@@ -234,6 +234,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       return new Response(JSON.stringify({ messages: [{ id: `wamid.${sent.length}` }] }));
     });
     const confirmations = new ConfirmationService({
+      releaseStock: async () => 0,
       pool,
       cod: new CodService({ pool, clock: systemClock }),
       lifecycle: {} as never,
@@ -273,6 +274,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     const log = new MessageLog(pool);
     const messenger = new OrgMessenger(service, async () => { calls++; return answer(); }, log);
     const confirmations = new ConfirmationService({
+      releaseStock: async () => 0,
       pool, cod: new CodService({ pool, clock: systemClock }), lifecycle: {} as never, exceptions: {} as never, messenger, clock: systemClock,
     });
     const orderId = (await client.query<{ id: string }>(
@@ -337,6 +339,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       },
     };
     const confirmations = new ConfirmationService({
+      releaseStock: async () => 0,
       pool, cod: new CodService({ pool, clock: systemClock }), lifecycle: lifecycle as never, exceptions: {} as never, messenger,
       clock: { now: () => now }, asksByMessage: async () => true,
     });

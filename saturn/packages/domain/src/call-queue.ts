@@ -68,12 +68,12 @@ export type FollowUp =
   | { kind: "none" };
 
 /** What follows a call. `unanswered` counts this one too. */
-export function followUpAfter(result: CallResult, unanswered: number, now: Date, callbackAt: Date | null): FollowUp {
+export function followUpAfter(result: CallResult, unanswered: number, now: Date, callbackAt: Date | null, maxTries: number = MAX_UNANSWERED_CALLS): FollowUp {
   if (result === "confirmed" || result === "cancelled") return { kind: "none" };
   if (result === "changed" || result === "wrong_number") return { kind: "decide" };
   // The customer chose this time: kept as it is.
   if (result === "call_back") return callbackAt ? { kind: "call", at: callbackAt } : { kind: "decide" };
-  if (unanswered >= MAX_UNANSWERED_CALLS) return { kind: "decide" };
+  if (unanswered >= maxTries) return { kind: "decide" };
   return { kind: "call", at: nextCallingTime(new Date(now.getTime() + RETRY_AFTER[result]!)) };
 }
 
@@ -83,4 +83,47 @@ export function callbackProblem(at: Date | null, now: Date): string | null {
   if (at.getTime() < now.getTime() + MINUTE) return "The time to call back must be in the future.";
   if (at.getTime() > now.getTime() + MAX_CALLBACK_DAYS * 24 * 60 * MINUTE) return `A call can be planned up to ${MAX_CALLBACK_DAYS} days ahead.`;
   return null;
+}
+
+/** What a business may choose about its queue. */
+export interface QueueRules {
+  /** Unanswered calls before a person decides. */
+  maxTries: number;
+  /** Customers nobody touched for this many hours after their time go back to everyone. Null: never. */
+  giveBackAfterHours: number | null;
+}
+export const DEFAULT_QUEUE_RULES: QueueRules = { maxTries: MAX_UNANSWERED_CALLS, giveBackAfterHours: null };
+
+/** Why these rules are refused, or null when they are fine. */
+export function queueRulesProblem(value: unknown): string | null {
+  const v = (value ?? {}) as Record<string, unknown>;
+  const whole = (n: unknown, from: number, to: number) => typeof n === "number" && Number.isInteger(n) && n >= from && n <= to;
+  if (!whole(v.maxTries, 2, 12)) return "maxTries must be a whole number from 2 to 12.";
+  if (v.giveBackAfterHours !== null && !whole(v.giveBackAfterHours, 1, 72)) return "giveBackAfterHours must be a whole number from 1 to 72, or null.";
+  return null;
+}
+
+/** How much work moves: everything, a number of customers, or until giver and receivers have about the same. */
+export type MoveHow = { kind: "all" } | { kind: "count"; count: number } | { kind: "balance" };
+
+/**
+ * Who receives which customer. `movable` in the order they should go;
+ * `giverLoad` also counts the ones that stay. Each goes to whoever has the
+ * least at that moment.
+ */
+export function planMoves(
+  movable: readonly string[], giverLoad: number, receivers: readonly { userId: string; load: number }[], how: MoveHow,
+): { customer: string; to: string }[] {
+  const load = new Map(receivers.map((r) => [r.userId, r.load]));
+  const moves: { customer: string; to: string }[] = [];
+  if (load.size === 0) return moves;
+  let giver = giverLoad;
+  for (const customer of how.kind === "count" ? movable.slice(0, how.count) : movable) {
+    const [to, least] = [...load].reduce((a, b) => (b[1] < a[1] ? b : a));
+    if (how.kind === "balance" && giver - least < 2) break;
+    moves.push({ customer, to });
+    load.set(to, least + 1);
+    giver -= 1;
+  }
+  return moves;
 }

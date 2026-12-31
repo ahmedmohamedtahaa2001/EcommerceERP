@@ -56,7 +56,7 @@ describe.skipIf(!runDbTests)("automation flows", () => {
     store: new PgOrderStore(pool), stock: { releaseForOrder: async () => 0, fulfillForOrder: async () => 0 } as never, cancelGate: cancelGate(pool),
   });
   const cancellations = new CancellationService({ pool, lifecycle, approvals: new ApprovalService(pool), shopifyNow: async () => null });
-  const confirmations = new ConfirmationService({ pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
+  const confirmations = new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
   const shipped: string[] = [];
   const ports = flowPorts({
     pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), clock,

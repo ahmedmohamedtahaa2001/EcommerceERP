@@ -93,6 +93,8 @@ const FLOW_ASKS = (orderId: string, off: string) => `exists (select 1 from flow_
 
 const UNCLEAR_IN_A_ROW = 3;
 
+type AnswerInput = Parameters<ConfirmationService["answerOnce"]>[2];
+
 export class ConfirmationService {
   constructor(
     private readonly deps: {
@@ -101,6 +103,8 @@ export class ConfirmationService {
       lifecycle: OrderLifecycleService;
       /** Cancelling under the approved access policy. */
       cancellations?: CancellationService;
+      /** Frees what a cancelled order still holds; repeating it changes nothing. */
+      releaseStock: (tenantId: string, orderId: string, actor: Actor) => Promise<unknown>;
       exceptions: ExceptionStore;
       messenger: OrgMessenger;
       clock: { now(): Date };
@@ -108,6 +112,8 @@ export class ConfirmationService {
       asksByMessage?: (tenantId: string) => Promise<boolean>;
       /** Automations are switched off on this server. */
       flowsOff?: boolean;
+      /** Unanswered calls before a person decides, as this business chose. */
+      maxTries?: (tenantId: string) => Promise<number>;
     },
   ) {}
 
@@ -131,28 +137,39 @@ export class ConfirmationService {
     return task.id;
   }
 
-  async list(tenantId: string, view: "open" | "resolved", limit = 100): Promise<ConfirmationRow[]> {
-    return withOrg(this.deps.pool, tenantId, async (c) => {
+  async list(
+    tenantId: string, view: "open" | "resolved",
+    options: { q?: string; outcome?: string; by?: string; page?: number; pageSize?: number } = {},
+  ): Promise<{ rows: ConfirmationRow[]; total: number }> {
+    const { page = 1, pageSize = 100 } = options;
+    const q = (options.q ?? "").trim();
+    const found = await withOrg(this.deps.pool, tenantId, async (c) => {
       const { rows } = await c.query(
-        `select t.id as task_id, t.order_id, o.order_number, o.status as order_status,
+        // The page first, its details after: far pages stay fast.
+        `with page as materialized (
+           select t.id, count(*) over ()::int as total
+             from cod_tasks t join orders o on o.id = t.order_id left join customers cu on cu.id = o.customer_id
+            where t.organization_id = $1
+              and (($2 = 'open' and t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated'))
+                or ($2 = 'resolved' and t.status = 'resolved'))
+              and ($5 = '' or o.order_number ilike $6 or cu.full_name ilike $6)
+              and ($7::text is null or t.outcome = $7) and ($8::uuid is null or t.confirmed_by = $8)
+            order by case when $2 = 'open' then t.created_at end, case when $2 = 'resolved' then t.resolved_at end desc, t.id
+            limit $3 offset $4)
+         select t.id as task_id, t.order_id, o.order_number, o.status as order_status,
                 cu.full_name, cu.phone, ${askedOfCustomer("o", "p")}, o.currency,
-                t.status, t.outcome, t.source, u.full_name as confirmed_by_name,
-                t.attempts, t.sends, t.last_sent_at, t.last_channel, t.created_at, t.resolved_at
-           from cod_tasks t
+                t.status, t.outcome, t.source, app_member_name(t.organization_id, t.confirmed_by) as confirmed_by_name,
+                t.attempts, t.sends, t.last_sent_at, t.last_channel, t.created_at, t.resolved_at, page.total
+           from page join cod_tasks t on t.id = page.id
            join orders o on o.id = t.order_id
            left join customers cu on cu.id = o.customer_id
-           left join payments p on p.order_id = o.id and p.method = 'cod'
-           left join users u on u.id = t.confirmed_by
+           left join lateral (select * from payments x where x.organization_id = o.organization_id and x.order_id = o.id and x.method = 'cod' order by x.id limit 1) p on true
           where t.organization_id = $1
-            and (($2 = 'open' and t.status in ('pending','needs_agent')
-                  and o.status in ('pending','on_hold','validated'))
-              or ($2 = 'resolved' and t.status = 'resolved'))
           order by case when $2 = 'open' then t.created_at end asc,
-                   case when $2 = 'resolved' then t.resolved_at end desc
-          limit $3`,
-        [tenantId, view, limit],
+                   case when $2 = 'resolved' then t.resolved_at end desc, t.id`,
+        [tenantId, view, pageSize, (page - 1) * pageSize, q, `%${q.replace(/[\\%_]/g, "\\$&")}%`, options.outcome ?? null, options.by ?? null],
       );
-      return rows.map((r) => ({
+      return { total: rows[0]?.total ?? 0, rows: rows.map((r) => ({
         taskId: r.task_id,
         orderId: r.order_id,
         orderNumber: r.order_number,
@@ -173,8 +190,11 @@ export class ConfirmationService {
         lastChannel: r.last_channel,
         createdAt: r.created_at,
         resolvedAt: r.resolved_at,
-      }));
+      })) };
     });
+    // Past the end there is no row to carry the total.
+    if (found.rows.length > 0 || page === 1) return found;
+    return { rows: [], total: (await this.list(tenantId, view, { ...options, page: 1, pageSize: 1 })).total };
   }
 
   /** Sends (or resends) the confirmation request to the customer. */
@@ -401,6 +421,11 @@ export class ConfirmationService {
           order by t.created_at limit 50`, [tenantId, digits, message.answersTo ?? null])).rows,
     }));
     if (repeated) return { taskId: repeated.task_id, understood: true, outcome: repeated.outcome };
+    if (before && requestId && said) {
+      // These words already moved the order and then broke off: the same answer is completed, nobody else is bothered.
+      const done = await this.finish(tenantId, before.orderId, said, requestId, text.trim().slice(0, 500));
+      if (done) return { taskId: done.taskId, understood: true, outcome: done.outcome };
+    }
     const tasks = before ? found.filter((t) => t.order_id === before.orderId) : found;
     const asked = tasks.filter((t) => t.asked);
     const candidates = asked.length > 0 ? asked : tasks;
@@ -579,7 +604,22 @@ export class ConfirmationService {
    * read in, so of two people answering at once one is refused; the call is
    * saved after that. A call can't claim a result the order doesn't have.
    */
-  async answer(
+  async answer(tenantId: string, taskId: string, input: AnswerInput): Promise<AnswerResult> {
+    try {
+      return await this.answerOnce(tenantId, taskId, input);
+    } catch (error) {
+      const refusal = error as { statusCode?: number; status?: number };
+      // A fault stays a fault: asking again finishes it. A refusal may only mean that the same press, sent twice, was faster.
+      if (!input.requestId || (refusal.statusCode ?? refusal.status ?? 500) >= 500) throw error;
+      const task = await this.taskWithOrder(tenantId, taskId);
+      const same = (await this.alreadySaved(tenantId, taskId, input.requestId, input.result))
+        || (task.status === "resolved" && (await this.brokeOff(tenantId, task.order_id, input)));
+      if (!same) throw error;
+      return this.answerOnce(tenantId, taskId, input);
+    }
+  }
+
+  private async answerOnce(
     tenantId: string,
     taskId: string,
     input: {
@@ -604,6 +644,11 @@ export class ConfirmationService {
       if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);
       return { taskId, outcome: result, orderStatus: task.order_status, status: task.status, nextCallAt: task.next_attempt_at?.toISOString() ?? null };
     }
+    if (input.requestId && task.status === "resolved" && (await this.brokeOff(tenantId, task.order_id, input))) {
+      // This very answer moved the order and then broke off: its stock may still be held, and its record is missing.
+      if (result === "cancelled" && task.order_status === "cancelled") await this.deps.releaseStock(tenantId, task.order_id, input.actor);
+      return { taskId, outcome: result, orderStatus: task.order_status, ...(await this.saveCall(tenantId, task.order_id, taskId, input)) };
+    }
     if (task.status === "resolved") throw new CodError("This order is already answered.");
     this.assertAwaiting(task);
     if (result === "confirmed" && task.order_status !== "validated") {
@@ -611,7 +656,7 @@ export class ConfirmationService {
     }
     const byCustomer = input.source === "customer_reply";
     // A customer's own reply is theirs, not the team's.
-    const event = { expectedFrom: task.order_status, ...(byCustomer ? { source: "customer" as const } : {}) };
+    const event = { expectedFrom: task.order_status, ...(byCustomer ? { source: "customer" as const } : {}), ...(input.requestId ? { callId: input.requestId } : {}) };
     let orderStatus = task.order_status;
     let cancellation: Cancellation | undefined;
     if (result === "confirmed") {
@@ -631,6 +676,24 @@ export class ConfirmationService {
     const saved = await this.saveCall(tenantId, task.order_id, taskId, input);
     if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);
     return { taskId, outcome: result, orderStatus, ...saved, ...(cancellation ? { cancellation } : {}) };
+  }
+
+  /** Completes the customer's own answer that moved the order and then broke off. Null when there is none. */
+  async finish(tenantId: string, orderId: string, result: CallResult, requestId: string, response?: string): Promise<AnswerResult | null> {
+    const half = (await withOrg(this.deps.pool, tenantId, (c) => c.query<{ id: string }>(
+      "select id from cod_tasks where organization_id = $1 and order_id = $2 and status = 'resolved' order by created_at desc limit 1", [tenantId, orderId]))).rows[0];
+    if (!half || !(await this.brokeOff(tenantId, orderId, { result, requestId, actor: null }))) return null;
+    return this.answer(tenantId, half.id, { result, source: "customer_reply", actor: null, requestId, ...(response ? { response } : {}) });
+  }
+
+  /** Whether the order was moved to this answer by this same press of this same person. */
+  private async brokeOff(tenantId: string, orderId: string, { result, requestId, actor }: Pick<AnswerInput, "result" | "requestId" | "actor">): Promise<boolean> {
+    if (!requestId || (result !== "confirmed" && result !== "cancelled")) return false;
+    return withOrg(this.deps.pool, tenantId, async (c) => (await c.query(
+      `select 1 from order_events where organization_id = $1 and order_id = $2 and to_status = $3 and metadata ->> 'callId' = $4 and actor_id is not distinct from $5
+       union all
+       select 1 from order_cancellations where organization_id = $1 and order_id = $2 and source_ref = $4 and status = 'done' and $3 = 'cancelled' and actor_id is not distinct from $5
+       limit 1`, [tenantId, orderId, result, requestId, actor?.id ?? null])).rowCount! > 0);
   }
 
   /** One open problem per order, for whoever edits it. */
@@ -661,12 +724,13 @@ export class ConfirmationService {
     tenantId: string,
     orderId: string,
     taskId: string,
-    input: Parameters<ConfirmationService["answer"]>[2],
+    input: AnswerInput,
   ): Promise<{ status: string; nextCallAt: string | null }> {
     const { result } = input;
     const final = result === "confirmed" || result === "cancelled";
     const now = this.deps.clock.now();
     const userId = input.actor?.type === "user" ? input.actor.id : null;
+    const maxTries = UNREACHED.includes(result) ? await this.deps.maxTries?.(tenantId) : undefined;
     return withOrg(this.deps.pool, tenantId, async (c) => {
       // The order first, then the task: the same way round as when the order
       // moves (its trigger closes the task), so the two can't block each other.
@@ -682,7 +746,7 @@ export class ConfirmationService {
         throw new CodError("This order is already answered.");
       }
       const unanswered = UNREACHED.includes(result) ? task.unanswered + 1 : 0;
-      const follow = followUpAfter(result, unanswered, now, input.callbackAt ?? null);
+      const follow = followUpAfter(result, unanswered, now, input.callbackAt ?? null, maxTries);
       const next = follow.kind === "call" ? follow.at : null;
       const added = await c.query(
         `insert into cod_attempts (organization_id, task_id, channel, outcome, response, actor_id, next_attempt_at, request_id)

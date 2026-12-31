@@ -641,7 +641,7 @@ export class PgOrderStore implements OrderStore {
           actor?.id ?? null,
           at,
           eventSourceOf(actor, event),
-          JSON.stringify({ ...(event?.implied ? { implied: true } : {}), ...(cancelReason ? { cancelReason } : {}) }),
+          JSON.stringify({ ...(event?.implied ? { implied: true } : {}), ...(cancelReason ? { cancelReason } : {}), ...(event?.callId ? { callId: event.callId } : {}) }),
         ],
       );
       return true;

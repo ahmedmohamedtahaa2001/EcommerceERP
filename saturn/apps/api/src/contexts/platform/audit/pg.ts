@@ -1,6 +1,6 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { keysetClause } from "../platform/service";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import type {
   AuditActorType,
@@ -47,8 +47,13 @@ export class PgAuditWriter implements AuditWriter {
   constructor(private readonly pool: Pool) {}
 
   async record(entry: AuditEntryInput): Promise<void> {
-    await withOrg(this.pool, entry.tenantId, (client) =>
-      client.query(
+    await withOrg(this.pool, entry.tenantId, (client) => writeAudit(client, entry));
+  }
+}
+
+/** Inside the caller's own transaction: the change and its record are saved together or not at all. */
+export async function writeAudit(client: Pick<PoolClient, "query">, entry: AuditEntryInput): Promise<void> {
+  await client.query(
         `insert into audit_log
            (organization_id, actor_type, actor_id, action, object_type, object_id, before, after)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
@@ -62,9 +67,7 @@ export class PgAuditWriter implements AuditWriter {
           jsonb(entry.before),
           jsonb(entry.after),
         ],
-      ),
-    );
-  }
+  );
 }
 
 export class PgAuditReader implements AuditReader {
