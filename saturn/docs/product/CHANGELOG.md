@@ -5,9 +5,15 @@ and what was not.
 
 ---
 
-## The call centre (2026-12-31, not released)
+## v2.3
 
-API, console and **one migration** (`20270108000100`, two indexes).
+Released 2026-12-31: the call centre, and the two safer-sync parts below, which are on the live database already.
+
+---
+
+## The call centre (v2.3)
+
+API, console and **one migration** (`20270108000100`: two indexes and one function; no data changes).
 
 - **One customer, one caller.** All waiting orders of a customer go to the same person. Before, two people could call the same customer about two orders.
 - **An answer is never lost halfway.** If the connection breaks after the order changed, saving again completes the call. Before, it said "already answered" and the call was missing.
@@ -23,7 +29,7 @@ API, console and **one migration** (`20270108000100`, two indexes).
 
 ---
 
-## Nothing lost, nothing claimed (2026-12-31)
+## Nothing lost, nothing claimed (v2.3)
 
 API, console and **six migrations** (`20270107000100` to `20270107000600`).
 
@@ -42,7 +48,7 @@ API, console and **six migrations** (`20270107000100` to `20270107000600`).
 
 ---
 
-## A safer sync with Shopify and Bosta (2026-12-31)
+## A safer sync with Shopify and Bosta (v2.3)
 
 API, console and **two migrations** (`20270106000100`, `20270106000200`). **Shopify stops the version live uses now on 16 January 2027.** Without
 this release, stock changes made by people would then no longer reach the store.
