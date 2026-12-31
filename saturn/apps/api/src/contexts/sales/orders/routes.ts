@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   actorAndTenant,
   requirePermission,
+  principalCan,
   requirePrincipal,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
@@ -197,7 +198,10 @@ export function registerOrderRoutes(
       } else if (raw === "false") {
         filter.customerVisible = false;
       }
-      return { events: await service.listEvents(tenantId, id, filter) };
+      const events = await service.listEvents(tenantId, id, filter);
+      if (principalCan(requirePrincipal(request), "customers:read")) return { events };
+      // A customer's own words can hold their address or another number.
+      return { events: events.map((e) => (e.note?.startsWith('Customer wrote "') ? { ...e, note: "The customer wrote a message." } : e)) };
     },
   );
 

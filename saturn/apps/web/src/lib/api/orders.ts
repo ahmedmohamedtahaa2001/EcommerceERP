@@ -454,3 +454,6 @@ export function updateOrderLines(
 ): Promise<OrderDetail> {
   return apiFetch<OrderDetail>(`/v1/orders/${encodeURIComponent(id)}/lines`, { method: "PUT", body });
 }
+
+/** Queues the cancellation of an order cancelled here for the store. */
+export const sendShopifyCancellation = (orderId: string) => apiFetch(`/v1/orders/${encodeURIComponent(orderId)}/shopify-cancel`, { method: "POST", body: {} });

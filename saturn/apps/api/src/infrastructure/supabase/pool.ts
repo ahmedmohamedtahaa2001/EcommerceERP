@@ -36,6 +36,9 @@ export function createOperixPool(
   const pool = new OperixPool({
     connectionString: parsed.toString(),
     ...(ssl ? { ssl } : {}),
+    // A connection that is only half there is noticed, instead of waited for.
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     max: Number(env.DATABASE_POOL_MAX ?? 8),
     // Drop idle connections before a pooler/proxy silently does.
     idleTimeoutMillis: Number(env.DATABASE_IDLE_TIMEOUT_MS ?? 30_000),

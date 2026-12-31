@@ -6,7 +6,9 @@ import { ShipmentService } from "../src/contexts/fulfillment/shipments/service";
 const TENANT = "00000000-0000-4000-8000-00000000a901";
 
 function makeService(options: {
+  known?: { occurredAt: Date }[];
   orderStatus: string;
+  shipmentStatus?: string;
   lifecycle?: { transitions: Array<{ to: unknown; note?: string }> };
 }) {
   const events: string[] = [];
@@ -19,7 +21,7 @@ function makeService(options: {
       carrier: "testco",
       carrierShipmentId: "c-1",
       trackingNumber: "TRK-1",
-      status: "label_created",
+      status: options.shipmentStatus ?? "label_created",
       serviceLevel: null,
       labelUrl: null,
       createdAt: new Date(),
@@ -29,7 +31,8 @@ function makeService(options: {
       events.push("event");
       return {} as never;
     },
-    updateStatus: async () => undefined,
+    listEvents: async () => options.known ?? [],
+    updateStatus: async (_t: string, _i: string, status: string) => { events.push(status); },
   } as unknown as ShipmentStore;
 
   const orderUpdates: string[] = [];
@@ -74,6 +77,7 @@ function makeService(options: {
         : {}),
     } as never),
     orderUpdates,
+    events,
   };
 }
 
@@ -134,5 +138,19 @@ describe("carrier status → order lifecycle (I-14)", () => {
     );
 
     expect(orderUpdates).toEqual(["shipped"]);
+  });
+
+  it("late news is kept in the history and does not turn the parcel back", async () => {
+    const { service, orderUpdates, events } = makeService({ orderStatus: "confirmed", known: [{ occurredAt: new Date("2026-11-14T09:00:00Z") }] });
+    expect(await service.applyCarrierStatus(TENANT, "shipment-1", "carrier_accepted", MAPPING, new Date("2026-11-14T08:00:00Z"))).toEqual({ unmapped: false, status: "label_created" });
+    expect(events).toEqual(["event"]);
+    // Yet the parcel did leave: the order is told, however late.
+    expect(orderUpdates).toContain("shipped");
+  });
+
+  it("news of a parcel cancelled since moves no order", async () => {
+    const { service, orderUpdates } = makeService({ orderStatus: "confirmed", shipmentStatus: "cancelled", known: [{ occurredAt: new Date("2026-11-14T09:00:00Z") }] });
+    await service.applyCarrierStatus(TENANT, "shipment-1", "carrier_accepted", MAPPING, new Date("2026-11-14T08:00:00Z"));
+    expect(orderUpdates).toEqual([]);
   });
 });

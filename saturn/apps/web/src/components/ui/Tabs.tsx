@@ -70,6 +70,11 @@ export function Tabs({
     const tab = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[activeIndex];
     if (!tab) return;
     setBar({ left: tab.offsetLeft, width: tab.offsetWidth });
+    // On a phone the row scrolls sideways: bring the open tab into it,
+    // without moving the page itself.
+    const row = listRef.current;
+    if (row && row.scrollWidth > row.clientWidth)
+      row.scrollLeft += tab.getBoundingClientRect().left + tab.offsetWidth / 2 - (row.getBoundingClientRect().left + row.clientWidth / 2);
     // The words too: a tab with a count in it changes width.
   }, [activeIndex, words]);
 

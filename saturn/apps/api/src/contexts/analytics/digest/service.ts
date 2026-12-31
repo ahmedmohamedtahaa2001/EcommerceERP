@@ -1,7 +1,9 @@
 import type { Pool } from "pg";
 
-import type { OrgMessenger } from "../../integration/connections/messaging";
+import { failureOf, type OrgMessenger } from "../../integration/connections/messaging";
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { IS_LOW, RUNNING_OUT } from "../dashboard/service";
 import { codOutstanding, courierOwes } from "../../finance/payments/collection-sql";
 
 /**
@@ -31,7 +33,16 @@ export const DEFAULT_DIGEST: DigestSettings = {
 };
 export const DIGEST_KEY = "digest.settings";
 const LAST_SENT_KEY = "digest.last_sent";
+const REPORT_KEY = "digest.report";
+/** Tries per channel, one each time the timer comes round, and for how many hours after the chosen one. */
+const REPORT_TRIES = 6;
+const REPORT_HOURS = 3;
 const TZ = "Africa/Cairo";
+
+export interface DigestReport {
+  day: string;
+  channels: Record<string, { state: "sending" | "sent" | "accepted" | "off" | "failed" | "uncertain"; tries: number; at: string; error: string | null; messageId?: string | null }>;
+}
 
 export interface Digest {
   day: string;
@@ -52,7 +63,15 @@ export interface Digest {
     overdueProblems: number;
     courierOwesMinor: number;
     pendingApprovals: number;
+    /** Placed three days ago or more and not on their way. */
+    lateOrders: number;
+    ticketsLate: number;
+    lowStock: number;
+    /** Delivered 7 days ago or more, and the courier has not paid all of it. */
+    unpaidOrders: number;
+    messagesUnclear: number;
   };
+  carts: { left: number; reminded: number; wonBack: number };
   /** The money lines per currency, main currency first; never added across currencies. */
   money: { currency: string; valueMinor: number; collectedMinor: number; courierOwesMinor: number }[];
   stalled: {
@@ -148,7 +167,16 @@ export class DigestService {
            (select count(*) from approval_requests where organization_id = $1 and status = 'pending') as approvals,
            (select count(*) from quotes where organization_id = $1 and status = 'sent' and sent_at < now() - interval '3 days') as quotes,
            (select count(*) from returns where organization_id = $1 and status not in ('closed','dispositioned') and created_at < now() - interval '7 days') as returns,
-           (select count(*) from leads where organization_id = $1 and stage = 'assigned' and first_response_at is null) as unanswered`,
+           (select count(*) from leads where organization_id = $1 and stage = 'assigned' and first_response_at is null) as unanswered,
+           (select count(*) from orders where organization_id = $1 and status in ('pending','validated','on_hold','confirmed','allocated') and created_at < now() - interval '3 days') as late,
+           (select count(*) from tickets where organization_id = $1 and status not in ('resolved','closed') and sla_due_at < now()) as tickets,
+           (${RUNNING_OUT} select count(*) from stock s join sold d on d.variant_id = s.id where ${IS_LOW}) as low,
+           (select count(*) from orders o join payments p on p.organization_id = o.organization_id and p.order_id = o.id and p.method = 'cod'
+              cross join lateral (select coalesce(max(e.created_at), o.updated_at) as at from order_events e where e.order_id = o.id and e.to_status = 'delivered') d
+             where o.organization_id = $1 and ${courierOwes("o", "p")} and d.at < now() - interval '7 days') as unpaid,
+           (select count(*) from recipe_runs where organization_id = $1 and status = 'uncertain')
+             + (select count(*) from cart_recoveries where organization_id = $1 and status = 'uncertain')
+             + (select count(*) from exceptions where organization_id = $1 and status = 'open' and reason_code = 'FLOW_UNCLEAR') as unclear`,
         [tenantId],
       );
       const { rows: holders } = await c.query<{ holder: string; count: string }>(
@@ -159,6 +187,9 @@ export class DigestService {
           group by 1 order by count(*) desc limit 5`,
         [tenantId],
       );
+      const { rows: [k] } = await c.query(
+        `select count(*) filter (where ${inDay("abandoned_at")}) as left, count(*) filter (where sends > 0 and ${inDay("last_sent_at")}) as reminded,
+                count(*) filter (where status = 'recovered' and sends > 0 and ${inDay("recovered_at")}) as won from cart_recoveries where organization_id = $1`, [tenantId, day]);
       const num = (v: unknown) => Number(v ?? 0);
       const { rows: perCurrency } = await c.query<{ currency: string; value: string; collected: string; owes: string }>(
         `with cur as (
@@ -186,7 +217,9 @@ export class DigestService {
         now: {
           toConfirm: num(n.to_confirm), toShip: num(n.to_ship), onHold: num(n.on_hold), overdueProblems: num(n.overdue),
           courierOwesMinor: main ? main.courierOwesMinor : num(n.owes), pendingApprovals: num(n.approvals),
+          lateOrders: num(n.late), ticketsLate: num(n.tickets), lowStock: num(n.low), unpaidOrders: num(n.unpaid), messagesUnclear: num(n.unclear),
         },
+        carts: { left: num(k.left), reminded: num(k.reminded), wonBack: num(k.won) },
         stalled: {
           leads: holders.map((h) => ({ holder: h.holder, count: num(h.count) })),
           quotesNoReply: num(n.quotes),
@@ -197,64 +230,112 @@ export class DigestService {
     });
   }
 
-  /** Sends now to every configured channel. Returns where it went. */
-  async send(tenantId: string, orgName: string, now: Date = new Date()): Promise<{ sent: string[]; skipped: string[] }> {
+  /** Where the report goes, by these settings. */
+  private channels(tenantId: string, s: DigestSettings, orgName: string): { name: string; off: string; send: (text: string) => Promise<boolean | { messageId: string | null }> }[] {
+    const { messenger } = this.deps;
+    return [
+      ...(s.telegram ? [{ name: "telegram", off: "not connected", send: (text: string) => messenger.sendTelegram(tenantId, text) }] : []),
+      ...s.emails.map((to) => ({
+        name: `email:${to}`, off: "SMTP not connected",
+        send: (body: string) => messenger.sendEmail(tenantId, { to, subject: s.lang === "ar" ? `تقرير الصبح — ${orgName}` : `Morning report — ${orgName}`, body }),
+      })),
+      ...s.whatsappPhones.map((to) => ({
+        name: `whatsapp:${to}`, off: "not connected",
+        send: async (body: string) => {
+          const r = await messenger.send(tenantId, { to, body, purpose: "team" });
+          return r.channel !== "simulated" && { messageId: r.providerMessageId ?? null };
+        },
+      })),
+    ];
+  }
+
+  /** Sends now to every configured channel. One that fails doesn't stop the others. */
+  async send(tenantId: string, orgName: string, now: Date = new Date()): Promise<{ sent: string[]; skipped: string[]; failed: string[] }> {
     const settings = await this.getSettings(tenantId);
     const text = renderDigest(await this.build(tenantId, now), orgName, settings.lang);
-    const sent: string[] = [];
-    const skipped: string[] = [];
-    if (settings.telegram) {
-      if (await this.deps.messenger.sendTelegram(tenantId, text)) sent.push("telegram");
-      else skipped.push("telegram (not connected)");
+    const result = { sent: [] as string[], skipped: [] as string[], failed: [] as string[] };
+    for (const ch of this.channels(tenantId, settings, orgName)) {
+      try {
+        if (await ch.send(text)) result.sent.push(ch.name);
+        else result.skipped.push(`${ch.name} (${ch.off})`);
+      } catch (error) {
+        result.failed.push(`${ch.name} (${failureOf(error) === "uncertain" ? "no clear answer" : (error as Error).message.slice(0, 200)})`);
+      }
     }
-    for (const email of settings.emails) {
-      const ok = await this.deps.messenger.sendEmail(tenantId, {
-        to: email,
-        subject: settings.lang === "ar" ? `تقرير الصبح — ${orgName}` : `Morning report — ${orgName}`,
-        body: text,
-      });
-      (ok ? sent : skipped).push(ok ? `email:${email}` : `email:${email} (SMTP not connected)`);
-    }
-    for (const phone of settings.whatsappPhones) {
-      const r = await this.deps.messenger.send(tenantId, { to: phone, body: text, templateConfigKey: "report_template" });
-      (r.channel === "simulated" ? skipped : sent).push(
-        r.channel === "simulated" ? `whatsapp:${phone} (not connected)` : `${r.channel}:${phone}`,
-      );
-    }
-    return { sent, skipped };
+    return result;
+  }
+
+  /** What became of the last report by itself, per channel. */
+  async lastReport(tenantId: string): Promise<DigestReport | null> {
+    const report = await this.stored(tenantId);
+    // WhatsApp takes a message and says later whether it arrived.
+    const ids = Object.values(report?.channels ?? {}).flatMap((c) => (c.state === "accepted" && c.messageId ? [c.messageId] : []));
+    if (!report || ids.length === 0) return report;
+    const said = new Map((await runAsServer(async () => (await this.deps.pool.query<{ id: string; status: string; why: string | null }>(
+      "select provider_message_id as id, status, error_detail as why from message_deliveries where organization_id = $1 and provider_message_id = any($2)", [tenantId, ids])).rows)).map((r) => [r.id, r]));
+    return { ...report, channels: Object.fromEntries(Object.entries(report.channels).map(([name, c]) => {
+      const d = c.messageId ? said.get(c.messageId) : undefined;
+      return [name, d?.status === "failed" ? { ...c, state: "failed" as const, error: d.why } : d && ["delivered", "read"].includes(d.status) ? { ...c, state: "sent" as const } : c];
+    })) };
+  }
+
+  private stored(tenantId: string): Promise<DigestReport | null> {
+    return this.deps.settings.get<DigestReport | null>(tenantId, REPORT_KEY, null);
   }
 
   /**
-   * Timer tick: sends today's report to every business whose hour has come
-   * and that hasn't had it yet today. Runs as the server.
+   * Timer tick: today's report to every business whose hour has come. Each
+   * channel is written down before it is tried, so a restart can't send one
+   * twice. A clear failure is tried again for a few hours; one without a
+   * clear answer is not. Runs as the server, in one process at a time.
    */
-  async runDue(now: Date = new Date()): Promise<number> {
-    const client = await this.deps.pool.connect();
-    let orgs: { id: string; name: string }[];
-    try {
-      orgs = (
-        await client.query<{ id: string; name: string }>(
-          `select o.id, o.name from organizations o
-             join tenant_settings s on s.organization_id = o.id and s.key = $1
-            where (s.value ->> 'enabled')::boolean is true`,
-          [DIGEST_KEY],
-        )
-      ).rows;
-    } finally {
-      client.release();
-    }
+  async runDue(now: Date = new Date(), onError: (tenantId: string, error: unknown) => void = (_t, error) => { throw error; }): Promise<number> {
+    const orgs = await runAsServer(async () => (await this.deps.pool.query<{ id: string; name: string }>(
+      `select o.id, o.name from organizations o
+         join tenant_settings s on s.organization_id = o.id and s.key = $1
+        where s.value ->> 'enabled' = 'true'`, [DIGEST_KEY])).rows);
     let count = 0;
-    const today = cairoDay(now);
     for (const org of orgs) {
-      const settings = await this.getSettings(org.id);
-      if (!settings.enabled || cairoHour(now) < settings.hour) continue;
-      const last = await this.deps.settings.get<string | null>(org.id, LAST_SENT_KEY, null);
-      if (last === today) continue;
-      await this.deps.settings.set(org.id, LAST_SENT_KEY, today);
-      await this.send(org.id, org.name, now);
-      count++;
+      try { if (await this.dueFor(org, now)) count++; } catch (error) { onError(org.id, error); }
     }
     return count;
+  }
+
+  private async dueFor(org: { id: string; name: string }, now: Date): Promise<boolean> {
+    const settings = await this.getSettings(org.id);
+    const today = cairoDay(now);
+    const hour = cairoHour(now);
+    if (!settings.enabled || hour < settings.hour) return false;
+    const stored = await this.stored(org.id);
+    const fresh = stored?.day !== today;
+    // The program before this one kept only the day.
+    if (fresh && (await this.deps.settings.get<string | null>(org.id, LAST_SENT_KEY, null)) === today) return false;
+    const report: DigestReport = fresh ? { day: today, channels: {} } : stored;
+    const keep = () => this.deps.settings.set(org.id, REPORT_KEY, report);
+    const open = this.channels(org.id, settings, org.name).filter(({ name }) => {
+      const c = report.channels[name];
+      return !c || (c.state === "failed" && c.tries < REPORT_TRIES && hour <= settings.hour + REPORT_HOURS);
+    });
+    for (const c of Object.values(report.channels)) if (c.state === "sending") { c.state = "uncertain"; c.error = "cut_off"; }
+    if (fresh) { await this.deps.settings.set(org.id, LAST_SENT_KEY, today); await keep(); }
+    if (open.length === 0) { if (!fresh) await keep(); return false; }
+    const text = renderDigest(await this.build(org.id, now), org.name, settings.lang);
+    let sent = false;
+    for (const ch of open) {
+      const c = (report.channels[ch.name] = { state: "sending" as DigestReport["channels"][string]["state"], tries: (report.channels[ch.name]?.tries ?? 0) + 1, at: now.toISOString(), error: null as string | null, messageId: null as string | null });
+      await keep();
+      try {
+        const r = await ch.send(text);
+        c.state = r === false ? "off" : r === true ? "sent" : "accepted";
+        if (typeof r === "object") c.messageId = r.messageId;
+        sent ||= r !== false;
+      } catch (error) {
+        c.state = failureOf(error) === "uncertain" ? "uncertain" : "failed";
+        c.error = (error as Error).message.slice(0, 200);
+      }
+      await keep();
+    }
+    return sent;
   }
 }
 
@@ -283,7 +364,11 @@ export function renderDigest(d: Digest, orgName: string, lang: "ar" | "en"): str
       "دلوقتي:",
       `• مستني تأكيد العميل: ${n(d.now.toConfirm)} · جاهز للشحن: ${n(d.now.toShip)} · معلّق: ${n(d.now.onHold)}`,
       `• مشكلات متأخرة: ${n(d.now.overdueProblems)} · موافقات مستنية: ${n(d.now.pendingApprovals)}`,
-      `• شركة الشحن مديونة لك: ${money("courierOwesMinor")}`,
+      `• طلبات بقالها +٣ أيام وما اتشحنتش: ${n(d.now.lateOrders)} · تذاكر دعم متأخرة: ${n(d.now.ticketsLate)}`,
+      `• أصناف قربت تخلص: ${n(d.now.lowStock)}`,
+      `• شركة الشحن مديونة لك: ${money("courierOwesMinor")} · طلبات اتسلمت من +٧ أيام وما اتدفعتش كاملة: ${n(d.now.unpaidOrders)}`,
+      ...(d.now.messagesUnclear > 0 ? [`• رسايل مش معروف وصلت ولا لأ، محتاجة قرار: ${n(d.now.messagesUnclear)}`] : []),
+      ...(d.carts.left > 0 ? [`• سلال متروكة امبارح: ${n(d.carts.left)} · اتبعتلها تذكير: ${n(d.carts.reminded)} · رجعت واشترت: ${n(d.carts.wonBack)}`] : []),
       "",
       "شغل واقف:",
       `• استفسارات ما اتردش عليها: ${n(d.stalled.unansweredLeads)}`,
@@ -303,7 +388,11 @@ export function renderDigest(d: Digest, orgName: string, lang: "ar" | "en"): str
     "Right now:",
     `• Waiting for the customer: ${n(d.now.toConfirm)} · ready to ship: ${n(d.now.toShip)} · on hold: ${n(d.now.onHold)}`,
     `• Overdue problems: ${n(d.now.overdueProblems)} · approvals waiting: ${n(d.now.pendingApprovals)}`,
-    `• The courier owes you: ${money("courierOwesMinor")}`,
+    `• Orders 3+ days old and not shipped: ${n(d.now.lateOrders)} · overdue tickets: ${n(d.now.ticketsLate)}`,
+    `• Items about to run out: ${n(d.now.lowStock)}`,
+    `• The courier owes you: ${money("courierOwesMinor")} · delivered 7+ days ago and not paid in full: ${n(d.now.unpaidOrders)}`,
+    ...(d.now.messagesUnclear > 0 ? [`• Messages nobody knows arrived, waiting for a decision: ${n(d.now.messagesUnclear)}`] : []),
+    ...(d.carts.left > 0 ? [`• Carts left yesterday: ${n(d.carts.left)} · reminded: ${n(d.carts.reminded)} · came back and ordered: ${n(d.carts.wonBack)}`] : []),
     "",
     "Stalled:",
     `• Unanswered inquiries: ${n(d.stalled.unansweredLeads)}`,

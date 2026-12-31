@@ -19,6 +19,7 @@ export interface TimelineEntry {
 function noteText(note: string | null, t: Translate): string | null {
   if (note === null || note.trim() === "") return null;
   if (note.startsWith("Synced from Shopify")) return t("orders.detail.timeline.fromShopify");
+  if (note === "The customer wrote a message.") return t("orders.timeline.wrote");
   return note;
 }
 

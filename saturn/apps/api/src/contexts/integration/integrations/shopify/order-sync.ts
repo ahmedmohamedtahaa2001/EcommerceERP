@@ -5,6 +5,7 @@ import type { OrderStore } from "../../../sales/orders/types";
 import { withCourier } from "../../../sales/orders/custody-sql";
 import { orderHandedOver } from "../../../finance/payments/collection-sql";
 import { defaultDueAt } from "../../../sales/orders/exception-sla";
+import { runAsServer } from "../../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { ShopifyAdminAuthError } from "./admin-auth";
 import type { AdminTokenManager } from "./admin-token";
@@ -315,6 +316,12 @@ export class ShopifyOrderSync {
       try {
         if (target === "cancelled") {
           if (shopifyNow !== "open") throw new Error("Shopify has already fulfilled this order; cancel it there by hand.");
+          // What was read last may be hours old: it may have been shipped or paid there since.
+          const really = await this.now(tenantId, row.order_id);
+          if (!really) throw new Error("The order can't be read in Shopify, so it was not cancelled there.");
+          if (really.cancelled) continue;
+          if (really.fulfilled) throw new Error("Shopify has already fulfilled this order; cancel it there by hand.");
+          if (really.paid) throw new Error("This order is paid in Shopify; cancel it there by hand, with the refund.");
           await this.cancel(shop, token, gid);
         } else {
           let fulfillmentId: string | null = null;
@@ -329,7 +336,9 @@ export class ShopifyOrderSync {
         await withOrg(this.pool, tenantId, (client) =>
           client.query(
             `update shopify_order_imports
-                set pushed_status = $3, pushed_at = now(), push_error = null, shopify_status = $3
+                set pushed_status = $3, pushed_at = now(), push_error = null,
+                    -- Shopify cancels in its own time: only its own word, at the next read, makes it cancelled.
+                    shopify_status = case when $3 = 'cancelled' then shopify_status else $3 end
               where organization_id = $1 and id = $2`,
             [tenantId, row.id, target],
           ),
@@ -349,6 +358,35 @@ export class ShopifyOrderSync {
       }
     }
     return report;
+  }
+
+  /**
+   * Recent orders cancelled here that Shopify still has open: a customer's or
+   * a rule's cancellation is not a person's edit, so it is never sent by
+   * itself. One problem per order; it closes when Shopify says cancelled too.
+   */
+  async checkCancelled(tenantId: string): Promise<{ opened: number; closed: number }> {
+    return runAsServer(() => withOrg(this.pool, tenantId, async (c) => {
+      const closed = await c.query(
+        `update exceptions x set status = 'resolved', resolved_at = now(), resolution = 'auto: cancelled in Shopify too'
+          where x.organization_id = $1 and x.status = 'open' and x.reason_code = 'SHOPIFY_STILL_OPEN'
+            and (exists (select 1 from shopify_order_imports i where i.organization_id = $1 and i.order_id = x.order_id and i.shopify_status = 'cancelled')
+              or exists (select 1 from orders o where o.organization_id = $1 and o.id = x.order_id and o.status <> 'cancelled'))`, [tenantId]);
+      const opened = await c.query(
+        `insert into exceptions (organization_id, order_id, reason_code, status, metadata, due_at)
+         select $1, o.id, 'SHOPIFY_STILL_OPEN', 'open', jsonb_build_object('shopifyStatus', coalesce(i.shopify_status, 'open'), 'error', i.push_error), $2
+           from orders o join shopify_order_imports i on i.organization_id = o.organization_id and i.order_id = o.id and i.status = 'imported'
+           cross join lateral (select max(e.created_at) as at from order_events e where e.order_id = o.id and e.to_status = 'cancelled') e
+          where o.organization_id = $1 and o.status = 'cancelled' and coalesce(i.shopify_status, 'open') <> 'cancelled'
+            and e.at > now() - interval '7 days' and e.at < now() - interval '15 minutes'
+            -- On its way there: sent, or waiting to be.
+            and not (i.pushed_status is not distinct from 'cancelled' and i.pushed_at > now() - interval '2 hours')
+            and not exists (select 1 from shopify_pending_writes w where w.organization_id = $1 and w.kind = 'order' and w.entity_id = o.id and w.done_at is null and w.status = 'pending')
+            -- A person who closed it has decided.
+            and not exists (select 1 from exceptions x where x.organization_id = $1 and x.order_id = o.id and x.reason_code = 'SHOPIFY_STILL_OPEN' and x.created_at > e.at)
+         on conflict do nothing`, [tenantId, defaultDueAt(new Date())]);
+      return { opened: opened.rowCount ?? 0, closed: closed.rowCount ?? 0 };
+    }));
   }
 
   /** The order in Shopify right now, before a cancellation. Null when it isn't from the linked store. Throws when Shopify doesn't answer. */

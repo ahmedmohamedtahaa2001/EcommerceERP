@@ -4,33 +4,36 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { problemMessage } from "../../lib/api/problem-message";
-import { RECIPE_KEYS, getRecipeRuns, getMessageOptions, getRecipes, retryRecipeRun, runRecipesNow, saveMessageOptions, saveRecipes, type RecipeRun, type RecipeSettings } from "../../lib/api/recipes";
+import { RECIPE_KEYS, getRecipeRuns, getMessageOptions, getRecipes, retryRecipeRun, runRecipesNow, saveMessageOptions, saveRecipes, settleRecipeRun, type RecipeRun, type RecipeSettings } from "../../lib/api/recipes";
 import { getTemplates } from "../../lib/api/connections";
+import { SettleDialog } from "./SettleDialog";
 import { TemplateStateTag } from "../connections/TemplatesCard";
 import { useT } from "../../lib/i18n";
 import { useCan } from "../../lib/auth/use-can";
 import { formatNumber, formatRelative } from "../../lib/format";
-import { Button, Card, ConfirmDialog, EmptyState, Input, PageHeader, Skeleton, Table, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
+import { Button, Card, ConfirmDialog, EmptyState, Input, Skeleton, Table, Tag, TD, TH, THead, TR, useToast, ErrorState } from "../../components/ui";
 
 const STATE_TONE = {
   queued: "info", sending: "info", accepted: "info", sent: "info", delivered: "success", read: "success",
   failed: "alert", uncertain: "warning", not_connected: "warning", simulated: "warning", skipped: "neutral",
 } as const;
 /** Reasons we can say in the reader's language; anything else shows the provider's own words. */
-const KNOWN = ["order_gone", "order_moved", "prepaid", "no_phone", "turned_off", "expired", "no_channel", "tries_used", "no_answer", "cut_off", "131026", "131047", "132001"];
+const KNOWN = ["order_gone", "order_moved", "prepaid", "no_phone", "turned_off", "expired", "no_channel", "tries_used", "no_answer", "cut_off", "flow", "closed_by_person", "not_shipped", "refused_return", "131026", "131047", "132001"];
 
 /**
  * Automation recipes (Nexus comparison): one business event, one clear
  * action — no blank canvas. Turn a recipe on, edit its message, and see
  * what it did in the run inspector.
  */
-export function RecipesPage() {
+export function RecipesTab() {
   const t = useT();
   const qc = useQueryClient();
   const { showToast } = useToast();
   const canRetry = useCan("orders:write");
   const templates = useQuery({ queryKey: ["message-templates"], queryFn: getTemplates, enabled: useCan("settings:write") });
   const [problems, setProblems] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [settling, setSettling] = useState<RecipeRun | null>(null);
   const [asking, setAsking] = useState<RecipeRun | null>(null);
   const settings = useQuery({ queryKey: ["recipes"], queryFn: getRecipes });
   const runs = useQuery({ queryKey: ["recipe-runs", problems], queryFn: () => getRecipeRuns(problems), refetchInterval: 30_000 });
@@ -54,6 +57,13 @@ export function RecipesPage() {
       showToast("success", t("rc.ran", { n: r.runs }));
     },
     onError: (e) => showToast("error", problemMessage(e, t("rc.error"))),
+    onSettled: () => setStarting(false),
+  });
+  const settle = useMutation({
+    mutationFn: (v: { id: string; outcome: "arrived" | "closed" }) => settleRecipeRun(v.id, v.outcome),
+    onSuccess: () => showToast("success", t("st.done")),
+    onError: (e) => showToast("error", problemMessage(e, t("rc.error"))),
+    onSettled: () => { setSettling(null); void qc.invalidateQueries({ queryKey: ["recipe-runs"] }); },
   });
   const ask = useQuery({ queryKey: ["message-options"], queryFn: getMessageOptions });
   const setAsk = useMutation({
@@ -71,6 +81,7 @@ export function RecipesPage() {
     onError: (e) => showToast("error", problemMessage(e, t("rc.error"))),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["recipe-runs"] }),
   });
+  if (settings.isError && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (!form) return <Skeleton className="h-96" />;
   const lang = form.lang;
   /** What Meta said about the saved template; nothing for a name that is not saved yet. */
@@ -78,11 +89,10 @@ export function RecipesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t("rc.title")}
-        description={t("rc.description")}
-        actions={<Button variant="outlined" loading={runNow.isPending} onClick={() => runNow.mutate()}>{t("rc.runNow")}</Button>}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-3xl text-body2 text-ink-600">{t("rc.description")}</p>
+        <Button variant="outlined" loading={runNow.isPending} onClick={() => setStarting(true)}>{t("rc.runNow")}</Button>
+      </div>
       <Card className="flex flex-wrap items-center gap-3 p-4 text-body2">
         <label className="flex items-center gap-2">
           {t("rc.lang")}
@@ -185,6 +195,7 @@ export function RecipesPage() {
                     {canRetry && r.canRetry ? (
                       <Button size="sm" variant="outlined" disabled={again.isPending} onClick={() => (r.state === "uncertain" ? setAsking(r) : again.mutate({ run: r, mayRepeat: false }))}>{t("rc.retry")}</Button>
                     ) : null}
+                    {canRetry && r.state === "uncertain" ? <Button size="sm" variant="ghost" onClick={() => setSettling(r)}>{t("st.open")}</Button> : null}
                   </TD>
                 </TR>
               ))}
@@ -192,6 +203,8 @@ export function RecipesPage() {
           </Table>
         )}
       </Card>
+      <ConfirmDialog open={starting} onClose={() => setStarting(false)} loading={runNow.isPending} title={t("rc.runNow.title")} body={t("rc.runNow.body")} confirmLabel={t("rc.runNow")} onConfirm={() => runNow.mutate()} />
+      <SettleDialog open={settling !== null} busy={settle.isPending} onClose={() => setSettling(null)} onSettle={(outcome) => { if (settling) settle.mutate({ id: settling.id, outcome }); }} />
       <ConfirmDialog
         open={asking !== null}
         onClose={() => setAsking(null)}

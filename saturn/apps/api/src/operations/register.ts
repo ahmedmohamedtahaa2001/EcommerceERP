@@ -16,6 +16,10 @@ import { registerFulfillmentRoutes } from "../contexts/fulfillment/fulfillment/r
 import { registerCustomerInsightRoutes } from "../contexts/customers/customer-insights/routes";
 import { registerSupportRoutes } from "../contexts/support/support/routes";
 import { registerRecipeRoutes } from "../contexts/automation/recipes/routes";
+import { registerMessageRulesRoutes, type MessageRulesService } from "./message-rules";
+import { registerJobRoutes } from "./background-jobs";
+import { registerFlowRoutes } from "../contexts/automation/flows/routes";
+import type { FlowRunner, InboundAnswer } from "../contexts/automation/flows/runner";
 import { registerDashboardRoutes } from "../contexts/analytics/dashboard/routes";
 import { registerFinanceRoutes } from "../contexts/finance/finance/routes";
 import { registerReceivingRoutes, type ReceivingRouteDeps } from "../contexts/inventory/receiving/routes";
@@ -95,6 +99,10 @@ export type OperationsServices = Omit<
   cartRecovery?: Parameters<typeof registerCartRecoveryRoutes>[1]["cartRecovery"];
   connections?: Parameters<typeof registerConnectionRoutes>[1]["connections"];
   messageLog?: Parameters<typeof registerConnectionRoutes>[1]["messageLog"];
+  messageRules?: MessageRulesService;
+  teamNotices?: import("../contexts/automation/notifications/team-notices").TeamNoticeService;
+  jobs?: Parameters<typeof registerJobRoutes>[1]["jobs"];
+  marketing?: Parameters<typeof registerConnectionRoutes>[1]["marketing"];
   templates?: Parameters<typeof registerConnectionRoutes>[1]["templates"];
   reportLibrary?: Parameters<typeof registerReportLibraryRoutes>[1]["library"];
   quotes?: import("../contexts/sales/quotes/service").QuoteService;
@@ -105,6 +113,7 @@ export type OperationsServices = Omit<
   customerInsights?: import("../contexts/customers/customer-insights/service").CustomerInsightsService;
   support?: import("../contexts/support/support/service").SupportService;
   recipes?: import("../contexts/automation/recipes/service").RecipeService;
+  automation?: Omit<Parameters<typeof registerFlowRoutes>[1], "requestAuth" | "audit"> & { runner: import("../contexts/automation/flows/runner").FlowRunner };
   pool?: import("pg").Pool;
   channels?: import("../contexts/sales/channels/service").ChannelImportService;
   workLocks?: import("../contexts/support/work-locks/service").WorkLockService;
@@ -127,6 +136,14 @@ export interface OperationsRouteOptions {
   /** The tenant that is treated as the sandbox. */
   sandboxTenantId?: string;
 }
+
+/** A customer's message for a flow: kept, then the run goes on without making Meta wait. */
+export const flowReply = (runner: FlowRunner) => async (tenantId: string, message: InboundAnswer): ReturnType<FlowRunner["reply"]> => {
+  const ours = await runner.reply(tenantId, message);
+  // What this pass doesn't reach, the timer does.
+  if (ours) void runner.runDue(tenantId).catch(() => undefined);
+  return ours;
+};
 
 /** Registers every operations domain's routes. Domain files own their routes. */
 export function registerOperationRoutes(
@@ -198,7 +215,12 @@ export function registerOperationRoutes(
     registerCancellationRoutes(app, { cancellations: services.cancellations, requestAuth, audit });
   }
   if (services.recipes) {
-    registerRecipeRoutes(app, { recipes: services.recipes, requestAuth, audit });
+  if (services.messageRules) registerMessageRulesRoutes(app, { rules: services.messageRules, requestAuth, audit });
+    registerRecipeRoutes(app, { recipes: services.recipes, notices: services.teamNotices, requestAuth, audit });
+  }
+  if (services.jobs) registerJobRoutes(app, { jobs: services.jobs, requestAuth });
+  if (services.automation) {
+    registerFlowRoutes(app, { ...services.automation, requestAuth, audit });
   }
   if (services.support) {
     registerSupportRoutes(app, { support: services.support, requestAuth, audit });
@@ -219,9 +241,11 @@ export function registerOperationRoutes(
     registerConnectionRoutes(app, {
       connections: services.connections,
       ...(services.messageLog ? { messageLog: services.messageLog } : {}),
+      ...(services.marketing ? { marketing: services.marketing } : {}),
       ...(services.templates ? { templates: services.templates } : {}),
       ...(services.confirmations ? { confirmations: services.confirmations } : {}),
       ...(services.channels ? { channels: services.channels } : {}),
+      ...(services.automation ? { automationReply: flowReply(services.automation.runner) } : {}),
       requestAuth,
       audit,
     });

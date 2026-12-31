@@ -70,6 +70,20 @@ const QUEUES = {
   onHold: ["on_hold"],
 } as const;
 
+/** Selling items about to run out: "stock" and "sold" of the last 30 days, for $1. Low is a week of sales, or two pieces. */
+export const RUNNING_OUT = `with sold as (
+           select ol.variant_id, sum(ol.quantity) as units from order_lines ol
+             join orders o on o.id = ol.order_id
+            where ol.organization_id = $1 and o.created_at > now() - interval '30 days' and o.status <> 'cancelled'
+            group by ol.variant_id),
+         stock as (
+           select v.id, v.sku,
+                  coalesce(sum(b.quantity) filter (where b.bucket = 'on_hand'), 0)
+                  - coalesce(sum(b.quantity) filter (where b.bucket = 'reserved'), 0) as available
+             from variants v left join stock_balances b on b.organization_id = v.organization_id and b.variant_id = v.id
+            where v.organization_id = $1 group by v.id, v.sku)`;
+export const IS_LOW = "s.available <= greatest(2, ceil(d.units / 4.0))";
+
 export class DashboardService {
   constructor(private readonly pool: Pool) {}
 
@@ -96,17 +110,7 @@ export class DashboardService {
             and created_at < now() - interval '3 days'`,
       );
       const low = await one<{ n: number; examples: Array<{ sku: string; available: number }> | null }>(
-        `with sold as (
-           select ol.variant_id, sum(ol.quantity) as units from order_lines ol
-             join orders o on o.id = ol.order_id
-            where ol.organization_id = $1 and o.created_at > now() - interval '30 days' and o.status <> 'cancelled'
-            group by ol.variant_id),
-         stock as (
-           select v.id, v.sku,
-                  coalesce(sum(b.quantity) filter (where b.bucket = 'on_hand'), 0)
-                  - coalesce(sum(b.quantity) filter (where b.bucket = 'reserved'), 0) as available
-             from variants v left join stock_balances b on b.organization_id = v.organization_id and b.variant_id = v.id
-            where v.organization_id = $1 group by v.id, v.sku)
+        `${RUNNING_OUT}
          select count(*)::int as n,
                 (select json_agg(x) from (select s2.sku, s2.available from stock s2 join sold d2 on d2.variant_id = s2.id
                                             where s2.available <= greatest(2, ceil(d2.units / 4.0))

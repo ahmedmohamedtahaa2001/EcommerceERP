@@ -21,13 +21,14 @@ export function registerDigestRoutes(
 
   app.get("/v1/digest/settings", manage, async (request) => {
     const { tenantId } = actorAndTenant(requirePrincipal(request));
-    return digest.getSettings(tenantId);
+    return { ...(await digest.getSettings(tenantId)), lastReport: await digest.lastReport(tenantId) };
   });
 
   app.put("/v1/digest/settings", manage, async (request) => {
     const { tenantId } = actorAndTenant(requirePrincipal(request));
+    const before = await digest.getSettings(tenantId);
     const saved = await digest.saveSettings(tenantId, request.body);
-    await recordAudit(request, audit, { action: "digest.settings_changed", objectType: "digest", objectId: null, after: saved });
+    await recordAudit(request, audit, { action: "digest.settings_changed", objectType: "digest", objectId: null, before, after: saved });
     return saved;
   });
 

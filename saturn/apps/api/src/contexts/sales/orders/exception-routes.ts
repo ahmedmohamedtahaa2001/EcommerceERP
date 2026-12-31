@@ -22,6 +22,13 @@ function asObject(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
+/** What a customer answered to an automation, or a flow wrote about them (name, address), is for those who may read customers. */
+const withoutWords = (mayRead: boolean) => <T extends { reasonCode: string; metadata?: Record<string, unknown> | null }>(e: T): T => {
+  if (mayRead || !e.metadata || !["FLOW_ADDRESS_ANSWER", "FLOW_CUSTOMER_ANSWER", "FLOW_ISSUE"].includes(e.reasonCode)) return e;
+  const { note: _, ...metadata } = e.metadata;
+  return { ...e, metadata };
+};
+
 export function registerExceptionRoutes(
   app: FastifyInstance,
   options: {
@@ -51,7 +58,7 @@ export function registerExceptionRoutes(
         cursor,
       });
       const page = toPage(rows, limit);
-      return { exceptions: page.items, nextCursor: page.nextCursor };
+      return { exceptions: page.items.map(withoutWords(principalCan(requirePrincipal(request), "customers:read"))), nextCursor: page.nextCursor };
     },
   );
 
@@ -70,7 +77,7 @@ export function registerExceptionRoutes(
     async (request) => {
       const { id } = request.params as { id: string };
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      return service.getById(tenantId, id);
+      return withoutWords(principalCan(requirePrincipal(request), "customers:read"))(await service.getById(tenantId, id));
     },
   );
 
@@ -96,7 +103,7 @@ export function registerExceptionRoutes(
         after: updated,
       });
 
-      return updated;
+      return withoutWords(principalCan(requirePrincipal(request), "customers:read"))(updated);
     },
   );
 
@@ -113,7 +120,7 @@ export function registerExceptionRoutes(
         action: "exception.waiting_changed", objectType: "exception", objectId: id,
         before: { waitingFor: before.waitingFor ?? null }, after: { waitingFor: updated.waitingFor ?? null },
       });
-      return updated;
+      return withoutWords(principalCan(requirePrincipal(request), "customers:read"))(updated);
     },
   );
 
@@ -146,7 +153,7 @@ export function registerExceptionRoutes(
         after: updated,
       });
 
-      return updated;
+      return withoutWords(principalCan(requirePrincipal(request), "customers:read"))(updated);
     },
   );
 }

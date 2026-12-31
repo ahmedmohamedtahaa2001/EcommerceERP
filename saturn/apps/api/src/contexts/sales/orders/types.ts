@@ -365,6 +365,8 @@ export interface OrderEventContext {
    * must not replace a newer state).
    */
   expectedFrom?: string;
+  /** Cancel only if no parcel, money or sending stands against it, looked at again in the same transaction. */
+  onlyIfFree?: boolean;
   /** Why it is cancelled (`CANCEL_REASONS`); used only for `cancelled`. */
   cancelReason?: RecordedCancelReason;
   /** The authorized cancellation it carries out (approved access policy). */

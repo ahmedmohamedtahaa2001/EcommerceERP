@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { defaultProviderFetch, type ProviderFetch } from "./providers";
+import type { MarketingGate } from "./marketing-gate";
 import type { MessageLog } from "./message-log";
 import type { ConnectionService, Credentials } from "./service";
 import { smtpTransport } from "./service";
@@ -21,9 +22,16 @@ export interface SendResult {
   providerMessageId: string | null;
 }
 
+/**
+ * Why it is written. "marketing" (an offer, a cart reminder) needs a number
+ * that did not ask us to stop, and counts toward the limit per customer.
+ */
+export type MessagePurpose = "transactional" | "marketing" | "reply" | "team";
+
 export interface OutboundMessage {
   to: string;
   body: string;
+  purpose: MessagePurpose;
   /** Used for WhatsApp when the connection has an approved template configured. */
   templateParams?: string[];
   /**
@@ -38,6 +46,10 @@ export interface OutboundMessage {
   buttons?: { id: string; title: string }[];
   /** A WhatsApp list (max 10 rows, titles up to 24 characters), for more than three choices. */
   list?: { open: string; rows: { id: string; title: string }[] };
+  /** A picture above the text (WhatsApp only; a public https address). */
+  imageUrl?: string;
+  /** Use this channel or none; absent: WhatsApp, and SMS when WhatsApp does not take it. */
+  only?: "whatsapp" | "sms";
 }
 
 /**
@@ -58,6 +70,21 @@ export class MessagingError extends Error {
   constructor(message: string, readonly failure: SendFailure = "refused", readonly providerCode: string | null = null) {
     super(message);
   }
+}
+
+/**
+ * How an email failed. Only a server that said no, or one that was never
+ * reached, is a clear failure; an answer lost on the way is not.
+ */
+export function emailFailure(error: unknown): SendFailure {
+  const e = error as { responseCode?: number; code?: string; originalCode?: string; syscall?: string; timeoutType?: string };
+  if (typeof e.responseCode === "number") return e.code === "EAUTH" ? "account" : e.responseCode >= 500 ? "refused" : "temporary";
+  if (e.code === "EAUTH") return "account";
+  if (e.code === "EENVELOPE") return "refused";
+  // The mail library names a broken connection alike before and after the message was handed over: only what can't come later is clear.
+  const neverReached = ["EDNS", "ETLS", "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].some((c) => c === e.code || c === e.originalCode)
+    || e.syscall === "connect" || e.syscall === "getaddrinfo" || ["CONNECT_TIMEOUT", "GREETING_TIMEOUT", "UPGRADE_TIMEOUT"].includes(e.timeoutType ?? "");
+  return neverReached ? "temporary" : "uncertain";
 }
 
 /** Minutes to wait before the 2nd, 3rd, 4th and 5th try. */
@@ -90,6 +117,7 @@ export class OrgMessenger {
     private readonly connections: ConnectionService,
     private readonly fetch: ProviderFetch = defaultProviderFetch,
     private readonly log?: Pick<MessageLog, "accepted">,
+    private readonly gate?: Pick<MarketingGate, "take" | "giveBack">,
   ) {}
 
   /** A provider call whose failure says whether trying again is safe. */
@@ -126,20 +154,42 @@ export class OrgMessenger {
     return { channel, providerMessageId: id };
   }
 
+  /**
+   * An offer that may not go out ends as "refused" with the code "opted_out"
+   * or "marketing_limit": no provider was asked, and no account is at fault.
+   */
   async send(tenantId: string, message: OutboundMessage): Promise<SendResult> {
-    const whatsapp = await this.connections.credentialsFor(tenantId, "whatsapp_cloud");
+    if (message.purpose !== "marketing") return this.deliver(tenantId, message);
+    // Without the gate nobody can say whether they may be written to.
+    const place = this.gate ? await this.gate.take(tenantId, message.to, message.templateConfigKey ?? message.templateName ?? "message") : { refused: "opted_out" as const };
+    if ("refused" in place) {
+      throw new MessagingError(
+        place.refused === "opted_out" ? "This customer asked for no more offers." : "This customer had enough offers lately.", "refused", place.refused);
+    }
+    try {
+      const sent = await this.deliver(tenantId, message);
+      if (sent.channel === "simulated") await this.gate!.giveBack(place.id);
+      return sent;
+    } catch (error) {
+      if (failureOf(error) !== "uncertain") await this.gate!.giveBack(place.id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async deliver(tenantId: string, message: OutboundMessage): Promise<SendResult> {
+    const whatsapp = message.only === "sms" ? null : await this.connections.credentialsFor(tenantId, "whatsapp_cloud");
     if (whatsapp) {
       try {
         return await this.sendWhatsApp(tenantId, whatsapp, message);
       } catch (error) {
         await this.connections.reportFailure(tenantId, whatsapp.connectionId, redactSecrets((error as Error).message, whatsapp.secrets));
         // Perhaps it did arrive on WhatsApp: an SMS too would be the same message twice.
-        if (failureOf(error) === "uncertain") throw error;
+        if (failureOf(error) === "uncertain" || message.only === "whatsapp") throw error;
         const sms = await this.connections.credentialsFor(tenantId, "twilio_sms");
         if (!sms) throw error;
       }
     }
-    const sms = await this.connections.credentialsFor(tenantId, "twilio_sms");
+    const sms = message.only === "whatsapp" ? null : await this.connections.credentialsFor(tenantId, "twilio_sms");
     if (sms) {
       try {
         return await this.sendSms(tenantId, sms, message);
@@ -158,6 +208,15 @@ export class OrgMessenger {
       (await this.connections.credentialsFor(tenantId, "whatsapp_cloud")) !== null ||
       (await this.connections.credentialsFor(tenantId, "twilio_sms")) !== null
     );
+  }
+
+  async hasWhatsApp(tenantId: string): Promise<boolean> {
+    return (await this.connections.credentialsFor(tenantId, "whatsapp_cloud")) !== null;
+  }
+
+  /** Whether an approved template's name is entered for this use ("cart_recovery_template"). */
+  async hasTemplate(tenantId: string, key: string): Promise<boolean> {
+    return !!(await this.connections.credentialsFor(tenantId, "whatsapp_cloud"))?.config[key]?.trim();
   }
 
   async canAlertTeam(tenantId: string): Promise<boolean> {
@@ -208,7 +267,7 @@ export class OrgMessenger {
     } catch (error) {
       const message = redactSecrets((error as Error).message, smtp.secrets);
       await this.connections.reportFailure(tenantId, smtp.connectionId, message);
-      throw new MessagingError(`Email couldn't be sent: ${message}`);
+      throw new MessagingError(`Email couldn't be sent: ${message}`, emailFailure(error));
     } finally {
       transport.close();
     }
@@ -263,6 +322,13 @@ export class OrgMessenger {
                 },
               },
             }
+          : message.imageUrl
+            ? {
+                messaging_product: "whatsapp",
+                to: digitsOnly(message.to),
+                type: "image",
+                image: { link: message.imageUrl, caption: message.body.slice(0, 1024) },
+              }
           : {
               messaging_product: "whatsapp",
               to: digitsOnly(message.to),

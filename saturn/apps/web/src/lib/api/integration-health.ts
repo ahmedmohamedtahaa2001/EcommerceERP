@@ -148,3 +148,18 @@ export function getHealthMetrics(range: { from: string; to: string }, signal?: A
     ...(signal ? { signal } : {}),
   });
 }
+
+/** What SATURN does by the clock. `error` never carries another business's words. */
+export type JobState = "off" | "waiting" | "running" | "late" | "stuck" | "failing";
+export interface JobView {
+  key: string;
+  everySeconds: number;
+  state: JobState;
+  nextDueAt: string;
+  lastSuccessAt: string | null;
+  lastFailedAt: string | null;
+  lastError: "cut_off" | "fault" | null;
+  failures: number;
+  runs: { id: string; status: "running" | "completed" | "failed" | "cancelled"; startedAt: string; finishedAt: string | null; missed: number; error: string | null; problem: string | null }[];
+}
+export const getJobs = () => apiFetch<{ checkedAt: string; jobs: JobView[] }>("/v1/integrations/health/jobs");

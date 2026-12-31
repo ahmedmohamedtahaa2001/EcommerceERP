@@ -11,6 +11,7 @@ import { resolveException, type ParcelOutcome } from "../../lib/api/orders";
 import { Button, Card, EmptyState, ErrorState, Skeleton, Table, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
 import { ResolveDialog } from "../exceptions/ResolveDialog";
 import { BostaCheck } from "./BostaCheck";
+import { looksWrong, ParcelMismatchDialog } from "../orders/ParcelMismatchDialog";
 
 /**
  * Matching (Bosla comparison): both sides of the courier link — Bosta
@@ -33,14 +34,16 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
   const canShip = useCan("shipments:write");
   const [deciding, setDeciding] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [doubt, setDoubt] = useState<{ orderId: string; tn: string; error: unknown } | null>(null);
   const attach = useMutation({
-    mutationFn: ({ orderId, tn }: { orderId: string; tn: string }) => attachBostaTracking(orderId, tn),
+    mutationFn: ({ orderId, tn, sure }: { orderId: string; tn: string; sure?: boolean }) => attachBostaTracking(orderId, tn, sure),
     onSuccess: () => {
+      setDoubt(null);
       void qc.invalidateQueries({ queryKey: ["unmatched-orders"] });
       void qc.invalidateQueries({ queryKey: ["bosta-deliveries"] });
       showToast("success", t("match.linked"));
     },
-    onError: (e) => showToast("error", problemMessage(e, t("ship.error"))),
+    onError: (error, { orderId, tn }) => (looksWrong(error) ? setDoubt({ orderId, tn, error }) : showToast("error", problemMessage(error, t("ship.error")))),
   });
   const record = useMutation({
     mutationFn: (v: { id: string; resolution: string; outcome?: ParcelOutcome | undefined }) => resolveException(v.id, v.resolution, v.outcome),
@@ -57,6 +60,7 @@ export function MatchingPanel({ canWrite }: { canWrite: boolean }) {
 
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <ParcelMismatchDialog error={doubt?.error ?? null} busy={attach.isPending} onClose={() => setDoubt(null)} onLink={() => { if (doubt) attach.mutate({ orderId: doubt.orderId, tn: doubt.tn, sure: true }); }} />
       <Card className="p-4">
         <h2 className="mb-1 font-semibold">{t("match.ordersTitle")}</h2>
         <p className="mb-3 text-caption text-ink-600">{t("match.ordersHint")}</p>

@@ -497,6 +497,25 @@ export function registerShopifyRoutes(
     },
   );
 
+  /** A person sends a cancellation made here to Shopify. Never a program: a store change is a person's. */
+  app.post(
+    "/v1/orders/:id/shopify-cancel",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      if (actor.kind !== "user") {
+        throw Object.assign(new Error("Only a signed-in person can change the store."), { statusCode: 403, code: "person-needed" });
+      }
+      if (!options.pendingWrites || !UUID_PATTERN.test(id) || !(await options.pendingWrites.sendCancellation(tenantId, id, actor.id))) {
+        throw Object.assign(new Error("There is no cancellation to send for this order."), { statusCode: 409, code: "nothing-to-send" });
+      }
+      options.onStoreChange?.(tenantId);
+      await recordAudit(request, audit, { action: "shopify.cancellation_sent", objectType: "order", objectId: id, after: { queued: true } });
+      return { ok: true, sync: "soon" };
+    },
+  );
+
   /** Imports the store's existing orders into the ERP (safe to rerun). */
   app.post(
     "/v1/integrations/shopify/orders/backfill",

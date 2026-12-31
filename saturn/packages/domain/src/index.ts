@@ -5,3 +5,4 @@ export * from "./manufacturing";
 export * from "./call-queue";
 export * from "./address";
 export * from "./role-rules";
+export * from "./opt-out";

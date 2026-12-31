@@ -30,4 +30,6 @@ export const getMessageOptions = () => apiFetch<{ enabled: boolean }>("/v1/confi
 export const saveMessageOptions = (enabled: boolean) => apiFetch<{ enabled: boolean }>("/v1/confirmations/message-options", { method: "PUT", body: { enabled } });
 export const retryRecipeRun = (id: string, mayRepeat: boolean) =>
   apiFetch(`/v1/recipes/runs/${encodeURIComponent(id)}/retry`, { method: "POST", body: { mayRepeat } });
+export const settleRecipeRun = (id: string, outcome: "arrived" | "closed") =>
+  apiFetch(`/v1/recipes/runs/${encodeURIComponent(id)}/settle`, { method: "POST", body: { outcome } });
 export const runRecipesNow = () => apiFetch<{ runs: number }>("/v1/recipes/run-now", { method: "POST", body: {} });

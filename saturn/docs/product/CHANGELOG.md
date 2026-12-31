@@ -5,6 +5,46 @@ and what was not.
 
 ---
 
+## v2.2
+
+2026-12-31. The two sections below, with 2 database migrations, rehearsed first on a copy of the live data. Everything new is
+switched off: no flow is published, no reminder or automatic message is on, and access rules are as before.
+
+## SATURN runs its own automation (v2.2)
+
+API, console and **one migration** (`20270105000100_automation_scheduler.sql`), on top of the flows below. No n8n or Make is needed for any of it. Everything new is off until the owner switches it on.
+
+- **Background jobs** are written down in the database: when each is due, how it went, and what failed (Integration Health → Background jobs). After a stop, an overdue job runs once. Two servers never run the same job together.
+- **Abandoned carts:** Automations → Abandoned carts. Off at first. The owner chooses who may be written to, when and how often. Before every reminder SATURN looks again: has the customer ordered, refused, or left a later cart?
+- **"Stop" is understood.** "الغاء الاشتراك", "مش عايز رسايل", "unsubscribe" stop offers to that number and never cancel an order. A limit of offers per customer: one a day and three a week, can be changed.
+- **Answers are read more strictly (changes the usual confirmation too).** A yes or a no must be the whole message. "مفيش مشكلة" used to cancel the order and "تمام بس الغيها" used to confirm it; both now go to a person. More answers will wait for a person than before.
+- **Unclear messages** are never sent again by themselves. A person says "It arrived" or closes them.
+- **Alerts and approval requests to the team's Telegram**, and a fuller **morning report** that says for each channel whether it arrived. Both off at first.
+- **Orders cancelled here but still open in Shopify** open a problem, with a button for a person. A cancellation is not sent when the order is paid or shipped in Shopify: that is done there by hand, with the refund. This also holds for the owner.
+- **A paused flow can be resumed** without publishing unfinished changes, and nobody can publish a version they haven't seen.
+- **Less is shown:** warehouse and production no longer see names and phones in carts and automatic messages.
+- **For who still uses n8n:** a workflow that calls `/v1/cart-recovery/run` is refused (409) until reminders are switched on in SATURN.
+- **Checked** with invented data and stand-ins for WhatsApp, Telegram, Shopify, Bosta and a mail server; the server was killed while sending 200 messages: none was sent twice. Two independent reviews. **Not checked:** the real services.
+
+---
+
+## Automation flows (v2.2)
+
+API, console and **one migration** (`20270104000100_automation_flows.sql`). Nothing runs until someone publishes a flow.
+
+- **Flows:** Automations → Flows. Draw what SATURN should do by itself: what starts it, messages, questions, conditions, waiting, tags, problems, the confirmation call, the parcel. Nine ready-made drafts. Try a flow on an order before publishing; nothing real happens.
+- **Every run is recorded** step by step, with the reason when it failed. Try again on the same or the running version, or stop it. The order page shows what automation did with that order.
+- **Add-on offers:** one more product at a special price, with the answers. An accepted offer opens a problem for a person; the order is not changed by itself.
+- **Tag rules:** tags added, and removed if you want, when conditions hold. A tag a person added is never removed.
+- **Kept safe:** once per order unless you say otherwise; messages wait for calling hours; a run ends when its order is cancelled; an unclear answer from WhatsApp or the courier is never repeated by itself; cancelling happens only by the customer's own answer, and only when no parcel or payment stands against it.
+- **Not included:** address correction by AI, several WhatsApp numbers, and message kinds other than text, buttons, lists and one picture.
+- **One voice per event:** when an automatic message and a flow are both on for the same event, the customer gets one message. If one of them fails for certain, the other may send. Two flows on the same event still both write.
+- **Changed also without any flow:** a WhatsApp message that Meta delivers twice counts once. If SATURN fails while reading an answer, it asks Meta to bring it again, and the second reading can only touch the same order. Before, such an answer could be lost.
+- **To stop everything:** Pause stops new starts, "Stop runs in progress" ends the running ones, and `FLOWS_DISABLED=1` on the server switches flows and tag rules off completely.
+- **Checked** on a local copy with invented data, in Arabic and English, and by two independent reviews. **Not checked:** a real WhatsApp message, a real Telegram message, a real parcel.
+
+---
+
 ## 2026-12-30: warehouse, money, claims and daily work
 
 API, console and **seventeen migrations** (`20270103000100` to `20270103001700`). Released together with the two sections below; the live data was backed up and the migrations rehearsed on a copy of it first.

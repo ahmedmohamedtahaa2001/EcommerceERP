@@ -90,6 +90,10 @@ describe.skipIf(!runDbTests)("customer insights", () => {
     await client.query("insert into addresses (organization_id, customer_id, line1) values ($1, $2, 'street')", [ORG, b]);
     await delivered(b, 5);
     await client.query("insert into leads (organization_id, channel, customer_id) values ($1, 'web', $2)", [ORG, b]);
+    // A agreed to offers long ago, B said no yesterday: the no stays.
+    for (const [id, yes, days] of [[a, true, 90], [b, false, 1]] as const) {
+      await client.query("insert into consents (organization_id, customer_id, channel, purpose, granted, source, granted_at) values ($1, $2, 'whatsapp', 'marketing', $3, 'test', now() - make_interval(days => $4))", [ORG, id, yes, days]);
+    }
 
     const pairs = await runWithUser(owner, () => insights.duplicates(ORG));
     const pair = pairs.find((p) => [p.keep.id, p.merge.id].includes(a))!;
@@ -97,6 +101,8 @@ describe.skipIf(!runDbTests)("customer insights", () => {
 
     const result = await runWithUser(owner, () => insights.merge(ORG, b, a));
     expect(result.moved).toMatchObject({ orders: 1, addresses: 1, leads: 1 });
+    expect((await client.query("select marketing_refused($1, '+201022222222') as no", [ORG])).rows[0].no).toBe(true);
+    expect((await client.query("select granted from consents where customer_id = $1", [a])).rows).toEqual([{ granted: false }]);
     const left = await client.query("select 1 from customers where id = $1", [b]);
     expect(left.rowCount).toBe(0);
     const moved = await client.query<{ n: number }>("select count(*)::int as n from orders where customer_id = $1", [a]);

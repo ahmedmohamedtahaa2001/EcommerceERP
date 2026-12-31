@@ -1,0 +1,72 @@
+import { exitsOf, flowProblems, type FlowGraph } from "@saturn/contracts";
+import { describe, expect, it } from "vitest";
+
+import { translate } from "../../../lib/i18n";
+import { addStep, connect, joinable, lostWith, nextOf, removeStep, sameGraph, setConfig } from "./edit-graph";
+import { layoutFlow, NODE_H, NODE_W } from "./layout";
+import { newConfig, TEMPLATE_KEYS, templateFlow } from "./templates";
+
+const base: FlowGraph = { nodes: [{ id: "t", kind: "trigger", config: { type: "order_created" } }], edges: [] };
+
+describe("ready-made flows", () => {
+  it("are complete in both languages; only the offer has to be chosen", () => {
+    for (const lang of ["ar", "en"] as const) for (const key of TEMPLATE_KEYS) {
+      expect([key, flowProblems(templateFlow(key, lang)).map((p) => p.code)]).toEqual([key, key === "upsell" ? ["offer"] : []]);
+    }
+  });
+});
+
+describe("editing the drawing", () => {
+  it("puts a step in between, and closes the gap when it is taken out", () => {
+    const one = addStep(base, "t", "next", "wait", { minutes: 5 });
+    const two = addStep(one.graph, "t", "next", "check_address");
+    expect([nextOf(two.graph, "t", "next"), nextOf(two.graph, two.id, "complete")]).toEqual([two.id, one.id]);
+    const back = removeStep(two.graph, two.id);
+    expect(nextOf(back, "t", "next")).toBe(one.id);
+    expect(removeStep(back, "t")).toBe(back);
+  });
+  it("says how many steps go with it, and drops the branch of an answer that is removed", () => {
+    const q = addStep(base, "t", "next", "ask", newConfig("ask", "en"));
+    const a = addStep(q.graph, q.id, "c1", "wait", { minutes: 5 });
+    const b = addStep(a.graph, q.id, "c2", "wait", { minutes: 5 });
+    expect(lostWith(b.graph, q.id)).toBe(1);
+    const config = b.graph.nodes.find((n) => n.id === q.id)!.config;
+    const fewer = setConfig(b.graph, q.id, { ...config, choices: config.choices!.slice(0, 1) });
+    expect(fewer.nodes.map((n) => n.id)).toEqual(["t", q.id, a.id]);
+  });
+  it("sees no change when only the order of the settings differs", () => {
+    const a: FlowGraph = { nodes: [{ id: "t", kind: "trigger", config: { type: "order_status", is: "confirmed" } }], edges: [] };
+    const b: FlowGraph = { edges: [], nodes: [{ config: { is: "confirmed", type: "order_status" }, kind: "trigger", id: "t" }] };
+    expect([sameGraph(a, b), sameGraph(a, { ...b, anyHour: true })]).toEqual([true, false]);
+  });
+  it("offers only steps that make no circle", () => {
+    const c = addStep(base, "t", "next", "check_address");
+    const w = addStep(c.graph, c.id, "complete", "wait", { minutes: 5 });
+    expect(joinable(w.graph, w.id)).toEqual([]);
+    expect(joinable(w.graph, c.id).map((n) => n.id)).toEqual([w.id]);
+    expect(flowProblems(connect(w.graph, c.id, "incomplete", w.id))).toEqual([]);
+  });
+});
+
+describe("arranging", () => {
+  it("draws every step once, none on top of another", () => {
+    for (const key of TEMPLATE_KEYS) {
+      const graph = templateFlow(key, "en");
+      const { nodes, exits, width } = layoutFlow(graph);
+      expect(nodes.map((n) => n.node.id).sort()).toEqual(graph.nodes.map((n) => n.id).sort());
+      expect(exits.length).toBe(graph.nodes.reduce((sum, n) => sum + exitsOf(n).length, 0));
+      for (const a of nodes) {
+        expect(a.x >= 0 && a.x + NODE_W <= width).toBe(true);
+        for (const b of nodes) if (a !== b) expect(Math.abs(a.x - b.x) >= NODE_W || Math.abs(a.y - b.y) >= NODE_H).toBe(true);
+      }
+    }
+  });
+});
+
+describe("words", () => {
+  it("every way out, step and problem has a name", () => {
+    const keys = [...TEMPLATE_KEYS.flatMap((k) => [`fl.tpl.${k}.title`, `fl.tpl.${k}.hint`]),
+      ...TEMPLATE_KEYS.flatMap((k) => templateFlow(k, "en").nodes.flatMap((n) => [`fl.step.${n.kind}`, ...exitsOf(n).filter((e) => !/^c\d/.test(e) && e !== "next").map((e) => `fl.exit.${e}`)]))];
+    for (const key of keys) for (const locale of ["ar", "en"] as const) expect(translate(locale, key)).not.toBe(key);
+  });
+});

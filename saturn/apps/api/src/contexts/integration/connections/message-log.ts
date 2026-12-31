@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 
@@ -29,6 +29,35 @@ export class MessageLog {
       [tenantId, channel, messageId]));
   }
 
+  /**
+   * A customer's message, taken for reading once. Or: it was read before, or is being read now.
+   * Meta may deliver one message twice, and "2" read again later could answer
+   * another question. A copy is read only when the first reading was cut off.
+   */
+  async take(tenantId: string, messageId: string): Promise<"read it" | "read before" | "being read"> {
+    const mine = await runAsServer(() => this.pool.query(
+      `insert into inbound_messages as m (organization_id, message_id) values ($1, $2)
+       on conflict (organization_id, message_id) do update set taken_at = now(), tries = m.tries + 1
+          where m.done_at is null and m.taken_at < now() - interval '2 minutes'`, [tenantId, messageId.slice(0, 300)]));
+    if (mine.rowCount) return "read it";
+    const { rows } = await runAsServer(() => this.pool.query<{ done: boolean }>(
+      "select done_at is not null as done from inbound_messages where organization_id = $1 and message_id = $2", [tenantId, messageId.slice(0, 300)]));
+    return rows[0]?.done ? "read before" : "being read";
+  }
+
+  /** Reading it broke down. True: Meta may bring it again; after some tries it is given up. */
+  async unread(tenantId: string, messageId: string): Promise<boolean> {
+    const { rows } = await runAsServer(() => this.pool.query<{ again: boolean }>(
+      `update inbound_messages set taken_at = now() - interval '1 hour', done_at = case when tries >= 5 then now() end
+        where organization_id = $1 and message_id = $2 returning done_at is null as again`, [tenantId, messageId.slice(0, 300)]));
+    return rows[0]?.again ?? false;
+  }
+
+  async taken(tenantId: string, messageId: string): Promise<void> {
+    await runAsServer(() => this.pool.query(
+      "update inbound_messages set done_at = now() where organization_id = $1 and message_id = $2", [tenantId, messageId.slice(0, 300)]));
+  }
+
   /** A report can overtake our own row, so it may create it. Returns how many reports changed something. */
   async report(tenantId: string, updates: DeliveryUpdate[]): Promise<number> {
     let changed = 0;
@@ -44,6 +73,17 @@ export class MessageLog {
     }
     return changed;
   }
+}
+
+/** The order an earlier, broken-off reading of this message had begun to act on. As the server. */
+export async function readFor(c: PoolClient, tenantId: string, messageId: string): Promise<{ orderId: string; by: "flow" | "flow_saved" | "usual" } | null> {
+  const r = (await c.query("select order_id, read_by from inbound_messages where organization_id = $1 and message_id = $2 and order_id is not null", [tenantId, messageId.slice(0, 300)])).rows[0];
+  return r ? { orderId: r.order_id, by: r.read_by } : null;
+}
+
+/** Written before a typed message changes an order: read again, it can reach no other. The first one counts. */
+export async function readAs(c: PoolClient, tenantId: string, messageId: string, orderId: string, by: "flow" | "usual"): Promise<void> {
+  await c.query("update inbound_messages set order_id = $3, read_by = $4 where organization_id = $1 and message_id = $2 and order_id is null", [tenantId, messageId.slice(0, 300), orderId, by]);
 }
 
 /** Delivery reports in a WhatsApp Cloud API webhook (`value.statuses`). Pure. */

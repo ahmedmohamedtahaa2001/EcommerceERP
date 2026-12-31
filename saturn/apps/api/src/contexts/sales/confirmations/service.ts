@@ -1,14 +1,16 @@
 import { orderHandedOver } from "../../finance/payments/collection-sql";
 import { messageAmount } from "@saturn/shared";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import { callTimeOn, daysToOffer, readTap, REASONS_TO_ASK, requestIdOf, type Tap } from "./by-message";
+import { readAs, readFor } from "../../integration/connections/message-log";
 import { ACCOUNT_WAIT_MINUTES, digitsOnly, failureOf, MAX_TRIES, retryAfterMinutes, type Channel, type OrgMessenger } from "../../integration/connections/messaging";
 import type { Asker, Cancellation, CancellationService } from "../orders/cancellation-service";
 import type { OrderLifecycleService } from "../orders/lifecycle-service";
 import { defaultDueAt } from "../orders/exception-sla";
 import type { ExceptionStore } from "../orders/types";
-import { CodError, parseConfirmationReply, type CodOutcome, type CodService } from "../risk/service";
+import { CodError, mentionsCancel, parseConfirmationReply, startsWithNo, type CodOutcome, type CodService } from "../risk/service";
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import {
   AWAITING_ANSWER, callbackProblem, canTransition, followUpAfter, UNREACHED, withinCallingHours, type CallResult, type OrderState, type RecordedCancelReason,
@@ -82,6 +84,12 @@ export interface ConfirmationsReport {
 const THEIR_PHONE = (digits: string) => `(regexp_replace(cu.phone, '[^0-9]', '', 'g') = ${digits}
   or exists (select 1 from customer_phones cp where cp.organization_id = cu.organization_id and cp.customer_id = cu.id and regexp_replace(cp.phone, '[^0-9]', '', 'g') = ${digits}))`;
 
+/** An automation asks this customer itself, or did: not the same question twice. `off`: automations stand still, so only what was asked counts. */
+const FLOW_ASKS = (orderId: string, off: string) => `exists (select 1 from flow_runs f where f.order_id = ${orderId}
+  and (f.asked_at is not null or (f.asks_confirmation and not ${off}::boolean and f.status in ('pending', 'running', 'waiting'))))`;
+
+const UNCLEAR_IN_A_ROW = 3;
+
 export class ConfirmationService {
   constructor(
     private readonly deps: {
@@ -95,6 +103,8 @@ export class ConfirmationService {
       clock: { now(): Date };
       /** Whether this business also asks for another day and for the reason by message. Off unless it says so. */
       asksByMessage?: (tenantId: string) => Promise<boolean>;
+      /** Automations are switched off on this server. */
+      flowsOff?: boolean;
     },
   ) {}
 
@@ -171,12 +181,17 @@ export class ConfirmationService {
     const task = await this.taskWithOrder(tenantId, taskId);
     if (task.status === "resolved") throw new CodError("This order is already answered.");
     this.assertAwaiting(task);
+    await this.assertNotAskedByFlow(tenantId, task.order_id);
+    const mine = await withOrg(this.deps.pool, tenantId, (c) => c.query(
+      "update cod_tasks set sending_at = now() where organization_id = $1 and id = $2 and (sending_at is null or sending_at < now() - interval '1 minute')", [tenantId, taskId]));
+    if (!mine.rowCount) throw new CodError("This question was sent a moment ago.", 409, "just-sent");
     // The order's own currency, in each language (never an assumed one).
     const amountEn = messageAmount(task.amount_minor, task.currency, "en");
     const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
     const name = task.full_name ? ` ${task.full_name}` : "";
     const request = {
       to: task.phone,
+      purpose: "transactional" as const,
       templateParams: [task.full_name ?? "", task.order_number, amountEn],
       buttons: [
         { id: `cod_confirm:${taskId}`, title: "✅ تأكيد الطلب" },
@@ -194,7 +209,7 @@ export class ConfirmationService {
       const uncertain = failureOf(error) === "uncertain";
       await withOrg(this.deps.pool, tenantId, (c) =>
         c.query(
-          `update cod_tasks set last_send_error = $3, sends = sends + $4::int,
+          `update cod_tasks set last_send_error = $3, sends = sends + $4::int, sending_at = case when $4::int = 1 then sending_at end,
                   last_sent_at = case when $4::int = 1 then now() else last_sent_at end
             where organization_id = $1 and id = $2`,
           [tenantId, taskId, (error as Error).message.slice(0, 300), uncertain ? 1 : 0]));
@@ -223,7 +238,7 @@ export class ConfirmationService {
    *    nobody can answer what never arrived. Outages are retried first.
    */
   async runFollowUps(
-    options: { gapHours?: number; maxSends?: number; firstDelayMinutes?: number; quietHours?: boolean; maxOrderAgeDays?: number } = {},
+    options: { gapHours?: number; maxSends?: number; firstDelayMinutes?: number; quietHours?: boolean; maxOrderAgeDays?: number; stopping?: () => boolean } = {},
   ): Promise<{ sent: number; escalated: number; failed: number }> {
     // Nobody is woken up by a message.
     if (options.quietHours && !withinCallingHours(this.deps.clock.now())) return { sent: 0, escalated: 0, failed: 0 };
@@ -243,10 +258,11 @@ export class ConfirmationService {
               -- An old order validated in a clean-up must not message its customer.
               and o.created_at > now() - make_interval(days => $3)
               and (t.next_send_at is null or t.next_send_at <= now())
+              and not ${FLOW_ASKS("t.order_id", "$4")}
               and (d.status = 'failed' or (t.sends = 0 and t.created_at < now() - make_interval(mins => $1))
                 or (t.sends > 0 and t.last_sent_at < now() - make_interval(hours => $2)))
             order by t.created_at limit 500`,
-          [firstDelay, gap, options.maxOrderAgeDays ?? 14],
+          [firstDelay, gap, options.maxOrderAgeDays ?? 14, this.deps.flowsOff === true],
         )
       ).rows;
     } finally {
@@ -256,9 +272,13 @@ export class ConfirmationService {
     let escalated = 0;
     let failed = 0;
     const reachable = new Map<string, boolean>();
+    const unclear = new Map<string, number>();
     for (const task of due) {
+      // The batch takes a while: it may be evening by now, or the server is going down.
+      if (options.stopping?.() || (options.quietHours && !withinCallingHours(this.deps.clock.now()))) break;
       if (!reachable.has(task.organization_id)) {
-        reachable.set(task.organization_id, await this.deps.messenger.canReach(task.organization_id));
+        // One business whose connection can't even be read must not stop the others' questions.
+        reachable.set(task.organization_id, await this.deps.messenger.canReach(task.organization_id).catch(() => { failed++; return false; }));
       }
       if (!reachable.get(task.organization_id)) continue;
       try {
@@ -270,12 +290,23 @@ export class ConfirmationService {
         } else {
           await this.send(task.organization_id, task.id);
           sent++;
+          unclear.delete(task.organization_id);
         }
       } catch (error) {
         failed++;
         const failure = failureOf(error);
-        // Uncertain ones wait the normal gap, like a message that was sent.
-        if (failure === "uncertain") continue;
+        // Someone or something else has just asked them.
+        if (error instanceof CodError) continue;
+        // It may have arrived: a program doesn't ask a second time, a person calls. An answer to it still counts.
+        if (failure === "uncertain") {
+          const row = (unclear.get(task.organization_id) ?? 0) + 1;
+          unclear.set(task.organization_id, row);
+          // Nobody is answering there: this business's other questions wait for the next round.
+          if (row >= UNCLEAR_IN_A_ROW) reachable.set(task.organization_id, false);
+          await this.toPerson(task.organization_id, task.id);
+          escalated++;
+          continue;
+        }
         if (failure === "account") {
           // Nobody can be reached until the account is fixed: the orders wait, visibly not asked.
           reachable.set(task.organization_id, false);
@@ -310,13 +341,17 @@ export class ConfirmationService {
    * middle of a send, the next one waits the normal gap and does not repeat it.
    */
   private async claimAutomatic(tenantId: string, taskId: string, gapHours: number): Promise<boolean> {
-    return withOrg(this.deps.pool, tenantId, async (c) =>
-      (await c.query(
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      // Locked first, then looked at: an automation that asks takes the same lock.
+      await c.query("select 1 from cod_tasks where organization_id = $1 and id = $2 for update", [tenantId, taskId]);
+      return (await c.query(
         `update cod_tasks t set next_send_at = now() + make_interval(hours => $3) from orders o
           where o.organization_id = t.organization_id and o.id = t.order_id and o.status = 'validated'
             and t.organization_id = $1 and t.id = $2 and t.status = 'pending' and t.assigned_to is null and t.next_attempt_at is null
-            and (t.next_send_at is null or t.next_send_at <= now())`,
-        [tenantId, taskId, gapHours])).rowCount! > 0);
+            and (t.next_send_at is null or t.next_send_at <= now())
+            and not ${FLOW_ASKS("t.order_id", "$4")}`,
+        [tenantId, taskId, gapHours, this.deps.flowsOff === true])).rowCount! > 0;
+    });
   }
 
   /**
@@ -338,7 +373,10 @@ export class ConfirmationService {
     if (tap) return this.tapped(tenantId, digits, tap, message.messageId ?? "");
     const requestId = message.messageId ? requestIdOf(message.messageId) : undefined;
     const said = parseConfirmationReply(text);
-    const { repeated, tasks } = await withOrg(this.deps.pool, tenantId, async (c) => ({
+    const { messageId } = message;
+    // Broken off before: only the order it was about then may be changed.
+    const before = messageId ? await this.server((c) => readFor(c, tenantId, messageId)) : null;
+    const { repeated, tasks: found } = await withOrg(this.deps.pool, tenantId, async (c) => ({
       // Meta may deliver one message twice; the second must not reach another order.
       repeated: requestId ? (await c.query<{ task_id: string; outcome: CallResult }>(
         "select task_id, outcome from cod_attempts where organization_id = $1 and request_id = $2", [tenantId, requestId])).rows[0] : undefined,
@@ -352,23 +390,68 @@ export class ConfirmationService {
           order by t.created_at limit 50`, [tenantId, digits, message.answersTo ?? null])).rows,
     }));
     if (repeated) return { taskId: repeated.task_id, understood: true, outcome: repeated.outcome };
+    const tasks = before ? found.filter((t) => t.order_id === before.orderId) : found;
     const asked = tasks.filter((t) => t.asked);
     const candidates = asked.length > 0 ? asked : tasks;
     const [task] = candidates;
     if (!task) return null;
     if (candidates.length > 1 || !task.open) {
-      if (said) for (const t of candidates) await this.leaveToPerson(tenantId, t, text, message.messageId ?? "");
+      // Every open question they may mean goes to a person, readable or not.
+      for (const t of candidates) if (said || startsWithNo(text) || mentionsCancel(text) || (t.open && t.asked)) await this.leaveToPerson(tenantId, t, text, message.messageId ?? "");
       return null;
     }
+    if (messageId) await this.server((c) => readAs(c, tenantId, messageId, task.order_id, "usual"));
     const result = await this.reply(tenantId, task.id, text, undefined, requestId);
+    // They answered our question in words we can't read: a person does, and nobody asks them the same again.
+    if (!result.understood && (task.asked || startsWithNo(text) || mentionsCancel(text))) await this.leaveWords(tenantId, task.order_id, text, messageId ?? "");
     return { taskId: task.id, understood: result.understood, outcome: result.outcome };
+  }
+
+  private server<T>(work: (c: PoolClient) => Promise<T>): Promise<T> {
+    return runAsServer(async () => {
+      const client = await this.deps.pool.connect();
+      try {
+        return await work(client);
+      } finally {
+        client.release();
+      }
+    });
+  }
+
+  /** "Stop" can also be the answer to an open question: the order is left alone, and a person reads it. */
+  async leaveOptOut(tenantId: string, phone: string, text: string, messageId: string): Promise<void> {
+    const digits = digitsOnly(phone);
+    if (digits.length < 8) return;
+    const asked = await withOrg(this.deps.pool, tenantId, (c) => c.query<{ order_id: string }>(
+      `select o.id as order_id from orders o join customers cu on cu.id = o.customer_id
+        where o.organization_id = $1 and ${THEIR_PHONE("$2")} and o.status in ('pending','on_hold','validated')
+          and (exists (select 1 from cod_tasks t where t.order_id = o.id and t.sends > 0 and t.status in ('pending','needs_agent'))
+               -- An automation asked, and waits for the answer.
+               or exists (select 1 from flow_runs r where r.organization_id = o.organization_id and r.order_id = o.id and r.asked_at is not null and r.status in ('running','waiting')))
+        order by o.created_at limit 50`, [tenantId, digits]));
+    for (const t of asked.rows) await this.leaveWords(tenantId, t.order_id, text, messageId);
+  }
+
+  /** Words an automation could not place: kept on the order, and a person takes its open question. */
+  async leaveWords(tenantId: string, orderId: string, text: string, messageId: string): Promise<void> {
+    // The note is written once; the question is handed over again if that broke off.
+    await this.note(tenantId, orderId, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order.`, messageId);
+    await withOrg(this.deps.pool, tenantId, (c) =>
+      c.query("update cod_tasks set status = 'needs_agent' where organization_id = $1 and order_id = $2 and status = 'pending'", [tenantId, orderId]));
+  }
+
+  /** While an automation waits for this customer's answer, asking again would only confuse. */
+  private async assertNotAskedByFlow(tenantId: string, orderId: string): Promise<void> {
+    const asked = await withOrg(this.deps.pool, tenantId, (c) => c.query(
+      "select 1 from flow_runs where organization_id = $1 and order_id = $2 and asked_at is not null and status in ('running', 'waiting') limit 1", [tenantId, orderId]));
+    if (asked.rowCount) throw new CodError("An automation has just asked this customer and waits for the answer.", 409, "flow-asked");
   }
 
   /** The words are kept on the order. An open question goes to a person; "cancel" after the answer opens a problem. */
   private async leaveToPerson(tenantId: string, task: { id: string; order_id: string; order_status: string; open: boolean }, text: string, messageId: string): Promise<void> {
-    if (!(await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it was not clear which one, or it was already answered.`, messageId))) return;
+    const first = await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it was not clear which one, or it was already answered.`, messageId);
     if (task.open) await this.toPerson(tenantId, task.id);
-    else if (parseConfirmationReply(text) === "cancelled" && canTransition(task.order_status as OrderState, "cancelled")) {
+    else if (first && (mentionsCancel(text) || parseConfirmationReply(text) === "cancelled") && canTransition(task.order_status as OrderState, "cancelled")) {
       await this.askForChange(tenantId, task.order_id, text.trim().slice(0, 200));
     }
   }
@@ -438,12 +521,12 @@ export class ConfirmationService {
   }
 
   /** A second question. The answer before it is already saved, so not getting through changes nothing. */
-  private async ask(tenantId: string, message: Parameters<OrgMessenger["send"]>[1]): Promise<void> {
-    await this.deps.messenger.send(tenantId, message).catch(() => undefined);
+  private async ask(tenantId: string, message: Omit<Parameters<OrgMessenger["send"]>[1], "purpose">): Promise<void> {
+    await this.deps.messenger.send(tenantId, { ...message, purpose: "reply" }).catch(() => undefined);
   }
 
   /** The first reason given counts, and never replaces one a person here chose. */
-  private async saveReason(tenantId: string, orderId: string, reason: string): Promise<boolean> {
+  async saveReason(tenantId: string, orderId: string, reason: string): Promise<boolean> {
     return withOrg(this.deps.pool, tenantId, async (c) => {
       const saved = await c.query(
         "update orders set cancel_reason = $3 where organization_id = $1 and id = $2 and status = 'cancelled' and cancel_reason = 'customer_reply'",
@@ -499,6 +582,8 @@ export class ConfirmationService {
       asker?: Asker;
       /** One press of a button; repeating it saves nothing. */
       requestId?: string;
+      /** See OrderEventContext. */
+      onlyIfFree?: boolean;
     },
   ): Promise<AnswerResult> {
     const { result } = input;
@@ -530,7 +615,7 @@ export class ConfirmationService {
         });
         orderStatus = cancellation.orderStatus;
       } else orderStatus = (await this.deps.lifecycle.transition(tenantId, task.order_id, "cancelled", input.actor, note,
-        { ...event, ...(cancelReason ? { cancelReason } : {}) })).to;
+        { ...event, ...(cancelReason ? { cancelReason } : {}), ...(input.onlyIfFree ? { onlyIfFree: true } : {}) })).to;
     }
     const saved = await this.saveCall(tenantId, task.order_id, taskId, input);
     if (result === "changed") await this.askForChange(tenantId, task.order_id, input.response);

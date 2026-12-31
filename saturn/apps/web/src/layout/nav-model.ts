@@ -429,6 +429,8 @@ export function requiredPermissionFor(
   path: string,
   sections: readonly NavSection[] = NAV_SECTIONS,
 ): string | undefined {
+  // Reached from an order: what an automation did with it, not its settings.
+  if (path.startsWith("/automations/runs/")) return "orders:read";
   let best: NavItem | undefined;
   for (const item of sections.flatMap((s) => s.items)) {
     if (item.to === "/") continue;

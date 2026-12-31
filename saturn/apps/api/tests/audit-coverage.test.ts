@@ -24,6 +24,9 @@ const EXEMPT = new Set<string>([
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
   // Compares scanned codes with the order and saves nothing; sealing is audited.
   "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
+  // Both only look: what a flow would do, and which orders a rule would tag.
+  "flows/routes.ts:POST /v1/flows/preview",
+  "flows/routes.ts:POST /v1/tag-rules/try",
   // Deleting a business deletes its audit log with it; the service writes
   // the deletion to platform_audit_log, which outlives the business.
   "platform-admin/routes.ts:DELETE /v1/platform/stores/:id",

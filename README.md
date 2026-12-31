@@ -434,6 +434,8 @@ A pre-push hook runs lint, typecheck and tests.
 
 ### n8n automations
 
+> **Optional.** SATURN has its own timers, cart reminders, alerts and approval requests to Telegram, morning report and automation flows (**Automations** and **Integration Health → Background jobs**). They are off until the owner switches them on. The four workflows below did this before; switch a workflow off once its part is on in SATURN, so nobody is told twice.
+
 Four workflows run on the n8n server and keep SATURN's daily processes moving. **SATURN holds all the business logic.** n8n only does three things: it runs things on a schedule, calls SATURN's API, and sends notifications. Each workflow has a **📘 Guide – read me first** note on its canvas with the same instructions as this section.
 
 | Workflow | Runs | What it does |

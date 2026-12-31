@@ -1,9 +1,11 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import nodemailer, { type Transporter } from "nodemailer";
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
-import { MessagingError, type OrgMessenger } from "../../integration/connections/messaging";
+import { emailFailure, MessagingError, type OrgMessenger } from "../../integration/connections/messaging";
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { mayTell, notTold, told } from "../recipes/once-per-event";
 import { NOTIFICATION_TEMPLATES, renderTemplate } from "./templates";
 
 export interface NotificationSender {
@@ -13,7 +15,7 @@ export interface NotificationSender {
     to: string;
     subject?: string;
     body: string;
-  }): Promise<void | "not_connected">;
+  }): Promise<void | "not_connected" | { messageId: string | null }>;
 }
 
 export class NotificationError extends Error {
@@ -64,12 +66,16 @@ export class SmtpSender implements NotificationSender {
     if (!EMAIL_ADDRESS.test(to)) {
       throw new NotificationError("The recipient is not a valid email address.");
     }
-    await this.transport.sendMail({
-      from: this.options.from,
-      to,
-      subject: (input.subject ?? "SATURN").replace(/[\r\n]+/g, " "),
-      text: input.body,
-    });
+    try {
+      await this.transport.sendMail({
+        from: this.options.from,
+        to,
+        subject: (input.subject ?? "SATURN").replace(/[\r\n]+/g, " "),
+        text: input.body,
+      });
+    } catch (error) {
+      throw new MessagingError(error instanceof Error ? error.message : "The email was not sent.", emailFailure(error));
+    }
   }
 }
 
@@ -92,11 +98,14 @@ export class MessengerWhatsAppSender implements NotificationSender {
 
   constructor(private readonly messenger: OrgMessenger) {}
 
-  async send(input: { tenantId: string; to: string; body: string }): Promise<void | "not_connected"> {
-    const r = await this.messenger.send(input.tenantId, { to: input.to, body: input.body });
-    return r.channel === "simulated" ? "not_connected" : undefined;
+  async send(input: { tenantId: string; to: string; body: string }): Promise<"not_connected" | { messageId: string | null }> {
+    const r = await this.messenger.send(input.tenantId, { to: input.to, body: input.body, purpose: "transactional" });
+    return r.channel === "simulated" ? "not_connected" : { messageId: r.providerMessageId };
   }
 }
+
+/** News that automatic messages and flows tell too: whoever is first tells it. */
+const SAME_NEWS: Record<string, string> = { confirmed: "order_confirmed", shipped: "order_shipped", out_for_delivery: "cash_reminder" };
 
 /**
  * Proactive notifications (roadmap P1-S5-T07): each status change produces
@@ -153,30 +162,48 @@ export class NotificationService {
       this.deps.pool,
       tenantId,
       async (client) => {
+        const known = await client.query("select 1 from orders where organization_id = $1 and id::text = $2", [tenantId, input.orderId]);
+        if (!known.rowCount) throw new NotificationError("Order not found.", 404);
         const r = await client.query(
           `insert into notifications
-           (organization_id, order_id, template_key, channel, recipient, body)
-         values ($1,$2,$3,$4,$5,$6)
+           (organization_id, order_id, template_key, channel, recipient, body, status)
+         values ($1,$2,$3,$4,$5,$6,'sending')
          on conflict (organization_id, order_id, template_key) do nothing
          returning id`,
           [tenantId, input.orderId, input.templateKey, channel, input.to, body],
         );
-        return (r.rowCount ?? 0) > 0;
+        return (r.rows[0] as { id: string } | undefined)?.id ?? null;
       },
     );
+    const event = SAME_NEWS[input.templateKey];
+    /** Tables only the server writes; the route has checked the right. */
+    const server = <T>(work: (c: PoolClient) => Promise<T>) => runAsServer(() => withOrg(this.deps.pool, tenantId, work));
     if (!claimed) {
-      return { sent: false, reason: "already sent" };
+      const before = await server(async (client) => {
+        // Whoever was sending it is gone: nobody knows whether it went out, and it is not sent again.
+        const cut = (await client.query<{ id: string }>(
+          `update notifications set status = 'uncertain', updated_at = now() where organization_id = $1 and order_id = $2 and template_key = $3
+              and status = 'sending' and updated_at < now() - interval '10 minutes' returning id`, [tenantId, input.orderId, input.templateKey])).rows[0];
+        if (cut && event) await told(client, tenantId, input.orderId, event, "notice", cut.id);
+        return (await client.query<{ status: string }>("select status from notifications where organization_id = $1 and order_id = $2 and template_key = $3", [tenantId, input.orderId, input.templateKey])).rows[0]?.status;
+      });
+      return { sent: false, reason: before === "uncertain" ? "may have been sent; not known" : before === "sending" ? "being sent" : "already sent" };
     }
 
-    const release = () =>
-      withOrg(this.deps.pool, tenantId, (client) =>
-        client.query(
-          `delete from notifications
-            where organization_id = $1 and order_id = $2 and template_key = $3`,
-          [tenantId, input.orderId, input.templateKey],
-        ),
-      );
+    const release = () => server(async (client) => {
+      await client.query("delete from notifications where organization_id = $1 and id = $2", [tenantId, claimed]);
+      if (event) await notTold(client, tenantId, input.orderId, event, "notice", claimed);
+    });
+    const settle = (status: "sent" | "uncertain", messageId: string | null) => server(async (client) => {
+      await client.query("update notifications set status = $3, provider_message_id = $4, sent_at = now(), updated_at = now() where organization_id = $1 and id = $2", [tenantId, claimed, status, messageId]);
+      if (event) await told(client, tenantId, input.orderId, event, "notice", claimed);
+    });
+    if (event && !(await server((client) => mayTell(client, tenantId, input.orderId, event, "notice", claimed)))) {
+      await server((client) => client.query("delete from notifications where organization_id = $1 and id = $2", [tenantId, claimed]));
+      return { sent: false, reason: "told by an automatic message" };
+    }
     const sender = this.deps.senders.find((s) => s.channel === channel);
+    let messageId: string | null = null;
     try {
       if (!sender) {
         throw new NotificationError(
@@ -193,14 +220,31 @@ export class NotificationService {
         await release();
         return { sent: false, reason: "no channel connected" };
       }
+      messageId = result ? result.messageId : null;
     } catch (error) {
       // Release the claim so a retry can send it; otherwise a failed send
       // would be reported as "already sent" forever. When the provider gave no
       // clear answer the claim stays: a retry could reach the customer twice.
-      if (!(error instanceof MessagingError && error.failure === "uncertain")) await release();
+      if (error instanceof MessagingError && error.failure === "uncertain") await settle("uncertain", null);
+      else await release();
       throw error;
     }
+    // Outside the try: it is out, and a fault here must not make room for a second one.
+    await settle("sent", messageId);
     return { sent: true };
+  }
+
+  /** Whoever was sending these is gone: nobody knows whether they went out. Called in turns, for every business. */
+  async closeCutOff(): Promise<number> {
+    return runAsServer(async () => {
+      const { rows } = await this.deps.pool.query<{ id: string; organization_id: string; order_id: string; template_key: string }>(
+        "update notifications set status = 'uncertain', updated_at = now() where status = 'sending' and updated_at < now() - interval '10 minutes' returning id, organization_id, order_id, template_key");
+      for (const r of rows) {
+        const event = SAME_NEWS[r.template_key];
+        if (event) await withOrg(this.deps.pool, r.organization_id, (c) => told(c, r.organization_id, r.order_id, event, "notice", r.id));
+      }
+      return rows.length;
+    });
   }
 
   /** The templates available to this tenant. */

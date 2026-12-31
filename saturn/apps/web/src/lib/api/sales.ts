@@ -85,8 +85,9 @@ export interface DigestSettings {
   emails: string[];
   whatsappPhones: string[];
 }
-export const getDigestSettings = () => apiFetch<DigestSettings>("/v1/digest/settings");
+export interface DigestReport { day: string; channels: Record<string, { state: "sending" | "sent" | "accepted" | "off" | "failed" | "uncertain"; tries: number; at: string; error: string | null }> }
+export const getDigestSettings = () => apiFetch<DigestSettings & { lastReport: DigestReport | null }>("/v1/digest/settings");
 export const saveDigestSettings = (s: DigestSettings) => apiFetch<DigestSettings>("/v1/digest/settings", { method: "PUT", body: s });
 export const previewDigest = (lang?: "ar" | "en") =>
   apiFetch<{ text: string }>("/v1/digest/preview", { searchParams: { lang } });
-export const sendDigestNow = () => apiFetch<{ sent: string[]; skipped: string[] }>("/v1/digest/send-now", { method: "POST", body: {} });
+export const sendDigestNow = () => apiFetch<{ sent: string[]; skipped: string[]; failed: string[] }>("/v1/digest/send-now", { method: "POST", body: {} });

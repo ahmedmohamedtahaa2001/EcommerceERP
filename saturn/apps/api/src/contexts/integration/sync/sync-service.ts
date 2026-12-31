@@ -365,6 +365,8 @@ export class SyncService {
         phase: "changes",
         onProgress: () => events.changed(tenantId, "orders", null),
       });
+      // Only after Shopify's side was read just now.
+      if (r.status === "success") await shopifyOrderSync?.checkCancelled(tenantId);
       return {
         ok: r.status === "success",
         summary: `${r.fetched} read · ${r.imported} imported · ${r.statusUpdates} updated from Shopify · ${r.refreshed} items or address updated${r.retried ? ` · ${r.retried} earlier failures retried` : ""} · ${r.failed} failed`,

@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import type { TenantSettingsService } from "../../platform/settings/service";
+import { IS_LOW, RUNNING_OUT } from "../dashboard/service";
 
 /**
  * Limits checked on a timer (G07). A broken limit raises one alert; the alert
@@ -14,7 +15,7 @@ import type { TenantSettingsService } from "../../platform/settings/service";
  * can be imported, nothing says what was collected, so every business would
  * look late.
  */
-export const ALERT_CHECKS = ["oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "parcels_unscanned"] as const;
+export const ALERT_CHECKS = ["oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "parcels_unscanned", "low_stock"] as const;
 export type AlertCheckKey = (typeof ALERT_CHECKS)[number];
 export const ALERT_CHECKS_SETTING = "alert_checks";
 
@@ -35,6 +36,8 @@ export const DEFAULT_LIMITS: CheckLimits = {
   tickets_late: { on: true, limit: 0 },
   messages_failed: { on: true, limit: 0 },
   parcels_unscanned: { on: false, limit: 0, hours: 24 },
+  // A choice, not a fault: many shops sell out on purpose.
+  low_stock: { on: false, limit: 0 },
 };
 
 const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "critical"; sql: string; message: (n: number, hours: number) => string }> = {
@@ -68,11 +71,25 @@ const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "criti
     kind: "MESSAGES_FAILED",
     severity: "warning",
     // One alert for all of them, which closes a day after the last one.
-    sql: `select count(*)::int as n from recipe_runs r
+    // Automatic messages, flows and cart reminders alike.
+    sql: `select ((select count(*) from recipe_runs r
             left join message_deliveries d on d.organization_id = r.organization_id and d.channel = r.channel and d.provider_message_id = r.provider_message_id
            where r.organization_id = $1 and (r.status in ('failed', 'uncertain') or d.status = 'failed')
-             and greatest(r.updated_at, d.updated_at) > now() - interval '24 hours' and $2::int is not null`,
+             and greatest(r.updated_at, d.updated_at) > now() - interval '24 hours')
+         + (select count(*) from flow_run_steps s left join message_deliveries d on d.organization_id = s.organization_id and d.channel = s.channel and d.provider_message_id = s.provider_message_id
+             where s.organization_id = $1 and s.kind in ('message', 'ask', 'upsell', 'notify_team') and s.started_at > now() - interval '3 days'
+               and (s.status = 'failed' or d.status = 'failed') and coalesce(s.error_code, '') not in ('order_moved', 'stopped', 'opted_out', 'marketing_limit')
+               and greatest(s.finished_at, d.updated_at) > now() - interval '24 hours')
+         + (select count(*) from cart_recovery_sends s left join message_deliveries d on d.organization_id = s.organization_id and d.channel = s.channel and d.provider_message_id = s.provider_message_id
+             where s.organization_id = $1 and (s.status = 'uncertain' or (s.status = 'failed' and s.error_code is distinct from 'marketing_limit' and s.error_code is distinct from 'opted_out') or d.status = 'failed')
+               and greatest(s.created_at, d.updated_at) > now() - interval '24 hours'))::int as n where $2::int is not null`,
     message: (n) => `${n} automatic message(s) failed or may not have arrived in the last 24 hours.`,
+  },
+  low_stock: {
+    kind: "LOW_STOCK",
+    severity: "warning",
+    sql: `${RUNNING_OUT} select count(*)::int as n from stock s join sold d on d.variant_id = s.id where ${IS_LOW} and $2::int is not null`,
+    message: (n) => `${n} selling item(s) are about to run out.`,
   },
   parcels_unscanned: {
     kind: "PARCELS_UNSCANNED",

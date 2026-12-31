@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { problemMessage } from "../../lib/api/problem-message";
 import { getDigestSettings, previewDigest, saveDigestSettings, sendDigestNow, type DigestSettings } from "../../lib/api/sales";
 import { useT } from "../../lib/i18n";
-import { Button, Card, Input, PageHeader, Skeleton, useToast } from "../../components/ui";
+import { Button, Card, ErrorState, Input, PageHeader, Skeleton, Tag, useToast } from "../../components/ui";
 
 const split = (s: string) => s.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
@@ -31,7 +31,8 @@ export function MorningReportPage() {
   const [phones, setPhones] = useState("");
   useEffect(() => {
     if (settings.data && !form) {
-      setForm(settings.data);
+      const { lastReport: _, ...stored } = settings.data;
+      setForm(stored);
       setEmails(settings.data.emails.join("\n"));
       setPhones(settings.data.whatsappPhones.join("\n"));
     }
@@ -49,11 +50,13 @@ export function MorningReportPage() {
     onSuccess: (r) => {
       if (r.sent.length) showToast("success", t("mr.sentTo", { list: r.sent.join("، ") }));
       if (r.skipped.length) showToast("warning", t("mr.skipped", { list: r.skipped.join("، ") }));
-      if (!r.sent.length && !r.skipped.length) showToast("warning", t("mr.noChannels"));
+      if (r.failed.length) showToast("error", t("mr.failed", { list: r.failed.join("، ") }));
+      if (!r.sent.length && !r.skipped.length && !r.failed.length) showToast("warning", t("mr.noChannels"));
     },
     onError: (e) => showToast("error", problemMessage(e, t("mr.error"))),
   });
 
+  if (settings.isError && !settings.data) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   if (!form) return <Skeleton className="h-80" />;
   return (
     <div className="space-y-6">
@@ -90,7 +93,7 @@ export function MorningReportPage() {
             <textarea dir="ltr" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)}
               className="rounded border border-ink-300 bg-surface p-2 font-mono text-body2" placeholder="owner@store.com" />
           </label>
-          <Input label={t("mr.phones")} dir="ltr" placeholder="+2010…, +2011…" value={phones} onChange={(e) => setPhones(e.target.value)} />
+          <Input label={t("mr.phones")} hint={t("mr.whatsappHint")} dir="ltr" placeholder="+2010…, +2011…" value={phones} onChange={(e) => setPhones(e.target.value)} />
           <p className="text-caption text-ink-500">
             {t("mr.channelsHint")} <Link className="text-primary underline" to="/connections">{t("mr.connect")}</Link>
           </p>
@@ -98,6 +101,16 @@ export function MorningReportPage() {
             <Button loading={save.isPending} onClick={() => save.mutate()}>{t("mr.save")}</Button>
             <Button variant="outlined" loading={send.isPending} onClick={() => send.mutate()}>{t("mr.sendNow")}</Button>
           </div>
+          {settings.data?.lastReport ? (
+            <div className="border-t border-ink-200 pt-3">
+              <h2 className="mb-1 text-body2 font-semibold">{t("mr.last", { day: settings.data.lastReport.day })}</h2>
+              <ul className="space-y-1 text-caption">
+                {Object.entries(settings.data.lastReport.channels).map(([name, c]) => (
+                  <li key={name} className="flex flex-wrap items-center gap-2"><span dir="ltr">{name}</span><Tag tone={c.state === "sent" ? "success" : c.state === "failed" ? "alert" : c.state === "sending" ? "info" : "warning"}>{t(`mr.state.${c.state}`)}</Tag>{c.state === "failed" && c.error ? <span dir="auto" className="text-ink-600">{c.error}</span> : null}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </Card>
         <Card className="p-4">
           <h2 className="mb-2 font-semibold">{t("mr.preview")}</h2>

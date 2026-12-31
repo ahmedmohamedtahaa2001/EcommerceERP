@@ -49,6 +49,11 @@ const ISOLATED: ReadonlyArray<{ keys: (key: string) => boolean; areas: ReadonlyS
     areas: new Set(["users", "auth", "platform", "settings"]),
   },
   {
+    // A flow open in the editor is not refreshed under the person's hands.
+    keys: (k) => ["flows", "flow", "flow-offers", "tag-rules"].includes(k),
+    areas: new Set(["flows", "flow-runs", "upsell-offers", "tag-rules", "products", "variants"]),
+  },
+  {
     keys: (k) => ["automations", "recipes", "recipe-runs", "macros", "approvals"].includes(k),
     areas: new Set(["automations", "starter-automations", "recipes", "macros", "approvals", "playbooks"]),
   },

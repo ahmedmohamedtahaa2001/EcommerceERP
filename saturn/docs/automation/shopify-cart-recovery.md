@@ -1,5 +1,7 @@
 # Shopify Abandoned-Cart Recovery (WhatsApp)
 
+> **SATURN now does this by itself.** Automations → Abandoned carts has the switch, the times, a trial and the results; the server's own `abandoned-carts` job runs it every 15 minutes. It is off until the owner switches it on, and `POST /v1/cart-recovery/run` is refused (409 `cart-recovery-off`) until then. n8n is not needed. The page below describes the older way and is kept for who still runs that workflow. What no longer holds: a reminder falls back to SMS (it goes by WhatsApp only), and a failed one is repeated on the next run (it waits longer each time, five tries at most; one without a clear answer waits for a person).
+
 **Workflow:** `n8n-workflows/2. Shopify Abandoned Cart Recovery.json` (*Operix – Shopify Abandoned Cart Recovery*)
 **Engine:** SATURN `/v1/cart-recovery/*`
 **Status:** inactive draft. Set it up, dry-run it, then activate.

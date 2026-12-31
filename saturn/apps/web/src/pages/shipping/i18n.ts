@@ -87,6 +87,9 @@ export const dict = {
     "match.linked": "اتربطت الشحنة بالطلب",
     "match.trackingFor": "رقم شحنة {order}",
     "match.noBosta": "اربط حساب بوسطة عشان نشوف شحناته.",
+    "mismatch.title": "الشحنة دي شكلها مش للطلب ده",
+    "mismatch.body": "لو ربطتها، حالة الطلب والتحصيل هيمشوا ورا الشحنة دي. راجع الرقم الأول.",
+    "mismatch.link": "اربطها برضه",
   },
   en: {
     "ship.addressWeak": "Address incomplete",
@@ -175,5 +178,8 @@ export const dict = {
     "match.linked": "Delivery linked to the order",
     "match.trackingFor": "Tracking number for {order}",
     "match.noBosta": "Link your Bosta account to see its deliveries.",
+    "mismatch.title": "This parcel does not look like this order's",
+    "mismatch.body": "If you link it, the order's status and its cash will follow this parcel. Check the number first.",
+    "mismatch.link": "Link it anyway",
   },
 } as const;

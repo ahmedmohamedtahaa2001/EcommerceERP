@@ -114,7 +114,8 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("who can do what today", () =>
     }
     expect(seen).toEqual({
       "/v1/audit": ["owner", "manager", "finance"],
-      "/v1/cart-recovery (cart)": ["owner", "manager", "warehouse_supervisor", "warehouse", "sales_agent", "support", "finance", "viewer", "production_manager"],
+      // Names and phones in carts are for roles that may read customers.
+      "/v1/cart-recovery (cart)": ["owner", "manager", "sales_agent", "support", "finance", "viewer", ],
       ...Object.fromEntries([
         "/v1/customers", "/v1/customers/:id", "/v1/exports/customers.csv", "/v1/exports/orders.csv", "/v1/orders", "/v1/orders/:id", "/v1/orders/board",
       ].map((path) => [path, SEES_CUSTOMERS])),

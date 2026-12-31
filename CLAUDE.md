@@ -20,7 +20,7 @@ Everything that ships lives in `saturn/`.
   may use which, and a test enforces it. Read `saturn/docs/architecture/ddd.md`
   before adding a module or a dependency between contexts.
 - **Version:** shown under the logo, `apps/web/src/layout/SaturnVersion.tsx`
-  (now `v2.1`). Bump it when the user asks for a new version.
+  (now `v2.2`). Bump it when the user asks for a new version.
 - **The user** is the owner/operator. They write in English or Arabic. Explain
   in plain words; say what was checked and what was not.
 
@@ -121,7 +121,7 @@ saturn/
       customers/             customers, crm, customer-insights, segments, leads
       support/               support, tickets, inbox, work-locks
       analytics/             dashboard, kpis, reports, report-library, scorecards, digest, exports
-      automation/            automations, recipes, playbooks, approvals, notifications
+      automation/            flows (builder, runs, offers, tag rules; shared definition in packages/contracts/src/flows.ts), automations, recipes, playbooks, approvals, notifications
       manufacturing/         engineering (setup, BOMs, routings), planning (demand), production (MOs, jobs, runs), materials (rolls, issues), cutting (markers, lays, bundles), floor (bundles through steps), workforce (lines, people, shifts, downtime)
       integration/           integrations/{shopify,bosta,connectors}, connections, webhooks, sync
       platform/              shared kernel: auth, users, api-keys, audit, company, settings, platform,

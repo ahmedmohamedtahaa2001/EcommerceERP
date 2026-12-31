@@ -537,6 +537,31 @@ what your ads really earn.
 
 ## 13. Automation
 
+### Flows
+**What it is:** a drawing of what SATURN does by itself. It starts at an event
+(new order, a status, a parcel, a returned call, a return request) and goes
+step by step: write to the customer, ask and wait for the answer, offer one
+more product, check a condition or the address, wait, add tags, open a problem,
+give the call to a person, change the status, create the parcel, tell the team.
+Nine ready-made drafts, versions, a trial without effects, and a record of
+every run with retry.
+**How it helps:** the repeated work is done the same way each time, and people
+get only the cases that need them.
+
+### Abandoned carts, sending rules and background jobs
+**What it is:** WhatsApp reminders for carts left in the store, with limits
+the owner sets; one list of people who asked us to stop; a limit of offers per
+customer; alerts and approval requests to the team's Telegram; and a page that
+shows every timed job, its last runs and its failures. All of it runs inside
+SATURN, without n8n.
+**How it helps:** carts are won back without annoying anybody, and a job that
+stopped is seen instead of guessed.
+
+### Add-on offers and tag rules
+**What it is:** offers of one more product at a special price, used inside a
+flow; and rules that tag orders by their data.
+**How it helps:** a larger order without a call, and lists that sort themselves.
+
 ### Automatic messages
 **What it is:** one event, one message.
 - Order confirmed → message to the customer.

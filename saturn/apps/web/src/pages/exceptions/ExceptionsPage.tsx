@@ -7,6 +7,7 @@ import {
   listExceptions,
   assignException,
   resolveException,
+  sendShopifyCancellation,
   setExceptionWaiting,
   WAITING_FOR,
   type WaitingFor,
@@ -16,6 +17,7 @@ import {
 import { useToast } from "../../components/ui/Toast";
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -54,18 +56,34 @@ function reasonLabel(code: string, t: (key: string) => string): string {
   return label === key ? code : label;
 }
 
+/** What an automation left for a person, and the run it came from. */
+function FlowNote({ metadata }: { metadata: OrderException["metadata"] }) {
+  const t = useT();
+  const words = ["title", "said", "sku", "note"].map((key) => metadata?.[key]).filter((v): v is string => typeof v === "string" && v !== "");
+  const runId = metadata?.runId;
+  return (
+    <span className="mt-1 block max-w-md break-words text-caption text-ink-600">
+      <span dir="auto">{words.join(" · ")}</span>
+      {typeof runId === "string" ? <Link to={`/automations/runs/${runId}`} className="block text-primary hover:underline">{typeof metadata?.flow === "string" && metadata.flow ? metadata.flow : t("exceptions.openRun")}</Link> : null}
+    </span>
+  );
+}
+
 function ExceptionRow({
   exception,
   locks,
   onAssign,
   onResolve,
   onWaiting,
+  onSend,
 }: {
   exception: OrderException;
   locks: WorkLocks;
   onAssign: (exception: OrderException) => void;
   onResolve: (exception: OrderException) => void;
   /** Absent: the person may only read. */
+  /** Tells Shopify about a cancellation. Absent: the person may only read. */
+  onSend?: ((exception: OrderException) => void) | undefined;
   onWaiting?: ((id: string, waitingFor: WaitingFor | null) => void) | undefined;
 }) {
   const t = useT();
@@ -98,6 +116,10 @@ function ExceptionRow({
             {[t(`warehouse.cannot.${String(exception.metadata?.reason)}`), exception.metadata?.note].filter(Boolean).join(" · ")}
           </span>
         ) : null}
+        {exception.reasonCode === "SHOPIFY_STILL_OPEN" ? (
+          <span className="mt-1 block max-w-md text-caption text-ink-600">{t(exception.metadata?.shopifyStatus === "open" ? "exceptions.shopify.hint" : "exceptions.shopify.shipped")}</span>
+        ) : null}
+        {exception.reasonCode.startsWith("FLOW_") ? <FlowNote metadata={exception.metadata} /> : null}
       </TD>
       <TD>
         {exception.ownerId ? (
@@ -169,6 +191,9 @@ function ExceptionRow({
             >
               {t("action.assign")}
             </Button>
+            {exception.reasonCode === "SHOPIFY_STILL_OPEN" && onSend && exception.metadata?.shopifyStatus === "open" ? (
+              <Button size="sm" disabled={blocked} onClick={() => onSend(exception)}>{t("exceptions.shopify.send")}</Button>
+            ) : null}
             {exception.reasonCode === "SHIPMENT_CREATE_UNCLEAR" ? (
               // Closed only by finding the parcel or deciding there is none.
               <Link className="text-body2 font-medium text-primary hover:underline" to="/shipping">{t("exceptions.decideOnToShip")}</Link>
@@ -244,10 +269,19 @@ export function ExceptionsPage() {
     onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
   });
 
+  const [sending, setSending] = useState<OrderException | null>(null);
+  const send = useMutation({
+    mutationFn: (orderId: string) => sendShopifyCancellation(orderId),
+    onSuccess: () => toast.showToast("success", t("exceptions.shopify.sent")),
+    onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),
+    onSettled: () => { setSending(null); invalidate(); },
+  });
+
   const rows = query.data?.exceptions ?? [];
 
   return (
     <div className="flex flex-col gap-4">
+      <ConfirmDialog open={sending !== null} onClose={() => setSending(null)} loading={send.isPending} title={t("exceptions.shopify.title", { order: sending?.orderNumber ?? "" })} body={t("exceptions.shopify.body")} confirmLabel={t("exceptions.shopify.send")} onConfirm={() => { if (sending) send.mutate(sending.orderId); }} />
       <PageHeader
         title={t("exceptions.title")}
         description={t("exceptions.description")}
@@ -342,6 +376,7 @@ export function ExceptionsPage() {
                     locks={locks}
                     onAssign={setAssignTarget}
                     onResolve={setResolveTarget}
+                    onSend={canWrite ? setSending : undefined}
                     onWaiting={canWrite ? (id, waitingFor) => waitingMutation.mutate({ id, waitingFor }) : undefined}
                   />
                 ))}

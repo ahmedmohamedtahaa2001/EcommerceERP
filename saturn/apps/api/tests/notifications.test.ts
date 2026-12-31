@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Client} from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MessagingError } from "../src/contexts/integration/connections/messaging";
 import {
   NotificationService,
   WhatsAppStubSender,
@@ -54,7 +55,15 @@ describe.skipIf(!runDbTests)(
       );
     });
 
+    let n = 0;
+    const anOrder = async () => {
+      const customer = (await client.query("insert into customers (organization_id, phone, full_name) values ($1, $2, 'Mona') returning id", [tenantId, `+2010${String(12_000_000 + ++n)}`])).rows[0].id;
+      return (await client.query(
+        "insert into orders (organization_id, order_number, customer_id, status, subtotal_minor, total_minor) values ($1, $2, $3, 'confirmed', 100, 100) returning id", [tenantId, `N-${n}`, customer])).rows[0].id as string;
+    };
+
     afterAll(async () => {
+      await client.query("delete from organizations where id = $1", [tenantId]);
       await pool.end();
       await client.end();
     });
@@ -67,7 +76,7 @@ describe.skipIf(!runDbTests)(
         senders: [sender],
       });
 
-      const orderId = randomUUID();
+      const orderId = await anOrder();
       const first = await service.notify(tenantId, {
         orderId,
         templateKey: "confirmed",
@@ -106,7 +115,7 @@ describe.skipIf(!runDbTests)(
         senders: [flaky],
       });
       const input = {
-        orderId: randomUUID(),
+        orderId: await anOrder(),
         templateKey: "received",
         to: "+201012345678",
         vars: { name: "Ahmed", orderNumber: "#1001", total: "EGP 500" },
@@ -119,6 +128,27 @@ describe.skipIf(!runDbTests)(
       expect(flaky.sent[0]).toContain("#1001");
     });
 
+    it("no clear answer: noted as uncertain, and never sent a second time by itself", async () => {
+      let calls = 0;
+      const lost = { channel: "whatsapp" as const, send: async () => { calls++; throw new MessagingError("no answer", "uncertain"); } };
+      const service = new NotificationService({ pool, clock: { now: () => new Date() }, senders: [lost] });
+      const input = { orderId: await anOrder(), templateKey: "shipped", to: "+201012345678", vars: { orderNumber: "#7" }, channel: "whatsapp" as const };
+      await expect(service.notify(tenantId, input)).rejects.toThrow("no answer");
+      expect(await service.notify(tenantId, input)).toEqual({ sent: false, reason: "may have been sent; not known" });
+      expect(calls).toBe(1);
+      // A server that died in the middle leaves the same: not known, not repeated.
+      await client.query("update notifications set status = 'sending', updated_at = now() - interval '11 minutes' where order_id = $1", [input.orderId]);
+      expect(await service.notify(tenantId, input)).toEqual({ sent: false, reason: "may have been sent; not known" });
+      expect(calls).toBe(1);
+      expect((await client.query("select status from notifications where order_id = $1", [input.orderId])).rows).toEqual([{ status: "uncertain" }]);
+      // Also when nobody ever asks for it again.
+      await client.query("update notifications set status = 'sending', updated_at = now() - interval '11 minutes' where order_id = $1", [input.orderId]);
+      expect(await service.closeCutOff()).toBeGreaterThanOrEqual(1);
+      expect((await client.query("select status from notifications where order_id = $1", [input.orderId])).rows).toEqual([{ status: "uncertain" }]);
+      // An automatic message about the same news stays quiet as well: the customer may have it.
+      expect((await client.query("select sender, told_at is not null as told from event_messages where order_id = $1", [input.orderId])).rows).toEqual([{ sender: "notice", told: true }]);
+    });
+
     it("writes the message in the requested language", async () => {
       const sender = new WhatsAppStubSender();
       const service = new NotificationService({
@@ -127,7 +157,7 @@ describe.skipIf(!runDbTests)(
         senders: [sender],
       });
       await service.notify(tenantId, {
-        orderId: randomUUID(),
+        orderId: await anOrder(),
         templateKey: "confirmed",
         to: "+201012345678",
         vars: { orderNumber: "#2002" },
@@ -135,7 +165,7 @@ describe.skipIf(!runDbTests)(
         locale: "en-US",
       });
       await service.notify(tenantId, {
-        orderId: randomUUID(),
+        orderId: await anOrder(),
         templateKey: "confirmed",
         to: "+201012345678",
         vars: { orderNumber: "#2003" },

@@ -128,7 +128,11 @@ export class CancellationService {
     if (input.sourceRef) {
       const same = await withOrg(this.deps.pool, tenantId, async (c) => (await c.query<{ id: string }>(
         "select id from order_cancellations where organization_id = $1 and order_id = $2 and source_ref = $3 and status <> 'withdrawn' limit 1", [tenantId, orderId, input.sourceRef])).rows[0]?.id);
-      if (same) return this.get(tenantId, same);
+      if (same) {
+        const before = await this.get(tenantId, same);
+        // Broken off between writing the wish down and carrying it out: everything is looked at again.
+        return before.status === "authorized" ? this.carryOut(tenantId, same, by.actor) : before;
+      }
     }
     const refusal = byCustomer || (CUSTOMER_REASONS.includes(input.reason) && input.source !== "duplicate");
     if (!byCustomer) {
@@ -198,7 +202,12 @@ export class CancellationService {
       "update order_cancellations set status = $3, blockers = $4 where organization_id = $1 and id = $2 and status in ('blocked', 'authorized')", [tenantId, id, status, blockers]));
   }
 
-  private async blockers(tenantId: string, row: Cancellation): Promise<Blocker[]> {
+  /** What stands against cancelling this order now, under either access policy. Changes nothing. */
+  async standsAgainst(tenantId: string, orderId: string): Promise<Blocker[]> {
+    return this.blockers(tenantId, { orderId, paymentDisposition: null });
+  }
+
+  private async blockers(tenantId: string, row: Pick<Cancellation, "orderId" | "paymentDisposition">): Promise<Blocker[]> {
     const facts = await withOrg(this.deps.pool, tenantId, async (c) => {
       const order = (await c.query<{ status: string }>("select status from orders where organization_id = $1 and id = $2", [tenantId, row.orderId])).rows[0];
       return { status: order?.status ?? "", ...(await cancellationFacts(c, tenantId, row.orderId)) };

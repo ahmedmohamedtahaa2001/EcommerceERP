@@ -21,6 +21,7 @@ import {
   useToast,
 } from "../../components/ui";
 import { BostaCheck } from "../shipping/BostaCheck";
+import { looksWrong, ParcelMismatchDialog } from "./ParcelMismatchDialog";
 
 const DONE = new Set(["delivered"]);
 const BAD = new Set([
@@ -110,9 +111,11 @@ export function OrderShippingCard({
     queryKey: ["order-shipments", orderId],
     queryFn: () => listOrderShipments(orderId),
   });
+  const [doubt, setDoubt] = useState<{ number: string; error: unknown } | null>(null);
   const attach = useMutation({
-    mutationFn: (number?: string) => attachBostaTracking(orderId, number ?? trackingNumber.trim()),
+    mutationFn: (v: { number: string; sure?: boolean }) => attachBostaTracking(orderId, v.number, v.sure),
     onSuccess: async () => {
+      setDoubt(null);
       setTrackingNumber("");
       toast.showToast("success", t("bosta.attached"));
       await queryClient.invalidateQueries({
@@ -123,8 +126,7 @@ export function OrderShippingCard({
         queryKey: ["order-events", orderId],
       });
     },
-    onError: (error) =>
-      toast.showToast("error", problemMessage(error, t("bosta.attachFailed"))),
+    onError: (error, { number }) => (looksWrong(error) ? setDoubt({ number, error }) : toast.showToast("error", problemMessage(error, t("bosta.attachFailed")))),
   });
 
   const list = shipments.data?.shipments ?? [];
@@ -144,7 +146,7 @@ export function OrderShippingCard({
         <div className="flex flex-col items-start gap-2 rounded-lg border-s-4 border-warning bg-warning-light/40 p-3">
           <p className="text-body2 font-semibold text-ink-900">{t("link.title")}</p>
           <p className="text-body2 text-ink-700">{t("link.body")}</p>
-          <BostaCheck orderId={orderId} linking={attach.isPending} onLink={canWrite ? (number) => attach.mutate(number) : undefined} />
+          <BostaCheck orderId={orderId} linking={attach.isPending} onLink={canWrite ? (number) => attach.mutate({ number }) : undefined} />
         </div>
       ) : list.length === 0 ? (
         <p className="text-body2 text-ink-600">{t("bosta.noShipments")}</p>
@@ -158,7 +160,7 @@ export function OrderShippingCard({
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (trackingNumber.trim() !== "") attach.mutate(undefined);
+            if (trackingNumber.trim() !== "") attach.mutate({ number: trackingNumber.trim() });
           }}
         >
           <Input
@@ -179,6 +181,7 @@ export function OrderShippingCard({
           </Button>
         </form>
       ) : null}
+      <ParcelMismatchDialog error={doubt?.error ?? null} busy={attach.isPending} onClose={() => setDoubt(null)} onLink={() => { if (doubt) attach.mutate({ number: doubt.number, sure: true }); }} />
     </Card>
   );
 }

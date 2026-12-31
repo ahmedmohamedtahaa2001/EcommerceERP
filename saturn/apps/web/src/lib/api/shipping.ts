@@ -87,5 +87,5 @@ export const listBostaDeliveries = (page = 1, signal?: AbortSignal) =>
     `/v1/integrations/bosta/deliveries?page=${page}`,
     signal ? { signal } : {},
   );
-export const attachBostaTracking = (orderId: string, trackingNumber: string) =>
-  apiFetch(`/v1/orders/${encodeURIComponent(orderId)}/bosta-tracking`, { method: "POST", body: { trackingNumber } });
+export const attachBostaTracking = (orderId: string, trackingNumber: string, sure = false) =>
+  apiFetch(`/v1/orders/${encodeURIComponent(orderId)}/bosta-tracking`, { method: "POST", body: { trackingNumber, ...(sure ? { sure } : {}) } });

@@ -24,6 +24,7 @@ const WHERE: Record<string, string> = {
   TICKETS_LATE: "/support",
   MESSAGES_FAILED: "/automations",
   PARCELS_UNSCANNED: "/warehouse/handovers",
+  LOW_STOCK: "/inventory/availability",
 };
 
 /**

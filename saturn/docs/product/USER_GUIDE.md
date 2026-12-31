@@ -387,7 +387,29 @@ A daily summary sent to **Telegram, WhatsApp or email** every morning: yesterday
 
 You need at least one messaging connection first (section 12).
 
-### Automations (recipes)
+### Automation flows
+Open **Automations**. Only people who may change settings can edit; others see on the order page what a flow did with it.
+1. **New flow** → choose a ready-made one or start from nothing.
+2. Press a step to set it, and **+** to add one after it. Each way out (yes, no, no answer, didn't work) can lead somewhere else.
+3. **Try it**, with a sample or an order number. You see the way and the exact messages. Nothing is sent.
+4. **Publish**. It works for events from that moment on. Saving alone changes nothing that is running.
+- **Pause** starts nothing new; runs in progress go on. To end those too, open the flow and press **Stop runs in progress**. To switch a paused flow on again, press **Resume**; it goes on with the version that was live, not with unpublished changes.
+- **Running now** and **History** show every run. Open one to see the way it took and why it stopped. **Try again** repeats the failed step; if SATURN is not sure whether it already happened, it warns you first.
+- Steps that write to a customer need WhatsApp connected. After 24 hours without a word from the customer, only an approved template can be sent.
+- Accepted offers, sent addresses and wishes to cancel that need a decision arrive under **Exceptions**.
+- **Tag rules** work on orders that change from now on. **Try it on orders** counts what a rule would fit.
+
+### Abandoned carts
+**Automations → Abandoned carts.** Off until the owner switches it on.
+1. Choose **who gets a reminder**: only people who agreed to offers, or everybody who has not refused. This is your decision; WhatsApp's rules ask for consent.
+2. Set the times and the number of reminders, and save. **Try without sending** shows who would get what.
+3. Connect WhatsApp and write the name of the approved cart template there. Then switch it on.
+- "Not sure it arrived": look at the conversation in WhatsApp, then press **Did it arrive?** SATURN never repeats such a message by itself.
+
+### Sending rules
+**Automations → Sending rules:** the most offers one customer may get, alerts and approval requests to the team's Telegram, and cleaning old message texts. Whoever writes "stop" or "الغاء الاشتراك" gets no more offers; news about their own order still goes out.
+
+### Automatic messages
 Ready-made automatic actions you switch on. Examples: send a WhatsApp thank-you on delivery, remind abandoned carts, alert when stock is low, follow up unconfirmed orders.
 - Turn a recipe on and adjust its settings (delay, message text).
 - Customers who have not written in 24 hours can only get an approved WhatsApp template. Write its name under the message; its variables follow the order used in your text.

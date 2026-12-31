@@ -1,6 +1,7 @@
 import type { ShipmentServiceDeps, ShipmentRecord } from "./types";
 import { normalizeStatus, type StatusMapping } from "./normalize";
-import { orderTargetFor, pathTo } from "../../integration/integrations/bosta/status";
+import type { CarrierStatus } from "@saturn/integrations";
+import { mayChangeStatus, orderTargetFor, pathTo } from "../../integration/integrations/bosta/status";
 
 export class ShipmentNotFoundError extends Error {
   readonly statusCode = 404;
@@ -74,19 +75,28 @@ export class ShipmentService {
       return { unmapped: true, status: null };
     }
 
+    const newest = (await this.deps.store.listEvents(tenantId, shipmentId)).reduce<Date | null>((n, e) => (n === null || e.occurredAt > n ? e.occurredAt : n), null);
     await this.deps.store.addEvent(tenantId, shipmentId, {
       carrierStatus: rawStatus,
       status: norm.status!,
       occurredAt,
       raw: JSON.stringify({ raw: rawStatus }),
     });
-    await this.deps.store.updateStatus(
-      tenantId,
-      shipmentId,
-      norm.status!,
-      shipment.carrierShipmentId,
-      shipment.trackingNumber,
-    );
+    // Late news stays in the history, but doesn't undo what is known by now.
+    const late = !mayChangeStatus({ current: shipment.status as CarrierStatus, next: norm.status! as CarrierStatus, occurredAt, newestRecordedAt: newest });
+    // Except that the parcel left: the order still has to be told, however late, unless the parcel was cancelled.
+    if (late && (norm.status !== "carrier_accepted" || shipment.status === "cancelled")) {
+      return { unmapped: false, status: shipment.status };
+    }
+    if (!late) {
+      await this.deps.store.updateStatus(
+        tenantId,
+        shipmentId,
+        norm.status!,
+        shipment.carrierShipmentId,
+        shipment.trackingNumber,
+      );
+    }
 
     if (norm.status === "delivery_exception" && this.deps.onDeliveryException) {
       await this.deps.onDeliveryException(
@@ -134,6 +144,6 @@ export class ShipmentService {
       }
     }
 
-    return { unmapped: false, status: norm.status };
+    return { unmapped: false, status: late ? shipment.status : norm.status };
   }
 }

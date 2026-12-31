@@ -154,7 +154,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       return new Response(JSON.stringify({ messages: [{ id: "wamid.1" }] }));
     });
     const result = await runWithUser(ids.sales!, () =>
-      messenger.send(ORG, { to: "+201011112222", body: "hello" }));
+      messenger.send(ORG, { to: "+201011112222", body: "hello", purpose: "transactional" }));
     expect(result).toEqual({ channel: "whatsapp", providerMessageId: "wamid.1" });
     expect(sent[0]!.url).toBe("https://graph.facebook.com/v21.0/1098765/messages");
     expect(sent[0]!.body).toMatchObject({ to: "201011112222", type: "text", text: { body: "hello" } });
@@ -248,7 +248,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
        values ($1, $2, 'pending', 'whatsapp', now() + interval '1 day', now() - interval '10 minutes') returning id`,
       [ORG, orderId])).rows[0]!.id;
     const age = (hours: number) => client.query(
-      "update cod_tasks set last_sent_at = now() - make_interval(hours => $2) where id = $1", [task, hours]);
+      "update cod_tasks set last_sent_at = now() - make_interval(hours => $2), sending_at = null where id = $1", [task, hours]);
     const state = async () => (await client.query<{ sends: number; status: string; last_channel: string }>(
       "select sends, status, last_channel from cod_tasks where id = $1", [task])).rows[0]!;
 
@@ -296,13 +296,13 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     expect((await state(task)).status).toBe("needs_agent");
     await close(task);
 
-    // Perhaps it arrived: it counts as sent, and is not repeated at once.
+    // Perhaps it arrived: a program doesn't ask a second time, a person calls.
     task = await open();
     answer = () => new Response("bad gateway", { status: 502 });
     await confirmations.runFollowUps();
     await confirmations.runFollowUps();
     expect(calls).toBe(6);
-    expect(await state(task)).toMatchObject({ sends: 1, status: "pending" });
+    expect(await state(task)).toMatchObject({ sends: 1, status: "needs_agent" });
     await close(task);
 
     task = await open();
@@ -392,6 +392,9 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     const [fourth, fifth] = [await make("TAP-4"), await make("TAP-5")];
     await confirmations.send(ORG, fourth.task);
     const first = `wamid.tap${sent.length}`;
+    // A double click sends one question; a minute later a person may ask again.
+    await expect(confirmations.send(ORG, fourth.task)).rejects.toMatchObject({ code: "just-sent" });
+    await client.query("update cod_tasks set sending_at = now() - interval '61 seconds' where id = $1", [fourth.task]);
     await confirmations.send(ORG, fourth.task);
     const typed = (text: string, answersTo?: string) => confirmations.replyFromPhone(ORG, base.phone, text, { messageId: `in.${++n}`, ...(answersTo ? { answersTo } : {}) });
     const statuses = async () => Promise.all([fourth, fifth].map(async (x) => (await order(x.order)).status));
@@ -418,6 +421,51 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     expect(sent).toHaveLength(questions);
     expect(await notes(fifth.order)).toContain("Customer asked by message for a call on another day.");
     expect(await tap(`cod_confirm:${fifth.task}`)).toMatchObject({ outcome: "confirmed" });
+
+    // "Stop" to an open question: the order stays, and a person hears of it.
+    const halt = await make("TAP-S");
+    await confirmations.send(ORG, halt.task);
+    await confirmations.leaveOptOut(ORG, base.phone, "no, stop", `in.${++n}`);
+    expect((await order(halt.order)).status).toBe("validated");
+    expect(await notes(halt.order)).toEqual([expect.stringContaining("no, stop")]);
+    expect((await client.query("select status from cod_tasks where id = $1", [halt.task])).rows[0]!.status).toBe("needs_agent");
+    await client.query("delete from orders where id = $1", [halt.order]);
+
+    // Nobody asked this customer anything: a wish to cancel is still read by a person, small talk is not a task.
+    const quiet = await make("TAP-Q");
+    await typed("صباح الخير");
+    expect(await notes(quiet.order)).toEqual([]);
+    await typed("كنسل الاوردر لو سمحت");
+    expect((await order(quiet.order)).status).toBe("validated");
+    expect(await notes(quiet.order)).toEqual([expect.stringContaining("كنسل")]);
+    expect((await client.query("select status from cod_tasks where id = $1", [quiet.task])).rows[0]!.status).toBe("needs_agent");
+    await client.query("delete from orders where id = $1", [quiet.order]);
+
+    // Two open questions and words that fit neither: both are read by a person.
+    const pair = [await make("TAP-P1"), await make("TAP-P2")];
+    for (const x of pair) await confirmations.send(ORG, x.task);
+    expect(await typed("please cancel both")).toBeNull();
+    for (const x of pair) {
+      expect(await notes(x.order)).toEqual([expect.stringContaining("please cancel both")]);
+      expect((await client.query("select status from cod_tasks where id = $1", [x.task])).rows[0]!.status).toBe("needs_agent");
+    }
+    // Broken off after the note: the same message, brought again, still hands it over.
+    await client.query("update cod_tasks set status = 'pending' where id = $1", [pair[0]!.task]);
+    await confirmations.leaveWords(ORG, pair[0]!.order, "please cancel both", `in.${n}`);
+    expect(await notes(pair[0]!.order)).toHaveLength(1);
+    expect((await client.query("select status from cod_tasks where id = $1", [pair[0]!.task])).rows[0]!.status).toBe("needs_agent");
+    await client.query("delete from orders where id = any($1::uuid[])", [pair.map((x) => x.order)]);
+
+    // An answer nobody can read, though it begins like a "no": a person gets it, and nothing is cancelled.
+    for (const [i, words] of ["الغي عشان مجاليش رسالة", "cancel it, I found better offers", "هو السعر كام؟"].entries()) {
+      const one = await make(`TAP-W${i}`);
+      await confirmations.send(ORG, one.task);
+      expect(await confirmations.replyFromPhone(ORG, base.phone, words, { messageId: `in.${++n}`, answersTo: `wamid.tap${sent.length}` })).toMatchObject({ understood: false });
+      expect((await order(one.order)).status).toBe("validated");
+      expect(await notes(one.order)).toEqual([expect.stringContaining(words)]);
+      expect((await client.query("select status from cod_tasks where id = $1", [one.task])).rows[0]!.status).toBe("needs_agent");
+      await client.query("delete from orders where id = $1", [one.order]);
+    }
     await client.query("delete from customer_phones where customer_id = $1", [base.customer_id]);
     await client.query("update customers set phone = $2 where id = $1", [base.customer_id, base.phone]);
     await client.query("delete from orders where id = any($1::uuid[])", [[older.order, newer.order, third.order, fourth.order, fifth.order]]);

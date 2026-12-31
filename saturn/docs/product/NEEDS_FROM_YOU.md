@@ -36,6 +36,19 @@ _Updated 2026-11-16 with everything collected during the audit and the manager-r
   control plus a small VPS). Shopify and Bosta cannot send updates to a
   computer on your desk.
 
+- [ ] **Before you publish automation flows that write to customers:** connect
+  WhatsApp (Credentials page) and have the message templates approved by Meta.
+  Without a template, only customers who wrote in the last 24 hours can be reached.
+- [ ] **Decide who may get cart reminders** (Automations → Abandoned carts): only
+  who agreed, or everybody who has not refused. Shopify's consent is for SMS, not
+  for WhatsApp by name; ask a lawyer if unsure. Then have the cart template approved.
+- [ ] **Decide how long message texts are kept** (Automations → Sending rules). Until
+  then nothing is deleted.
+- [ ] **An outside watcher** (any uptime service) for the address `/healthz`: SATURN
+  can't tell you that SATURN itself is down.
+- [ ] **Decide which flow goes first.** Suggested: "Customer who often refuses";
+  it sends nothing to customers.
+
 ## 2. Production environment variables (server environment file)
 
 Set these on the production server only. The app refuses to start in production

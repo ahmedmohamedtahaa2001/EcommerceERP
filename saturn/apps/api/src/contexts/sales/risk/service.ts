@@ -1,5 +1,6 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { keysetClause } from "../../platform/platform/service";
+import { aboutMessages, normalizeReply } from "@saturn/domain";
 import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
@@ -20,31 +21,11 @@ export type Disposition =
 
 export class CodError extends Error {
   readonly statusCode: number;
-  constructor(message: string, statusCode = 422) {
+  constructor(message: string, statusCode = 422, readonly code?: string) {
     super(message);
     this.name = "CodError";
     this.statusCode = statusCode;
   }
-}
-
-/**
- * Normalizes how Egyptian customers type: Arabic letter variants (أ/إ/آ→ا,
- * ة→ه, ى→ي), diacritics and tatweel removed, Arabic-Indic digits to 0-9,
- * lowercase, collapsed spaces.
- */
-export function normalizeReply(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .toLowerCase()
-    .replace(/[!.,،؟?]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 const CONFIRM_WORDS = new Set(
@@ -57,24 +38,65 @@ const CANCEL_WORDS = new Set(
 );
 const CHANGE_WORDS = ["غير", "تغيير", "عدل", "تعديل", "change", "edit"].map(normalizeReply);
 
+/** What may stand beside a "no" without changing it. */
+const BESIDE_NO = new Set(
+  ("شكرا خلاص معلش اسف اسفه من فضلك لو سمحت يا فندم حضرتك انا ده دي الطلب الاوردر اوردر طلب طلبي اوردري الطلبيه "
+   + "it that this the my order please pls thanks thank you sorry").split(" ").map(normalizeReply),
+);
+const WANT = new Set(["عايز", "عاوز", "عايزه", "عاوزه", "عايزين", "عاوزين", "عايزاه", "عاوزاه"].map(normalizeReply));
+/** What may stand beside a "yes" without changing it. */
+const BESIDE_YES = new Set(
+  ("شكرا تسلم تسلموا يا فندم باشا حضرتك حضرتكم من فضلك لو سمحت سمحتم ان شاء الله باذن انا الطلب الاوردر اوردر طلب طلبي اوردري الطلبيه جدا طبعا ابعته ابعتوه ابعتها ابعتوها ابعتوا "
+   + "please pls thanks thank you sir my the order it send of course").split(" ").map(normalizeReply),
+);
+const CANCEL_VERBS = new Set(["cancel", "canceling", "cancelled", "الغاء", "الغي", "الغيه"].map(normalizeReply));
+/** "Not interested", "changed my mind": begins like a change, and is none. */
+const NO_CHANGE = /^(غير (مهتم|موافق|راضي|راغب|محتاج)|غيرت راي|changed? (my )?mind)/;
+/** Speaks of cancelling, in whatever words. */
+export const mentionsCancel = (text: string): boolean => /الغ[اوي]|كنسل|cancel/.test(normalizeReply(text));
+
+/** Every word is a "no" or changes nothing about it. "مفيش مشكله" and "no problem" are not. */
+function onlyNo(words: string[]): boolean {
+  // "مش عايز الغي" is the opposite, and "no, cancel" can be either.
+  if (words.some((w) => CANCEL_VERBS.has(w)) && words.some((w) => CANCEL_WORDS.has(w) && !CANCEL_VERBS.has(w))) return false;
+  return words.every((w, i) => {
+    if (WANT.has(w)) return words[i - 1] === "مش";
+    // "No, this is my order."
+    if (w === "ده" || w === "دي") return false;
+    // "مش" says no only with what follows it.
+    if (w === "مش") return words.length === 1 || WANT.has(words[i + 1] ?? "");
+    return CANCEL_WORDS.has(w) || BESIDE_NO.has(w);
+  });
+}
+
 /**
  * Parses a customer's reply to a confirmation request: "1"/"2", Arabic and
- * English yes/no, and the first word of a longer reply ("تمام يا فندم").
+ * English yes/no. The answer must be the whole message, courtesies aside:
+ * cancelling on "مفيش مشكله" loses a good order, and confirming on "تمام بس
+ * الغيها" ships one nobody wants. A question ("نعم؟") is no answer.
  * Asking to change something ("غير العنوان") is `changed`. Anything else
  * is `null`, so a person reads it.
  */
 export function parseConfirmationReply(text: string): CodOutcome | null {
   const normalized = normalizeReply(text);
   if (normalized === "") return null;
+  if (NO_CHANGE.test(normalized)) return null;
   if (CHANGE_WORDS.some((w) => normalized.startsWith(w))) return "changed";
+  if (/[?؟]/.test(text)) return null;
   if (CANCEL_WORDS.has(normalized)) return "cancelled";
   if (CONFIRM_WORDS.has(normalized)) return "confirmed";
-  const first = normalized.split(" ")[0]!;
-  const twoWords = normalized.split(" ").slice(0, 2).join(" ");
-  if (CANCEL_WORDS.has(twoWords) || CANCEL_WORDS.has(first)) return "cancelled";
-  if (CONFIRM_WORDS.has(first)) return "confirmed";
+  const words = normalized.split(" ");
+  // "إلغاء الاشتراك" and "no more messages" begin like a "no", but are not about the order.
+  if (startsWithNo(text)) return onlyNo(words) && !aboutMessages(normalized) ? "cancelled" : null;
+  if (CONFIRM_WORDS.has(words[0]!) && words.every((w, i) => CONFIRM_WORDS.has(w) || BESIDE_YES.has(w) || (w === "مفيش" && words[i + 1] === "مشكله") || (w === "مشكله" && words[i - 1] === "مفيش"))) return "confirmed";
   return null;
 }
+
+/** Begins like a "no", whatever comes after it. */
+export const startsWithNo = (text: string): boolean => {
+  const words = normalizeReply(text).split(" ");
+  return CANCEL_WORDS.has(words[0]!) || CANCEL_WORDS.has(words.slice(0, 2).join(" "));
+};
 
 export interface RiskScore {
   tier: RiskTier;

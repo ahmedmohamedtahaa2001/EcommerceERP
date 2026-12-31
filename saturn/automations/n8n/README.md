@@ -1,5 +1,7 @@
 # n8n workflow templates (01–06)
 
+> **None of these is needed to run SATURN.** It syncs products by itself (01–03), and tells the team about late problems and stalled work (05, 06) through its alerts and the morning report. 04 (chat → lead) is useful only if you have a chat tool outside SATURN. They stay for teams that already use n8n.
+
 Six importable workflows. **Each file opens in n8n with a 📘 *Guide – read me first* note** on the canvas. The note covers what the workflow does, how it works node by node, what it needs (env vars, API key scopes, credentials, outside setup), how to test it and turn it on, and troubleshooting.
 
 > The four live SATURN automations (order intake, abandoned carts, delivery & COD, approvals & morning report) run on the n8n server. They are documented in the root [README → n8n automations](../../../README.md#n8n-automations).

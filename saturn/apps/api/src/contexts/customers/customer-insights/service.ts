@@ -234,8 +234,11 @@ export class CustomerInsightsService {
       for (const sql of [
         "delete from segment_members where organization_id = $1 and customer_id = $2",
         "delete from customer_profiles where organization_id = $1 and customer_id = $2",
-        `delete from consents s where s.organization_id = $1 and s.customer_id = $2
-           and exists (select 1 from consents t where t.customer_id = $3 and t.channel = s.channel and t.purpose = s.purpose)`,
+        // The latest word counts: a refusal is never lost to an older yes.
+        `delete from consents o using consents n where o.organization_id = $1 and n.organization_id = $1 and o.customer_id in ($2, $3) and n.customer_id in ($2, $3)
+           and o.customer_id <> n.customer_id and o.channel = n.channel and o.purpose = n.purpose
+           and (o.granted_at < n.granted_at or (o.granted_at = n.granted_at and o.granted and not n.granted)
+                or (o.granted_at = n.granted_at and o.granted = n.granted and o.customer_id = $2))`,
         // Every number is kept (the main one too); one the target already has is not written twice.
         `insert into customer_phones (organization_id, customer_id, phone, source)
          select organization_id, id, phone, 'merge' from customers where organization_id = $1 and id = $2 and $3::uuid is not null

@@ -569,6 +569,13 @@ describe.skipIf(!runDbTests)("Bosta tracking against Postgres", () => {
       service.trackOrder(tenantId, other.id, "abc"),
     ).rejects.toBeInstanceOf(BostaInvalidTrackingError);
 
+    // Another customer's phone, or another order's name: a person must say so.
+    bosta.set("5000000098", { ...delivery("5000000098", 10, null), receiverPhone: "+201099999999" });
+    await expect(service.trackOrder(tenantId, other.id, "5000000098")).rejects.toMatchObject({ code: "bosta-parcel-other-phone" });
+    expect(await service.trackOrder(tenantId, other.id, "5000000098", true)).toMatchObject({ trackingNumber: "5000000098" });
+    // Linked now: no more questions.
+    expect(await service.trackOrder(tenantId, other.id, "5000000098")).toMatchObject({ trackingNumber: "5000000098" });
+
     // A cancelled order never gets a delivery.
     const cancelled = await newValidatedOrder("01046666666");
     await client.query("update orders set status = 'cancelled' where id = $1", [cancelled.id]);

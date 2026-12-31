@@ -391,6 +391,25 @@ export class ShopifyPendingWrites {
   }
 
   /**
+   * A person tells Shopify about an order cancelled here by a customer or a
+   * rule. False when there is nothing to tell: not a cancelled store order,
+   * or cancelled there already.
+   */
+  async sendCancellation(tenantId: string, orderId: string, userId: string): Promise<boolean> {
+    return runAsServer(() => withOrg(this.pool, tenantId, async (client) => {
+      const r = await client.query(
+        `update shopify_order_imports i set pushed_status = null, push_error = null from orders o
+          where i.organization_id = $1 and i.order_id = $2 and i.status = 'imported' and coalesce(i.shopify_status, 'open') = 'open'
+            -- Sent a moment ago: Shopify cancels in its own time.
+            and not (i.pushed_status is not distinct from 'cancelled' and i.pushed_at > now() - interval '2 hours')
+            and o.organization_id = $1 and o.id = i.order_id and o.status = 'cancelled'`, [tenantId, orderId]);
+      if ((r.rowCount ?? 0) === 0) return false;
+      await client.query("select queue_shopify_write($1, 'order', $2, jsonb_build_object('to', 'cancelled'), $3)", [tenantId, orderId, userId]);
+      return ((await client.query("select 1 from shopify_pending_writes where organization_id = $1 and kind = 'order' and entity_id = $2 and done_at is null and status = 'pending'", [tenantId, orderId])).rowCount ?? 0) > 0;
+    }));
+  }
+
+  /**
    * A person asks for a failed (or waiting) edit to be sent again at the next
    * sync. Returns false when no such open edit exists.
    */

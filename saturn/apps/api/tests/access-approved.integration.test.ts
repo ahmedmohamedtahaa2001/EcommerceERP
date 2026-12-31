@@ -157,7 +157,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the approved access policy", 
     expect(full["/v1/cart-recovery"]).toEqual(inOrder(FULL));
     // The warehouse reads no customers at all in the database, so it sees no phone here, as before.
     expect(masked["/v1/orders"]).toEqual(inOrder(["finance", "finance_manager"]));
-    expect(masked["/v1/cart-recovery"]).toEqual(inOrder(["finance", "warehouse", "warehouse_supervisor", "finance_manager"]));
+    expect(masked["/v1/cart-recovery"]).toEqual(inOrder(["finance", "finance_manager"]));
     expect(masked["/v1/customers"]).toEqual(inOrder(["finance", "finance_manager"]));
     for (const roles of Object.values(masked)) expect(roles).not.toContain("viewer");
   }, 60_000);

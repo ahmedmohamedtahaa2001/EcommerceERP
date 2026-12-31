@@ -133,6 +133,7 @@ export class OrderTagService {
     tenantId: string,
     input: { orderIds: string[]; add: string[]; remove: string[] },
     userId: string | null,
+    source: "person" | "rule" | "flow" = "person",
   ): Promise<TagChange> {
     const orderIds = [...new Set(input.orderIds)];
     const add = [...new Set(input.add)];
@@ -152,11 +153,15 @@ export class OrderTagService {
         "select id from orders where organization_id = $1 and id = any($2::uuid[])", [tenantId, orderIds]);
       const here = found.rows.map((r) => r.id);
       const added = await c.query<{ order_id: string; tag_id: string }>(
-        `insert into order_tags (order_id, tag_id, organization_id, added_by)
-         select o, t, $1, $4 from unnest($2::uuid[]) o cross join unnest($3::uuid[]) t
+        `insert into order_tags (order_id, tag_id, organization_id, added_by, source)
+         select o, t, $1, $4, $5 from unnest($2::uuid[]) o cross join unnest($3::uuid[]) t
          on conflict do nothing returning order_id, tag_id`,
-        [tenantId, here, add, userId],
+        [tenantId, here, add, userId, source],
       );
+      // A person's word on a tag a rule put there: from now on rules leave it alone.
+      if (source === "person" && add.length > 0) {
+        await c.query("update order_tags set source = 'person' where organization_id = $1 and order_id = any($2::uuid[]) and tag_id = any($3::uuid[]) and source = 'rule'", [tenantId, here, add]);
+      }
       const removed = await c.query<{ order_id: string; tag_id: string }>(
         `delete from order_tags where organization_id = $1 and order_id = any($2::uuid[]) and tag_id = any($3::uuid[])
          returning order_id, tag_id`,

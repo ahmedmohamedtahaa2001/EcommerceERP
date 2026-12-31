@@ -34,6 +34,9 @@ const AUDIT_EXEMPT = new Set<string>([
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
   // Compares scanned codes with the order and saves nothing; sealing is audited.
   "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
+  // A trial of a flow and a count of the orders a tag rule fits: both save nothing.
+  "flows/routes.ts:POST /v1/flows/preview",
+  "flows/routes.ts:POST /v1/tag-rules/try",
   // Deleting a business deletes its audit log with it; the service writes
   // the deletion to platform_audit_log, which outlives the business.
   "platform-admin/routes.ts:DELETE /v1/platform/stores/:id",
@@ -50,6 +53,9 @@ const AUDIT_KNOWN_GAPS = new Set<string>([
 
 /** Modules with mutations that do not emit an outbox event yet (ROADMAP P0-S2-T09). */
 const OUTBOX_BASELINE = new Set<string>([
+  // Flow, offer and tag-rule settings are audited; what a run does to an order
+  // goes through the order's own services, which emit their events.
+  "flows/routes.ts",
   "roles/routes.ts",
   "orders/cancellation-routes.ts",
   // Console error reports are audited and logged; nothing consumes them as events.
@@ -158,6 +164,9 @@ const OUTBOX_BASELINE = new Set<string>([
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
 const IDEMPOTENCY_BASELINE = new Set<string>([
+  // A repeated create makes one more draft that runs nothing; stop, retry and
+  // the state changes are refused or find it done the second time.
+  "flows/routes.ts",
   "roles/routes.ts",
   // Each step runs once from its state: a repeat is refused or finds it done.
   "orders/cancellation-routes.ts",

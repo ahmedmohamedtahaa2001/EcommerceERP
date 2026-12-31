@@ -32,6 +32,8 @@ export function registerNotificationRoutes(
     async (request, reply) => {
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       const body = (request.body ?? {}) as Record<string, unknown>;
+      const noted = (after: object, action: string) => (audit
+        ? recordAudit(request, audit, { action, objectType: "notification", objectId: `${body.orderId ?? ""}:${body.templateKey ?? ""}`, after }) : undefined);
       const result = await service.notify(tenantId, {
         orderId: String(body.orderId ?? ""),
         templateKey: String(body.templateKey ?? ""),
@@ -39,15 +41,11 @@ export function registerNotificationRoutes(
         vars: (body.vars as Record<string, string>) ?? {},
         ...(body.channel ? { channel: body.channel as "email" } : {}),
         ...(typeof body.locale === "string" ? { locale: body.locale } : {}),
+      }).catch(async (error: unknown) => {
+        await noted({ sent: false, reason: (error as Error).message.slice(0, 200) }, "notification.failed");
+        throw error;
       });
-      if (audit) {
-        await recordAudit(request, audit, {
-          action: result.sent ? "notification.sent" : "notification.not_sent",
-          objectType: "notification",
-          objectId: `${body.orderId ?? ""}:${body.templateKey ?? ""}`,
-          after: result,
-        });
-      }
+      await noted(result, result.sent ? "notification.sent" : "notification.not_sent");
       reply.status(result.sent ? 201 : 200);
       return result;
     },

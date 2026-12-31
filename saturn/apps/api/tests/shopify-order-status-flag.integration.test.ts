@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ShopifyOrderSync } from "../src/contexts/integration/integrations/shopify/order-sync";
+import { ShopifyPendingWrites } from "../src/contexts/integration/integrations/shopify/pending-writes";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 
 /**
@@ -28,7 +29,7 @@ describe.skipIf(!runDbTests)("Shopify order status pull: cancelled after dispatc
   );
 
   async function cleanup() {
-    for (const table of ["exceptions", "shopify_order_imports", "orders", "addresses", "customers"]) {
+    for (const table of ["exceptions", "shopify_pending_writes", "shopify_connections", "order_events", "shopify_order_imports", "orders", "addresses", "customers"]) {
       await client.query(`delete from ${table} where organization_id = $1`, [tenantId]);
     }
   }
@@ -74,5 +75,51 @@ describe.skipIf(!runDbTests)("Shopify order status pull: cancelled after dispatc
     expect(rows.rows[0]!.due_at.getTime()).toBeGreaterThan(Date.now());
     const order = await client.query<{ status: string }>(`select status from orders where id = $1`, [orderId]);
     expect(order.rows[0]!.status).toBe("shipped");
+  });
+
+  it("an order cancelled here and still open there becomes one problem, sent only when a person asks, done only when Shopify says so", async () => {
+    const rows = async () => (await client.query("select status, resolution from exceptions where organization_id = $1 and reason_code = 'SHOPIFY_STILL_OPEN'", [tenantId])).rows;
+    const by = randomUUID();
+    await client.query("delete from exceptions where organization_id = $1", [tenantId]);
+    await client.query("update shopify_order_imports set shopify_status = 'open' where organization_id = $1", [tenantId]);
+    await client.query("update orders set status = 'cancelled' where id = $1", [orderId]);
+    const event = (await client.query("insert into order_events (organization_id, order_id, event_type, from_status, to_status, actor_type, created_at) values ($1, $2, 'status_changed', 'confirmed', 'cancelled', 'system', now()) returning id", [tenantId, orderId])).rows[0].id;
+    expect(await sync.checkCancelled(tenantId)).toEqual({ opened: 0, closed: 0 });
+    await client.query("update order_events set created_at = now() - interval '20 minutes' where id = $1", [event]);
+    expect(await sync.checkCancelled(tenantId)).toEqual({ opened: 1, closed: 0 });
+    expect(await sync.checkCancelled(tenantId)).toEqual({ opened: 0, closed: 0 });
+
+    // Not linked to a store: nothing can be sent.
+    const calls: string[] = [];
+    let there = { cancelledAt: null, displayFulfillmentStatus: "FULFILLED", displayFinancialStatus: "PENDING", fulfillments: [{ status: "SUCCESS" }] };
+    const real = new ShopifyOrderSync(pool, { getAccessToken: async () => "t" } as never, {} as never, {} as never, (async (_u: unknown, init: { body: string }) => {
+      const { query } = JSON.parse(init.body);
+      if (query.includes("orderNow")) return new Response(JSON.stringify({ data: { order: there } }));
+      calls.push(query);
+      return new Response(JSON.stringify({ data: { orderCancel: { orderCancelUserErrors: [] } } }));
+    }) as never);
+    const writes = new ShopifyPendingWrites(pool, { getAccessToken: async () => "t" }, { orders: real });
+    expect(await writes.sendCancellation(tenantId, orderId, by)).toBe(false);
+    await client.query("insert into shopify_connections (organization_id, shop_domain, webhook_secret, active, auth_type) values ($1, 'flag-test.myshopify.com', 's', true, 'client_credentials')", [tenantId]);
+    expect(await writes.sendCancellation(tenantId, orderId, by)).toBe(true);
+    expect(await writes.sendCancellation(tenantId, orderId, by)).toBe(true);
+    // Shipped, or paid, there since it was last read: nothing is cancelled.
+    await real.push(tenantId, "flag-test.myshopify.com");
+    there = { ...there, displayFulfillmentStatus: "UNFULFILLED", displayFinancialStatus: "PAID", fulfillments: [] };
+    await real.push(tenantId, "flag-test.myshopify.com");
+    expect(calls).toHaveLength(0);
+    there = { ...there, displayFinancialStatus: "PENDING" };
+    expect(await writes.run(tenantId, "flag-test.myshopify.com")).toMatchObject({ sent: 1, failed: 0 });
+    // A second click a moment later sends nothing.
+    expect(await writes.sendCancellation(tenantId, orderId, by)).toBe(false);
+    expect(calls).toHaveLength(1);
+    // Accepted is not cancelled yet.
+    expect((await client.query("select shopify_status, pushed_status from shopify_order_imports where organization_id = $1", [tenantId])).rows[0]).toEqual({ shopify_status: "open", pushed_status: "cancelled" });
+    await real.push(tenantId, "flag-test.myshopify.com");
+    expect(calls).toHaveLength(1);
+    expect((await rows())[0].status).toBe("open");
+    await sync.applyPull(tenantId, "888", cancelled as never);
+    expect(await sync.checkCancelled(tenantId)).toEqual({ opened: 0, closed: 1 });
+    expect(await writes.sendCancellation(tenantId, orderId, by)).toBe(false);
   });
 });

@@ -227,8 +227,12 @@ const lazyImports = {
     import("../pages/manufacturing/BundleTicketsPage").then((m) => ({ Component: m.BundleTicketsPage })),
   MaterialsStorePage: () =>
     import("../pages/manufacturing/MaterialsStorePage").then((m) => ({ Component: m.MaterialsStorePage })),
-  RecipesPage: () =>
-    import("../pages/automations/RecipesPage").then((m) => ({ Component: m.RecipesPage })),
+  AutomationsPage: () =>
+    import("../pages/automations/AutomationsPage").then((m) => ({ Component: m.AutomationsPage })),
+  FlowEditorPage: () =>
+    import("../pages/automations/flows/FlowEditorPage").then((m) => ({ Component: m.FlowEditorPage })),
+  FlowRunPage: () =>
+    import("../pages/automations/flows/RunPage").then((m) => ({ Component: m.RunPage })),
   SupportPage: () =>
     import("../pages/support/SupportPage").then((m) => ({ Component: m.SupportPage })),
   CustomerInsightsPage: () =>
@@ -359,7 +363,9 @@ export const router = createBrowserRouter([
       { path: "reports", lazy: lazyImports.ReportsPage },
       { path: "customers/insights", lazy: lazyImports.CustomerInsightsPage },
       { path: "support", lazy: lazyImports.SupportPage },
-      { path: "automations", lazy: lazyImports.RecipesPage },
+      { path: "automations", lazy: lazyImports.AutomationsPage },
+      { path: "automations/flows/:flowId", lazy: lazyImports.FlowEditorPage },
+      { path: "automations/runs/:runId", lazy: lazyImports.FlowRunPage },
       { path: "purchasing", lazy: lazyImports.PurchasingPage },
       { path: "manufacturing", lazy: lazyImports.ManufacturingOverviewPage },
       { path: "manufacturing/orders", lazy: lazyImports.ManufacturingOrdersPage },

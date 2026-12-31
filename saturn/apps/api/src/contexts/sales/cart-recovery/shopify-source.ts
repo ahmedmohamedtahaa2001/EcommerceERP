@@ -7,12 +7,12 @@ import { CartRecoveryError, type AbandonedCheckout, type CheckoutSource } from "
 
 // Validated against the Admin GraphQL schema for this version. Needs the
 // `read_orders` scope (abandoned checkouts are part of orders access).
-const API_VERSION = "2025-10";
+const API_VERSION = "2026-01";
 const PAGE_SIZE = 50;
-const MAX_CHECKOUTS = 500;
+const MAX_CHECKOUTS = 2000;
 
 const QUERY = `query AbandonedCheckouts($cursor: String, $query: String) {
-  abandonedCheckouts(first: ${PAGE_SIZE}, after: $cursor, query: $query, sortKey: CREATED_AT) {
+  abandonedCheckouts(first: ${PAGE_SIZE}, after: $cursor, query: $query, sortKey: CREATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id
@@ -45,18 +45,21 @@ interface GqlCheckout {
 
 const OPTED_OUT_STATES = new Set(["UNSUBSCRIBED", "REDACTED", "INVALID"]);
 
+/** The same number, however it is written. */
+const sameNumber = (a: string, b: string): boolean => a.replace(/\D/g, "").slice(-10) === b.replace(/\D/g, "").slice(-10);
+
 export function toAbandonedCheckout(c: GqlCheckout): AbandonedCheckout {
+  const theirs = c.customer?.defaultPhoneNumber?.phoneNumber ?? null;
+  const phone = c.shippingAddress?.phone || theirs || c.billingAddress?.phone || null;
   return {
     id: c.id,
     createdAt: c.createdAt,
     completedAt: c.completedAt,
     recoveryUrl: c.abandonedCheckoutUrl,
     customerName: c.customer?.firstName || c.shippingAddress?.firstName || null,
-    phone:
-      c.shippingAddress?.phone ||
-      c.customer?.defaultPhoneNumber?.phoneNumber ||
-      c.billingAddress?.phone ||
-      null,
+    phone,
+    // Who agreed is the owner of that number, not whoever the parcel is for.
+    optedIn: c.customer?.defaultPhoneNumber?.marketingState === "SUBSCRIBED" && theirs !== null && phone !== null && sameNumber(theirs, phone),
     optedOut: OPTED_OUT_STATES.has(c.customer?.defaultPhoneNumber?.marketingState ?? ""),
     total: Number(c.totalPriceSet?.shopMoney.amount ?? 0),
     currency: c.totalPriceSet?.shopMoney.currencyCode ?? null,

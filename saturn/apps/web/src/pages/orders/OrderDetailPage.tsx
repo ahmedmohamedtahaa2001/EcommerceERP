@@ -39,6 +39,7 @@ import { OrderDetailsCard } from "./OrderDetailsCard";
 import { receiveRefused } from "../../lib/api/returns";
 import { useCan } from "../../lib/auth/use-can";
 import { OrderShippingCard } from "./OrderShippingCard";
+import { OrderFlowsCard } from "../automations/flows/OrderFlowsCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
 import { OrderProfitCard } from "../finance/ProfitWidgets";
 import { useSession } from "../../lib/auth/store";
@@ -317,6 +318,7 @@ export function OrderDetailPage() {
               cancelled={detail.order.status === "cancelled"}
               sent={["label_created", "shipped", "out_for_delivery"].includes(detail.order.status)}
             />
+            <OrderFlowsCard orderId={id} />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-semibold text-ink-900">

@@ -62,7 +62,7 @@ export function TemplatesCard() {
           <THead><TR><TH>{t("tpl.col.place")}</TH><TH>{t("tpl.col.name")}</TH><TH>{t("tpl.col.state")}</TH></TR></THead>
           <tbody>
             {d.uses.map((u) => (
-              <TR key={u.place}>
+              <TR key={`${u.place}:${u.name}`}>
                 <TD>{place(u.place)}{u.on === false ? <span className="block text-caption text-ink-500">{t("tpl.off")}</span> : null}</TD>
                 <TD><code dir="ltr" className="break-all">{u.name}</code></TD>
                 <TD><TemplateStateTag use={u} /></TD>

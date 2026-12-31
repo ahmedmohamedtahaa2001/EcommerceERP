@@ -1,4 +1,4 @@
-import { cancellationFacts, mayStillCancel } from "./cancellation-facts";
+import { cancellationFacts, freeToCancel, mayStillCancel } from "./cancellation-facts";
 import { windowConditions } from "./window";
 import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
@@ -598,6 +598,7 @@ export class PgOrderStore implements OrderStore {
       // state stays, and the caller decides again from it.
       if (event?.expectedFrom !== undefined && fromStatus !== event.expectedFrom) return false;
       if (status === "cancelled" && event?.cancellationId && !mayStillCancel(await cancellationFacts(client, tenantId, orderId))) return false;
+      if (status === "cancelled" && event?.onlyIfFree && !freeToCancel(await cancellationFacts(client, tenantId, orderId))) return false;
       const cancelReason = status !== "cancelled" ? null
         : event?.cancelReason ?? (eventSourceOf(actor, event) === "shopify" ? "cancelled_in_shopify" : null);
 

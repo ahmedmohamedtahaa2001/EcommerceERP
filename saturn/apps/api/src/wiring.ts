@@ -94,6 +94,7 @@ import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
 import { TemplateRegistry } from "./contexts/integration/connections/templates";
 import { MessageLog } from "./contexts/integration/connections/message-log";
+import { MarketingGate } from "./contexts/integration/connections/marketing-gate";
 import { OrgMessenger } from "./contexts/integration/connections/messaging";
 import { ConnectionService } from "./contexts/integration/connections/service";
 import { SecretVault } from "./contexts/integration/connections/vault";
@@ -105,7 +106,14 @@ import { DigestService } from "./contexts/analytics/digest/service";
 import { FulfillmentService } from "./contexts/fulfillment/fulfillment/service";
 import { CustomerInsightsService } from "./contexts/customers/customer-insights/service";
 import { SupportService } from "./contexts/support/support/service";
+import { MessageRulesService } from "./operations/message-rules";
+import { TeamNoticeService } from "./contexts/automation/notifications/team-notices";
 import { RecipeService } from "./contexts/automation/recipes/service";
+import { OfferService } from "./contexts/automation/flows/offers";
+import { FlowRunner } from "./contexts/automation/flows/runner";
+import { FlowService } from "./contexts/automation/flows/service";
+import { TagRuleService } from "./contexts/automation/flows/tag-rules";
+import { flowPorts, flowWords } from "./operations/flow-ports";
 import { ChannelImportService } from "./contexts/sales/channels/service";
 import { HandoverService } from "./contexts/inventory/warehouse/handover-service";
 import { WarehouseService } from "./contexts/inventory/warehouse/service";
@@ -174,7 +182,9 @@ import { InboxService } from "./contexts/support/inbox/service";
 import { systemClock } from "@saturn/shared";
 import { WorkLockService } from "./contexts/support/work-locks/service";
 import { PlatformAdminService } from "./contexts/platform/platform-admin/service";
-import { advisoryJobLock, type JobLock } from "./infrastructure/jobs/exclusive";
+import { sharedJobLock } from "./infrastructure/jobs/exclusive";
+import { JobScheduler } from "./infrastructure/jobs/scheduler";
+import { backgroundJobs } from "./operations/background-jobs";
 
 /**
  * Builds the whole application from a pool and a Redis client. `server.ts`
@@ -292,8 +302,9 @@ export function buildFullApp(
   // Credentials center: provider secrets are encrypted with OPERIX_SECRETS_KEY.
   const connections = new ConnectionService({ pool, vault: SecretVault.fromEnv() });
   const messageLog = new MessageLog(pool);
+  const marketingGate = new MarketingGate(pool);
   const catalogChanges = new CatalogChangeService(pool);
-  const messenger = new OrgMessenger(connections, undefined, messageLog);
+  const messenger = new OrgMessenger(connections, undefined, messageLog, marketingGate);
   const orderValidation = new OrderValidationService({
     onValidated: async (tenantId, order) => {
       if (order.payment.method === "cod" && confirmations) {
@@ -388,6 +399,7 @@ export function buildFullApp(
     exceptions: exceptionStore,
     messenger,
     clock: systemClock,
+    flowsOff: process.env.FLOWS_DISABLED === "1",
     asksByMessage: async (tenantId) => (await settings.get(tenantId, ASK_BY_MESSAGE, { enabled: false })).enabled,
   });
   const returns = new ReturnsService({
@@ -533,8 +545,24 @@ export function buildFullApp(
   const activity = new ActivityRecorder(testing ? null : pool);
 
   const userAdmin = new UserAdminService(pool, argon2Hasher, systemClock);
-  const recipes = new RecipeService({ pool, messenger, settings });
-  const templates = new TemplateRegistry({ pool, connections, uses: (tenantId) => recipes.templateUses(tenantId) });
+  const cartRecovery = new CartRecoveryService({
+    pool, messenger, settings, source: new ShopifyCheckoutSource(pool, shopifyTokens), clock: systemClock,
+    missing: async (tenantId) => !(await messenger.hasWhatsApp(tenantId)) ? ["whatsapp"] : (await messenger.hasTemplate(tenantId, "cart_recovery_template")) ? [] : ["template"],
+  });
+  const teamNotices = new TeamNoticeService({ pool, messenger, settings });
+  const messageRules = new MessageRulesService({ pool, settings });
+  const recipes = new RecipeService({ pool, messenger, settings, clock: systemClock });
+  const flows = new FlowService(pool);
+  const templates = new TemplateRegistry({
+    pool, connections, uses: async (tenantId) => [...(await recipes.templateUses(tenantId)), ...(await flows.templateUses(tenantId))],
+  });
+  const callQueue = new CallQueueService(pool);
+  const orderTags = new OrderTagService(pool);
+  const flowRunner = new FlowRunner({
+    pool, messenger, words: flowWords, clock: systemClock, off: process.env.FLOWS_DISABLED === "1",
+    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tags: orderTags, bosta, clock: systemClock }),
+  });
+  const tagRules = new TagRuleService({ pool, settings });
   const digest = new DigestService({ pool, messenger, settings });
   // Durable webhook inbox: Shopify order and Bosta status webhooks are stored
   // once and answered at once; this worker processes them with retries.
@@ -669,13 +697,8 @@ export function buildFullApp(
       finance,
       dashboard: new DashboardService(pool),
       confirmations,
-      callQueue: new CallQueueService(pool),
-      cartRecovery: new CartRecoveryService({
-        pool,
-        source: new ShopifyCheckoutSource(pool, shopifyTokens),
-        messenger,
-        clock: systemClock,
-      }),
+      callQueue,
+      cartRecovery,
       connections,
       reportLibrary: new ReportLibraryService(pool),
       quotes,
@@ -685,7 +708,12 @@ export function buildFullApp(
       customerInsights: new CustomerInsightsService(pool, settings),
       support: new SupportService(pool),
       recipes,
+      automation: { flows, offers: new OfferService(pool), tagRules, runner: flowRunner, canReach: (tenantId) => messenger.hasWhatsApp(tenantId) },
       messageLog,
+      marketing: marketingGate,
+      teamNotices,
+      messageRules,
+      jobs: { view: (tenantId) => jobs.view(tenantId) },
       templates,
       digest,
       pool,
@@ -696,7 +724,7 @@ export function buildFullApp(
       supplierAccounts,
       billSteps: new SupplierBillSteps(pool, supplierAccounts, settings),
       payouts: new PayoutService(pool),
-      orderTags: new OrderTagService(pool),
+      orderTags,
       alertWatch,
       claims: new ClaimService(pool),
       playbooks,
@@ -713,8 +741,19 @@ export function buildFullApp(
   // The whole-system sync now also refreshes Bosta deliveries; the Bosta
   // timer stays as the quick path for businesses that only use Bosta.
   // One process at a time per job, across every API instance.
-  const jobLock = advisoryJobLock(controlPool);
-  startBostaSync(app, bosta, jobLock);
+  const jobs: JobScheduler = new JobScheduler({
+    pool,
+    lock: sharedJobLock(controlPool),
+    log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
+    jobs: backgroundJobs({ bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, () => jobs.clean()),
+  });
+  if (process.env.NODE_ENV !== "test") {
+    app.addHook("onReady", async () => jobs.start());
+    // Before anything closes: the pool goes first, and a message sent by then could not be written down.
+    app.addHook("preClose", async () => {
+      await Promise.all([flowRunner.close(), jobs.stop()]);
+    });
+  }
   if (process.env.NODE_ENV !== "test") {
     inboxWorker.setLogger(app.log);
     app.addHook("onReady", async () => inboxWorker.start());
@@ -730,13 +769,6 @@ export function buildFullApp(
       await events.close();
     });
   }
-  startConfirmationFollowUps(app, confirmations!, jobLock);
-  startLeadResponseSweep(app, leads, jobLock);
-  startReservationExpiry(app, reservations, jobLock);
-  startRecipes(app, recipes, jobLock);
-  startCatalogChangeCleaning(app, catalogChanges, jobLock);
-  startMorningDigest(app, digest, jobLock);
-  startAlertWatch(app, alertWatch, jobLock);
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => {
       try {
@@ -748,223 +780,4 @@ export function buildFullApp(
     });
   }
   return app;
-}
-
-/**
- * Brings every linked business's Bosta deliveries up to date on a timer
- * (BOSTA_SYNC_MINUTES, default 10; 0 turns it off). Webhooks give the fast
- * path; this catches anything a webhook missed. Not started under tests.
- */
-function startBostaSync(
-  app: ReturnType<typeof buildApp>,
-  bosta: BostaService,
-  lock: JobLock,
-): void {
-  const minutes = Number(process.env.BOSTA_SYNC_MINUTES ?? 10);
-  if (
-    process.env.NODE_ENV === "test" ||
-    !Number.isFinite(minutes) ||
-    minutes <= 0
-  )
-    return;
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await lock("bosta-sync", async () => {
-        for (const tenantId of await bosta.connectedTenants()) {
-          try {
-            const summary = await bosta.sync(tenantId);
-            app.log.info({ tenantId, ...summary }, "bosta sync finished");
-          } catch (error) {
-            app.log.warn({ tenantId, err: error }, "bosta sync failed");
-          }
-        }
-      });
-    } catch (error) {
-      app.log.warn({ err: error }, "bosta sync could not list businesses");
-    } finally {
-      running = false;
-    }
-  };
-  const timer = setInterval(() => void tick(), minutes * 60_000);
-  timer.unref();
-  app.addHook("onReady", async () => {
-    setTimeout(() => void tick(), 5_000).unref();
-  });
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/**
- * Sends first confirmation requests and follow-ups on a timer
- * (CONFIRMATION_FOLLOWUP_MINUTES, default 5; 0 turns it off). Only
- * businesses with WhatsApp or SMS connected are messaged. Not under tests.
- */
-function startConfirmationFollowUps(
-  app: ReturnType<typeof buildApp>,
-  confirmations: ConfirmationService,
-  lock: JobLock,
-): void {
-  const minutes = Number(process.env.CONFIRMATION_FOLLOWUP_MINUTES ?? 5);
-  if (process.env.NODE_ENV === "test" || !Number.isFinite(minutes) || minutes <= 0) return;
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const summary = await lock("confirmation-follow-ups", () =>
-        confirmations.runFollowUps({
-          gapHours: Number(process.env.CONFIRMATION_FOLLOWUP_HOURS ?? 4),
-          maxSends: Number(process.env.CONFIRMATION_MAX_SENDS ?? 3),
-          quietHours: true,
-        }),
-      );
-      if (summary && summary.sent + summary.escalated + summary.failed > 0) {
-        app.log.info(summary, "confirmation follow-ups");
-      }
-    } catch (error) {
-      app.log.warn({ err: error }, "confirmation follow-ups failed");
-    } finally {
-      running = false;
-    }
-  };
-  const timer = setInterval(() => void tick(), minutes * 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/**
- * Lead SLA (Botopia): a lead nobody answered within LEAD_RESPONSE_MINUTES
- * (default 30; 0 turns it off) goes to the next on-shift agent. Not under tests.
- */
-function startLeadResponseSweep(
-  app: ReturnType<typeof buildApp>,
-  leads: LeadService,
-  lock: JobLock,
-): void {
-  const minutes = Number(process.env.LEAD_RESPONSE_MINUTES ?? 30);
-  if (process.env.NODE_ENV === "test" || !Number.isFinite(minutes) || minutes <= 0) return;
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    lock("lead-response-sweep", () => leads.reassignUnanswered(minutes))
-      .then((moved) => {
-        if (moved && moved.length > 0) app.log.info({ moved: moved.length }, "unanswered leads reassigned");
-      })
-      .catch((error: unknown) => app.log.warn({ err: error }, "lead response sweep failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/** Gives stock back when a reservation made by hand passes its time (checked every minute). Not under tests. */
-function startReservationExpiry(
-  app: ReturnType<typeof buildApp>,
-  reservations: ReservationService,
-  lock: JobLock,
-): void {
-  if (process.env.NODE_ENV === "test") return;
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    lock("reservation-expiry", () => reservations.expireDueEverywhere())
-      .then((released) => {
-        if (released) app.log.info({ released }, "expired reservations released");
-      })
-      .catch((error: unknown) => app.log.warn({ err: error }, "reservation expiry failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/** Sends each business's morning report at its chosen hour (checked every 10 minutes). Not under tests. */
-function startMorningDigest(
-  app: ReturnType<typeof buildApp>,
-  digest: DigestService,
-  lock: JobLock,
-): void {
-  if (process.env.NODE_ENV === "test" || process.env.DIGEST_DISABLED === "1") return;
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    lock("morning-digest", () => digest.runDue())
-      .then((n) => {
-        if (n && n > 0) app.log.info({ sent: n }, "morning reports sent");
-      })
-      .catch((error: unknown) => app.log.warn({ err: error }, "morning report failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, 10 * 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/** Counts each business's alert limits every 10 minutes (ALERT_CHECKS_DISABLED=1 turns it off). Not under tests. */
-function startAlertWatch(
-  app: ReturnType<typeof buildApp>,
-  watch: AlertWatchService,
-  lock: JobLock,
-): void {
-  if (process.env.NODE_ENV === "test" || process.env.ALERT_CHECKS_DISABLED === "1") return;
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    lock("alert-checks", () => watch.checkAll((tenantId, error) => app.log.warn({ tenantId, err: error }, "alert check failed")))
-      .then((r) => {
-        if (r && r.raised + r.closed > 0) app.log.info(r, "alert checks");
-      })
-      .catch((error: unknown) => app.log.warn({ err: error }, "alert checks failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, 10 * 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/** Deletes catalog changes older than their keeping time, every 6 hours. Not under tests. */
-function startCatalogChangeCleaning(app: ReturnType<typeof buildApp>, changes: CatalogChangeService, lock: JobLock): void {
-  if (process.env.NODE_ENV === "test") return;
-  const timer = setInterval(() => {
-    lock("catalog-change-cleaning", () => changes.prune())
-      .catch((error: unknown) => app.log.warn({ err: error }, "cleaning old catalog changes failed"));
-  }, 6 * 60 * 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
-}
-
-/** Runs automation recipes every 2 minutes (RECIPES_DISABLED=1 turns it off). Not under tests. */
-function startRecipes(
-  app: ReturnType<typeof buildApp>,
-  recipes: RecipeService,
-  lock: JobLock,
-): void {
-  if (process.env.NODE_ENV === "test" || process.env.RECIPES_DISABLED === "1") return;
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    lock("automation-recipes", () => recipes.runAll())
-      .then((r) => {
-        if (r && r.runs > 0) app.log.info(r, "automation recipes ran");
-      })
-      .catch((error: unknown) => app.log.warn({ err: error }, "automation recipes failed"))
-      .finally(() => {
-        running = false;
-      });
-  }, 2 * 60_000);
-  timer.unref();
-  app.addHook("onClose", async () => clearInterval(timer));
 }

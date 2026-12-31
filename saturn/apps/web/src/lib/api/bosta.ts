@@ -66,10 +66,11 @@ export function syncBosta(): Promise<BostaSyncSummary> {
 export function attachBostaTracking(
   orderId: string,
   trackingNumber: string,
+  sure = false,
 ): Promise<Shipment> {
   return apiFetch(`/v1/orders/${encodeURIComponent(orderId)}/bosta-tracking`, {
     method: "POST",
-    body: { trackingNumber },
+    body: { trackingNumber, ...(sure ? { sure } : {}) },
   });
 }
 

@@ -79,6 +79,8 @@ describe("requiredPermissionFor", () => {
     expect(requiredPermissionFor("/finance/costs")).toBe("finance:read");
     expect(requiredPermissionFor("/orders/123")).toBe("orders:read");
     expect(requiredPermissionFor("/connections")).toBe("settings:write");
+    expect(requiredPermissionFor("/automations/flows/1")).toBe("settings:write");
+    expect(requiredPermissionFor("/automations/runs/1")).toBe("orders:read");
     expect(requiredPermissionFor("/")).toBeUndefined();
     expect(requiredPermissionFor("/no-such-page")).toBeUndefined();
   });

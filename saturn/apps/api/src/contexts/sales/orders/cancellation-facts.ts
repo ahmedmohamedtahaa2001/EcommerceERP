@@ -16,6 +16,10 @@ export async function cancellationFacts(c: PoolClient, tenantId: string, orderId
   return (await c.query<CancellationFacts>("select * from cancellation_facts($1, $2)", [tenantId, orderId])).rows[0]!;
 }
 
+/** Nothing SATURN knows stands against it: no parcel, perhaps-parcel or money, and Shopify has not sent it. */
+export const freeToCancel = (f: CancellationFacts): boolean =>
+  !f.parcel && !f.parcel_unknown && !f.collected && !f.prepaid && (f.shopify_status === null || ["open", "cancelled"].includes(f.shopify_status));
+
 /** The last look, in the transaction that cancels: nothing may have changed since the wish was checked. */
 export const mayStillCancel = (f: CancellationFacts): boolean =>
   f.wish === "authorized" && !f.parcel && !f.parcel_unknown && (!f.collected || f.disposition === "refunded");

@@ -48,7 +48,9 @@ describe.skipIf(!runDbTests)("automation recipes", () => {
     calls.push({ url, body: JSON.parse(String(init?.body)) });
     return answer ? answer() : new Response(JSON.stringify({ messages: [{ id: `wamid.${calls.length}` }], ok: true }));
   }, log);
-  const recipes = new RecipeService({ pool, messenger, settings });
+  /** Noon in Cairo: customers may be written to. */
+  let recipeNow = new Date("2026-12-01T10:00:00Z");
+  const recipes = new RecipeService({ pool, messenger, settings, clock: { now: () => recipeNow } });
   const ids: Record<string, string> = {};
 
   async function order(name: string, method: "cod" | "prepaid", status = "out_for_delivery") {
@@ -119,6 +121,25 @@ describe.skipIf(!runDbTests)("automation recipes", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("switched on again, it tells only what happens from then on", async () => {
+    const s = await recipes.getSettings(ORG);
+    s.recipes.order_confirmed.enabled = true;
+    const old = await order("Before", "cod", "confirmed");
+    await event(old, "confirmed");
+    const was = recipeNow;
+    recipeNow = new Date();
+    await new Promise((r) => setTimeout(r, 20));
+    recipeNow = new Date();
+    await recipes.saveSettings(ORG, s);
+    expect((await recipes.getSettings(ORG)).recipes.order_confirmed.since).toBe(recipeNow.toISOString());
+    recipeNow = was;
+    const before = calls.length;
+    await recipes.runFor(ORG);
+    expect(calls).toHaveLength(before);
+    s.recipes.order_confirmed.enabled = false;
+    await recipes.saveSettings(ORG, s);
+  });
+
   // ---- G25: tries, limits, and saying what really happened ------------------
 
   /** A shipped order whose message is noted and tried once with this answer. */
@@ -133,6 +154,34 @@ describe.skipIf(!runDbTests)("automation recipes", () => {
     return { id, run, due, tries: () => calls.length - before };
   }
   const says = (status: number, error?: object) => () => new Response(error ? JSON.stringify({ error }) : "bad gateway", { status });
+
+  it("at night the customer's message waits, and the team's goes out", async () => {
+    answer = null;
+    recipeNow = new Date("2026-12-01T01:00:00Z");
+    const [mine, theirs] = [await order("Night", "cod", "shipped"), await order("NightBack", "cod", "returned_to_sender")];
+    await event(mine, "shipped");
+    await event(theirs, "returned_to_sender");
+    const before = calls.length;
+    await recipes.runFor(ORG);
+    expect(calls.slice(before).map((c) => new URL(c.url).host)).toEqual(["api.telegram.org"]);
+    recipeNow = new Date("2026-12-01T10:00:00Z");
+    await recipes.runFor(ORG);
+    expect(calls.slice(before).map((c) => new URL(c.url).host)).toEqual(["api.telegram.org", "graph.facebook.com"]);
+  });
+
+  it("no clear answer: a person says what became of it, and nothing is sent again", async () => {
+    const [came, lost] = [await shipped("CameTwo", says(502)), await shipped("LostTwo", says(502))];
+    expect([(await came.run()).state, (await lost.run()).state]).toEqual(["uncertain", "uncertain"]);
+    await expect(recipes.settle(ORG, (await came.run()).id, "maybe")).rejects.toMatchObject({ code: "recipe-settle" });
+    await recipes.settle(ORG, (await came.run()).id, "arrived");
+    await recipes.settle(ORG, (await lost.run()).id, "closed");
+    expect([(await came.run()).state, (await lost.run()).state]).toEqual(["accepted", "skipped"]);
+    await expect(recipes.settle(ORG, (await lost.run()).id, "arrived")).rejects.toMatchObject({ code: "recipe-run-state" });
+    answer = null;
+    const before = calls.length;
+    await recipes.runFor(ORG);
+    expect(calls.length).toBe(before);
+  });
 
   it("an outage is tried again later, up to a limit, and then a person can ask again", async () => {
     const m = await shipped("Outage", says(503, { message: "down", code: 131016 }));

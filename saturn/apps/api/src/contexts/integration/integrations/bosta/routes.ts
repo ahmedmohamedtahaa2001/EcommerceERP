@@ -221,18 +221,19 @@ export function registerBostaRoutes(
     async (request) => {
       const { id } = request.params as { id: string };
       if (!UUID_PATTERN.test(id)) throw new BostaOrderNotFoundError();
-      const body = (request.body ?? {}) as { trackingNumber?: unknown };
+      const body = (request.body ?? {}) as { trackingNumber?: unknown; sure?: unknown };
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       const shipment = await service.trackOrder(
         tenantId,
         id,
         body.trackingNumber,
+        body.sure === true,
       );
       await recordAudit(request, audit, {
         action: "bosta.tracking_attached",
         objectType: "shipment",
         objectId: shipment.id,
-        after: shipment,
+        after: { ...shipment, ...(body.sure === true ? { linkedDespiteWarning: true } : {}) },
       });
       return shipment;
     },

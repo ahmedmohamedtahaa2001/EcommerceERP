@@ -1,3 +1,4 @@
+import { asksToStop } from "@saturn/domain";
 import type { FastifyInstance } from "fastify";
 
 import { recordAudit } from "../../platform/audit/record";
@@ -10,6 +11,7 @@ import {
 } from "../../platform/auth/context";
 import type { ConfirmationService } from "../../sales/confirmations/service";
 import { deliveryReports, type MessageLog } from "./message-log";
+import type { MarketingGate } from "./marketing-gate";
 import { inboundWhatsAppTexts, verifyMetaSignature } from "./messaging";
 import type { ChannelImportService } from "../../sales/channels/service";
 import { verifyEasyOrders, verifySalla } from "../../sales/channels/mappers";
@@ -30,7 +32,10 @@ export function registerConnectionRoutes(
     confirmations?: ConfirmationService;
     channels?: ChannelImportService;
     messageLog?: MessageLog;
+    marketing?: Pick<MarketingGate, "optOut">;
     templates?: TemplateRegistry;
+    /** Asked first: not null when the message belongs to an automation, so nobody else reads it as something else. */
+    automationReply?: (tenantId: string, message: ReturnType<typeof inboundWhatsAppTexts>[number]) => Promise<{ orderId: string | null } | null>;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
@@ -222,13 +227,74 @@ export function registerConnectionRoutes(
     // What became of messages we sent. Kept as the provider's word, in its own table.
     await options.messageLog?.report(conn.organizationId, deliveryReports(request.body));
     let processed = 0;
+    let again = false;
     for (const message of inboundWhatsAppTexts(request.body)) {
-      const result = await options.confirmations
-        ?.replyFromPhone(conn.organizationId, message.from, message.text, message)
-        .catch((error: unknown) => {
-          request.log.warn({ err: error, connectionId: id }, "whatsapp reply not applied");
-          return null;
-        });
+      const turn = await options.messageLog?.take(conn.organizationId, message.messageId);
+      if (turn === "read before") continue;
+      // Still in other hands, which may break down: Meta brings it again.
+      if (turn === "being read") { again = true; continue; }
+      const broken = async (error: unknown, what: string) => {
+        request.log.warn({ err: error, connectionId: id }, what);
+        if (await options.messageLog?.unread(conn.organizationId, message.messageId)) again = true;
+        else {
+          await recordAudit(request, audit, { action: "connection.message_unread", objectType: "connection", objectId: id, after: { messageId: message.messageId } },
+            { tenantId: conn.organizationId, actorType: "system", actorId: null });
+        }
+      };
+      // "Stop writing to me" is no answer to a question about an order: nobody else reads it.
+      let stop = false;
+      try {
+        stop = options.marketing !== undefined && !message.choiceId && asksToStop(message.text);
+      } catch (error) {
+        await broken(error, "whatsapp reply not read");
+        continue;
+      }
+      if (options.marketing && stop) {
+        try {
+          const first = await options.marketing.optOut(conn.organizationId, message.from, "whatsapp_reply", message.messageId);
+          await options.confirmations?.leaveOptOut(conn.organizationId, message.from, message.text, message.messageId);
+          await options.messageLog?.taken(conn.organizationId, message.messageId);
+          processed++;
+          if (first) {
+            await recordAudit(request, audit, { action: "customer.opted_out", objectType: "connection", objectId: id, after: { channel: "whatsapp", purpose: "marketing" } },
+              { tenantId: conn.organizationId, actorType: "system", actorId: null });
+          }
+        } catch (error) {
+          await broken(error, "whatsapp opt-out not saved");
+        }
+        continue;
+      }
+      let forFlow: { orderId: string | null } | null | undefined;
+      try {
+        forFlow = await options.automationReply?.(conn.organizationId, message);
+      } catch (error) {
+        // Never read as an answer to the usual question instead: it may be about something else.
+        await broken(error, "whatsapp reply not given to the automation");
+        continue;
+      }
+      if (forFlow) {
+        processed++;
+        await options.messageLog?.taken(conn.organizationId, message.messageId);
+        if (forFlow.orderId) {
+          await recordAudit(
+            request,
+            audit,
+            { action: "flow.customer_replied", objectType: "order", objectId: forFlow.orderId, after: { channel: "whatsapp", button: message.choiceId !== undefined } },
+            { tenantId: conn.organizationId, actorType: "system", actorId: null },
+          );
+        }
+        continue;
+      }
+      let result: Awaited<ReturnType<ConfirmationService["replyFromPhone"]>> | undefined;
+      try {
+        result = await options.confirmations?.replyFromPhone(conn.organizationId, message.from, message.text, message);
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === undefined || status >= 500) { await broken(error, "whatsapp reply not applied"); continue; }
+        // Refused for a reason that will not change.
+        request.log.warn({ err: error, connectionId: id }, "whatsapp reply not applied");
+      }
+      await options.messageLog?.taken(conn.organizationId, message.messageId);
       if (result) {
         processed++;
         await recordAudit(
@@ -243,6 +309,10 @@ export function registerConnectionRoutes(
           { tenantId: conn.organizationId, actorType: "system", actorId: null },
         );
       }
+    }
+    if (again) {
+      reply.status(503);
+      return { error: "not read yet" };
     }
     // Meta expects 200 quickly, even for messages we didn't act on.
     return { ok: true, processed };

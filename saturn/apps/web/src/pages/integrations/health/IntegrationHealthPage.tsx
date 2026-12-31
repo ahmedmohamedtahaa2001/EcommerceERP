@@ -21,11 +21,12 @@ import {
 } from "../../../components/ui";
 import { When } from "./bits";
 import { FreshnessTable, IssueList, ProviderCard, SummaryTiles, SyncNow } from "./overview-parts";
+import { JobsCard } from "./JobsCard";
 import { RecoveryPanels } from "./Recovery";
 import { EMPTY_FILTER, RunDrawer, RunHistory, type HistoryFilter } from "./RunHistory";
 import { SyncTrends } from "./SyncTrends";
 
-const TABS = ["overview", "activity", "issues", "freshness"] as const;
+const TABS = ["overview", "activity", "issues", "freshness", "jobs"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Who may do what on these screens (the API checks again). */
@@ -34,6 +35,7 @@ export function useHealthPermissions() {
   const permissions = session?.user.permissions ?? [];
   return {
     canRead: permissions.includes("orders:read"),
+    canSeeJobs: permissions.includes("settings:read"),
     canRun: permissions.includes("orders:write"),
     canWrite: permissions.includes("settings:write"),
   };
@@ -133,7 +135,7 @@ export function IntegrationHealthPage() {
       },
       { replace: true },
     );
-  const { canRead, canRun, canWrite } = useHealthPermissions();
+  const { canRead, canRun, canWrite, canSeeJobs } = useHealthPermissions();
   const overview = useHealthOverview(canRead);
   const [runId, setRunId] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryFilter>(EMPTY_FILTER);
@@ -197,7 +199,7 @@ export function IntegrationHealthPage() {
           label={t("hc.tabs")}
           value={tab}
           onChange={setTab}
-          items={TABS.map((id) => ({
+          items={TABS.filter((id) => id !== "jobs" || canSeeJobs).map((id) => ({
             id,
             label: id === "issues" && issueCount > 0 ? `${t(`hc.tab.${id}`)} (${issueCount})` : t(`hc.tab.${id}`),
           }))}
@@ -249,6 +251,8 @@ export function IntegrationHealthPage() {
               </Card>
               <RecoveryPanels canWrite={canWrite} canSeeWebhooks={data.visibility.webhooks} />
             </div>
+          ) : tab === "jobs" && canSeeJobs ? (
+            <JobsCard />
           ) : (
             <Card className="pt-5">
               <CardHeader className="px-5 pb-3" title={t("hc.fresh.title")} hint={t("hc.fresh.hint")} />

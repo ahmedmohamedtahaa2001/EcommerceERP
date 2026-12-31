@@ -67,6 +67,15 @@ export class BostaOrderCancelledError extends DomainError {
   }
 }
 
+/** The parcel looks like another customer's: linked only when a person says so. */
+export class BostaParcelMismatchError extends DomainError {
+  readonly statusCode = 409;
+  constructor(why: "order" | "phone") {
+    super(why === "order" ? "bosta-parcel-other-order" : "bosta-parcel-other-phone",
+      why === "order" ? "Bosta's reference on this parcel names another order." : "The phone on this parcel is not this customer's.");
+  }
+}
+
 export class BostaTrackingTakenError extends DomainError {
   readonly statusCode = 409;
   constructor() {
@@ -218,6 +227,10 @@ export interface BulkCreateResult {
   ok: boolean;
   trackingNumber?: string;
   error?: string;
+  /** Bosta gave no clear answer: the parcel may exist. */
+  unclear?: boolean;
+  /** Somebody else is sending it right now; what comes of it is not known here. */
+  busy?: boolean;
 }
 
 /**
@@ -329,10 +342,10 @@ export class BostaService {
       const outcome = await this.createLock(orderId, () =>
         this.createOne(tenantId, orderId, client, actor, governorateName, atBosta),
       );
-      const { unclear, ...result } = outcome ?? { orderId, ok: false, error: "This order is being sent to Bosta right now." };
+      const result = outcome ?? { orderId, ok: false, busy: true, error: "This order is being sent to Bosta right now." };
       results.push(result);
       // Going on would only make more orders unclear.
-      if (unclear) stopped = true;
+      if (result.unclear) stopped = true;
     }
     if (stopped) await checkShipmentLinks(this.pool, tenantId);
     return results;
@@ -417,7 +430,7 @@ export class BostaService {
     actor: { type: "user" | "api_key"; id: string } | null,
     governorateName: (code: string | null) => string | null,
     atBosta: ExistingParcels,
-  ): Promise<BulkCreateResult & { unclear?: boolean }> {
+  ): Promise<BulkCreateResult> {
     try {
       const already = atBosta.parcels.get(orderId);
       if (already) {
@@ -1074,7 +1087,7 @@ export class BostaService {
   }
 
   /** Attaches a Bosta tracking number to an order by hand and brings it up to date. */
-  async trackOrder(tenantId: string, orderId: string, trackingNumber: unknown) {
+  async trackOrder(tenantId: string, orderId: string, trackingNumber: unknown, sure = false) {
     if (
       typeof trackingNumber !== "string" ||
       !/^\d{6,20}$/.test(trackingNumber.trim())
@@ -1100,6 +1113,7 @@ export class BostaService {
     const delivery = await this.clientFor(row.api_key).getDelivery(
       trackingNumber.trim(),
     );
+    if (!sure) await this.looksRight(tenantId, orderId, delivery);
     const { shipment, created } = await this.shipmentFor(tenantId, orderId, delivery, "manual");
     if (!created) {
       // The sync had linked it; now a person confirmed it.
@@ -1116,6 +1130,23 @@ export class BostaService {
       await checkShipmentLinks(this.pool, tenantId);
     });
     return (await this.shipments.getById(tenantId, shipment.id))!;
+  }
+
+  /** Refuses a parcel that names another order or carries a phone that isn't this customer's. One linked here already passes. */
+  private async looksRight(tenantId: string, orderId: string, delivery: BostaDelivery): Promise<void> {
+    const same = await withOrg(this.pool, tenantId, async (c) => (await c.query<{ linked: boolean; elsewhere: boolean; phone: boolean | null }>(
+      `select exists (select 1 from shipments s where s.organization_id = $1 and s.order_id = $2 and s.tracking_number = $3) as linked,
+              -- Refused as "taken" further on, which says more.
+              exists (select 1 from shipments s where s.organization_id = $1 and s.order_id <> $2 and s.tracking_number = $3) as elsewhere,
+              (select bool_or(right(regexp_replace(p.phone, '\\D', '', 'g'), 10) = right(regexp_replace($4, '\\D', '', 'g'), 10))
+                 from orders o join lateral (select phone from customers where id = o.customer_id
+                        union all select phone from customer_phones where organization_id = $1 and customer_id = o.customer_id) p on p.phone is not null
+                where o.organization_id = $1 and o.id = $2) as phone`,
+      [tenantId, orderId, delivery.trackingNumber, delivery.receiverPhone ?? ""])).rows[0]!);
+    if (same.linked || same.elsewhere) return;
+    const match = await this.matchOrder(tenantId, delivery);
+    if ((match.kind === "match" || match.kind === "historical") && match.orderId !== orderId) throw new BostaParcelMismatchError("order");
+    if ((delivery.receiverPhone ?? "").replace(/\D/g, "").length >= 10 && same.phone === false) throw new BostaParcelMismatchError("phone");
   }
 
   /**

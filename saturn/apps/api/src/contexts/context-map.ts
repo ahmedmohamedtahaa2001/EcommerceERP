@@ -81,8 +81,8 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
     uses: ["customers", "finance", "integration"],
   },
   automation: {
-    purpose: "Rules that act for people: automations, recipes, agent playbooks, approvals, notifications.",
-    modules: ["automations", "recipes", "playbooks", "approvals", "notifications"],
+    purpose: "Rules that act for people: flows (drawn by the owner, run per order), offers and tag rules, automations, recipes, agent playbooks, approvals, notifications.",
+    modules: ["automations", "recipes", "flows", "playbooks", "approvals", "notifications"],
     uses: ["customers", "integration"],
   },
   integration: {
