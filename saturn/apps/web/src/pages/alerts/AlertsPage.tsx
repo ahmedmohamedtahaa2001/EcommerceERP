@@ -25,6 +25,7 @@ const WHERE: Record<string, string> = {
   PROBLEMS_LATE: "/exceptions",
   TICKETS_LATE: "/support",
   MESSAGES_FAILED: "/automations",
+  FLOWS_FAILING: "/automations/runs?view=attention",
   PARCELS_UNSCANNED: "/warehouse/handovers",
   LOW_STOCK: "/inventory/availability",
 };

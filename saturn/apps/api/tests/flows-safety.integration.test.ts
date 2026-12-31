@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import type { FlowEdge, FlowGraph, FlowNode, TriggerConfig } from "@saturn/contracts";
 import Fastify from "fastify";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApprovalService } from "../src/contexts/automation/approvals/service";
 import { OfferService } from "../src/contexts/automation/flows/offers";
@@ -30,6 +30,7 @@ import { ConfirmationService } from "../src/contexts/sales/confirmations/service
 import { cancelGate, CancellationService, type ShopifyOrderNow } from "../src/contexts/sales/orders/cancellation-service";
 import { OrderLifecycleService } from "../src/contexts/sales/orders/lifecycle-service";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderTagService } from "../src/contexts/sales/orders/tag-service";
 import { CodService } from "../src/contexts/sales/risk/service";
@@ -93,7 +94,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
   const courier = new BostaService(pool, new PgShipmentStore(pool),
     { transition: (t: string, id: string, status: string) => db.query("update orders set status = $3 where organization_id = $1 and id = $2", [t, id, status]) } as never,
     (key) => new BostaClient(key, bostaUrl, ((u: string, init: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(300) })) as typeof fetch));
-  const portDeps = { pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), clock, bosta: courier };
+  const portDeps = { pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock, bosta: courier };
   const runnerWith = (more: object = {}) => new FlowRunner({ pool, messenger, words: flowWords, clock, ports: flowPorts(portDeps), ...more });
   const runner = runnerWith();
   const flows = new FlowService(pool);
@@ -867,6 +868,79 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     const recipe = (await db.query("select status, error_code from recipe_runs where order_id = $1", [o.id])).rows[0];
     if (who === "flow first") expect(recipe).toEqual({ status: "skipped", error_code: "flow" });
     if (who === "recipe first") expect((await runOf(o.id))!.steps.at(-1)!.output).toEqual({ left: "recipe" });
+  });
+
+  it.each(["flow first", "recipe first"])("a flow that confirms the order itself and says so, and the automatic message (%s): told once", async (who) => {
+    await recipes.saveSettings(ORG, { lang: "ar", recipes: { order_confirmed: { enabled: true, ar: "", en: "" } } });
+    const mark = (await new OrderTagService(pool).create(ORG, `Told ${randomUUID().slice(0, 4)}`, "info", null)).id;
+    await live([node("s", "set_status", { to: "confirmed" }), node("w", "tag", { add: [mark], remove: [] }), node("m", "message", { text: "From the flow" })], [["t", "next", "s"], ["s", "updated", "w"], ["w", "next", "m"]], { type: "order_status", is: "validated" });
+    const o = await order();
+    await event(o.id);
+    if (who === "recipe first") {
+      const tag = vi.spyOn(OrderTagService.prototype, "list").mockImplementationOnce(async () => { await recipes.runFor(ORG); return []; });
+      await runner.runFor(ORG);
+      tag.mockRestore();
+    } else await runner.runFor(ORG);
+    await recipes.runFor(ORG);
+    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(1);
+  });
+
+  it("but another message after a wait is something else, and goes out", async () => {
+    await recipes.saveSettings(ORG, { lang: "ar", recipes: { order_confirmed: { enabled: true, ar: "", en: "" } } });
+    await live([node("s", "set_status", { to: "confirmed" }), node("w", "wait", { minutes: 120 }), node("m", "message", { text: "Send us your location" })], [["t", "next", "s"], ["s", "updated", "w"], ["w", "next", "m"]], { type: "order_status", is: "validated" });
+    const o = await order();
+    await event(o.id);
+    await runner.runFor(ORG);
+    await recipes.runFor(ORG);
+    await due(o.id);
+    await runner.runDue(ORG);
+    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(2);
+  });
+
+  it("also when the customer confirmed, or the flow began with news the automatic message told", async () => {
+    await recipes.saveSettings(ORG, { lang: "ar", recipes: { order_confirmed: { enabled: true, ar: "", en: "" }, order_shipped: { enabled: true, ar: "", en: "" } } });
+    await live([node("w", "wait", { minutes: 120 }), node("m", "message", { text: "Send us your location" })], [["t", "next", "w"], ["w", "next", "m"]], { type: "order_status", is: "shipped" });
+    const o = await order({ status: "shipped", task: false });
+    await event(o.id, "shipped");
+    await runner.runFor(ORG);
+    await recipes.runFor(ORG);
+    await due(o.id);
+    await runner.runDue(ORG);
+    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(2);
+
+    await live([node("a", "ask", { question: "choices", text: "Shall we?", minutes: 60, choices: [{ id: "c1", title: "Yes", means: "confirm" }] }), node("w", "wait", { minutes: 120 }), node("m", "message", { text: "Send us your location" }), node("c", "assign")],
+      [["t", "next", "a"], ["a", "c1", "w"], ["w", "next", "m"], ["a", "no_response", "c"], ["a", "failed", "c"]], { type: "order_status", is: "validated" });
+    const asked = await order();
+    await event(asked.id);
+    await runner.runFor(ORG);
+    await runner.reply(ORG, { from: asked.phone, text: "Yes", messageId: `wamid.${randomUUID()}`, choiceId: `flow:${(await runOf(asked.id))!.id}:a:c1` });
+    await runner.runDue(ORG);
+    await recipes.runFor(ORG);
+    await due(asked.id);
+    await runner.runDue(ORG);
+    // The question, the automatic "confirmed", and what the flow says two hours later.
+    expect(taken.filter((t) => `+${t.to}` === asked.phone)).toHaveLength(3);
+  });
+
+  it.each(["they say yes", "the flow confirms"])("a confirmation after a wait is told once: %s", async (how) => {
+    await recipes.saveSettings(ORG, { lang: "ar", recipes: { order_confirmed: { enabled: true, ar: "", en: "" } } });
+    const asks = how === "they say yes";
+    await live([node("w", "wait", { minutes: 120 }),
+      asks ? node("a", "ask", { question: "choices", text: "Shall we?", minutes: 60, choices: [{ id: "c1", title: "Yes", means: "confirm" }] }) : node("a", "set_status", { to: "confirmed" }),
+      node("m", "message", { text: "Confirmed, thank you" }), node("c", "assign")],
+    [["t", "next", "w"], ["w", "next", "a"], ["a", asks ? "c1" : "updated", "m"], ...(asks ? [["a", "no_response", "c"], ["a", "failed", "c"]] : [["a", "not_updated", "c"]]) as [string, string, string][]], { type: "order_status", is: "validated" });
+    const o = await order();
+    await event(o.id);
+    await runner.runFor(ORG);
+    await due(o.id);
+    await runner.runDue(ORG);
+    if (asks) await runner.reply(ORG, { from: o.phone, text: "Yes", messageId: `wamid.${randomUUID()}`, choiceId: `flow:${(await runOf(o.id))!.id}:a:c1` });
+    await runner.runDue(ORG);
+    await recipes.runFor(ORG);
+    await runner.runDue(ORG);
+    expect((await db.query("select status from orders where id = $1", [o.id])).rows[0].status).toBe("confirmed");
+    // The question, if any, and the news once.
+    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(asks ? 2 : 1);
   });
 
   const shippedBoth = async () => {

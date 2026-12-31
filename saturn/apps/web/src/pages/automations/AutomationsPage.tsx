@@ -26,7 +26,7 @@ export function AutomationsPage() {
       <Tabs label={t("fl.title")} value={tab} onChange={(id) => setParams(id === "flows" ? {} : { tab: id })} items={tabs.map((id) => ({ id, label: t(`fl.tab.${id}`) }))}>
         {tab === "flows" ? <FlowsTab canManage={canManage} />
           : tab === "running" ? <RunsTab key="running" active />
-          : tab === "log" ? <RunsTab key="log" flowId={params.get("flow") ?? undefined} />
+          : tab === "log" ? <RunsTab key={`log ${params.get("flow") ?? ""} ${params.get("view") ?? ""}`} flowId={params.get("flow") ?? undefined} view={params.get("view") ?? undefined} />
           : tab === "offers" ? <OffersTab canManage={canManage} />
           : tab === "tags" ? <TagRulesTab canManage={canManage} />
           : tab === "carts" ? <CartsTab canManage={canManage} />

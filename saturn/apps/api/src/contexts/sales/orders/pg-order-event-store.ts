@@ -36,6 +36,7 @@ function toRecord(row: OrderEventRow): OrderEventRecord {
     actorName: row.actor_name ?? null,
     source: (row.source as OrderEventSource | null) ?? null,
     implied: row.metadata?.implied === true,
+    ...(row.metadata?.flow === true ? { automated: true } : {}),
     ...(typeof row.metadata?.cancelReason === "string" ? { cancelReason: row.metadata.cancelReason } : {}),
     ...(typeof row.metadata?.callResult === "string" ? { callResult: row.metadata.callResult } : {}),
     ...(typeof row.metadata?.nextCallAt === "string" ? { nextCallAt: row.metadata.nextCallAt } : {}),
@@ -98,5 +99,13 @@ export class PgOrderEventStore implements OrderEventStore {
       );
       return toRecord(result.rows[0]!);
     });
+  }
+
+  async addAutomatedNote(tenantId: string, orderId: string, note: string, step: string): Promise<void> {
+    await withOrg(this.pool, tenantId, (client) => client.query(
+      `insert into order_events (organization_id, order_id, event_type, note, customer_visible, source, metadata)
+       select $1, $2, 'note', $3, false, 'system', $4::jsonb
+        where not exists (select 1 from order_events where organization_id = $1 and order_id = $2 and event_type = 'note' and metadata @> $4::jsonb)`,
+      [tenantId, orderId, note, JSON.stringify({ flow: true, step })]));
   }
 }

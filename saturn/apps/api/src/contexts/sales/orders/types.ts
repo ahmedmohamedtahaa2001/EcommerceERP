@@ -401,6 +401,8 @@ export interface OrderEventRecord {
   source: OrderEventSource | null;
   /** A step only passed through (see OrderEventContext.implied). */
   implied: boolean;
+  /** Written by an automation from the order's data: it can name the customer or their address. */
+  automated?: boolean;
   /** Why it was cancelled, when someone said (`CANCEL_REASONS`). */
   cancelReason?: string;
   /** For a `call`: how it ended, and when the customer is called again. */
@@ -425,4 +427,6 @@ export interface OrderEventStore {
     customerVisible: boolean,
     actor: { type: "user" | "api_key"; id: string } | null,
   ): Promise<OrderEventRecord>;
+  /** A note an automation fills in from the order. `step` names the step that writes it: the same one twice is one note. */
+  addAutomatedNote(tenantId: string, orderId: string, note: string, step: string): Promise<void>;
 }

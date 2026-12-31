@@ -5,6 +5,26 @@ and what was not.
 
 ---
 
+## Automation: more ways to start, and a history people work from
+
+API, console and **one migration** (`20270109000100`: four columns and six indexes; no row is changed). Nothing is switched on by it.
+
+- **Five new starts:** an order stays in a state for some time (5 minutes to 30 days), a call by your team ends with a result, the cash is collected, a problem is opened, or a person starts it from the order's page.
+- **New step: a note** on the order for the team.
+- **Conditions in groups:** "over 3,000 and (cash on delivery or refused before)". Also new to look at: the age of the order, hours in its state, hour and weekday in Egypt, the last call's result, what is still to pay, collected or not, open problems.
+- **Starts within seconds** of a change instead of at the next minute. The check every minute stays as the net.
+- **History** can be searched by order, start, result and day, and shows what **needs a person**. A failed run leaves that list when someone tries it again, decides it or marks it as dealt with. Nothing is sent by marking.
+- **Automation history** is also a page for people who work on orders but may not change flows. It shows what they could already see order by order.
+- **Alert** when the last three runs of a flow all failed.
+- **Seven more ready-made drafts:** order waiting too long, customer didn't pick up, big order, late parcel, return, delivery problem, apology for a delay.
+- **Limits:** all waits of a flow add up to 30 days at most, and a run ends after 35 days and is left to a person. A flow that already waits longer goes on, but must be shortened before it is published again.
+- **Starting by hand** needs the same rights as doing it by hand: a flow that makes a parcel or gives the call to somebody can be started only by who may do that.
+- **After a wait** a flow sends what it was drawn to send, even when the automatic message told the news it began with. Without a wait, and for a confirmation made after the wait, the same news is still told only once.
+- **Known:** if a collected amount is taken back and counted again, "the cash is collected" can start late for that payment, once.
+- **Checked** with invented data on local databases and in a browser, in both languages. **Not checked:** real WhatsApp, Telegram and Bosta.
+
+---
+
 ## v2.3
 
 Released 2026-12-31: the call centre, and the two safer-sync parts below, which are on the live database already.

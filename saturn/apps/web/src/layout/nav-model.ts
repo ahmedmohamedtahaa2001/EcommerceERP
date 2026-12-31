@@ -293,6 +293,13 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "reports:read",
       },
       {
+        // For who works on orders; making flows is under Administration.
+        labelKey: "nav.flowRuns",
+        to: "/automations/runs",
+        icon: "bot",
+        permission: "orders:read",
+      },
+      {
         labelKey: "nav.morningReport",
         to: "/reports/morning",
         icon: "scroll",
@@ -430,7 +437,8 @@ export function requiredPermissionFor(
   sections: readonly NavSection[] = NAV_SECTIONS,
 ): string | undefined {
   // Reached from an order: what an automation did with it, not its settings.
-  if (path.startsWith("/automations/runs/")) return "orders:read";
+  // What automation did with orders is for whoever sees the orders; making flows is not.
+  if (path === "/automations/runs" || path.startsWith("/automations/runs/")) return "orders:read";
   let best: NavItem | undefined;
   for (const item of sections.flatMap((s) => s.items)) {
     if (item.to === "/") continue;

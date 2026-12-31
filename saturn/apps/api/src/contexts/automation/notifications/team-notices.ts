@@ -37,6 +37,7 @@ const ALERT_WORDS: Record<string, { ar: string; en: string }> = {
   PROBLEMS_LATE: { ar: "{n} مشكلة في الطلبات عدّى ميعادها.", en: "{n} order problems are past their due time." },
   TICKETS_LATE: { ar: "{n} تذكرة دعم عدّى ميعادها.", en: "{n} support tickets are past their due time." },
   MESSAGES_FAILED: { ar: "{n} رسالة تلقائية فشلت أو مش أكيد وصلت آخر ٢٤ ساعة.", en: "{n} automatic messages failed or may not have arrived in the last 24 hours." },
+  FLOWS_FAILING: { ar: "{n} أتمتة فشلت ٣ مرات ورا بعض.", en: "{n} automations failed three times in a row." },
   PARCELS_UNSCANNED: { ar: "{n} شحنة اتسلمت للمندوب من أكتر من {hours} ساعة ولسه ما اتعملهاش مسح.", en: "{n} parcels were handed over more than {hours} hours ago and are not scanned yet." },
 };
 /** What the team reads. Pure. */

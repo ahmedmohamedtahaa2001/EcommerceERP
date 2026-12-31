@@ -1,7 +1,7 @@
 import type { FlowGraph, FlowNode } from "@saturn/contracts";
 
 /** Ready-made flows. Each opens as a draft to read, change and publish. */
-export const TEMPLATE_KEYS = ["confirm", "address", "shipped", "out_for_delivery", "failed_delivery", "refuser", "released", "delivered", "upsell"] as const;
+export const TEMPLATE_KEYS = ["confirm", "address", "shipped", "out_for_delivery", "failed_delivery", "refuser", "released", "delivered", "upsell", "waiting", "no_answer", "big_order", "stuck", "returned", "problem", "by_hand"] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 const node = (id: string, kind: FlowNode["kind"], config: FlowNode["config"] = {}): FlowNode => ({ id, kind, config });
@@ -84,6 +84,51 @@ export function templateFlow(key: TemplateKey, lang: "ar" | "en"): FlowGraph {
         node("u", "upsell", { minutes: 120 }),
         node("m", "message", { text: say("تمام! زميلنا هيضيفه لطلبك {order} ويأكد معاك.", "Great! A colleague will add it to order {order} and confirm with you.") }),
       ], [["t", "next", "u"], ["u", "accepted", "m"]]);
+    case "waiting":
+      return flow([
+        node("t", "trigger", { type: "order_waiting", is: "validated", minutes: 1440, oncePerOrder: true }),
+        node("i", "issue", { title: say("الطلب مستني التأكيد من يوم كامل", "This order has waited a full day for confirmation"), hours: 6 }),
+        node("n", "notify_team", { text: say("الطلب {order} مستني التأكيد من يوم كامل.", "Order {order} has waited a full day for confirmation.") }),
+      ], [["t", "next", "i"], ["i", "next", "n"]]);
+    case "no_answer":
+      return flow([
+        node("t", "trigger", { type: "call_result", is: "no_answer", oncePerOrder: false }),
+        node("c", "check", { match: "all", rules: [{ field: "call_attempts", op: "eq", value: "2" }] }),
+        node("m", "message", { text: say("أهلاً {first_name}، كلمناك عشان نأكد طلبك {order} وما عرفناش نوصلك. ينفع نكلمك إمتى؟", "Hi {first_name}, we called to confirm your order {order} and couldn't reach you. When may we call?") }),
+      ], [["t", "next", "c"], ["c", "yes", "m"]]);
+    case "big_order":
+      return flow([
+        node("t", "trigger", { type: "order_created", oncePerOrder: true }),
+        node("c", "check", { match: "all", rules: [{ field: "total", op: "gte", value: "3000" }], groups: [{ match: "any", rules: [{ field: "payment", op: "eq", value: "cod" }, { field: "customer_refused", op: "gte", value: "1" }] }] }),
+        node("n", "notify_team", { text: say("طلب كبير محتاج مراجعة: {order} بقيمة {amount}.", "A big order to check: {order} for {amount}.") }),
+        node("w", "note", { text: say("الفريق اتبلّغ إن ده طلب كبير.", "The team was told that this is a big order.") }),
+      ], [["t", "next", "c"], ["c", "yes", "n"], ["n", "sent", "w"]]);
+    case "stuck":
+      return flow([
+        node("t", "trigger", { type: "order_status", is: "shipped", oncePerOrder: true }),
+        node("w", "wait", { minutes: 5760 }),
+        node("c", "check", { match: "all", rules: [{ field: "status", op: "in", value: "shipped, out_for_delivery" }] }),
+        node("i", "issue", { title: say("الطلب اتشحن من ٤ أيام ولسه ما وصلش", "Shipped four days ago and still not delivered"), text: say("راجعوا التتبع مع {courier}: {tracking}", "Check the tracking with {courier}: {tracking}"), hours: 12 }),
+      ], [["t", "next", "w"], ["w", "next", "c"], ["c", "yes", "i"]]);
+    case "returned":
+      return flow([
+        node("t", "trigger", { type: "return_requested", oncePerOrder: false }),
+        node("i", "issue", { title: say("مرتجع جديد محتاج متابعة", "A new return to follow up"), hours: 24 }),
+        node("m", "message", { text: say("وصلنا طلب إرجاع {order}. زميلنا هيكلمك يحدد ميعاد الاستلام.", "We got your return request for {order}. A colleague will contact you about the pick-up.") }),
+      ], [["t", "next", "i"], ["i", "next", "m"]]);
+    case "problem":
+      return flow([
+        node("t", "trigger", { type: "problem_opened", is: "DELIVERY_EXCEPTION", oncePerOrder: false }),
+        node("n", "notify_team", { text: say("مشكلة في توصيل الطلب {order}. محتاج حد يتابعها.", "There is a delivery problem with order {order}. Someone should follow it up.") }),
+      ], [["t", "next", "n"]]);
+    case "by_hand":
+      return flow([
+        node("t", "trigger", { type: "manual", oncePerOrder: true }),
+        // Not to somebody who already has the parcel, or gave it back.
+        node("c", "check", { match: "all", rules: [{ field: "status", op: "not_in", value: "delivered, returned_to_sender, closed, cancelled" }] }),
+        node("m", "message", { text: say("أهلاً {first_name}، بنعتذر عن التأخير في طلبك {order}. بنتابعه وهنبلغك أول بأول.", "Hi {first_name}, sorry for the delay with your order {order}. We are on it and will keep you posted.") }),
+        node("w", "note", { text: say("اتبعت للعميل اعتذار عن التأخير.", "The customer was sent an apology for the delay.") }),
+      ], [["t", "next", "c"], ["c", "yes", "m"], ["m", "sent", "w"]]);
   }
 }
 
@@ -97,6 +142,7 @@ export function newConfig(kind: FlowNode["kind"], lang: "ar" | "en"): FlowNode["
     case "notify_team": return { text: "" };
     case "set_status": return { to: "on_hold" };
     case "tag": return { add: [], remove: [] };
+    case "note": return { text: "" };
     case "issue": return { title: "", hours: 24 };
     case "check": return { match: "all", rules: [{ field: "payment", op: "eq", value: "cod" }] };
     case "wait": return { minutes: 60 };

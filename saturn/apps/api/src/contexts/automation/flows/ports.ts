@@ -21,8 +21,10 @@ export interface FlowPorts {
   /** Who will call this customer; null picks whoever has the fewest. False: there is nothing to call about, or nobody. */
   assignCaller(tenantId: string, orderId: string, userId: string | null): Promise<{ userId: string; name: string | null } | null>;
   tag(tenantId: string, orderId: string, add: string[], remove: string[]): Promise<void>;
+  /** An internal note on the order, never shown to the customer. The same `step` twice writes one note. */
+  note(tenantId: string, orderId: string, text: string, step: string): Promise<void>;
   /** Puts it on the Problems page, once for a step of a run. */
-  problem(tenantId: string, orderId: string, code: string, details: Record<string, unknown>, hours: number, ownerId: string | null): Promise<void>;
+  problem(tenantId: string, orderId: string, code: string, details: Record<string, unknown>, hours: number, ownerId: string | null, eachMessage?: boolean): Promise<void>;
   /** Makes the parcel at the courier, with every check of the To ship page. `unclear`: it may exist, so nobody tries again blindly. */
   ship(tenantId: string, orderId: string): Promise<{ ok: boolean; trackingNumber?: string | undefined; error?: string | undefined; unclear?: boolean | undefined }>;
 }

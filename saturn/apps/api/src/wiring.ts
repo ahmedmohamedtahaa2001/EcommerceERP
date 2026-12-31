@@ -574,7 +574,7 @@ export function buildFullApp(
   const orderTags = new OrderTagService(pool);
   const flowRunner = new FlowRunner({
     pool, messenger, words: flowWords, clock: systemClock, off: process.env.FLOWS_DISABLED === "1",
-    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tags: orderTags, bosta, clock: systemClock }),
+    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tags: orderTags, notes: eventStore, bosta, clock: systemClock }),
   });
   const tagRules = new TagRuleService({ pool, settings });
   const digest = new DigestService({ pool, messenger, settings });
@@ -778,6 +778,10 @@ export function buildFullApp(
     app.addHook("onReady", async () => {
       await events.start();
       syncScheduler.start();
+      // New orders, calls and parcels start their flows within seconds; the job every minute stays as the net.
+      events.watch((event) => {
+        if (event.type === "changed") flowRunner.wake(event.tenantId, (error) => app.log.warn({ err: error, tenantId: event.tenantId }, "a flow pass after a change failed"));
+      });
     });
     app.addHook("onClose", async () => {
       syncScheduler.stop();

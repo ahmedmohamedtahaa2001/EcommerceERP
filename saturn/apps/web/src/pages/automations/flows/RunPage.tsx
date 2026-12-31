@@ -3,21 +3,18 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { Breadcrumbs, Button, Card, ConfirmDialog, ErrorState, PageHeader, Skeleton, Tag, useToast } from "../../../components/ui";
-import { getFlowRun, retryFlowRun, settleFlowRun, stopFlowRun, type FlowRunStep } from "../../../lib/api/flows";
+import { getFlowRun, handleFlowRuns, retryFlowRun, settleFlowRun, stopFlowRun, type FlowRunStep } from "../../../lib/api/flows";
 import { problemMessage } from "../../../lib/api/problem-message";
 import { useCan } from "../../../lib/auth/use-can";
 import { formatDate, formatNumber } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import { SettleDialog } from "../SettleDialog";
 import { FlowCanvas, type NodeMark } from "./FlowCanvas";
-import { RunReason, RunState } from "./RunsTab";
+import { needsPerson, RunReason, RunState, UNCLEAR } from "./RunsTab";
 import { useNames } from "./useNames";
-import { exitText, stateText } from "./words";
+import { exitText, startText, stateText } from "./words";
 
 const MAY_REPEAT = ["no_answer", "cut_off", "step_error", "ship_unclear", "settled"];
-/** Nobody knows whether it happened: a person may say so. A parcel is decided on the shipping page. */
-const UNCLEAR = ["no_answer", "cut_off"];
-
 /** One run: the drawing with the way it took, and every step with what it did. */
 export function RunPage() {
   const t = useT();
@@ -38,6 +35,7 @@ export function RunPage() {
   const onError = (e: unknown) => showToast("error", problemMessage(e, t("fl.error")));
   const stop = useMutation({ mutationFn: () => stopFlowRun(runId), onSuccess: done("fl.done.stop"), onError, onSettled: settle });
   const retry = useMutation({ mutationFn: (p: { version: "same" | "live"; mayRepeat: boolean }) => retryFlowRun(runId, p), onSuccess: done("fl.done.retry"), onError, onSettled: settle });
+  const handled = useMutation({ mutationFn: () => handleFlowRuns([runId]), onSuccess: (r: { handled: number }) => (r.handled === 1 ? showToast("success", t("fl.done.handledOne")) : showToast("error", t("fl.changedMeanwhile"))), onError, onSettled: settle });
   const decide = useMutation({
     mutationFn: (outcome: "arrived" | "closed") => settleFlowRun(runId, outcome),
     onSuccess: () => showToast("success", t("st.done")),
@@ -80,15 +78,16 @@ export function RunPage() {
     <div className="space-y-4">
       <Breadcrumbs items={canManage
         ? [{ label: t("fl.title"), to: "/automations" }, { label: t("fl.tab.log"), to: "/automations?tab=log" }, { label: run.orderNumber }]
-        : [{ label: run.orderNumber, to: `/orders/${run.orderId}` }, { label: t("fl.title") }]} />
+        : [{ label: t("fl.runs.title"), to: "/automations/runs" }, { label: run.orderNumber }]} />
       <PageHeader
         title={t("fl.runOf", { flow: run.flowName, order: run.orderNumber })}
         actions={canAct ? (
           <>
             {!ended ? <Button variant="danger-outlined" loading={stop.isPending} onClick={() => setStopping(true)}>{t("fl.stop")}</Button> : null}
+            {needsPerson(run) && !UNCLEAR.includes(run.errorCode ?? "") ? <Button variant="outlined" loading={handled.isPending} onClick={() => handled.mutate()}>{t("fl.handled.one")}</Button> : null}
             {run.status === "failed" && UNCLEAR.includes(run.errorCode ?? "") ? <Button variant="outlined" onClick={() => setSettling(true)}>{t(isMessage ? "st.open" : "st.openStep")}</Button> : null}
-            {run.status === "failed" && !run.liveNeedsParcelRight && run.liveVersion !== null && run.liveVersion !== run.version ? <Button variant="outlined" disabled={retry.isPending} onClick={() => again("live")}>{t("fl.retry.live")}</Button> : null}
-            {run.status === "failed" && !run.needsParcelRight ? <Button loading={retry.isPending} onClick={() => again("same")}>{t("fl.retry")}</Button> : null}
+            {run.status === "failed" && !run.liveNeedsMoreRights && run.liveVersion !== null && run.liveVersion !== run.version ? <Button variant="outlined" disabled={retry.isPending} onClick={() => again("live")}>{t("fl.retry.live")}</Button> : null}
+            {run.status === "failed" && !run.needsMoreRights ? <Button loading={retry.isPending} onClick={() => again("same")}>{t("fl.retry")}</Button> : null}
           </>
         ) : undefined}
       />
@@ -98,10 +97,14 @@ export function RunPage() {
           <dl className="grid grid-cols-2 gap-3 text-body2">
             <div><dt className="text-caption text-ink-600">{t("fl.col.result")}</dt><dd className="mt-1"><RunState run={run} /></dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.order")}</dt><dd className="mt-1"><Link className="font-mono text-primary hover:underline" to={`/orders/${run.orderId}`}>{run.orderNumber}</Link></dd></div>
+            <div><dt className="text-caption text-ink-600">{t("fl.col.trigger")}</dt><dd className="mt-1">{run.trigger ? startText(run.trigger, run.triggerIs, t) : "—"}{run.startedBy ? <span className="block text-caption text-ink-600" dir="auto">{t("fl.byPerson", { name: run.startedBy })}</span> : run.trigger === "manual" ? <span className="block text-caption text-ink-600">{t("fl.byProgram")}</span> : null}</dd></div>
+            <div><dt className="text-caption text-ink-600">{t("fl.col.event")}</dt><dd className="mt-1">{run.eventAt ? formatDate(run.eventAt) : "—"}</dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.started")}</dt><dd className="mt-1">{formatDate(run.startedAt)}</dd></div>
+            <div><dt className="text-caption text-ink-600">{t("fl.col.ended")}</dt><dd className="mt-1">{run.finishedAt ? formatDate(run.finishedAt) : "—"}</dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.versions")}</dt><dd className="mt-1">{canManage ? <Link className="text-primary hover:underline" to={`/automations/flows/${run.flowId}`}>{t("fl.version", { n: formatNumber(run.version) })}</Link> : t("fl.version", { n: formatNumber(run.version) })}</dd></div>
           </dl>
           {run.errorCode ? <div className="rounded-md bg-warning-light p-3 text-caption text-warning-dark"><RunReason code={run.errorCode} detail={run.errorDetail} /></div> : null}
+          {run.handledAt ? <p className="text-caption text-ink-700" dir="auto">{t(run.handledBy ? "fl.handled.by" : "fl.handled.at", { name: run.handledBy ?? "", time: formatDate(run.handledAt) })}</p> : null}
           <ol className="space-y-2">
             {run.steps.map((s, i) => {
               const node = run.graph.nodes.find((n) => n.id === s.nodeId);
@@ -124,7 +127,7 @@ export function RunPage() {
           </ol>
         </Card>
       </div>
-      <SettleDialog open={settling} aboutMessage={isMessage} mayArrive={isMessage && !run.needsParcelRight} busy={decide.isPending} onClose={() => setSettling(false)} onSettle={(o) => decide.mutate(o)} />
+      <SettleDialog open={settling} aboutMessage={isMessage} mayArrive={isMessage && !run.needsMoreRights} busy={decide.isPending} onClose={() => setSettling(false)} onSettle={(o) => decide.mutate(o)} />
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} loading={stop.isPending} title={t("fl.stop.one")} body={t("fl.stop.body")} confirmLabel={t("fl.stop")} onConfirm={() => stop.mutate(undefined, { onSettled: () => setStopping(false) })} />
       <ConfirmDialog open={asking !== null} onClose={() => setAsking(null)} loading={retry.isPending} title={t("fl.repeat.title")} body={t("fl.repeat.body")} confirmLabel={t("fl.repeat")}
         onConfirm={() => { if (asking) retry.mutate({ version: asking, mayRepeat: true }); }} />

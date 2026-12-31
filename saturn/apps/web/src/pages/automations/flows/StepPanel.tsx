@@ -1,5 +1,5 @@
 import {
-  exitsOf, FLOW_ORDER_STATES, FLOW_SHIPMENT_STATES, FLOW_TRIGGERS, MAX_CHOICES, MAX_RULES, MESSAGE_WORDS, QUESTIONS, STATUS_TARGETS,
+  exitsOf, FLOW_CALL_RESULTS, FLOW_ORDER_STATES, FLOW_PROBLEMS, FLOW_SHIPMENT_STATES, FLOW_TRIGGERS, MAX_CHOICES, MAX_RULES, MESSAGE_WORDS, QUESTIONS, STATUS_TARGETS,
   type FlowGraph, type FlowNode, type FlowTrigger, type Question,
 } from "@saturn/contracts";
 import { useRef, type ReactNode } from "react";
@@ -10,8 +10,8 @@ import type { OrderTag } from "../../../lib/api/order-tags";
 import type { Offer } from "../../../lib/api/flows";
 import { useT } from "../../../lib/i18n";
 import { connect, disconnect, joinable, nextOf } from "./edit-graph";
-import { RuleEditor } from "./RuleEditor";
-import { exitText, parcelText, stateText, summary, type Names } from "./words";
+import { CheckEditor } from "./RuleEditor";
+import { exitText, startValue, stateText, summary, type Names } from "./words";
 
 const UNITS = [{ key: "minutes", of: 1 }, { key: "hours", of: 60 }, { key: "days", of: 1440 }] as const;
 
@@ -92,14 +92,21 @@ export function StepPanel({ graph, node, names, tags, offers, people, problems, 
   let form: ReactNode = null;
   switch (node.kind) {
     case "trigger": {
-      const states = c.type === "order_status" ? FLOW_ORDER_STATES : c.type === "shipment_status" ? FLOW_SHIPMENT_STATES : null;
+      const type = c.type ?? "";
+      const states: readonly string[] | null = type === "order_status" || type === "order_waiting" ? FLOW_ORDER_STATES : type === "shipment_status" ? FLOW_SHIPMENT_STATES
+        : type === "call_result" ? FLOW_CALL_RESULTS : type === "problem_opened" ? FLOW_PROBLEMS : null;
+      const any = type === "call_result" || type === "problem_opened";
       form = (
         <>
-          <Select label={t("fl.trigger")} value={c.type ?? ""} onChange={(e) => onConfig({ type: e.target.value as FlowTrigger, oncePerOrder: e.target.value !== "shipment_status" && e.target.value !== "call_released" })}
+          <Select label={t("fl.trigger")} value={c.type ?? ""} onChange={(e) => onConfig({
+            type: e.target.value as FlowTrigger, oncePerOrder: !["shipment_status", "call_released", "call_result", "manual"].includes(e.target.value), ...(e.target.value === "order_waiting" ? { is: "validated", minutes: 1440 } : {}) })}
             options={FLOW_TRIGGERS.map((x) => ({ value: x, label: t(`fl.trigger.${x}`) }))} />
           {states ? (
-            <Select label={t("fl.trigger.is")} value={c.is ?? ""} onChange={(e) => set({ is: e.target.value })} options={states.map((s) => ({ value: s, label: c.type === "order_status" ? stateText(s, t) : parcelText(s, t) }))} />
+            <Select label={t(any ? "fl.trigger.which" : "fl.trigger.is")} value={c.is ?? ""} onChange={(e) => set({ is: e.target.value || undefined } as never)}
+              options={[...(any ? [{ value: "", label: t("fl.trigger.any") }] : []), ...states.map((s) => ({ value: s, label: startValue(type, s, t) }))]} />
           ) : null}
+          {type === "order_waiting" ? <Minutes label={t("fl.trigger.for")} value={c.minutes} onChange={(minutes) => set({ minutes })} /> : null}
+          {["order_waiting", "call_result", "payment_collected", "problem_opened", "manual"].includes(type) ? <Note>{t(`fl.trigger.${type}.hint`)}</Note> : null}
           {c.type === "order_created" ? <Input label={t("fl.trigger.channel")} hint={t("fl.trigger.channelHint")} dir="ltr" value={c.is ?? ""} maxLength={40} onChange={(e) => set({ is: e.target.value.trim() || undefined } as never)} /> : null}
           <label className="flex items-start gap-2 text-body2">
             <input type="checkbox" className="mt-1" checked={c.oncePerOrder !== false} onChange={(e) => set({ oncePerOrder: e.target.checked })} />
@@ -173,6 +180,7 @@ export function StepPanel({ graph, node, names, tags, offers, people, problems, 
       );
       break;
     case "notify_team": form = <><Words label={t("fl.text")} value={c.text} onChange={(text) => set({ text })} /><Note>{t("fl.team.note")}</Note></>; break;
+    case "note": form = <><Words label={t("fl.note.text")} value={c.text} onChange={(text) => set({ text })} /><Note>{t("fl.note.note")}</Note></>; break;
     case "set_status":
       form = (
         <>
@@ -214,9 +222,9 @@ export function StepPanel({ graph, node, names, tags, offers, people, problems, 
       );
       break;
     case "ship": form = <Note tone="warning">{t("fl.ship.note")}</Note>; break;
-    case "check": form = <RuleEditor match={c.match ?? "all"} rules={c.rules ?? []} max={MAX_RULES} onChange={(match, rules) => set({ match, rules })} />; break;
+    case "check": form = <CheckEditor match={c.match ?? "all"} rules={c.rules ?? []} groups={c.groups ?? []} max={MAX_RULES} onChange={({ match, rules, groups }) => set({ match, rules, groups: groups.length > 0 ? groups : undefined } as never)} />; break;
     case "check_address": form = <Note>{t("fl.address.note")}</Note>; break;
-    case "wait": form = <Minutes label={t("fl.wait")} value={c.minutes} onChange={(minutes) => set({ minutes })} />; break;
+    case "wait": form = <><Minutes label={t("fl.wait")} value={c.minutes} onChange={(minutes) => set({ minutes })} /><Note>{t("fl.wait.note")}</Note></>; break;
   }
 
   const others = joinable(graph, node.id);

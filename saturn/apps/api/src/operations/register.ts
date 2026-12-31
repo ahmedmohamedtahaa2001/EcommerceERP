@@ -222,7 +222,8 @@ export function registerOperationRoutes(
   }
   if (services.jobs) registerJobRoutes(app, { jobs: services.jobs, requestAuth });
   if (services.automation) {
-    registerFlowRoutes(app, { ...services.automation, requestAuth, audit });
+    const { runner } = services.automation;
+    registerFlowRoutes(app, { ...services.automation, started: (tenantId) => runner.wake(tenantId, (error) => app.log.warn({ err: error, tenantId }, "a flow started by hand waits for the next pass")), requestAuth, audit });
   }
   if (services.support) {
     registerSupportRoutes(app, { support: services.support, requestAuth, audit });

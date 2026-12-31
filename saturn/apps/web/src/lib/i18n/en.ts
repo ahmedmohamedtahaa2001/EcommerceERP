@@ -33,6 +33,7 @@ export const en: Record<string, string> = {
   "nav.bulk": "Bulk changes",
   "nav.users": "Team",
   "nav.reports": "Reports",
+  "nav.flowRuns": "Automation history",
   "nav.section.analytics": "Reports & insights",
   "nav.section.admin": "Administration",
 

@@ -9,6 +9,7 @@ const PATHS: Record<FlowNode["kind"], string> = {
   set_status: "M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5",
   assign: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 4 1.5M19 14v7M15.5 17.5h7",
   tag: "M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5v.1",
+  note: "M5 3h10l4 4v14H5zM15 3v4h4M8.5 12h7M8.5 16h5",
   issue: "M12 3 2 20h20zM12 10v4M12 17v.1",
   ship: "M1 5h13v11H1zM14 9h4l4 4v3h-8zM5.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17.5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   check: "M12 2 22 12 12 22 2 12zM8.5 12l2.5 2.5L15.5 10",

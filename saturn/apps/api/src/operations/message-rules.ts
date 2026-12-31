@@ -63,6 +63,8 @@ export class MessageRulesService {
                 where s.organization_id = $1 and r.finished_at < now() - make_interval(days => $2) and (s.output ?| array['text', 'values', 'answer', 'problem'] or s.error_detail is not null) limit ${PER_PASS})`,
             `update flow_runs set answer = null, error_detail = null where id in (
                select id from flow_runs where organization_id = $1 and finished_at < now() - make_interval(days => $2) and (answer is not null or error_detail is not null) limit ${PER_PASS})`,
+            `update order_events set note = null where id in (
+               select id from order_events where organization_id = $1 and event_type = 'note' and metadata @> '{"flow": true}' and note is not null and created_at < now() - make_interval(days => $2) limit ${PER_PASS})`,
             `update recipe_runs set body = null, recipient = null, detail = null where id in (
                select id from recipe_runs where organization_id = $1 and status not in ('queued', 'sending') and updated_at < now() - make_interval(days => $2)
                   and (body is not null or recipient is not null or detail is not null) limit ${PER_PASS})`,

@@ -407,6 +407,11 @@ Open **Automations**. Only people who may change settings can edit; others see o
 3. **Try it**, with a sample or an order number. You see the way and the exact messages. Nothing is sent.
 4. **Publish**. It works for events from that moment on. Saving alone changes nothing that is running.
 - **Pause** starts nothing new; runs in progress go on. To end those too, open the flow and press **Stop runs in progress**. To switch a paused flow on again, press **Resume**; it goes on with the version that was live, not with unpublished changes.
+- **Starts when → The order stays** needs a state and a time. If the order leaves the state and comes back, the time begins again. Orders whose time was over before you published are left alone.
+- **Start by hand:** choose **A person starts it on the order**. After publishing, the order's page has **Start a flow** for everyone who may change orders.
+- **Conditions:** what is not known meets no condition, except "is empty". A group counts as one condition.
+- **Needs a person** (in History) lists failed runs. **Try again**, or **Mark as dealt with** when you solved it in another way. If it is not known whether something was sent, open the run and say what you found out.
+- **Automation history** (link on the order's page) shows the same runs to people who may not edit flows.
 - **Running now** and **History** show every run. Open one to see the way it took and why it stopped. **Try again** repeats the failed step; if SATURN is not sure whether it already happened, it warns you first.
 - Steps that write to a customer need WhatsApp connected. After 24 hours without a word from the customer, only an approved template can be sent.
 - Accepted offers, sent addresses and wishes to cancel that need a decision arrive under **Exceptions**.

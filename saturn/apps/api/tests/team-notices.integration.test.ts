@@ -144,7 +144,15 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("rules over automatic messages
     await expect(rules.save(ORG2, { keepDays: 5 })).rejects.toMatchObject({ code: "message-rules" });
     await expect(rules.save(ORG2, { perDay: 4 })).rejects.toMatchObject({ code: "message-rules" });
     expect((await rules.save(ORG2, { keepDays: 30, perDay: 2 })).rules).toEqual({ perDay: 2, perWeek: 3, keepDays: 30 });
-    expect(await rules.clean(fail)).toBe(1);
+    const customer = (await pool.query("insert into customers (organization_id, phone, full_name) values ($1, '+201055500008', 'M') returning id", [ORG2])).rows[0].id;
+    const order = (await pool.query("insert into orders (organization_id, order_number, customer_id, status, subtotal_minor, total_minor) values ($1, 'MR-1', $2, 'pending', 1, 1) returning id", [ORG2, customer])).rows[0].id;
+    await pool.query(
+      `insert into order_events (organization_id, order_id, event_type, note, source, metadata, created_at)
+       values ($1, $2, 'note', 'old by a flow', 'system', '{"flow": true, "step": "a b"}', now() - interval '40 days'),
+              ($1, $2, 'note', 'new by a flow', 'system', '{"flow": true, "step": "c d"}', now() - interval '20 days'),
+              ($1, $2, 'note', 'old by a person', 'user', '{}', now() - interval '40 days')`, [ORG2, order]);
+    expect(await rules.clean(fail)).toBe(2);
+    expect((await pool.query("select note from order_events where order_id = $1 and note is not null order by note", [order])).rows.map((r) => r.note)).toEqual(["new by a flow", "old by a person"]);
     expect(await left()).toEqual(["new", "open"]);
     expect(await rules.clean(fail)).toBe(0);
   });

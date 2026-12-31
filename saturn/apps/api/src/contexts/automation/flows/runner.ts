@@ -1,5 +1,5 @@
 import {
-  asksForConfirmation, CUSTOMER_STEPS, fillWords, rulesHold, type FlowChoice, type FlowGraph, type FlowNode, type FlowTrigger,
+  asksForConfirmation, CUSTOMER_STEPS, fillWords, FLOW_CALL_RESULTS, rulesHold, type FlowChoice, type FlowGraph, type FlowNode, type FlowTrigger,
 } from "@saturn/contracts";
 import { AWAITING_ANSWER, isCancelReason, nextCallingTime } from "@saturn/domain";
 import type { Pool, PoolClient } from "pg";
@@ -23,6 +23,11 @@ import type { FlowPorts } from "./ports";
 /** Events older than this start nothing: a late import must not message yesterday's customers. */
 const LOOKBACK_HOURS = 24;
 const CUT_OFF_MINUTES = 10;
+/** The waits of a drawing add up to 30 days at most; nights and pauses of a provider may add a little. */
+const RUN_DAYS = 35;
+/** A change was announced: wait this long for more of them, and look for this business at most this often. */
+const WAKE_AFTER_MS = 2_000;
+const WAKE_GAP_MS = 5_000;
 const PER_PASS = 100;
 /** For flows that may run again for an order: a stop for two flows that wake each other. */
 const RUNS_PER_ORDER_A_DAY = 5;
@@ -48,6 +53,9 @@ const ASKED_DAYS = 7;
 /** Ends of a run after which the customer may still have our question in their hands. */
 const PERHAPS_ASKED = ["no_answer", "cut_off"];
 
+/** A business that will be looked at soon, or is now. */
+interface Waking { busy: boolean; again: boolean; timer: NodeJS.Timeout | undefined; onError: (error: unknown) => void }
+
 interface Run {
   id: string;
   organization_id: string;
@@ -65,6 +73,8 @@ interface Run {
   graph: FlowGraph;
   /** It should have gone on more than a day ago. */
   late: boolean;
+  /** It began longer ago than any flow may take, and neither a customer nor a person has just spoken. */
+  old: boolean;
   /** How it ended in this pass. */
   ended?: string | null;
   /** What a fault means now that something was sent or asked for; null: nothing was. */
@@ -79,8 +89,12 @@ interface Notes {
   confirmed?: boolean;
   /** Events this run already told about, or left to the automatic message. */
   told?: string[];
+  /** The state this run itself moved the order to: that is no news from outside. */
+  moved?: string;
   /** A wait or an answer that was drawn has passed: from here on the drawing decides what is still true. */
   later?: boolean;
+  /** A drawn wait has passed: what is said now is not the news it began with, so the automatic message doesn't stand for it. */
+  waited?: boolean;
   /** The event it is telling about now: claimed, and not known to be out. */
   telling?: string;
 }
@@ -123,7 +137,8 @@ export interface FlowWords {
   plain(text: string): string;
 }
 
-const EVENTS: Record<FlowTrigger, string> = {
+/** What starts a flow, as rows: id of the event, order, and when. A flow that is started by hand has none. */
+const EVENTS: Record<Exclude<FlowTrigger, "manual">, string> = {
   order_created: "select x.id as source_id, x.id as order_id, x.created_at as at from orders x where x.organization_id = $1 and ($2 = '' or x.channel = $2)",
   order_status: `select x.id, x.order_id, x.created_at from order_events x where x.organization_id = $1 and x.to_status = $2 and coalesce(x.metadata ->> 'implied', 'false') <> 'true'`,
   // Linking an old parcel is not news for the customer: by hand never, by the sync only when the parcel itself is new.
@@ -138,15 +153,32 @@ const EVENTS: Record<FlowTrigger, string> = {
   call_released: "select x.id, x.order_id, x.created_at from flow_signals x where x.organization_id = $1 and $2 = ''",
   // A parcel refused at the door is written down as a return too, but nobody asked for one.
   return_requested: "select x.id, x.order_id, x.created_at from returns x where x.organization_id = $1 and $2 = '' and x.kind is distinct from 'refused'",
+  // The event is that its time is over: `:minutes` after the order came to this state, if it is still there.
+  // Coming back to the state starts the time again, so only the last time counts. Last is what was written last:
+  // the courier's and the store's news carry the time it happened there, which can be before ours.
+  order_waiting: `select x.id, x.order_id, x.created_at + make_interval(mins => :minutes) from order_events x join orders q on q.id = x.order_id and q.status = $2
+                   where x.organization_id = $1 and x.to_status = $2 and x.created_at <= now() - make_interval(mins => :minutes)
+                     and x.created_at > now() - make_interval(mins => :minutes, hours => 25)
+                     and not exists (select 1 from order_events y where y.order_id = x.order_id and y.to_status is not null and (y.recorded_at, y.id) > (x.recorded_at, x.id))`,
+  // Only calls by people: an answer a flow asked for must not start the next flow.
+  call_result: `select x.id, t.order_id, x.created_at from cod_attempts x join cod_tasks t on t.id = x.task_id
+                 where x.organization_id = $1 and x.channel = 'call' and x.outcome in (${FLOW_CALL_RESULTS.map((r) => `'${r}'`).join(", ")}) and ($2 = '' or x.outcome = $2)`,
+  payment_collected: "select x.id, x.order_id, x.collected_at from payments x where x.organization_id = $1 and $2 = '' and x.method = 'cod' and x.status = 'collected' and x.collected_at is not null",
+  // What flows open themselves starts nothing, or two flows could wake each other for ever.
+  problem_opened: `select x.id, x.order_id, x.created_at from exceptions x where x.organization_id = $1 and ($2 = '' or x.reason_code = $2)
+                      and x.reason_code not like 'FLOW\\_%' and not coalesce((x.metadata ->> 'historical')::boolean, false)`,
 };
+const eventsOf = (type: FlowTrigger, minutes: number | undefined): string | null =>
+  // A whole number, checked again here because it goes into the text of the query.
+  type === "manual" || !EVENTS[type] ? null : EVENTS[type].replaceAll(":minutes", String(Math.max(1, Math.trunc(Number(minutes) || 0))));
 /** Triggers that have no "which one"; a leftover setting must not silence them. */
-const NO_CHOICE: readonly FlowTrigger[] = ["call_released", "return_requested"];
+const NO_CHOICE: readonly FlowTrigger[] = ["call_released", "return_requested", "payment_collected"];
 
 const NO_OFFER = ["opted_out", "marketing_limit"];
 const OFFER_OPEN = ["pending", "on_hold", "validated", "confirmed"];
 /** Events an order can have before it is sent; later ones come with older orders. */
 const early = (type: FlowTrigger, is: string | undefined) =>
-  type === "order_created" || type === "call_released" || (type === "order_status" && ["pending", "validated", "on_hold", "confirmed"].includes(is ?? ""));
+  type === "order_created" || type === "call_released" || type === "call_result" || ((type === "order_status" || type === "order_waiting") && ["pending", "validated", "on_hold", "confirmed"].includes(is ?? ""));
 /** The automatic messages about the same event: to the customer, and to the team. */
 const SAME_AS: { customer: Record<string, RecipeKey>; team: Record<string, RecipeKey> } = {
   customer: {
@@ -168,6 +200,9 @@ const PARCEL_ON_ITS_WAY = ["label_created", "handed_to_carrier", "carrier_accept
 export function stillNews(type: FlowTrigger, is: string, now: string | null): boolean {
   if (now === null || now === is) return true;
   if (type === "order_created") return now !== "cancelled";
+  // It moved on, or somebody solved it.
+  if (type === "order_waiting" || type === "problem_opened") return false;
+  if (type === "call_result") return (AWAITING_ANSWER as readonly string[]).includes(now);
   if (type === "order_status") return is !== "out_for_delivery" && (SAME_TO_CUSTOMER.find((s) => s.includes(is)) ?? [is]).includes(now);
   if (type === "shipment_created") return PARCEL_ON_ITS_WAY.includes(now);
   if (type === "shipment_status") return is !== "out_for_delivery" && PARCEL_ON_ITS_WAY.includes(is) && PARCEL_ON_ITS_WAY.includes(now);
@@ -184,6 +219,13 @@ export class FlowRunner {
   /** Businesses whose provider gives no clear answers; only this process's patience, nothing depends on it. */
   private readonly resting = new Map<string, number>();
   private readonly working = new Set<Promise<unknown>>();
+  private readonly waking = new Map<string, Waking>();
+  private readonly woken = new Map<string, number>();
+  /** Businesses to look at now, and how many are being looked at. */
+  private readonly toLook: string[] = [];
+  private looking = 0;
+  /** The last pass of each business: the next one waits for it, so a provider that is down is asked by one at a time. */
+  private readonly passing = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: {
     pool: Pool; messenger: OrgMessenger; ports: FlowPorts; words: FlowWords; clock: { now(): Date };
@@ -194,9 +236,51 @@ export class FlowRunner {
   /** Before the server stops: takes nothing new and lets what is being sent end, so it is written down. */
   async close(): Promise<void> {
     this.closing = true;
+    for (const w of this.waking.values()) clearTimeout(w.timer);
+    this.toLook.length = 0;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.allSettled([...this.working]), new Promise((r) => { timer = setTimeout(r, CLOSE_MS); })]);
     clearTimeout(timer);
+  }
+
+  /**
+   * Something of this business changed: look soon instead of at the next
+   * minute. Only a hint. Nothing is lost when it is missed, as events stay in
+   * their tables until a pass has seen them.
+   */
+  wake(tenantId: string, onError: (error: unknown) => void = () => undefined): void {
+    if (this.deps.off || this.closing) return;
+    const known = this.waking.get(tenantId);
+    // Being looked at right now: once more when that ends. Never two at a time.
+    if (known) { known.again ||= known.busy; return; }
+    const state: Waking = { busy: false, again: false, timer: undefined, onError };
+    const wait = Math.max(WAKE_AFTER_MS, (this.woken.get(tenantId) ?? 0) + WAKE_GAP_MS - Date.now());
+    state.timer = setTimeout(() => { this.toLook.push(tenantId); this.look(); }, wait);
+    state.timer.unref();
+    this.waking.set(tenantId, state);
+  }
+
+  /** Only a few businesses side by side, or many changes at once would take every connection to the database. */
+  private look(): void {
+    while (this.looking < SIDE_BY_SIDE && this.toLook.length > 0 && !this.closing) {
+      const tenantId = this.toLook.shift()!;
+      const state = this.waking.get(tenantId);
+      if (!state) continue;
+      state.busy = true;
+      this.looking++;
+      const pass = (async () => {
+        const live = await this.server((c) => c.query("select 1 from flows where organization_id = $1 and status = 'published' limit 1", [tenantId]));
+        if (live.rowCount) await this.runFor(tenantId);
+      })().catch(state.onError).finally(() => {
+        this.working.delete(pass);
+        this.looking--;
+        this.waking.delete(tenantId);
+        this.woken.set(tenantId, Date.now());
+        if (state.again) this.wake(tenantId, state.onError);
+        this.look();
+      });
+      this.working.add(pass);
+    }
   }
 
   /** One pass over every business with a live flow or an unfinished run. */
@@ -226,21 +310,29 @@ export class FlowRunner {
   async runFor(tenantId: string, onFault?: (error: unknown) => void): Promise<{ started: number; handled: number }> {
     if (this.deps.off || this.closing) return { started: 0, handled: 0 };
     const faults: unknown[] = [];
-    const started = await this.note(tenantId, (error) => faults.push(error));
-    const handled = await this.runDue(tenantId);
+    const [started, handled] = await this.inTurn(tenantId, async () =>
+      this.closing ? [0, 0] as const : [await this.note(tenantId, (error) => faults.push(error)), await this.pass(tenantId)] as const);
     if (onFault) faults.forEach(onFault);
     else if (faults.length > 0) throw faults[0];
     return { started, handled };
   }
 
   /** Carries on with everything that is due now. Safe beside another process: each run is claimed. */
-  async runDue(tenantId: string): Promise<number> {
-    const pass = this.pass(tenantId);
+  runDue(tenantId: string): Promise<number> {
+    return this.inTurn(tenantId, () => this.pass(tenantId));
+  }
+
+  /** One piece of work for a business after the other. Another process may still work beside it. */
+  private async inTurn<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
+    const before = this.passing.get(tenantId);
+    const pass = (async () => { await before?.catch(() => undefined); return work(); })();
     this.working.add(pass);
+    this.passing.set(tenantId, pass);
     try {
       return await pass;
     } finally {
       this.working.delete(pass);
+      if (this.passing.get(tenantId) === pass) this.passing.delete(tenantId);
     }
   }
 
@@ -266,26 +358,32 @@ export class FlowRunner {
 
   /** New events of the live flows, once each. */
   private async note(tenantId: string, fault: (error: unknown) => void): Promise<number> {
-    return this.server(async (c) => {
+    // One flow, or one kind of cleaning, that breaks down must not hold up the rest.
+    const apart = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { fault(error); } };
+    // What asks another service, which takes its own connection: only after this one is given back.
+    const after: (() => Promise<unknown>)[] = [];
+    const count = await this.server(async (c) => {
       const flows = (await c.query<{ id: string; version: number; graph: FlowGraph; published_at: Date }>(
         `select f.id, f.live_version as version, v.graph, f.published_at::text from flows f
            join flow_versions v on v.flow_id = f.id and v.version = f.live_version
           where f.organization_id = $1 and f.status = 'published' order by f.created_at`, [tenantId])).rows;
       let started = 0;
-      // One flow, or one kind of cleaning, that breaks down must not hold up the rest.
-      const apart = async (work: () => Promise<unknown>) => { try { await work(); } catch (error) { fault(error); } };
       for (const flow of flows) await apart(async () => {
         const start = flow.graph.nodes.find((n) => n.kind === "trigger");
         const type = start?.config.type;
-        if (!start || !type || !EVENTS[type]) return;
+        const events = type ? eventsOf(type, start?.config.minutes) : null;
+        if (!start || !type || !events) return;
         const once = start.config.oncePerOrder !== false;
         const toCustomer = flow.graph.nodes.some((n) => (CUSTOMER_STEPS as readonly string[]).includes(n.kind));
-        const made = await c.query<{ status: string }>(
-          `insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, asks_confirmation, notes, status, error_code, finished_at)
-           select $1, $3, $4, e.order_id, e.source_id, $5, $6, jsonb_build_object('start', o.status),
+        // One at a time for a flow, also between servers: "once for an order" looks at what is there.
+        const made = await together(c, async () => {
+          await c.query("select pg_advisory_xact_lock(hashtextextended($1, 12))", [flow.id]);
+          return c.query<{ status: string }>(
+          `insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, asks_confirmation, event_at, notes, status, error_code, finished_at)
+           select $1, $3, $4, e.order_id, e.source_id, $5, $6, e.at, jsonb_build_object('start', o.status),
                   -- One too many is written down as such, or it would start tomorrow with yesterday's news.
                   case when x.many then 'cancelled' else 'pending' end, case when x.many then 'too_many' end, case when x.many then now() end
-             from (select z.*, row_number() over (partition by z.order_id order by z.at, z.source_id) as nth from (${EVENTS[type]}) as z(source_id, order_id, at)
+             from (select z.*, row_number() over (partition by z.order_id order by z.at, z.source_id) as nth from (${events}) as z(source_id, order_id, at)
                     where z.at > $7::timestamptz and z.at > now() - make_interval(hours => $8)
                       and not exists (select 1 from flow_runs r where r.flow_id = $3 and r.source_id = z.source_id)) e
              join orders o on o.id = e.order_id and o.organization_id = $1
@@ -297,34 +395,49 @@ export class FlowRunner {
             order by e.at limit 500
            on conflict do nothing returning status`,
           [tenantId, NO_CHOICE.includes(type) ? "" : start.config.is ?? "", flow.id, flow.version, start.id, asksForConfirmation(flow.graph), flow.published_at, LOOKBACK_HOURS, once, RUNS_PER_ORDER_A_DAY,
-            !toCustomer ? null : early(type, start.config.is) ? ORDER_AGE_DAYS : SENT_ORDER_AGE_DAYS, type === "order_created"]);
+            !toCustomer ? null : (early(type, start.config.is) ? ORDER_AGE_DAYS : SENT_ORDER_AGE_DAYS)
+              // The time it had to wait is not its fault.
+              + (type === "order_waiting" ? Math.ceil((start.config.minutes ?? 0) / 1440) : 0), type === "order_created"]);
+        });
         started += made.rows.filter((r) => r.status === "pending").length;
       });
-      await apart(() => this.undelivered(c, tenantId));
+      await apart(async () => { after.push(...(await this.undelivered(c, tenantId))); });
       await c.query("delete from flow_signals where organization_id = $1 and created_at < now() - interval '2 days'", [tenantId]);
       // Cut off in the middle: nobody knows how far it came, so nothing is repeated by itself.
-      const cut = await together(c, async () => {
-        const rows = (await c.query<{ id: string; order_id: string; node_id: string; answer: Answer | null }>(
-          `update flow_runs set status = 'failed', waiting_for = null, error_code = 'cut_off', finished_at = now()
-            where organization_id = $1 and status = 'running' and claimed_at < now() - make_interval(mins => $2) returning id, order_id, node_id, answer`, [tenantId, CUT_OFF_MINUTES])).rows;
+      await together(c, async () => {
+        const rows = (await c.query<{ id: string; order_id: string }>(
+          `update flow_runs set status = 'failed', waiting_for = null, error_code = 'cut_off', finished_at = now(), handled_at = null, handled_by = null
+            where organization_id = $1 and status = 'running' and claimed_at < now() - make_interval(mins => $2) returning id, order_id`, [tenantId, CUT_OFF_MINUTES])).rows;
         for (const r of rows) {
           await c.query("update flow_run_steps set status = 'failed', error_code = 'cut_off', finished_at = now() where run_id = $1 and status = 'running'", [r.id]);
           await this.handBack(c, tenantId, r.order_id, r.id);
         }
-        return rows;
       });
+      // Asked for again until the problem is there: the server can stop between the two.
+      const cut = (await c.query<{ id: string; order_id: string; node_id: string; answer: Answer | null; graph: FlowGraph }>(
+        `select r.id, r.order_id, r.node_id, r.answer, v.graph from flow_runs r join flow_versions v on v.flow_id = r.flow_id and v.version = r.version
+          where r.organization_id = $1 and r.status = 'failed' and r.handled_at is null and r.error_code = 'cut_off' and r.finished_at > now() - interval '1 day'
+            and exists (select 1 from (values ('FLOW_UNCLEAR', true, null), ('FLOW_CUSTOMER_ANSWER', r.answer is not null, r.answer ->> 'messageId')) as wanted(code, needed, message)
+                         where needed and not exists (select 1 from exceptions e where e.organization_id = $1 and e.order_id = r.order_id and e.reason_code = wanted.code
+                                                         and e.metadata ->> 'runId' = r.id::text and e.metadata ->> 'nodeId' = r.node_id
+                                                         and (message is null or e.metadata ->> 'messageId' = message)))`, [tenantId])).rows;
       // Their answer was being acted on: nobody knows how far that came.
       for (const r of cut) {
-        await apart(() => this.unclear(tenantId, { runId: r.id, orderId: r.order_id, nodeId: r.node_id }, "cut_off"));
         const { answer } = r;
-        if (answer) await apart(() => this.leave(tenantId, { runId: r.id, orderId: r.order_id, nodeId: r.node_id }, answer.text ?? answer.value, answer.messageId));
+        const at = { runId: r.id, orderId: r.order_id, nodeId: r.node_id };
+        const node = r.graph.nodes.find((n) => n.id === r.node_id);
+        // Also when they had answered this question before: this answer was on its way.
+        if (answer) after.push(() => this.leave(tenantId, at, answer.text ?? (node ? this.titleOf(node, answer.value) : answer.value), answer.messageId, true));
+        after.push(() => this.unclear(tenantId, at, "cut_off"));
       }
       return started;
     });
+    for (const work of after) await apart(() => runAsServer(work));
+    return count;
   }
 
   /** The provider took a message and said later that it never arrived. */
-  private async undelivered(c: PoolClient, tenantId: string): Promise<void> {
+  private async undelivered(c: PoolClient, tenantId: string): Promise<(() => Promise<unknown>)[]> {
     // A question nobody got: the run goes on at once, by the "failed" way.
     await c.query(
       `update flow_runs r set resume_at = now() from message_deliveries d
@@ -336,10 +449,10 @@ export class FlowRunner {
           and d.organization_id = $1 and d.channel = s.channel and d.provider_message_id = s.provider_message_id and d.status = 'failed' and r.id = s.run_id
         order by s.started_at limit 200`, [tenantId])).rows;
     // The problem first (it is made once for a step), then the mark: stopped in between, it is only looked at again.
-    for (const s of lost) {
+    return lost.map((s) => async () => {
       await this.deps.ports.problem(tenantId, s.order_id, "FLOW_NOT_DELIVERED", { runId: s.run_id, nodeId: s.node_id }, 24, null);
-      await c.query(`update flow_run_steps set output = output || '{"undelivered": true}'::jsonb where id = $1`, [s.id]);
-    }
+      await this.server((x) => x.query(`update flow_run_steps set output = output || '{"undelivered": true}'::jsonb where id = $1`, [s.id]));
+    });
   }
 
   /** Nobody knows whether it happened, so nothing repeats it. A person looks, and says so on the run's page. */
@@ -353,13 +466,14 @@ export class FlowRunner {
                      order by resume_at, id limit 1 for update skip locked),
             mine as (update flow_runs r set status = 'running', claimed_at = clock_timestamp() from due where r.id = due.id returning r.*)
        select m.id, m.organization_id, m.flow_id, f.name as flow_name, m.version, m.order_id, m.node_id, m.waiting_for, m.attempt, m.tries,
-              m.claimed_at::text, m.answer, m.notes, v.graph, m.answer is null and m.resume_at < now() - make_interval(hours => $2) as late
-         from mine m join flows f on f.id = m.flow_id join flow_versions v on v.flow_id = m.flow_id and v.version = m.version`, [tenantId, STALE_HOURS])).rows[0] ?? null);
+              m.claimed_at::text, m.answer, m.notes, v.graph, m.answer is null and m.resume_at < now() - make_interval(hours => $2) as late, m.answer is null and m.attempt = 1 and not m.notes ? 'again' and m.started_at < now() - make_interval(days => $3) as old
+         from mine m join flows f on f.id = m.flow_id join flow_versions v on v.flow_id = m.flow_id and v.version = m.version`, [tenantId, STALE_HOURS, RUN_DAYS])).rows[0] ?? null);
   }
 
   private async carryOn(run: Run): Promise<void> {
     // After a long standstill its news is old: "arriving today" must not be sent days later.
     if (run.late) return this.end(run, "failed", "too_late");
+    if (run.old) return this.end(run, "failed", "too_old");
     // A flow has no circles, so it ends; the count is only a belt.
     for (let i = 0; i <= run.graph.nodes.length; i++) {
       const node = run.graph.nodes.find((n) => n.id === run.node_id);
@@ -406,7 +520,12 @@ export class FlowRunner {
       }
       await this.said(run, true);
       await this.closeStep(stepId, "done", outcome);
-      if (node.kind === "wait" || run.waiting_for === "answer") run.notes.later = true;
+      if (node.kind === "wait" || run.waiting_for === "answer") {
+        run.notes.later = true;
+        if (node.kind === "wait") run.notes.waited = true;
+        // What it says from now on is something else than "we moved your order".
+        delete run.notes.moved;
+      }
       const next = this.next(run.graph, node.id, outcome.exit);
       if (!next) return this.end(run, "completed");
       if (!(await this.move(run, next))) return;
@@ -425,10 +544,15 @@ export class FlowRunner {
   private async isNews(run: Run, order: OrderNow): Promise<boolean> {
     const start = run.graph.nodes.find((n) => n.kind === "trigger")?.config;
     if (!start?.type || run.notes.later || run.notes.confirmed || run.notes.cancelled) return true;
+    if (start.type === "problem_opened") {
+      const p = (await this.server((c) => c.query<{ status: string }>("select e.status from flow_runs r join exceptions e on e.id = r.source_id where r.id = $1", [run.id]))).rows[0];
+      return !p || p.status === "open";
+    }
     const parcel = start.type === "shipment_created" || start.type === "shipment_status";
     const now = !parcel ? order.status : (await this.server((c) => c.query<{ status: string }>(
       `select s.status from flow_runs r join shipments s on s.id = ${start.type === "shipment_created" ? "r.source_id" : "(select e.shipment_id from shipment_events e where e.id = r.source_id)"} where r.id = $1`,
       [run.id]))).rows[0]?.status ?? null;
+    if (!parcel && run.notes.moved === order.status) return true;
     return stillNews(start.type, start.is ?? "", now);
   }
 
@@ -449,8 +573,9 @@ export class FlowRunner {
    * message may have done so already, or be trying to: then the flow waits to see.
    */
   private async tells(run: Run, to: "customer" | "team"): Promise<null | Outcome> {
+    if (run.notes.waited) return null;
     const start = run.graph.nodes.find((n) => n.kind === "trigger")?.config;
-    const event = to === "customer" && run.notes.confirmed ? "order_confirmed"
+    const event = to === "customer" && (run.notes.confirmed || run.notes.moved === "confirmed") ? "order_confirmed"
       : SAME_AS[to][`${start?.type}${start?.type === "order_status" || start?.type === "shipment_status" ? ` ${start.is}` : ""}`];
     if (!event || run.notes.told?.includes(event)) return null;
     const trying = await this.server(async (c) => {
@@ -489,7 +614,7 @@ export class FlowRunner {
     switch (node.kind) {
       case "trigger": return { exit: "next" };
       case "wait": return { wait: "time", until: new Date(now.getTime() + c.minutes! * 60_000) };
-      case "check": return { exit: rulesHold(c.match ?? "all", c.rules ?? [], order.facts) ? "yes" : "no" };
+      case "check": return { exit: rulesHold(c.match ?? "all", c.rules ?? [], order.facts, c.groups) ? "yes" : "no" };
       case "check_address": return { exit: order.facts.address_complete === true ? "complete" : "incomplete" };
       case "message":
         if (!order.phone) throw new StepFailed("no_phone");
@@ -514,7 +639,11 @@ export class FlowRunner {
           await this.problem(run, node, "FLOW_CANCEL_ASKED", 24);
           return { exit: "not_updated", output: { status: order.status, wanted: c.to, asked: true } };
         }
+        const done = run.notes.moved;
+        run.notes.moved = c.to!;
         const moved = await ports.move(tenant, order.orderId, c.to as "confirmed" | "on_hold", `Automation: ${run.flow_name}`);
+        if (!moved) { if (done) run.notes.moved = done; else delete run.notes.moved; }
+        else if (c.to === "confirmed") delete run.notes.waited; // Fresh news: the automatic message may tell it too.
         return { exit: moved ? "updated" : "not_updated", output: { status: moved ? c.to : order.status, wanted: c.to } };
       }
       case "assign": {
@@ -524,6 +653,11 @@ export class FlowRunner {
       case "tag":
         await ports.tag(tenant, order.orderId, c.add ?? [], c.remove ?? []);
         return { exit: "next", output: { add: c.add ?? [], remove: c.remove ?? [] } };
+      case "note": {
+        const text = fillWords(c.text!, order.words(inArabic(c.text!) ? "ar" : "en", now));
+        await ports.note(tenant, order.orderId, `${run.flow_name}: ${text}`, `${run.id} ${node.id}`);
+        return { exit: "next", output: { text } };
+      }
       case "issue":
         await this.problem(run, node, "FLOW_ISSUE", c.hours ?? 24, { title: c.title, note: c.text ? fillWords(c.text, order.words(inArabic(c.text) ? "ar" : "en", now)) : undefined }, c.userId);
         return { exit: "next" };
@@ -540,7 +674,7 @@ export class FlowRunner {
   }
 
   private async problem(run: Run, node: FlowNode, code: string, hours: number, more: Record<string, unknown> = {}, ownerId?: string): Promise<void> {
-    await this.deps.ports.problem(run.organization_id, run.order_id, code, { flow: run.flow_name, runId: run.id, nodeId: node.id, ...more }, hours, ownerId ?? null);
+    await this.deps.ports.problem(run.organization_id, run.order_id, code, { flow: run.flow_name, runId: run.id, nodeId: node.id, messageId: run.answer?.messageId, ...more }, hours, ownerId ?? null);
   }
 
   /** Sends, and turns what the provider said into: sent, try later, or failed. */
@@ -740,7 +874,10 @@ export class FlowRunner {
         return { exit: "not_updated", output };
       }
       if (said === "cancelled") run.notes.cancelled = true;
-      else run.notes.confirmed = true;
+      else {
+        run.notes.confirmed = true;
+        delete run.notes.waited; // Fresh news: the automatic message may tell it too.
+      }
     }
     return { exit: c.question === "choices" ? answer.value : "answered", output };
   }
@@ -842,9 +979,9 @@ export class FlowRunner {
   }
 
   /** The customer's words, for a person: on the order's timeline and on the Problems page. */
-  private async leave(tenantId: string, at: { runId: string; orderId: string; nodeId: string }, words: string, messageId: string): Promise<void> {
+  private async leave(tenantId: string, at: { runId: string; orderId: string; nodeId: string }, words: string, messageId: string, eachMessage = false): Promise<void> {
     await this.deps.ports.customerWrote(tenantId, at.orderId, words, messageId);
-    await this.deps.ports.problem(tenantId, at.orderId, "FLOW_CUSTOMER_ANSWER", { runId: at.runId, nodeId: at.nodeId, note: words.trim().slice(0, 300) }, 4, null);
+    await this.deps.ports.problem(tenantId, at.orderId, "FLOW_CUSTOMER_ANSWER", { runId: at.runId, nodeId: at.nodeId, messageId, note: words.trim().slice(0, 300) }, 4, null, eachMessage);
   }
 
   private titleOf(node: FlowNode, value: string): string {
@@ -866,7 +1003,7 @@ export class FlowRunner {
         : node.config.question === "call_day" ? /^\d{4}-\d{2}-\d{2}$/.test(value) : node.config.question === "cancel_reason" && isCancelReason(value);
     if (!run || !node || !offered) return { orderId: null };
     const done = { orderId: run.order_id };
-    if (!this.deps.off && (await this.save(tenantId, runId, nodeId, { value, messageId }))) return done;
+    if (!this.deps.off && (await this.save(tenantId, runId, nodeId, { value, messageId }, run.fresh))) return done;
     // The same button once more.
     if (run.chosen === value || (node.kind === "upsell" && run.chosen === (value === "accept" ? "accepted" : "rejected"))) return done;
 
@@ -894,26 +1031,26 @@ export class FlowRunner {
   }
 
   /** The first answer counts. The run goes on at the next pass, or at once with `runDue`. */
-  private async save(tenantId: string, runId: string, nodeId: string, answer: Answer): Promise<boolean> {
+  private async save(tenantId: string, runId: string, nodeId: string, answer: Answer, fresh = true): Promise<boolean> {
     return this.server(async (c) => (await c.query(
       // A run that is still sending goes on by itself; its own pass finds the answer.
       `with saved as (update flow_runs set answer = $4::jsonb, status = case when status = 'running' then status else 'waiting' end, waiting_for = 'answer',
               resume_at = now(), error_code = null, error_detail = null, finished_at = null
         where organization_id = $1 and id = $2 and node_id = $3 and answer is null
-          and ((status in ('waiting', 'running') and waiting_for = 'answer') or (status = 'failed' and error_code = any($5))) returning 1),
+          and ((status in ('waiting', 'running') and waiting_for = 'answer') or ($7 and status = 'failed' and error_code = any($5))) returning 1),
             noted as (update inbound_messages set read_by = 'flow_saved' where organization_id = $1 and message_id = $6 and read_by = 'flow' and exists (select 1 from saved)),
             -- It did arrive, then: nobody has to find that out any more.
             known as (update exceptions set status = 'resolved', resolution = 'The customer answered it.', resolved_at = now()
                        where organization_id = $1 and reason_code = 'FLOW_UNCLEAR' and status = 'open' and metadata ->> 'runId' = $2::text and exists (select 1 from saved)
                          and order_id = (select order_id from flow_runs where id = $2))
        select 1 from saved`,
-      [tenantId, runId, nodeId, JSON.stringify(answer), PERHAPS_ASKED, answer.messageId.slice(0, 300)])).rowCount === 1);
+      [tenantId, runId, nodeId, JSON.stringify(answer), PERHAPS_ASKED, answer.messageId.slice(0, 300), fresh])).rowCount === 1);
   }
 
   /* ── Keeping the record ───────────────────────────────────────────── */
 
   private async order(tenantId: string, orderId: string): Promise<OrderNow | undefined> {
-    return this.server(async (c) => (await ordersNow(c, tenantId, [orderId])).get(orderId));
+    return this.server(async (c) => (await ordersNow(c, tenantId, [orderId], this.deps.clock.now())).get(orderId));
   }
 
   /** Written before the step does anything. A step that was waiting goes on in its own line. */
@@ -960,7 +1097,7 @@ export class FlowRunner {
     run.ended = code;
     const answered = await this.server((c) => together(c, async () => {
       const mine = await c.query(
-        `update flow_runs set status = $2, waiting_for = null, error_code = $3, error_detail = $4, finished_at = now(), notes = $5::jsonb
+        `update flow_runs set status = $2, waiting_for = null, error_code = $3, error_detail = $4, finished_at = now(), notes = $5::jsonb, handled_at = null, handled_by = null
           where id = $1 and status = 'running' and claimed_at = $6::timestamptz and ($7 or answer is null)`,
         [run.id, status, code, detail?.slice(0, 500) ?? null, JSON.stringify(run.notes), run.claimed_at, run.answer !== null || code !== "no_answer"]);
       // Not ours any more, or their answer came in this very moment.

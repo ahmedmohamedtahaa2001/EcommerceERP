@@ -1,10 +1,11 @@
-import { exitsOf, flowProblems, type FlowGraph } from "@saturn/contracts";
+import { exitsOf, FLOW_CALL_RESULTS, FLOW_FIELDS, FLOW_PROBLEMS, FLOW_STEPS, FLOW_TRIGGERS, flowProblems, OPERATORS, WEEKDAYS, type FlowGraph } from "@saturn/contracts";
 import { describe, expect, it } from "vitest";
 
 import { translate } from "../../../lib/i18n";
 import { addStep, connect, joinable, lostWith, nextOf, removeStep, sameGraph, setConfig } from "./edit-graph";
 import { layoutFlow, NODE_H, NODE_W } from "./layout";
 import { newConfig, TEMPLATE_KEYS, templateFlow } from "./templates";
+import { rulesText, startText } from "./words";
 
 const base: FlowGraph = { nodes: [{ id: "t", kind: "trigger", config: { type: "order_created" } }], edges: [] };
 
@@ -64,6 +65,20 @@ describe("arranging", () => {
 });
 
 describe("words", () => {
+  it("every start, step, field, comparison and choice has a name in both languages", () => {
+    const keys = [...FLOW_TRIGGERS.map((x) => `fl.trigger.${x}`), ...FLOW_STEPS.flatMap((x) => [`fl.step.${x}`, `fl.step.${x}.hint`]), ...FLOW_FIELDS.map((f) => `fl.field.${f.key}`),
+      ...Object.values(OPERATORS).flat().map((o) => `fl.op.${o}`), ...[...FLOW_CALL_RESULTS, "confirmed", "cancelled"].map((x) => `fl.call.${x}`), ...FLOW_PROBLEMS.map((x) => `reason.${x}`), ...WEEKDAYS.map((x) => `fl.day.${x}`),
+      ...["trigger_minutes", "too_long"].map((x) => `fl.problem.${x}`), "fl.code.too_old", "fl.run.attention"];
+    for (const key of keys) for (const locale of ["ar", "en"] as const) expect(translate(locale, key), `${locale} ${key}`).not.toBe(key);
+  });
+  it("says groups in brackets, and what starts a flow", () => {
+    const t = (key: string, p?: Record<string, string>) => translate("en", key, p);
+    const r = (field: string, value: string) => ({ field, op: "eq", value });
+    expect(rulesText("all", [r("payment", "cod")], [{ match: "any", rules: [r("weekday", "friday"), r("last_call", "busy")] }], t as never))
+      .toBe("Payment is Cash on delivery and (Weekday is Friday or Last call's result is Busy)");
+    expect([startText("call_result", "busy", t as never), startText("manual", null, t as never), startText("problem_opened", "INVALID_PHONE", t as never)])
+      .toEqual(["A call ends with Busy", "A person starts it on the order", expect.stringContaining("A problem is opened ")]);
+  });
   it("every way out, step and problem has a name", () => {
     const keys = [...TEMPLATE_KEYS.flatMap((k) => [`fl.tpl.${k}.title`, `fl.tpl.${k}.hint`]),
       ...TEMPLATE_KEYS.flatMap((k) => templateFlow(k, "en").nodes.flatMap((n) => [`fl.step.${n.kind}`, ...exitsOf(n).filter((e) => !/^c\d/.test(e) && e !== "next").map((e) => `fl.exit.${e}`)]))];

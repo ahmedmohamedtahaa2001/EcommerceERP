@@ -34,6 +34,7 @@ export const ar: Record<string, string> = {
   "nav.bulk": "عمليات جماعية",
   "nav.users": "الفريق",
   "nav.reports": "التقارير",
+  "nav.flowRuns": "سجل الأتمتة",
   "nav.section.analytics": "التقارير والتحليلات",
   "nav.section.admin": "الإدارة",
 

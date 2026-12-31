@@ -74,6 +74,21 @@ export class PgExceptionStore implements ExceptionStore {
     });
   }
 
+  /** Like `create`, but null when there is one already whose metadata holds `same`. Two servers at once make one. */
+  async createOnce(tenantId: string, orderId: string, reasonCode: string, dueAt: Date, metadata: Record<string, unknown>, same: Record<string, unknown>): Promise<ExceptionRecord | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 13))", [`${orderId} ${reasonCode}`]);
+      const result = await client.query<ExceptionRow>(
+        `insert into exceptions (organization_id, order_id, reason_code, due_at, metadata)
+         select $1, $2, $3, $4, $5::jsonb
+          where not exists (select 1 from exceptions where organization_id = $1 and order_id = $2 and reason_code = $3 and metadata @> $6::jsonb)
+         returning *`,
+        [tenantId, orderId, reasonCode, dueAt, JSON.stringify(metadata), JSON.stringify(same)],
+      );
+      return result.rows[0] ? toRecord(result.rows[0]) : null;
+    });
+  }
+
   async getById(tenantId: string, id: string): Promise<ExceptionRecord | null> {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<ExceptionRow>(

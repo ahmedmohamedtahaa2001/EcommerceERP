@@ -26,7 +26,7 @@ export function previewFlow(graph: FlowGraph, order: Pick<OrderNow, "facts" | "w
     seen.add(node.id);
     const exits = exitsOf(node);
     const { config, kind, id } = node;
-    const known = kind === "check" ? (rulesHold(config.match ?? "all", config.rules ?? [], order.facts) ? "yes" : "no")
+    const known = kind === "check" ? (rulesHold(config.match ?? "all", config.rules ?? [], order.facts, config.groups) ? "yes" : "no")
       : kind === "check_address" ? (order.facts.address_complete === true ? "complete" : "incomplete") : null;
     const picked = exits.find((e) => e === picks[id]);
     // The business's own cancellation always waits for a person.
@@ -46,7 +46,8 @@ export const SAMPLE_ORDER: Pick<OrderNow, "facts" | "words"> = {
   facts: {
     status: "validated", order_number: "1001", channel: "shopify", governorate: ["القاهرة", "Cairo"], city: "مدينة نصر", payment: "cod", total: 850, subtotal: 800, discount: 0,
     shipping_fee: 50, pieces: 2, products: 1, skus: ["SKU-1"], tags: [], address_complete: true, possible_duplicate: false, assigned: false, call_attempts: 0, has_parcel: false,
-    courier: "", shipment_status: null, offer_accepted: false, customer_orders: 1, customer_delivered: 0, customer_refused: 0, customer_cancelled: 0,
+    courier: "", shipment_status: null, offer_accepted: false,
+    order_age_hours: 1, state_age_hours: 1, hour: 12, weekday: "sunday", last_call: null, amount_due: 850, collected: false, open_problems: 0, customer_orders: 1, customer_delivered: 0, customer_refused: 0, customer_cancelled: 0,
     customer_delivered_percent: null, customer_refused_percent: null, customer_cancelled_percent: 0, customer_spent: 0,
   },
   words: (lang) => lang === "ar"

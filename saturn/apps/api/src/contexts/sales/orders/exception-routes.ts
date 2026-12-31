@@ -24,8 +24,11 @@ function asObject(body: unknown): Record<string, unknown> {
 
 /** What a customer answered to an automation, or a flow wrote about them (name, address), is for those who may read customers. */
 const withoutWords = (mayRead: boolean) => <T extends { reasonCode: string; metadata?: Record<string, unknown> | null }>(e: T): T => {
-  if (mayRead || !e.metadata || !["FLOW_ADDRESS_ANSWER", "FLOW_CUSTOMER_ANSWER", "FLOW_ISSUE"].includes(e.reasonCode)) return e;
-  const { note: _, ...metadata } = e.metadata;
+  if (!e.metadata) return e;
+  // The provider's id of a message can hold the phone number: it is for matching inside SATURN only.
+  const { messageId: _id, ...kept } = e.metadata;
+  if (mayRead || !["FLOW_ADDRESS_ANSWER", "FLOW_CUSTOMER_ANSWER", "FLOW_ISSUE"].includes(e.reasonCode)) return { ...e, metadata: kept };
+  const { note: _, ...metadata } = kept;
   return { ...e, metadata };
 };
 

@@ -1,4 +1,4 @@
-import type { FlowStatus } from "@saturn/contracts";
+import { FLOW_TRIGGERS, type FlowStatus } from "@saturn/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -23,6 +23,7 @@ export function FlowsTab({ canManage }: { canManage: boolean }) {
   const list = useQuery({ queryKey: ["flows"], queryFn: listFlows, refetchInterval: 60_000 });
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<FlowStatus | "">("");
+  const [trigger, setTrigger] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [archiving, setArchiving] = useState<FlowRow | null>(null);
   const [resuming, setResuming] = useState<FlowRow | null>(null);
@@ -41,7 +42,7 @@ export function FlowsTab({ canManage }: { canManage: boolean }) {
   if (!list.data) return <Skeleton className="h-80" />;
   const all = list.data.flows;
   const count = (s: FlowStatus) => all.filter((f) => f.status === s).length;
-  const shown = all.filter((f) => (status ? f.status === status : f.status !== "archived") && f.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = all.filter((f) => (status ? f.status === status : f.status !== "archived") && (!trigger || f.trigger === trigger) && f.name.toLowerCase().includes(search.trim().toLowerCase()));
   const templates = (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {TEMPLATE_KEYS.map((key, i) => {
@@ -66,7 +67,7 @@ export function FlowsTab({ canManage }: { canManage: boolean }) {
         <StatCard label={t("fl.stat.published")} value={formatNumber(count("published"))} />
         <StatCard label={t("fl.stat.active")} value={formatNumber(all.reduce((n, f) => n + f.runs.active, 0))} to="/automations?tab=running" />
         <StatCard label={t("fl.stat.completed")} value={formatNumber(all.reduce((n, f) => n + f.runs.completed, 0))} />
-        <StatCard label={t("fl.stat.failed")} value={formatNumber(all.reduce((n, f) => n + f.runs.failed, 0))} to="/automations?tab=log" tone={all.some((f) => f.runs.failed > 0) ? "alert" : undefined} />
+        <StatCard label={t("fl.fig.attention")} value={formatNumber(all.reduce((n, f) => n + f.attention, 0))} to="/automations?tab=log&view=attention" tone={all.some((f) => f.attention > 0) ? "alert" : undefined} />
       </div>
       {all.length === 0 ? (
         <Card className="space-y-4 p-5">
@@ -84,6 +85,9 @@ export function FlowsTab({ canManage }: { canManage: boolean }) {
               <Select label={t("fl.col.status")} value={status} onChange={(e) => setStatus(e.target.value as FlowStatus | "")}
                 options={[{ value: "", label: t("fl.status.all") }, ...(["published", "paused", "draft", "archived"] as const).map((s) => ({ value: s, label: `${t(`fl.status.${s}`)} (${formatNumber(count(s))})` }))]} />
             </div>
+            <div className="w-52">
+              <Select label={t("fl.col.trigger")} value={trigger} onChange={(e) => setTrigger(e.target.value)} options={[{ value: "", label: t("fl.status.all") }, ...FLOW_TRIGGERS.filter((x) => all.some((f) => f.trigger === x)).map((x) => ({ value: x, label: t(`fl.trigger.${x}`) }))]} />
+            </div>
             <Button variant="outlined" disabled={shown.length === 0} onClick={() => saveCsv("flows", [
               [t("fl.col.name"), t("fl.col.status"), t("fl.col.trigger"), t("fl.stat.active"), t("fl.stat.completed"), t("fl.stat.failed"), t("fl.col.lastRun")],
               ...shown.map((f) => [f.name, t(`fl.status.${f.status}`), f.trigger ? startText(f.trigger, f.triggerIs, t) : null, f.runs.active, f.runs.completed, f.runs.failed, f.lastRunAt]),
@@ -100,11 +104,13 @@ export function FlowsTab({ canManage }: { canManage: boolean }) {
                     <TD>
                       <Tag tone={FLOW_TONE[f.status]}>{t(`fl.status.${f.status}`)}</Tag>
                       {f.liveVersion !== null && f.latestVersion > f.liveVersion ? <span className="mt-1 block text-caption text-warning-dark">{t("fl.unpublished")}</span> : null}
+                      {f.failing && f.status === "published" ? <span className="mt-1 block text-caption font-semibold text-alert-dark">{t("fl.failing")}</span> : null}
                     </TD>
                     <TD>{f.trigger ? startText(f.trigger, f.triggerIs, t) : "—"}</TD>
                     <TD>
                       <Link to={`/automations?tab=log&flow=${f.id}`} className="hover:underline">{t("fl.runsLine", { done: formatNumber(f.runs.completed), active: formatNumber(f.runs.active) })}</Link>
                       {f.runs.failed > 0 ? <span className="ms-2 text-alert-dark">{t("fl.runsFailed", { n: formatNumber(f.runs.failed) })}</span> : null}
+                      {f.attention > 0 ? <Link to={`/automations?tab=log&flow=${f.id}&view=attention`} className="block text-caption text-alert-dark hover:underline">{t("fl.needPerson", { n: formatNumber(f.attention) })}</Link> : null}
                     </TD>
                     <TD>{f.lastRunAt ? formatRelative(f.lastRunAt) : "—"}</TD>
                     <TD>

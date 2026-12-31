@@ -494,12 +494,15 @@ export class ConfirmationService {
 
   /** A note from the customer's message, once per message. */
   private async note(tenantId: string, orderId: string, words: string, messageId: string): Promise<boolean> {
-    return withOrg(this.deps.pool, tenantId, async (c) =>
-      (await c.query(
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      // Two servers at once write one.
+      if (messageId) await c.query("select pg_advisory_xact_lock(hashtextextended($1, 14))", [messageId]);
+      return (await c.query(
         `insert into order_events (organization_id, order_id, event_type, note, customer_visible, source, metadata)
          select $1, $2, 'note', $3, false, 'customer', $4::jsonb
           where $5 = '' or not exists (select 1 from order_events e where e.organization_id = $1 and e.order_id = $2 and e.metadata ->> 'messageId' = $5)`,
-        [tenantId, orderId, words, JSON.stringify(messageId ? { messageId } : {}), messageId])).rowCount! > 0);
+        [tenantId, orderId, words, JSON.stringify(messageId ? { messageId } : {}), messageId])).rowCount! > 0;
+    });
   }
 
   /** A tapped choice, only from a phone of that customer. The next question goes to the phone that tapped. */

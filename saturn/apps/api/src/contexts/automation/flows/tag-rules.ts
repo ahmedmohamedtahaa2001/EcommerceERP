@@ -1,4 +1,4 @@
-import { MAX_TAG_RULES, ruleProblem, rulesHold, type FlowRule } from "@saturn/contracts";
+import { flowField, MAX_TAG_RULES, ruleProblem, rulesHold, type FlowRule } from "@saturn/contracts";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
@@ -171,7 +171,7 @@ function readRule(body: unknown): Omit<TagRule, "id" | "tag"> {
   if (!name) throw new FlowError("Give the rule a name.", 422, "tag-rule-name");
   if (typeof b.tagId !== "string" || !UUID.test(b.tagId)) throw new FlowError("Choose a tag.", 422, "tag-rule-tag");
   const rules = (Array.isArray(b.rules) ? b.rules : []).map((r: Record<string, unknown>) => ({ field: String(r?.field ?? ""), op: String(r?.op ?? ""), value: String(r?.value ?? "").slice(0, 500) }));
-  if (rules.length < 1 || rules.length > MAX_TAG_RULES || rules.some((r) => ruleProblem(r) !== null)) throw new FlowError(`Give 1 to ${MAX_TAG_RULES} complete conditions.`, 422, "tag-rule-rules");
+  if (rules.length < 1 || rules.length > MAX_TAG_RULES || rules.some((r) => ruleProblem(r) !== null || flowField(r.field)?.flowsOnly)) throw new FlowError(`Give 1 to ${MAX_TAG_RULES} complete conditions.`, 422, "tag-rule-rules");
   const priority = Number.isInteger(b.priority) ? Math.min(100, Math.max(0, b.priority as number)) : 0;
   return { name, tagId: b.tagId, match: b.match === "any" ? "any" : "all", rules, priority, enabled: b.enabled === true };
 }

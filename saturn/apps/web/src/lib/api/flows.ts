@@ -15,6 +15,36 @@ export interface FlowRow {
   updatedAt: string;
   runs: { total: number; active: number; completed: number; failed: number; cancelled: number };
   lastRunAt: string | null;
+  /** Failed runs nobody has dealt with yet. */
+  attention: number;
+  /** The last three runs that ended all failed. */
+  failing: boolean;
+}
+/** A live flow a person may start for one order. */
+export interface StartableFlow { id: string; name: string; steps: string[]; texts: string[]; writes: boolean; ships: boolean; assigns: boolean; once: boolean }
+export interface RunStats {
+  days: number;
+  started: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  completedPercent: number | null;
+  active: number;
+  attention: number;
+  overdue: number;
+  startSeconds: number | null;
+  reasons: { code: string; runs: number }[];
+}
+export interface RunFilter {
+  flowId?: string | undefined;
+  orderId?: string | undefined;
+  view?: string | undefined;
+  q?: string | undefined;
+  trigger?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  reason?: string | undefined;
+  before?: string | undefined;
 }
 export interface FlowDetail extends FlowRow {
   version: number;
@@ -37,6 +67,12 @@ export interface FlowRun {
   errorDetail: string | null;
   startedAt: string;
   finishedAt: string | null;
+  trigger: string;
+  triggerIs: string | null;
+  eventAt: string | null;
+  startedBy: string | null;
+  handledAt: string | null;
+  handledBy: string | null;
 }
 export interface FlowRunStep {
   id: string;
@@ -57,10 +93,10 @@ export interface FlowRunStep {
 export interface FlowRunDetail extends FlowRun {
   graph: FlowGraph;
   liveVersion: number | null;
-  /** Going on can make a parcel, and this person may not. */
-  needsParcelRight: boolean;
+  /** Going on can make a parcel or move a call, and this person may not. */
+  needsMoreRights: boolean;
   /** The same for the version that runs now. */
-  liveNeedsParcelRight: boolean;
+  liveNeedsMoreRights: boolean;
   steps: FlowRunStep[];
 }
 export interface PreviewStep {
@@ -128,8 +164,12 @@ export const stopFlowRuns = (id: string) => apiFetch<{ stopped: number }>(`${at(
 export const previewFlow = (body: { graph: FlowGraph; orderNumber?: string; picks: Record<string, string> }) =>
   apiFetch<{ orderNumber: string | null; steps: PreviewStep[] }>("/v1/flows/preview", { method: "POST", body });
 
-export const listFlowRuns = (p: { flowId?: string | undefined; orderId?: string | undefined; view?: string | undefined; before?: string | undefined }) =>
-  apiFetch<{ runs: FlowRun[]; next: string | null }>("/v1/flow-runs", { searchParams: p });
+export const listFlowRuns = (p: RunFilter) => apiFetch<{ runs: FlowRun[]; next: string | null }>("/v1/flow-runs", { searchParams: { ...p } });
+export const flowRunStats = (days: number) => apiFetch<RunStats>("/v1/flow-runs/stats", { searchParams: { days: String(days) } });
+export const handleFlowRuns = (ids: string[]) => apiFetch<{ handled: number; left: number }>("/v1/flow-runs/handled", { method: "POST", body: { ids } });
+export const listStartableFlows = () => apiFetch<{ flows: StartableFlow[] }>("/v1/flows/startable");
+/** `requestId` names the click: sent twice, it is still one run. */
+export const startFlow = (id: string, body: { orderId: string; requestId: string }) => apiFetch<{ runId: string; repeated: boolean }>(`${at(id)}/start`, { method: "POST", body });
 export const getFlowRun = (id: string) => apiFetch<FlowRunDetail>(run(id));
 export const stopFlowRun = (id: string) => apiFetch<{ stopped: number }>(`${run(id)}/stop`, { method: "POST", body: {} });
 export const retryFlowRun = (id: string, body: { version: "same" | "live"; mayRepeat: boolean }) => apiFetch(`${run(id)}/retry`, { method: "POST", body });

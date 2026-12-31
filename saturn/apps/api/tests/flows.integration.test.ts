@@ -20,6 +20,7 @@ import { ConfirmationService } from "../src/contexts/sales/confirmations/service
 import { cancelGate, CancellationService } from "../src/contexts/sales/orders/cancellation-service";
 import { OrderLifecycleService } from "../src/contexts/sales/orders/lifecycle-service";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderTagService } from "../src/contexts/sales/orders/tag-service";
 import { CodService } from "../src/contexts/sales/risk/service";
@@ -59,7 +60,7 @@ describe.skipIf(!runDbTests)("automation flows", () => {
   const confirmations = new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
   const shipped: string[] = [];
   const ports = flowPorts({
-    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), clock,
+    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock,
     bosta: { createDeliveries: async (_t, ids) => ids.map((orderId) => { shipped.push(orderId); return { orderId, ok: true, trackingNumber: "TRK1" }; }) },
   });
   const runner = new FlowRunner({ pool, messenger, words: flowWords, clock, ports });

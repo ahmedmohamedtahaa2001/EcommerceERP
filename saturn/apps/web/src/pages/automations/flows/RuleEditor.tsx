@@ -1,15 +1,51 @@
-import { flowField, FLOW_FIELDS, operatorNeedsValue, OPERATORS, ruleProblem, type FlowRule } from "@saturn/contracts";
+import { flowField, FLOW_FIELDS, MAX_GROUPS, operatorNeedsValue, OPERATORS, ruleProblem, type FlowRule, type FlowRuleGroup } from "@saturn/contracts";
 
 import { Button, Input, Select } from "../../../components/ui";
 import { useT } from "../../../lib/i18n";
 import { optionText } from "./words";
 
-/** The conditions of a check or a tag rule. */
-export function RuleEditor({ match, rules, max, disabled = false, onChange }: {
-  match: "all" | "any";
+type Match = "all" | "any";
+
+/** ١٨ is 18, also with an Arabic decimal point. */
+const latinDigits = (text: string) => text.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace("٫", ".");
+
+/** The conditions of a check: single ones, and groups that count as one ("A and (B or C)"). */
+export function CheckEditor({ match, rules, groups, max, onChange }: {
+  match: Match;
+  rules: FlowRule[];
+  groups: FlowRuleGroup[];
+  max: number;
+  onChange: (next: { match: Match; rules: FlowRule[]; groups: FlowRuleGroup[] }) => void;
+}) {
+  const t = useT();
+  const left = max - rules.length - groups.reduce((n, g) => n + g.rules.length, 0);
+  return (
+    <div className="space-y-4">
+      <RuleEditor match={match} rules={rules} max={rules.length + left} mayBeEmpty={groups.length > 0} inFlow onChange={(m, r) => onChange({ match: m, rules: r, groups })} />
+      {groups.map((g, i) => (
+        <section key={i} aria-label={t("fl.group.n", { n: i + 1 })} className="space-y-3 rounded-lg border-2 border-dashed border-ink-300 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-body2 font-semibold text-ink-800">{t(match === "any" ? "fl.or" : "fl.and")} · {t("fl.group.n", { n: i + 1 })}</h3>
+            <Button size="sm" variant="danger-text" disabled={rules.length === 0 && groups.length === 1} onClick={() => onChange({ match, rules, groups: groups.filter((_, j) => j !== i) })}>{t("fl.group.remove")}</Button>
+          </div>
+          <RuleEditor match={g.match} rules={g.rules} max={g.rules.length + left} inFlow onChange={(m, r) => onChange({ match, rules, groups: groups.map((x, j) => (j === i ? { match: m, rules: r } : x)) })} />
+        </section>
+      ))}
+      <Button size="sm" variant="outlined" disabled={groups.length >= MAX_GROUPS || left < 1} onClick={() => onChange({ match, rules, groups: [...groups, { match: match === "any" ? "all" : "any", rules: [{ field: "total", op: "gte", value: "" }] }] })}>{t("fl.group.add")}</Button>
+      <p className="text-caption text-ink-600">{t("fl.rule.unknown")}</p>
+    </div>
+  );
+}
+
+/** One list of conditions, also of a tag rule. */
+export function RuleEditor({ match, rules, max, disabled = false, mayBeEmpty = false, inFlow = false, onChange }: {
+  match: Match;
   rules: FlowRule[];
   max: number;
   disabled?: boolean;
+  mayBeEmpty?: boolean;
+  /** Tag rules follow changes of the order, so they can't look at the clock or at calls. */
+  inFlow?: boolean;
   onChange: (match: "all" | "any", rules: FlowRule[]) => void;
 }) {
   const t = useT();
@@ -29,8 +65,8 @@ export function RuleEditor({ match, rules, max, disabled = false, onChange }: {
           <div key={i} className="space-y-2 rounded-lg border border-ink-200 bg-surface-subtle p-3">
             <div className="flex items-end gap-2">
               <Select label={t("fl.rule.n", { n: i + 1 })} value={rule.field} onChange={(e) => choose(i, e.target.value)}
-                options={FLOW_FIELDS.map((f) => ({ value: f.key, label: t(`fl.field.${f.key}`) }))} />
-              <Button variant="danger-text" size="sm" disabled={rules.length === 1} aria-label={t("fl.rule.remove", { n: i + 1 })} onClick={() => onChange(match, rules.filter((_, j) => j !== i))}>×</Button>
+                options={FLOW_FIELDS.filter((f) => inFlow || !f.flowsOnly).map((f) => ({ value: f.key, label: t(`fl.field.${f.key}`) }))} />
+              <Button variant="danger-text" size="sm" disabled={rules.length === 1 && !mayBeEmpty} aria-label={t("fl.rule.remove", { n: i + 1 })} onClick={() => onChange(match, rules.filter((_, j) => j !== i))}>×</Button>
             </div>
             {field?.type === "yesno" ? (
               <Select hideLabel label={t("fl.rule.value")} value={rule.value} onChange={(e) => set(i, { ...rule, value: e.target.value })} options={[{ value: "yes", label: t("fl.yes") }, { value: "no", label: t("fl.no") }]} />
@@ -53,7 +89,7 @@ export function RuleEditor({ match, rules, max, disabled = false, onChange }: {
                   </div>
                 ) : (
                   <Input hideLabel label={t("fl.rule.value")} value={rule.value} dir="auto" inputMode={field.type === "number" ? "decimal" : undefined} placeholder={several ? t("fl.rule.list") : undefined}
-                    maxLength={500} onChange={(e) => set(i, { ...rule, value: e.target.value })} />
+                    maxLength={500} onChange={(e) => set(i, { ...rule, value: field.type === "number" ? latinDigits(e.target.value) : e.target.value })} />
                 )}
               </div>
             ) : null}

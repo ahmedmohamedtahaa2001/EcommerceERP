@@ -318,7 +318,7 @@ export function OrderDetailPage() {
               cancelled={detail.order.status === "cancelled"}
               sent={["label_created", "shipped", "out_for_delivery"].includes(detail.order.status)}
             />
-            <OrderFlowsCard orderId={id} />
+            <OrderFlowsCard orderId={id} cancelled={detail.order.status === "cancelled"} />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-semibold text-ink-900">

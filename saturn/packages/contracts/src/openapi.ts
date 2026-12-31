@@ -2204,6 +2204,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   },
   {
     method: "get",
+    path: "/v1/flows/startable",
+    summary: "Live flows a person starts by hand for one order",
+    tag: "Automations",
+    scope: "orders:read",
+  },
+  {
+    method: "post",
+    path: "/v1/flows/:id/start",
+    summary: "Start a live flow for one order (orderId, requestId: a UUID per click; the same one twice is one run). A flow that makes parcels also needs shipments:write",
+    tag: "Automations",
+    scope: "orders:write",
+  },
+  {
+    method: "get",
     path: "/v1/flows/:id",
     summary: "A flow with its steps and versions; version=n for an older one",
     tag: "Automations",
@@ -2282,9 +2296,23 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
   {
     method: "get",
     path: "/v1/flow-runs",
-    summary: "Runs of flows (flowId, orderId, view=active|failed|…, before for the next page)",
+    summary: "Runs of flows (flowId, orderId, view=active|attention|failed|…, q for an order number, trigger, reason, from and to as days, before for the next page)",
     tag: "Automations",
     scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/flow-runs/stats",
+    summary: "How runs ended in the last days (days=1 to 90), and what waits now",
+    tag: "Automations",
+    scope: "orders:read",
+  },
+  {
+    method: "post",
+    path: "/v1/flow-runs/handled",
+    summary: "Mark failed runs (ids, up to 50) as dealt with. Runs with an unclear result are left: settle those",
+    tag: "Automations",
+    scope: "orders:write",
   },
   {
     method: "get",

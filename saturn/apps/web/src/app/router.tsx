@@ -231,6 +231,8 @@ const lazyImports = {
     import("../pages/automations/AutomationsPage").then((m) => ({ Component: m.AutomationsPage })),
   FlowEditorPage: () =>
     import("../pages/automations/flows/FlowEditorPage").then((m) => ({ Component: m.FlowEditorPage })),
+  FlowRunsPage: () =>
+    import("../pages/automations/flows/RunsPage").then((m) => ({ Component: m.RunsPage })),
   FlowRunPage: () =>
     import("../pages/automations/flows/RunPage").then((m) => ({ Component: m.RunPage })),
   SupportPage: () =>
@@ -365,6 +367,7 @@ export const router = createBrowserRouter([
       { path: "support", lazy: lazyImports.SupportPage },
       { path: "automations", lazy: lazyImports.AutomationsPage },
       { path: "automations/flows/:flowId", lazy: lazyImports.FlowEditorPage },
+      { path: "automations/runs", lazy: lazyImports.FlowRunsPage },
       { path: "automations/runs/:runId", lazy: lazyImports.FlowRunPage },
       { path: "purchasing", lazy: lazyImports.PurchasingPage },
       { path: "manufacturing", lazy: lazyImports.ManufacturingOverviewPage },

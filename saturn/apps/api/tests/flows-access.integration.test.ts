@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
+import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-store";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
 import { buildFullApp } from "../src/wiring";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
@@ -111,14 +112,16 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1").each(["current", "approved"] a
 
   it("the same holds for problems a flow opened and for the customer's words on the order", async () => {
     const order = (await db.query("select order_id from flow_runs where id = $1", [ids.run])).rows[0].order_id;
-    await db.query("insert into exceptions (organization_id, order_id, reason_code, due_at, metadata) values ($1, $2, 'FLOW_ISSUE', now(), $3)", [org, order, JSON.stringify({ title: "Call", note: WORDS })]);
+    await db.query("insert into exceptions (organization_id, order_id, reason_code, due_at, metadata) values ($1, $2, 'FLOW_ISSUE', now(), $3)", [org, order, JSON.stringify({ title: "Call", note: WORDS, messageId: "wamid.secret" })]);
     await db.query("insert into order_events (organization_id, order_id, event_type, note, source) values ($1, $2, 'note', $3, 'customer')", [org, order, `Customer wrote "${WORDS}". SATURN did not change the order.`]);
+    await new PgOrderEventStore(pool).addAutomatedNote(org, order, `F: ${WORDS}`, "run step");
     for (const role of roles) {
       const mayRead = (await call(role, "GET", "/v1/customers")).statusCode !== 403;
       for (const url of ["/v1/exceptions", `/v1/orders/${order}/events`]) {
         const r = await call(role, "GET", url);
         expect([200, 403], url).toContain(r.statusCode);
         if (r.statusCode === 200) expect([role, url, r.body.includes("12 Example Street")]).toEqual([role, url, mayRead]);
+        expect([role, url, r.body.includes("wamid.secret")]).toEqual([role, url, false]);
       }
     }
   });
@@ -141,9 +144,37 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1").each(["current", "approved"] a
       const r = await call(role, "POST", `/v1/flow-runs/${ids.run}/settle`, { outcome: "arrived" });
       if (r.statusCode !== 403) may.push(role);
       const open = await call(role, "GET", `/v1/flow-runs/${ids.run}`);
-      if (open.statusCode === 200) expect([role, open.json().needsParcelRight]).toEqual([role, !["owner", "manager", "warehouse_supervisor", "warehouse"].includes(role) || !(await allowed("POST", "/v1/shipments", {})).includes(role)]);
+      if (open.statusCode === 200) expect([role, open.json().needsMoreRights]).toEqual([role, !["owner", "manager", "warehouse_supervisor", "warehouse"].includes(role) || !(await allowed("POST", "/v1/shipments", {})).includes(role)]);
     }
     expect(may).toEqual(["owner", "manager"]);
+  });
+
+  it("going on with a run somebody started by hand, with a call to give out ahead, needs who leads the callers", async () => {
+    const order = (await db.query("select order_id from flow_runs where id = $1", [ids.run])).rows[0].order_id;
+    const make = async (type: string) => {
+      const flow = (await db.query("insert into flows (organization_id, name, status, live_version, latest_version, published_at) values ($1, 'Hand', 'published', 1, 1, now()) returning id", [org])).rows[0].id;
+      const drawn = { nodes: [{ id: "t", kind: "trigger", config: { type, is: "confirmed" } }, { id: "m", kind: "message", config: { text: "Hi" } }, { id: "a", kind: "assign", config: {} }], edges: [{ from: "t", exit: "next", to: "m" }, { from: "m", exit: "sent", to: "a" }] };
+      await db.query("insert into flow_versions (organization_id, flow_id, version, graph) values ($1, $2, 1, $3)", [org, flow, JSON.stringify(drawn)]);
+      return (await db.query("insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, status, error_code, finished_at) values ($1, $2, 1, $3, $4, 'm', 'failed', 'no_answer', now()) returning id", [org, flow, order, randomUUID()])).rows[0].id as string;
+    };
+    const leads = (role: Role) => ["owner", "manager", "supervisor"].includes(role);
+    const mayWrite = await allowed("POST", `/v1/flow-runs/${randomUUID()}/stop`, {});
+    const [byHand, bySelf] = [await make("manual"), await make("order_status")];
+    // Started by hand, then moved to a version that starts by itself: still somebody's run.
+    const moved = await make("order_status");
+    await db.query("update flow_runs set started_by = (select user_id from memberships where organization_id = $2 and role = 'owner' limit 1) where id = $1", [moved, org]);
+    for (const [run, mine] of [[byHand, true], [moved, true], [bySelf, false]] as const) {
+      for (const role of mayWrite) {
+        const page = await call(role, "GET", `/v1/flow-runs/${run}`);
+        if (page.statusCode === 200) expect([role, page.json().needsMoreRights, page.json().liveNeedsMoreRights]).toEqual([role, mine && !leads(role), mine && !leads(role)]);
+        for (const [path, payload] of [["retry", { mayRepeat: true }], ["settle", { outcome: "arrived" }]] as const) {
+          await db.query("update flow_runs set status = 'failed', node_id = 'm', error_code = 'no_answer', waiting_for = null where id = $1", [run]);
+          expect([role, path, (await call(role, "POST", `/v1/flow-runs/${run}/${path}`, payload)).statusCode === 403]).toEqual([role, path, mine && !leads(role)]);
+        }
+      }
+    }
+    expect(mayWrite).toContain("sales_agent");
+    await db.query("delete from flows where organization_id = $1 and name = 'Hand'", [org]);
   });
 
   it("trying a run with a parcel step again needs the right to create parcels", async () => {

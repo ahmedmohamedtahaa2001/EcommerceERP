@@ -76,6 +76,7 @@ export const dict = {
     "orders.warehouse.units": "{picked} من {units} قطعة",
     "orders.warehouse.photo": "صورة التغليف",
     "reason.DUPLICATE_SUSPECTED": "اشتباه طلب مكرر",
+    "reason.CONFIRMATION_CHANGE_REQUESTED": "العميل عايز يغيّر حاجة في الطلب",
 
     "newOrder.back": "رجوع إلى الطلبات",
     "newOrder.title": "طلب جديد",
@@ -503,6 +504,7 @@ export const dict = {
     "orders.warehouse.units": "{picked} of {units} units",
     "orders.warehouse.photo": "Packing photo",
     "reason.DUPLICATE_SUSPECTED": "Suspected duplicate order",
+    "reason.CONFIRMATION_CHANGE_REQUESTED": "The customer wants to change the order",
 
     "newOrder.back": "Back to orders",
     "newOrder.title": "New order",

@@ -12,7 +12,8 @@ import { CancellationError, type CancellationService } from "../contexts/sales/o
 import { OrderError } from "../contexts/sales/orders/errors";
 import type { OrderLifecycleService } from "../contexts/sales/orders/lifecycle-service";
 import type { OrderTagService } from "../contexts/sales/orders/tag-service";
-import type { ExceptionStore } from "../contexts/sales/orders/types";
+import type { PgExceptionStore } from "../contexts/sales/orders/pg-exception-store";
+import type { OrderEventStore } from "../contexts/sales/orders/types";
 import { CodError, parseConfirmationReply } from "../contexts/sales/risk/service";
 import { withOrg } from "../infrastructure/supabase/with-org";
 
@@ -23,12 +24,13 @@ export function flowPorts(deps: {
   queue: CallQueueService;
   cancellations: CancellationService;
   lifecycle: OrderLifecycleService;
-  exceptions: ExceptionStore;
+  exceptions: Pick<PgExceptionStore, "createOnce" | "assign">;
   tags: OrderTagService;
+  notes: Pick<OrderEventStore, "addAutomatedNote">;
   bosta: Pick<BostaService, "createDeliveries">;
   clock: { now(): Date };
 }): FlowPorts {
-  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tags, bosta, clock } = deps;
+  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tags, notes, bosta, clock } = deps;
   /** The service said no to this order as it is; anything else is a fault and is reported as one. */
   const saidNo = (error: unknown) => error instanceof OrderError || error instanceof CancellationError || error instanceof CodError;
   const look = (tenantId: string, orderId: string) => withOrg(pool, tenantId, async (c) => {
@@ -138,11 +140,13 @@ export function flowPorts(deps: {
       if (on.length + off.length > 0) await tags.apply(tenantId, { orderIds: [orderId], add: on, remove: off }, null, "flow");
     },
 
-    async problem(tenantId, orderId, code, details, hours, ownerId) {
+    note: (tenantId, orderId, text, step) => notes.addAutomatedNote(tenantId, orderId, text, step),
+
+    async problem(tenantId, orderId, code, details, hours, ownerId, eachMessage) {
       const clean = Object.fromEntries(Object.entries(details).filter(([, v]) => v !== undefined));
-      const before = await exceptions.list(tenantId, { orderId });
-      if (before.some((e) => e.reasonCode === code && e.metadata?.runId === details.runId && e.metadata?.nodeId === details.nodeId)) return;
-      const made = await exceptions.create(tenantId, orderId, code, new Date(clock.now().getTime() + hours * 3_600_000), clean);
+      const same = { runId: details.runId, nodeId: details.nodeId, ...(eachMessage ? { messageId: details.messageId } : {}) };
+      const made = await exceptions.createOnce(tenantId, orderId, code, new Date(clock.now().getTime() + hours * 3_600_000), clean, same);
+      if (!made) return;
       // Someone who left the team can't look at it: then it is for whoever opens the page.
       const here = ownerId ? await withOrg(pool, tenantId, (c) => c.query("select 1 from memberships where organization_id = $1 and user_id = $2 and active", [tenantId, ownerId])) : null;
       if (ownerId && here?.rowCount) await exceptions.assign(tenantId, made.id, ownerId);

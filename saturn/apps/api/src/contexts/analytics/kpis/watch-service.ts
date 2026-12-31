@@ -15,7 +15,7 @@ import { IS_LOW, RUNNING_OUT } from "../dashboard/service";
  * can be imported, nothing says what was collected, so every business would
  * look late.
  */
-export const ALERT_CHECKS = ["store_not_synced", "edits_not_sent", "oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "parcels_unscanned", "low_stock"] as const;
+export const ALERT_CHECKS = ["store_not_synced", "edits_not_sent", "oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "flows_failing", "parcels_unscanned", "low_stock"] as const;
 export type AlertCheckKey = (typeof ALERT_CHECKS)[number];
 export const ALERT_CHECKS_SETTING = "alert_checks";
 
@@ -37,6 +37,7 @@ export const DEFAULT_LIMITS: CheckLimits = {
   problems_late: { on: true, limit: 0 },
   tickets_late: { on: true, limit: 0 },
   messages_failed: { on: true, limit: 0 },
+  flows_failing: { on: true, limit: 0 },
   parcels_unscanned: { on: false, limit: 0, hours: 24 },
   // A choice, not a fault: many shops sell out on purpose.
   low_stock: { on: false, limit: 0 },
@@ -123,6 +124,16 @@ const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "criti
              where s.organization_id = $1 and (s.status = 'uncertain' or (s.status = 'failed' and s.error_code is distinct from 'marketing_limit' and s.error_code is distinct from 'opted_out') or d.status = 'failed')
                and greatest(s.created_at, d.updated_at) > now() - interval '24 hours'))::int as n where $2::int is not null`,
     message: (n) => `${n} automatic message(s) failed or may not have arrived in the last 24 hours.`,
+  },
+  flows_failing: {
+    kind: "FLOWS_FAILING",
+    severity: "warning",
+    // The last three runs that ended all failed and nobody has dealt with them: the flow is broken, not one order.
+    // The same rule as IS_FAILING in the flow service, which shows it on the list.
+    sql: `select count(*)::int as n from flows f where f.organization_id = $1 and f.status = 'published' and $2::int is not null
+             and (select count(*) = 3 and bool_and(r.status = 'failed' and r.handled_at is null and r.error_code is distinct from 'settled') from
+                   (select * from flow_runs where flow_id = f.id and status in ('completed', 'failed') order by finished_at desc limit 3) r)`,
+    message: (n) => `${n} automation(s) failed three times in a row.`,
   },
   low_stock: {
     kind: "LOW_STOCK",

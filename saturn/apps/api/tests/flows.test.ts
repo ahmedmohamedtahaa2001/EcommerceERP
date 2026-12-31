@@ -1,4 +1,5 @@
-import { asksForConfirmation, exitsOf, findCircle, flowProblems, readGraph, ruleHolds, ruleProblem, rulesHold, type FlowEdge, type FlowGraph, type FlowNode } from "@saturn/contracts";
+import { asksForConfirmation, exitsOf, findCircle, FLOW_CALL_RESULTS, flowProblems, OPERATORS, readGraph, ruleHolds, ruleProblem, rulesHold, type FlowEdge, type FlowFact, type FlowGraph, type FlowNode } from "@saturn/contracts";
+import { CALL_RESULTS } from "@saturn/domain";
 import { describe, expect, it } from "vitest";
 
 import { previewFlow, SAMPLE_ORDER } from "../src/contexts/automation/flows/preview";
@@ -41,6 +42,24 @@ describe("a flow's drawing", () => {
     expect(exitsOf(q)).toEqual(["c1", "not_updated", "no_response", "failed"]);
     expect(asksForConfirmation(flow([{ id: "q", ...q }], []))).toBe(true);
   });
+  it("the new starts need what they start from", () => {
+    const of = (config: FlowNode["config"]) => codes(flow([{ id: "t", kind: "trigger", config }, wait("a")], [["t", "next", "a"]]));
+    expect(of({ type: "order_waiting", is: "validated", minutes: 1440 })).toEqual([]);
+    expect(of({ type: "order_waiting" })).toEqual(["trigger_status", "trigger_minutes"]);
+    expect([of({ type: "order_waiting", is: "validated", minutes: 4 }), of({ type: "order_waiting", is: "validated", minutes: 43_201 })]).toEqual([["trigger_minutes"], ["trigger_minutes"]]);
+    expect([of({ type: "call_result" }), of({ type: "call_result", is: "busy" }), of({ type: "call_result", is: "confirmed" })]).toEqual([[], [], ["trigger_status"]]);
+    expect([of({ type: "problem_opened" }), of({ type: "problem_opened", is: "INVALID_PHONE" }), of({ type: "problem_opened", is: "FLOW_ISSUE" })]).toEqual([[], [], ["trigger_status"]]);
+    expect([of({ type: "manual" }), of({ type: "payment_collected" })]).toEqual([[], []]);
+    expect(FLOW_CALL_RESULTS.every((r) => (CALL_RESULTS as readonly string[]).includes(r))).toBe(true);
+  });
+  it("all waits on one way through may add up to 30 days, not more", () => {
+    const week = (id: string) => wait(id, 10_080);
+    const chain = (n: number) => { const nodes = Array.from({ length: n }, (_, i) => week(`w${i}`)); return flow([start, ...nodes], [["t", "next", "w0"], ...nodes.slice(1).map((x, i): [string, string, string] => [`w${i}`, "next", x.id])]); };
+    expect([codes(chain(4)), codes(chain(5))]).toEqual([[], ["too_long"]]);
+    // Two ways side by side don't add up.
+    const c: FlowNode = { id: "c", kind: "check_address", config: {} };
+    expect(codes(flow([start, c, week("a"), week("b"), week("d"), week("e"), week("f"), week("g")], [["t", "next", "c"], ["c", "complete", "a"], ["a", "next", "b"], ["b", "next", "d"], ["c", "incomplete", "e"], ["e", "next", "f"], ["f", "next", "g"]]))).toEqual([]);
+  });
   it("reads only known settings, and refuses what is no flow", () => {
     const g = readGraph({ nodes: [{ id: "t", kind: "trigger", config: { type: "order_created", evil: 1, text: "x".repeat(5000) } }], edges: [], more: 1 });
     expect(g).toEqual({ nodes: [{ id: "t", kind: "trigger", config: { type: "order_created", text: "x".repeat(1000) } }], edges: [] });
@@ -57,6 +76,40 @@ describe("conditions", () => {
     expect([holds("tags", "eq", "vip"), holds("tags", "ne", "vip"), holds("tags", "not_in", "a,b")]).toEqual([true, false, true]);
     expect([holds("address_complete", "eq", "yes"), holds("address_complete", "eq", "no")]).toEqual([true, false]);
   });
+  it("every operator of every kind of field gives an answer, and none for what is missing except 'empty'", () => {
+    const known: Record<string, FlowFact> = { number: 5, text: "abc", yesno: true, choice: "confirmed" };
+    const right: Record<string, Record<string, string>> = {
+      number: { eq: "5", ne: "4", gt: "4", gte: "5", lt: "6", lte: "5" },
+      text: { eq: "ABC", ne: "x", in: "x, abc", not_in: "x، y", contains: "b", not_contains: "z", starts_with: "a", not_empty: "" },
+      yesno: { eq: "yes" }, choice: { eq: "confirmed", ne: "shipped", in: "shipped,confirmed", not_in: "shipped" },
+    };
+    const field = { number: "total", text: "city", yesno: "collected", choice: "status" } as const;
+    for (const type of ["number", "text", "yesno", "choice"] as const) for (const op of OPERATORS[type]) {
+      const rule = { field: field[type], op, value: right[type]![op] ?? "" };
+      expect([type, op, ruleHolds(rule, { [field[type]]: known[type]! })]).toEqual([type, op, op !== "empty"]);
+      expect([type, op, ruleHolds(rule, { [field[type]]: null }), ruleHolds(rule, {})]).toEqual([type, op, op === "empty", op === "empty"]);
+    }
+    // Never an operator of another kind, a field nobody knows, or something that looks like code.
+    for (const [f, op, value] of [["total", "contains", "8"], ["nope", "eq", "1"], ["__proto__", "eq", "x"], ["total", "constructor", "1"], ["total", "eq", "850; drop table orders"]] as const) expect(holds(f, op, value)).toBe(false);
+  });
+  it("a group counts as one rule, an empty one holds nothing, and too many or too deep are refused", () => {
+    const total = (value: string) => ({ field: "total", op: "gte", value });
+    const g = (match: "all" | "any", ...rules: ReturnType<typeof total>[]) => ({ match, rules });
+    expect(rulesHold("all", [total("1")], facts, [g("any", total("9999"), total("2"))])).toBe(true);
+    expect(rulesHold("all", [total("1")], facts, [g("all", total("9999"), total("2"))])).toBe(false);
+    expect(rulesHold("any", [total("9999")], facts, [g("all", total("1"), total("2"))])).toBe(true);
+    expect([rulesHold("all", [], facts), rulesHold("any", [], facts, []), rulesHold("all", [], facts, [g("all")]), rulesHold("all", [], facts, [g("any", total("1"))])]).toEqual([false, false, false, true]);
+    const check = (config: FlowNode["config"]) => codes(readGraph(flow([start, { id: "c", kind: "check", config }], [["t", "next", "c"]]))!);
+    expect(check({ rules: [], groups: [g("any", total("1"))] })).toEqual([]);
+    expect(check({ rules: [total("1")], groups: [g("any")] })).toEqual(["rules"]);
+    expect(check({ rules: [total("1")], groups: Array.from({ length: 6 }, () => g("any", total("1"))) })).toEqual(["rules"]);
+    expect(check({ rules: Array.from({ length: 15 }, () => total("1")), groups: [g("any", ...Array.from({ length: 6 }, () => total("1")))] })).toEqual(["rules"]);
+    expect(check({ rules: [total("1")], groups: [g("any", total("abc"))] })).toEqual(["rule"]);
+    // Not shortened in silence: a "match all" with a rule less would let more through.
+    expect(check({ rules: Array.from({ length: 21 }, () => total("1")) })).toEqual(["rules"]);
+    // A group inside a group is not read at all.
+    expect(readGraph(flow([{ id: "c", kind: "check", config: { groups: [{ match: "any", rules: [total("1")], groups: [g("all", total("1"))] } as never] } }], []))!.nodes[0]!.config.groups).toEqual([g("any", total("1"))]);
+  });
   it("what is not known matches nothing: a new customer is not one who refuses 0%", () => {
     for (const op of ["eq", "ne", "lt", "gte"]) expect(holds("customer_refused_percent", op, "0")).toBe(false);
   });
@@ -68,6 +121,7 @@ describe("conditions", () => {
     expect(ruleProblem({ field: "total", op: "contains", value: "1" })).toBe("rule_op");
     expect(ruleProblem({ field: "status", op: "in", value: "shipped, lost" })).toBe("rule_value");
     expect(ruleProblem({ field: "city", op: "empty", value: "" })).toBeNull();
+    expect(["0", "23", "24", "-1", "9.5"].map((value) => ruleProblem({ field: "hour", op: "gte", value }))).toEqual([null, null, "rule_value", "rule_value", "rule_value"]);
   });
 });
 

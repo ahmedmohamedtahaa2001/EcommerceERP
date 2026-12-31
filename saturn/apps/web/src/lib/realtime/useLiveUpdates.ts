@@ -54,6 +54,11 @@ const ISOLATED: ReadonlyArray<{ keys: (key: string) => boolean; areas: ReadonlyS
     areas: new Set(["flows", "flow-runs", "upsell-offers", "tag-rules", "products", "variants"]),
   },
   {
+    // The history asks again by itself every half minute; not at each change of any order.
+    keys: (k) => k === "flow-runs" || k === "flow-run",
+    areas: new Set(["flows", "flow-runs"]),
+  },
+  {
     keys: (k) => ["automations", "recipes", "recipe-runs", "macros", "approvals"].includes(k),
     areas: new Set(["automations", "starter-automations", "recipes", "macros", "approvals", "playbooks"]),
   },

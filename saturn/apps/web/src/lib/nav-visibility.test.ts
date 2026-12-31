@@ -81,6 +81,8 @@ describe("requiredPermissionFor", () => {
     expect(requiredPermissionFor("/connections")).toBe("settings:write");
     expect(requiredPermissionFor("/automations/flows/1")).toBe("settings:write");
     expect(requiredPermissionFor("/automations/runs/1")).toBe("orders:read");
+    expect(requiredPermissionFor("/automations/runs")).toBe("orders:read");
+    expect(requiredPermissionFor("/automations")).toBe("settings:write");
     expect(requiredPermissionFor("/")).toBeUndefined();
     expect(requiredPermissionFor("/no-such-page")).toBeUndefined();
   });

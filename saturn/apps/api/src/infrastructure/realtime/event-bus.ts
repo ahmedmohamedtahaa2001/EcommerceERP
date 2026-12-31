@@ -42,6 +42,7 @@ export class EventBus {
   >();
   private listenClient: PoolClient | null = null;
   private closed = false;
+  private readonly watchers = new Set<Listener>();
 
   /**
    * @param pool holds the long-lived LISTEN connection.
@@ -125,6 +126,12 @@ export class EventBus {
     };
   }
 
+  /** Hears the events of every business; for background work that would otherwise only look now and then. */
+  watch(listener: Listener): () => void {
+    this.watchers.add(listener);
+    return () => void this.watchers.delete(listener);
+  }
+
   /** Number of open console streams in this process (for health/metrics). */
   connectionCount(): number {
     let n = 0;
@@ -170,9 +177,7 @@ export class EventBus {
   }
 
   private deliver(event: SystemEvent): void {
-    const set = this.listeners.get(event.tenantId);
-    if (!set) return;
-    for (const listener of set) {
+    for (const listener of [...this.watchers, ...(this.listeners.get(event.tenantId) ?? [])]) {
       try {
         listener(event);
       } catch {

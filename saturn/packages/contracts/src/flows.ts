@@ -4,7 +4,8 @@
  * agree. A flow is one start and the steps after it, joined by named exits.
  */
 
-export const FLOW_TRIGGERS = ["order_created", "order_status", "shipment_created", "shipment_status", "call_released", "return_requested"] as const;
+export const FLOW_TRIGGERS = ["order_created", "order_status", "shipment_created", "shipment_status", "call_released", "return_requested",
+  "order_waiting", "call_result", "payment_collected", "problem_opened", "manual"] as const;
 export type FlowTrigger = (typeof FLOW_TRIGGERS)[number];
 
 export const FLOW_STATUSES = ["draft", "published", "paused", "archived"] as const;
@@ -15,7 +16,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export const FLOW_STEPS = [
   "message", "ask", "upsell", "notify_team",
-  "set_status", "assign", "tag", "issue", "ship",
+  "set_status", "assign", "tag", "note", "issue", "ship",
   "check", "check_address", "wait",
 ] as const;
 export type FlowStepKind = (typeof FLOW_STEPS)[number];
@@ -39,6 +40,12 @@ export interface FlowRule {
   value: string;
 }
 
+/** Rules that count as one: "A and (B or C)". One level only; deeper is hard to read. */
+export interface FlowRuleGroup {
+  match: "all" | "any";
+  rules: FlowRule[];
+}
+
 /** Only the settings its kind uses are kept. */
 export interface FlowStepConfig {
   text?: string;
@@ -51,7 +58,7 @@ export interface FlowStepConfig {
   marketing?: boolean;
   question?: Question;
   choices?: FlowChoice[];
-  /** Wait: how long. Questions and offers: how long to wait for an answer. */
+  /** Wait: how long. Questions and offers: how long to wait for an answer. Start "stays in a state": for how long. */
   minutes?: number;
   offerId?: string;
   to?: string;
@@ -62,6 +69,7 @@ export interface FlowStepConfig {
   hours?: number;
   match?: "all" | "any";
   rules?: FlowRule[];
+  groups?: FlowRuleGroup[];
 }
 
 export interface FlowNode {
@@ -72,7 +80,7 @@ export interface FlowNode {
 
 export interface TriggerConfig {
   type?: FlowTrigger;
-  /** The order's or parcel's new state; for new orders the sales channel. Empty: any. */
+  /** The order's or parcel's state, how the call ended, or the kind of problem; for new orders the sales channel. Empty: any. */
   is?: string;
   /** At most one run for an order, ever. */
   oncePerOrder?: boolean;
@@ -93,10 +101,14 @@ export interface FlowGraph {
 }
 
 export const MAX_STEPS = 60;
+/** Of a check, its groups included. */
 export const MAX_RULES = 20;
+export const MAX_GROUPS = 5;
 export const MAX_TAG_RULES = 5;
 /** Seven days: after that a waiting run ends by itself. */
 export const MAX_WAIT_MINUTES = 10_080;
+/** Thirty days: how long an order may stay in a state before a flow starts, and the most all waits of a flow add up to. */
+export const MAX_FLOW_MINUTES = 43_200;
 export const MAX_CHOICES = 10;
 
 export const STATUS_TARGETS = ["confirmed", "on_hold", "cancelled"] as const;
@@ -110,6 +122,15 @@ export const FLOW_SHIPMENT_STATES = [
   "delivery_exception", "returned_to_sender", "lost_claim_required", "cancelled",
 ] as const;
 
+/** How a call by a person ended, when it did not settle the order. */
+export const FLOW_CALL_RESULTS = ["no_answer", "busy", "switched_off", "call_back", "wrong_number", "changed"] as const;
+/** Problems a flow can start from. Those that flows open themselves are left out, or they would wake each other. */
+export const FLOW_PROBLEMS = [
+  "INSUFFICIENT_STOCK", "PRODUCT_NOT_FOUND", "PRODUCT_NOT_ACTIVE", "ADDRESS_INCOMPLETE", "INVALID_PHONE", "DUPLICATE_SUSPECTED",
+  "CONFIRMATION_CHANGE_REQUESTED", "PACKING_PROBLEM", "SHIPMENT_CREATE_UNCLEAR", "DELIVERY_EXCEPTION", "DELIVERY_ESCALATION", "SHIPMENT_LOST",
+] as const;
+export const WEEKDAYS = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
+
 /* ── What a check can look at ─────────────────────────────────────────── */
 
 export type FieldType = "number" | "text" | "yesno" | "choice";
@@ -118,9 +139,12 @@ export interface FlowField {
   group: "order" | "customer";
   type: FieldType;
   options?: readonly string[];
+  /** It changes while the order does not, so only flows can look at it; tag rules follow changes of the order. */
+  flowsOnly?: true;
 }
 
 const order = (key: string, type: FieldType, options?: readonly string[]): FlowField => ({ key, group: "order", type, ...(options ? { options } : {}) });
+const live = (key: string, type: FieldType, options?: readonly string[]): FlowField => ({ ...order(key, type, options), flowsOnly: true });
 const customer = (key: string): FlowField => ({ key, group: "customer", type: "number" });
 
 export const FLOW_FIELDS: readonly FlowField[] = [
@@ -146,6 +170,14 @@ export const FLOW_FIELDS: readonly FlowField[] = [
   order("courier", "text"),
   order("shipment_status", "choice", FLOW_SHIPMENT_STATES),
   order("offer_accepted", "yesno"),
+  live("order_age_hours", "number"),
+  live("state_age_hours", "number"),
+  live("hour", "number"),
+  live("weekday", "choice", WEEKDAYS),
+  live("last_call", "choice", [...FLOW_CALL_RESULTS, "confirmed", "cancelled"]),
+  live("amount_due", "number"),
+  live("collected", "yesno"),
+  live("open_problems", "number"),
   customer("customer_orders"),
   customer("customer_delivered"),
   customer("customer_refused"),
@@ -203,9 +235,10 @@ export function ruleHolds(rule: FlowRule, facts: FlowFacts): boolean {
   }
 }
 
-export function rulesHold(match: "all" | "any", rules: readonly FlowRule[], facts: FlowFacts): boolean {
-  if (rules.length === 0) return false;
-  return match === "any" ? rules.some((r) => ruleHolds(r, facts)) : rules.every((r) => ruleHolds(r, facts));
+/** Nothing to check holds nothing, for a check as for a group in it. */
+export function rulesHold(match: "all" | "any", rules: readonly FlowRule[], facts: FlowFacts, groups: readonly FlowRuleGroup[] = []): boolean {
+  const parts = [...rules.map((r) => ruleHolds(r, facts)), ...groups.map((g) => rulesHold(g.match, g.rules, facts))];
+  return parts.length > 0 && (match === "any" ? parts.some(Boolean) : parts.every(Boolean));
 }
 
 export function ruleProblem(rule: FlowRule): string | null {
@@ -215,6 +248,7 @@ export function ruleProblem(rule: FlowRule): string | null {
   if (!operatorNeedsValue(rule.op)) return null;
   if (rule.value.trim() === "") return "rule_value";
   if (field.type === "number" && Number.isNaN(Number(rule.value))) return "rule_value";
+  if (field.key === "hour" && !(Number.isInteger(Number(rule.value)) && Number(rule.value) >= 0 && Number(rule.value) <= 23)) return "rule_value";
   if (field.type === "yesno" && rule.value !== "yes" && rule.value !== "no") return "rule_value";
   if (field.type === "choice") {
     const given = rule.op === "in" || rule.op === "not_in" ? many(rule.value) : [norm(rule.value)];
@@ -281,6 +315,12 @@ function stepProblems(node: FlowNode): string[] {
       if (!c.type || !FLOW_TRIGGERS.includes(c.type)) out.push("trigger");
       if (c.type === "order_status" && !(FLOW_ORDER_STATES as readonly string[]).includes(c.is ?? "")) out.push("trigger_status");
       if (c.type === "shipment_status" && !(FLOW_SHIPMENT_STATES as readonly string[]).includes(c.is ?? "")) out.push("trigger_status");
+      if (c.type === "order_waiting") {
+        if (!(FLOW_ORDER_STATES as readonly string[]).includes(c.is ?? "")) out.push("trigger_status");
+        if (!between(c.minutes, 5, MAX_FLOW_MINUTES)) out.push("trigger_minutes");
+      }
+      if (c.type === "call_result" && c.is && !(FLOW_CALL_RESULTS as readonly string[]).includes(c.is)) out.push("trigger_status");
+      if (c.type === "problem_opened" && c.is && !(FLOW_PROBLEMS as readonly string[]).includes(c.is)) out.push("trigger_status");
       break;
     case "message":
       words(); template();
@@ -308,7 +348,7 @@ function stepProblems(node: FlowNode): string[] {
       if (!c.offerId) out.push("offer");
       if (!between(c.minutes, 5, MAX_WAIT_MINUTES)) out.push("minutes");
       break;
-    case "notify_team": words(); break;
+    case "notify_team": case "note": words(); break;
     case "set_status":
       if (!(STATUS_TARGETS as readonly string[]).includes(c.to ?? "")) out.push("target");
       break;
@@ -321,8 +361,9 @@ function stepProblems(node: FlowNode): string[] {
       break;
     case "wait": if (!between(c.minutes, 1, MAX_WAIT_MINUTES)) out.push("minutes"); break;
     case "check": {
-      const rules = c.rules ?? [];
-      if (rules.length < 1 || rules.length > MAX_RULES) out.push("rules");
+      const groups = c.groups ?? [];
+      const rules = [...(c.rules ?? []), ...groups.flatMap((g) => g.rules)];
+      if (rules.length < 1 || rules.length > MAX_RULES || groups.length > MAX_GROUPS || groups.some((g) => g.rules.length === 0)) out.push("rules");
       else if (rules.some((r) => ruleProblem(r) !== null)) out.push("rule");
       break;
     }
@@ -357,6 +398,21 @@ export function findCircle(graph: FlowGraph): string[] | null {
   return null;
 }
 
+/** The most minutes the waits on one way through can add up to. Only for a drawing without a circle. */
+function longestWait(graph: FlowGraph): number {
+  const known = new Map<string, number>();
+  const from = (id: string): number => {
+    const seen = known.get(id);
+    if (seen !== undefined) return seen;
+    const node = graph.nodes.find((n) => n.id === id);
+    const own = node && (node.kind === "wait" || node.kind === "ask" || node.kind === "upsell") ? node.config.minutes ?? 0 : 0;
+    const total = own + Math.max(0, ...graph.edges.filter((e) => e.from === id).map((e) => from(e.to)));
+    known.set(id, total);
+    return total;
+  };
+  return Math.max(0, ...graph.nodes.filter((n) => n.kind === "trigger").map((n) => from(n.id)));
+}
+
 /** Everything that stops this flow from being published. A draft may have problems. */
 export function flowProblems(graph: FlowGraph): FlowProblem[] {
   const out: FlowProblem[] = [];
@@ -374,6 +430,7 @@ export function flowProblems(graph: FlowGraph): FlowProblem[] {
     left.add(key);
   }
   if (findCircle(graph)) out.push({ code: "circle" });
+  else if (longestWait(graph) > MAX_FLOW_MINUTES) out.push({ code: "too_long" });
   const reached = new Set(start.map((n) => n.id));
   for (const id of reached) for (const e of graph.edges) if (e.from === id) reached.add(e.to);
   for (const n of graph.nodes) {
@@ -389,6 +446,9 @@ export const asksForConfirmation = (graph: FlowGraph): boolean =>
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
 const strs = (v: unknown, max: number, len: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max).map((x) => x.slice(0, len)) : undefined);
+// One more than allowed is kept, so that too many are refused and not silently shortened.
+const rulesOf = (v: unknown): FlowRule[] => (Array.isArray(v) ? (v as Record<string, unknown>[]).slice(0, MAX_RULES + 1).map((x) => ({
+  field: str(x?.field, 40) ?? "", op: str(x?.op, 20) ?? "", value: str(x?.value, 500) ?? "" })) : []);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : undefined);
 
 /** Reads a flow from outside: known settings only, bounded sizes. Null when it is not a flow at all. */
@@ -409,8 +469,10 @@ export function readGraph(input: unknown): FlowGraph | null {
       match: c.match === "any" ? "any" : c.match === "all" ? "all" : undefined,
       choices: Array.isArray(c.choices) ? (c.choices as Record<string, unknown>[]).slice(0, MAX_CHOICES).map((x) => ({
         id: str(x?.id, 10) ?? "", title: str(x?.title, 60) ?? "", means: x?.means === "confirm" || x?.means === "cancel" ? x.means : "nothing" })) : undefined,
-      rules: Array.isArray(c.rules) ? (c.rules as Record<string, unknown>[]).slice(0, MAX_RULES).map((x) => ({
-        field: str(x?.field, 40) ?? "", op: str(x?.op, 20) ?? "", value: str(x?.value, 500) ?? "" })) : undefined,
+      rules: Array.isArray(c.rules) ? rulesOf(c.rules) : undefined,
+      // One more than allowed is kept, so that a flow with too many is refused instead of quietly shortened.
+      groups: Array.isArray(c.groups) && c.groups.length > 0 ? (c.groups as Record<string, unknown>[]).slice(0, MAX_GROUPS + 1).map((g) => ({
+        match: g?.match === "any" ? "any" as const : "all" as const, rules: rulesOf(g?.rules) })) : undefined,
     };
     const config = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as FlowNode["config"];
     nodes.push({ id: n.id, kind: n.kind as FlowNode["kind"], config });

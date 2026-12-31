@@ -200,8 +200,8 @@ export function registerOrderRoutes(
       }
       const events = await service.listEvents(tenantId, id, filter);
       if (principalCan(requirePrincipal(request), "customers:read")) return { events };
-      // A customer's own words can hold their address or another number.
-      return { events: events.map((e) => (e.note?.startsWith('Customer wrote "') ? { ...e, note: "The customer wrote a message." } : e)) };
+      // A customer's own words can hold their address or another number, and so can what an automation filled in.
+      return { events: events.map((e) => (e.note?.startsWith('Customer wrote "') ? { ...e, note: "The customer wrote a message." } : e.automated ? { ...e, note: "An automation wrote a note." } : e)) };
     },
   );
 
