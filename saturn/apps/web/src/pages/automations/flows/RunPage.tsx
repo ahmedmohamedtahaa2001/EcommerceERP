@@ -60,7 +60,7 @@ export function RunPage() {
   const ended = !["pending", "running", "waiting"].includes(run.status);
   const words = (s: FlowRunStep): string | null => {
     const o = s.output;
-    if (["open_call", "open_ticket", "request_refund"].includes(s.kind)) {
+    if (["open_call", "open_ticket", "request_refund", "hand_over"].includes(s.kind)) {
       if (typeof o.reason === "string") return t(`fl.no.${o.reason}`);
       if (o.already === true) return t("fl.did.already");
     }

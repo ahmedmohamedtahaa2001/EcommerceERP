@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiFetch } from "../../lib/api/client";
 import { listCustomers, type CustomerRecord } from "../../lib/api/customers";
 import type { OrderListItem } from "../../lib/api/orders";
-import { problemMessage } from "../../lib/api/problem-message";
+import { problemCode, problemMessage } from "../../lib/api/problem-message";
 import { listMembers } from "../../lib/api/users";
 import { useSession } from "../../lib/auth/store";
 import {
@@ -42,7 +42,10 @@ export function SupportPage() {
   const canWrite = useCan("orders:write");
   const t = useT();
   const [filter, setFilter] = useState<"active" | "mine" | "resolved" | "all">("active");
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The open ticket is in the address, so the Inbox can lead to it.
+  const [address, setAddress] = useSearchParams();
+  const openId = address.get("ticket");
+  const setOpenId = (id: string | null) => setAddress(id ? { ticket: id } : {}, { replace: id === null });
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const locks = useWorkLocks("ticket");
@@ -157,6 +160,8 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
   const { showToast } = useToast();
   const { session } = useSession();
   const me = session?.user.id ?? null;
+  const canChat = useCan("customers:read");
+  const mayAnswer = useCan("customers:write");
   const canSeeTeam = (session?.user.permissions ?? []).includes("users:read");
   const [text, setText] = useState("");
   // Opening a ticket is working on it: claim it (unless someone else has it), let go on close.
@@ -174,11 +179,19 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
     void qc.invalidateQueries({ queryKey: ["tickets"] });
     void qc.invalidateQueries({ queryKey: ["cs-metrics"] });
   };
-  const onError = (e: unknown) => showToast("error", problemMessage(e, t("cs.error")));
-  const reply = useMutation({ mutationFn: (internal: boolean) => replyTicket(id, text, internal), onSuccess: (saved, internal) => {
+  const onError = (e: unknown) => { showToast("error", problemMessage(e, t("cs.error"))); if (problemCode(e) === "answered-meanwhile") refresh(); };
+  // One key for one reply: when the server's answer got lost, pressing again does not send it twice.
+  const key = useRef({ text: "", id: "" });
+  const reply = useMutation({ networkMode: "always", mutationFn: (how: "send" | "record" | "note") => {
+    const what = `${how} ${text}`;
+    if (key.current.text !== what) key.current = { text: what, id: crypto.randomUUID() };
+    return replyTicket(id, text, how === "note", key.current.id, how === "record" ? { recordOnly: true } : q.data?.chat ? { seen: q.data.chat.seen } : {});
+  }, onSuccess: (saved, how) => {
+    key.current = { text: "", id: "" };
     setText("");
     refresh();
-    if (!internal && !saved.sent) showToast("warning", t("cs.savedNotSent"));
+    if (how !== "send" || saved.sent) return;
+    showToast("warning", t(saved.state === "uncertain" || saved.state === "sending" ? "cs.sentUnclear" : saved.state === "failed" ? "cs.sendFailed" : "cs.savedNotSent"));
   }, onError });
   // Status and priority changes can be undone from their toast.
   const undoable = (label: string, undo: () => Promise<unknown>) => {
@@ -224,6 +237,8 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
     }
   };
   const tk = q.data;
+  // Without the right to answer customers, a reply can only be written down.
+  const canSend = (tk?.canSend ?? false) && mayAnswer;
   const closed = tk ? ["resolved", "closed"].includes(tk.status) : false;
   const members = (team.data?.members ?? []).filter((m) => m.active);
   return (
@@ -284,10 +299,19 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
                 <div className="whitespace-pre-wrap break-anywhere">{m.body}</div>
                 <div className="mt-1 text-caption text-ink-500">
                   {m.internal ? t("cs.internalNote") : m.direction === "inbound" ? t("cs.customer") : t("cs.us")} · {formatRelative(m.createdAt)}
+                  {m.state ? <> · <span className={m.state === "failed" || m.state === "uncertain" ? "font-semibold text-alert-dark" : ""}>{t(m.state === "failed" ? "inbox.notArrived" : m.state === "uncertain" ? "inbox.fail.uncertain" : `inbox.state.${m.state}`)}</span></> : null}
+                  {m.conversationId && canChat ? <> · <Link className="text-primary underline" to={`/inbox?view=all&c=${m.conversationId}`}>{t("inbox.openChat")}</Link></> : null}
                 </div>
               </li>
             ))}
           </ol>
+          {tk.chat && tk.chat.waiting.length > 0 && canChat ? (
+            <section className="rounded-lg border border-hue-amber/40 bg-hue-amber-subtle p-3 text-body2 text-ink-900">
+              <h3 className="text-caption font-semibold text-hue-amber">{t("cs.chatWaits")}</h3>
+              <ul className="mt-1 space-y-1">{tk.chat.waiting.map((w) => <li key={w.id} dir="auto" className="whitespace-pre-wrap break-anywhere">{w.text ?? t(`inbox.kind.${w.kind}`)}</li>)}</ul>
+              <Link className="text-caption text-primary underline" to={`/inbox?view=all&c=${tk.chat.id}`}>{t("inbox.openChat")}</Link>
+            </section>
+          ) : null}
           {(macros.data?.macros ?? []).length > 0 ? (
             <label className="flex flex-col gap-1 text-caption text-ink-700">
               {t("cs.savedReplies")}
@@ -301,10 +325,11 @@ function TicketPanel({ id, locks, onClose }: { id: string; locks: WorkLocks; onC
           <textarea id={`reply-${id}`} value={text} disabled={blocked} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("cs.replyPlaceholder")}
             className="rounded border border-ink-300 bg-surface p-2 text-body2" />
           <div className="flex flex-wrap gap-2">
-            <Button disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(false)}>{t("cs.sendReply")}</Button>
-            <Button variant="outlined" disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(true)}>{t("cs.addNote")}</Button>
+            <Button disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate(canSend ? "send" : "record")}>{t(canSend ? "cs.sendWhatsapp" : "cs.sendReply")}</Button>
+            {canSend ? <Button variant="outlined" disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate("record")}>{t("cs.recordOnly")}</Button> : null}
+            <Button variant="outlined" disabled={blocked || !text.trim() || reply.isPending} onClick={() => reply.mutate("note")}>{t("cs.addNote")}</Button>
           </div>
-          <p className="text-caption text-ink-700">{t("cs.notSentHint")}</p>
+          <p className="text-caption text-ink-700">{t(canSend ? "cs.sentHint" : "cs.notSentHint")}</p>
         </div>
       )}
     </Drawer>

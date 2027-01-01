@@ -39,6 +39,8 @@ export interface FlowPorts {
   openCall(tenantId: string, orderId: string): Promise<ActionResult>;
   /** A ticket for the support desk, about this order and its customer. The same `key` twice makes one. */
   openTicket(tenantId: string, orderId: string, ticket: { type: string; subject: string; body?: string; key: string }): Promise<ActionResult>;
+  /** The customer's chat is for a person now. "no_conversation": this customer has none. The same `key` twice is one hand-over. */
+  handOver(tenantId: string, orderId: string, ask: { key: string; userId: string | null; why: string }): Promise<ActionResult>;
   /**
    * Asks for the refund of an inspected return. The returns desk decides
    * whether and how much; a person always approves it, and no money moves.

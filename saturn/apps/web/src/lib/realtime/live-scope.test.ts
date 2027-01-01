@@ -28,6 +28,12 @@ describe("isAffected (which screens a change refreshes)", () => {
     expect(isAffected(["some-new-screen"], areas("orders"))).toBe(true);
   });
 
+  it("a customer's message refreshes the Inbox and tickets, and no other screen", () => {
+    for (const key of ["conversations", "tickets", "ticket"]) expect(isAffected([key], areas("conversations"))).toBe(true);
+    for (const key of ["orders", "dashboard-today", "mfg-floor", "some-new-screen"]) expect(isAffected([key], areas("conversations"))).toBe(false);
+    expect(isAffected(["orders"], areas("conversations", "orders"))).toBe(true);
+  });
+
   it("never refreshes the session or reference data", () => {
     expect(isAffected(["session"], areas("*"))).toBe(false);
     expect(isAffected(["governorates"], areas("orders"))).toBe(false);

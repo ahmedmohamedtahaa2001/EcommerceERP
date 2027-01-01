@@ -73,6 +73,13 @@ export class MessageRulesService {
                   and updated_at < now() - make_interval(days => $2) and (customer_name is not null or phone is not null or recovery_url is not null) limit ${PER_PASS})`,
             `update cart_recovery_sends set detail = null where id in (
                select id from cart_recovery_sends where organization_id = $1 and created_at < now() - make_interval(days => $2) and detail is not null limit ${PER_PASS})`,
+            // The Inbox: the words and files go, that there was a message stays. Not while the customer waits.
+            `update conversation_messages set body = null, file = null, template = null, error_detail = null where id in (
+               select m.id from conversation_messages m join conversations v on v.id = m.conversation_id
+                where m.organization_id = $1 and m.created_at < now() - make_interval(days => $2) and (m.body is not null or m.file is not null) and v.waiting_since is null limit ${PER_PASS})`,
+            `update ticket_messages set body = '' where id in (
+               select t.id from ticket_messages t join conversation_messages m on m.id = t.conversation_message_id
+                where t.organization_id = $1 and t.created_at < now() - make_interval(days => $2) and m.body is null and t.body <> '' limit ${PER_PASS})`,
           ]) cleaned += (await pool.query(sql, [org.id, days])).rowCount ?? 0;
         } catch (error) {
           onError(org.id, error);

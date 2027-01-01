@@ -56,6 +56,8 @@ export function useActivityToasts(): (event: LiveEvent) => void {
         return;
       }
       if (event.actorId === self) return;
+      // Colleagues read and answer chats all day; the Inbox shows it.
+      if (event.resources.every((r) => r === "conversations")) return;
       const member = members.find((m) => m.userId === event.actorId);
       const name = member?.fullName ?? member?.email ?? tr("live.teammate");
       const what = event.resources.map(area).filter((v, i, all) => all.indexOf(v) === i).join(tr("live.separator"));

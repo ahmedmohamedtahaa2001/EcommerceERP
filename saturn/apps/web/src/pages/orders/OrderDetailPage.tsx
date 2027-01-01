@@ -44,6 +44,7 @@ import { OrderWarehouseCard } from "./OrderWarehouseCard";
 import { OrderProfitCard } from "../finance/ProfitWidgets";
 import { useSession } from "../../lib/auth/store";
 import { NewTicket } from "../support/SupportPage";
+import { OpenChatButton } from "../inbox/OpenChatButton";
 import { ValidateOrderDialog } from "./ValidateOrderDialog";
 import { StartReturnDialog } from "./StartReturnDialog";
 
@@ -273,6 +274,7 @@ export function OrderDetailPage() {
                   {t("orders.moveTo.cancelled")}
                 </Button>
               ) : null}
+              {orderId ? <OpenChatButton by={{ orderId }} /> : null}
               <Button variant="outlined" onClick={() => setTicketOpen(true)}>
                 {t("cs.openTicket")}
               </Button>

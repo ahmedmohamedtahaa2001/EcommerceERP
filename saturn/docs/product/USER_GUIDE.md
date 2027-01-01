@@ -58,7 +58,7 @@ The left sidebar is grouped into sections:
 - **Operations**: Dashboard, Orders, Confirmations, Alerts, Quotes, Approvals, Fulfillment, To ship, Performance, Leads, Warehouse, Delivery, Returns, Exceptions
 - **Inventory**: Availability, Movements, Adjustments, Transfers, Reservations, Locations, Purchasing
 - **Catalog**: Products, Product import, Bulk changes
-- **Customers**: Customers, Customer insights, Support
+- **Customers**: Inbox, Customers, Customer insights, Support
 - **Data**: Exports
 - **Money**: Money, Costs
 - **Analytics**: Analytics, Automations (recipes), Morning report, Report library, Reports
@@ -308,6 +308,17 @@ Change many products at once: prices (by % or fixed amount), status, attributes.
 
 ## 8. Customers and support
 
+### Inbox
+What customers write on WhatsApp (Customers → Inbox).
+- **Waiting** shows who needs an answer, the longest wait first. **With nobody** shows those nobody has taken yet.
+- Open a conversation, write, and press **Send**. A ✓ means WhatsApp took it, ✓✓ that it was delivered, blue ✓✓ that it was read.
+- Red means it did not arrive; the reason is written under it, with **Send again**. If it says nobody knows whether it arrived, look in WhatsApp first.
+- More than 24 hours after the customer's last message, WhatsApp takes only an approved **Template**.
+- **Note** is for the team; the customer does not see it.
+- **No answer needed** takes a "thank you" off the waiting list. **Close** ends the conversation; it opens again when the customer writes.
+- On the right: the customer's orders and tickets. If the number belongs to nobody, choose the customer there.
+
+
 ### Customers
 - Search by phone, name or email. Open a profile to see orders, returns, tickets, lifetime value and refusal history.
 - **New customer**: phone is required and is used to match the customer across channels.
@@ -318,8 +329,8 @@ Change many products at once: prices (by % or fixed amount), status, attributes.
 - **Ready-made lists (segments)**, for example "bought twice, nothing in 60 days" or "high refusal risk". Export a list or use it in automations.
 
 ### Support (help desk)
-1. Tickets arrive from WhatsApp and email (when connected) or are created by hand.
-2. Open a ticket. **Reply** goes to the customer; an **internal note** is visible to the team only.
+1. Create a ticket by hand, from an order, or from a conversation in the Inbox.
+2. Open a ticket. With WhatsApp connected, **Send on WhatsApp** goes to the customer; what the customer still waits for is shown above the box. If you answered by phone, choose **I answered another way**: it is only written down. Without WhatsApp, every reply is only written down. An **internal note** is visible to the team only.
 3. Link the ticket to an order to see its status while you answer.
 4. **Resolve** when done.
 

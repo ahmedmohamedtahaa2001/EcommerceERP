@@ -28,6 +28,7 @@ import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-s
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderTagService } from "../src/contexts/sales/orders/tag-service";
 import { CodService } from "../src/contexts/sales/risk/service";
+import { ThreadKeeper } from "../src/contexts/support/conversations/thread-keeper";
 import { InboxService } from "../src/contexts/support/inbox/service";
 import { SupportService } from "../src/contexts/support/support/service";
 import { EVENT_DEAD_LETTER, EventLog } from "../src/infrastructure/events/event-log";
@@ -58,7 +59,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("domain events and the automat
   const tickets = new InboxService({ pool, clock });
   const shipped: string[] = [];
   const ports = flowPorts({
-    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tickets, returns, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock,
+    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tickets, chats: new ThreadKeeper({ pool, clock, changed: () => undefined }), returns, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock,
     bosta: { createDeliveries: async (_t, ids) => ids.map((orderId) => { shipped.push(orderId); return { orderId, ok: true, trackingNumber: "TRK1" }; }) },
   });
   const newRunner = () => new FlowRunner({ pool, messenger, words: flowWords, clock, ports });
@@ -172,6 +173,43 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("domain events and the automat
     expect(all.every((e) => e.published_at && !e.refused && e.correlation_id && e.producer && e.aggregate_id)).toBe(true);
     expect(JSON.stringify(all.map((e) => e.payload))).not.toMatch(/Mona|torn|\+?20?1[01]\d{8}|10000/);
     expect(all.find((e) => e.event_type === "return.status_changed" && e.payload.to === "dispositioned")!.payload).toMatchObject({ kind: "customer", outcomes: ["sellable"] });
+  });
+
+  it("a customer's message starts a flow and a flow gives the chat to a person, without waking itself", async () => {
+    const chats = new ThreadKeeper({ pool, clock, changed: () => undefined });
+    const o = await order();
+    const phone = (await db.query("select phone from customers where id = $1", [o.customer])).rows[0].phone as string;
+    const writes = (text: string) => chats.received(ORG, { messageId: randomUUID(), phone, userId: null, name: null, kind: "text", text, file: null, answersTo: null, at: new Date(), reading: false });
+    const f = await live({ type: "customer_waiting", oncePerOrder: false }, [node("h", "hand_over", { text: "Asks about {order}" }), NOTE], [["t", "next", "h"], ["h", "handed_over", "n"]]);
+    await writes("Mona asks: where is it?");
+    await log.accept(ORG);
+    await pass();
+    expect(path(await runOf(o.id))).toBe("t:next h:handed_over n:next");
+    const thread = (await db.query("select id, unread_count from conversations where organization_id = $1 and contact_key = $2", [ORG, phone])).rows[0];
+    expect(thread.unread_count).toBe(2);
+    await pass();
+    expect((await flows.runs(ORG, { orderId: o.id })).runs).toHaveLength(1);
+    // Answered before the flow came to it: no news any more, so the customer gets no message.
+    await db.query("update conversations set settled_seq = 9999999999 where id = $1", [thread.id]);
+    await db.query("select conversation_refresh($1, $2)", [ORG, thread.id]);
+    await flows.setStatus(ORG, f, "paused");
+    await live({ type: "customer_waiting", oncePerOrder: false }, [node("m", "message", { text: "We saw your message" })]);
+    await db.query("update conversations set settled_seq = 0 where id = $1", [thread.id]);
+    await db.query("select conversation_refresh($1, $2)", [ORG, thread.id]);
+    await db.query("update conversations set settled_seq = 9999999999 where id = $1", [thread.id]);
+    await db.query("select conversation_refresh($1, $2)", [ORG, thread.id]);
+    await log.accept(ORG);
+    sent.length = 0;
+    await pass();
+    expect(sent).toHaveLength(0);
+    // No chat with this customer: the flow goes on by the other way.
+    const quiet = await order({ status: "pending" });
+    await live({ type: "order_status", is: "validated" }, [node("h", "hand_over"), NOTE], [["t", "next", "h"], ["h", "not_handed_over", "n"]]);
+    await event(quiet.id, "validated");
+    await db.query("update orders set status = 'validated' where id = $1", [quiet.id]);
+    await log.accept(ORG);
+    await pass();
+    expect(path(await runOf(quiet.id))).toBe("t:next h:not_handed_over n:next");
   });
 
   it("customers: consent and opting out are told with the customer's id, never the number", async () => {

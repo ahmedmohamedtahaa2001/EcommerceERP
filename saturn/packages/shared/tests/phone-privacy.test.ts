@@ -26,11 +26,15 @@ describe("hiding customers' phones", () => {
   });
 
   it("finds numbers the way people type them, and leaves other numbers", () => {
-    for (const typed of ["٠١٠١٢٣٤٥٦٧٨", "010.1234.5678", "1012345678", "+20 10 1234 5678", "0020-1012345678"]) {
+    for (const typed of ["٠١٠١٢٣٤٥٦٧٨", "010.1234.5678", "1012345678", "+20 10 1234 5678", "0020-1012345678", "010 - 1234 5678", "010/12345678", "010_1234_5678", "+49 151 1234 5678", "+20\u200e 1012345678"]) {
       const out = maskPhonesInText(`call ${typed} today`, "masked");
       expect(out, typed).toBe("call •••5678 today");
     }
     expect(maskPhonesInText("طلب ١٢٣٤ بـ ٥٠٠ جنيه", "none")).toBe("طلب ١٢٣٤ بـ ٥٠٠ جنيه");
+    expect(maskPhonesInText("(010) 1234-5678", "masked")).toBe("(•••5678");
+    expect(maskPhonesInText("IMG_01012345678.pdf", "none")).toBe("IMG_•••.pdf");
+    for (const same of ["01/02/2026 500", "10-05-2026 12:30", "12.05.2026 10:15", "+1 500 - 2 000 - 30"]) expect(maskPhonesInText(same, "none")).toBe(same);
+    expect(maskPhonesInText("on 10/12/2026 12:30, 01/10/2026 15:00, 2026-10-12 10:15", "none")).toBe("on 10/12/2026 12:30, 01/10/2026 15:00, 2026-10-12 10:15");
     expect(maskPhonesInText("ref 201012345678901", "none")).toBe("ref 201012345678901");
   });
 });

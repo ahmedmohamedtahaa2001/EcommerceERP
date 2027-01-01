@@ -526,6 +526,21 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["order-changed-meanwhile", "حد عدّل الطلب ده وإنت بتعدّله. اقفل النافذة، راجع الطلب، وعدّل من جديد.", "Somebody changed this order while you were editing it. Close this window, look at the order again, then make your change."],
   ["shopify-order-incomplete", "الطلب طويل ومقدرناش نقرا كل منتجاته من Shopify. هنجرّب تاني لوحدنا.", "This is a long order and not all its items could be read from Shopify. It is tried again by itself."],
   ["tag-rule-rules", "كمّل الشروط.", "Complete the conditions."],
+  ["window-closed", "عدّى أكتر من ٢٤ ساعة على آخر رسالة من العميل. ابعت قالب معتمد.", "More than 24 hours since the customer's last message. Send an approved template."],
+  ["not-connected", "اربط واتساب الأول. مفيش حاجة اتبعتت.", "Connect WhatsApp first. Nothing was sent."],
+  ["no-number", "مفيش رقم موبايل مصري صحيح.", "There is no valid Egyptian mobile number."],
+  ["answered-meanwhile", "زميلك رد قبلك. اقرا رده الأول.", "A colleague has just answered. Read it first."],
+  ["assigned-meanwhile", "حد تاني لسه مغيّر مين ماسك المحادثة.", "Somebody else has just changed who has this conversation."],
+  ["already-retried", "الرسالة دي اتبعتت تاني قبل كده.", "This message was already sent again."],
+  ["may-have-arrived", "ممكن تكون وصلت. بص في واتساب الأول.", "It may have arrived. Check in WhatsApp first."],
+  ["did-not-fail", "الرسالة دي وصلت لواتساب، فمش محتاجة تتبعت تاني.", "This message did not fail, so it is not sent again."],
+  ["template-not-ready", "القالب ده مش متاح للإرسال دلوقتي.", "This template can't be sent now."],
+  ["template-values", "كمّل كل قيم القالب.", "Fill in every value of the template."],
+  ["person-may-not", "الشخص ده مالوش صلاحية يرد على العملاء.", "This person may not answer customers."],
+  ["phones-hidden", "ده متاح بس للي يقدر يشوف أرقام العملاء.", "Only those who may see customers' phone numbers can do this."],
+  ["file-gone", "الملف مش موجود.", "The file is not there."],
+  ["may-not-answer", "الرد على العملاء محتاج صلاحية تعديل العملاء. مفيش حاجة اتبعتت.", "Writing to customers needs the right to change customers. Nothing was sent."],
+  ["people-only", "ده لازم شخص يعمله بنفسه.", "Only signed-in people can do this."],
 ];
 
 export const dict = {

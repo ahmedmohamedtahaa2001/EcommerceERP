@@ -201,6 +201,15 @@ counts.
 
 ## 5. Customer Service
 
+### Inbox
+
+- Every WhatsApp message a customer sends, in one conversation per number, with
+  our answers, automatic messages and notes only the team sees.
+- Shows who waits for an answer and how long, and who takes care of it.
+- Answer with free words, a saved reply, or an approved template after 24 hours.
+- Each answer shows what became of it: taken, delivered, read, failed or unclear.
+- The customer's orders and open tickets stand beside the conversation.
+
 ### Support desk
 **What it is:**
 - Tickets are ordered by deadline and linked to the customer and order.

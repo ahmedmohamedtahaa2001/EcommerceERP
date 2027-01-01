@@ -22,6 +22,8 @@ const EXEMPT = new Set<string>([
   // A work-lock heartbeat only moves the lock's timestamp, every ~40s per
   // open item; starting, stopping and taking over a lock are audited.
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
+  // Moves the mark "somebody opened this chat", for the whole team; answering, settling and closing are audited.
+  "conversations/routes.ts:POST /v1/conversations/:id/read",
   // Compares scanned codes with the order and saves nothing; sealing is audited.
   "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
   // Both only look: what a flow would do, and which orders a rule would tag.

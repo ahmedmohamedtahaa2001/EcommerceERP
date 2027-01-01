@@ -11,6 +11,7 @@ import type { RecipeService } from "../contexts/automation/recipes/service";
 import type { CatalogChangeService } from "../contexts/catalog/catalog/changes";
 import type { LeadService } from "../contexts/customers/leads/service";
 import type { BostaService } from "../contexts/integration/integrations/bosta/service";
+import type { ThreadKeeper } from "../contexts/support/conversations/thread-keeper";
 import type { ShopifyWebhookWatch } from "../contexts/integration/integrations/shopify/webhook-watch";
 import type { ReservationService } from "../contexts/inventory/stock/reservation-service";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../contexts/platform/auth/context";
@@ -41,6 +42,7 @@ export function backgroundJobs(
     cartRecovery: CartRecoveryService; teamNotices: TeamNoticeService; messageRules: MessageRulesService;
     notifications: { closeCutOff(): Promise<number> };
     webhookWatch: Pick<ShopifyWebhookWatch, "runAll">;
+    threads: Pick<ThreadKeeper, "sweep">;
   },
   cleanRuns: () => Promise<number>,
   env: NodeJS.ProcessEnv = process.env,
@@ -89,6 +91,8 @@ export function backgroundJobs(
     { key: "catalog-change-cleaning", everySeconds: 6 * HOUR, run: async () => { await s.catalogChanges.prune(); } },
     { key: "morning-digest", everySeconds: 10 * MINUTE, off: env.DIGEST_DISABLED === "1", run: ({ problem }) => s.digest.runDue(new Date(), problem) },
     { key: "alert-checks", everySeconds: 10 * MINUTE, off: env.ALERT_CHECKS_DISABLED === "1", run: ({ problem }) => s.alertWatch.checkAll(problem) },
+    // Messages the server was reading or sending when it stopped.
+    { key: "conversations-sweep", everySeconds: 2 * MINUTE, run: ({ problem }) => s.threads.sweep(problem) },
     // Order news whose sender was cut off half-way.
     { key: "cut-off-notices", everySeconds: 10 * MINUTE, run: async () => ({ closed: await s.notifications.closeCutOff() }) },
     { key: "old-messages-cleaning", everySeconds: 6 * HOUR, run: ({ problem }) => s.messageRules.clean(problem) },

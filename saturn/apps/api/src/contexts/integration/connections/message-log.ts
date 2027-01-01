@@ -2,6 +2,8 @@ import type { Pool, PoolClient } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 
+import type { Reader } from "./threads";
+
 /**
  * What providers say about messages they took. "accepted" is written when the
  * provider answers with a message id; the rest comes only from its signed
@@ -53,9 +55,15 @@ export class MessageLog {
     return rows[0]?.again ?? false;
   }
 
-  async taken(tenantId: string, messageId: string): Promise<void> {
+  /** Done, and by whom: a copy that comes later needs to know. */
+  async taken(tenantId: string, messageId: string, by: Reader | null = null): Promise<void> {
     await runAsServer(() => this.pool.query(
-      "update inbound_messages set done_at = now() where organization_id = $1 and message_id = $2", [tenantId, messageId.slice(0, 300)]));
+      "update inbound_messages set done_at = now(), reader = $3 where organization_id = $1 and message_id = $2", [tenantId, messageId.slice(0, 300), by]));
+  }
+
+  async readerOf(tenantId: string, messageId: string): Promise<Reader | null> {
+    return (await runAsServer(() => this.pool.query<{ reader: Reader | null }>(
+      "select reader from inbound_messages where organization_id = $1 and message_id = $2", [tenantId, messageId.slice(0, 300)]))).rows[0]?.reader ?? null;
   }
 
   /** A report can overtake our own row, so it may create it. Returns how many reports changed something. */

@@ -1,6 +1,8 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { randomUUID } from "node:crypto";
 
+import { currentUserId } from "../../../infrastructure/supabase/request-context";
+
 import type { Pool, PoolClient } from "pg";
 import { normalizePhone } from "@saturn/shared";
 
@@ -93,12 +95,16 @@ export class InboxService {
     private readonly deps: {
       pool: Pool;
       clock: { now(): Date };
-      /** Sends an outbound message. Returns false when consent is missing. */
-      send?: (input: {
-        channel: string;
-        customerId: string | null;
-        body: string;
-      }) => Promise<boolean>;
+      /**
+       * Sends a reply on WhatsApp and keeps it in the customer's conversation;
+       * `also` runs in the transaction that keeps it. Null: nothing can be
+       * sent from here, so the reply is only written down.
+       */
+      sendReply?: (
+        tenantId: string,
+        reply: { customerId: string; userId: string; mayAnswer: boolean; seen: number | null; body: string; requestId: string },
+        also: (client: PoolClient, messageId: string) => Promise<void>,
+      ) => Promise<{ state: string | null; errorDetail: string | null } | null>;
     },
   ) {}
 
@@ -258,20 +264,35 @@ export class InboxService {
     });
   }
 
-  /** Replies to a ticket. Internal notes are never sent to the customer. */
+  /**
+   * Replies to a ticket. Internal notes are never sent to the customer. A reply
+   * goes out on WhatsApp when it is connected, and then counts as an answer
+   * only when WhatsApp took it. Without WhatsApp it is the record of an answer
+   * the person gave themselves.
+   */
   async reply(
     tenantId: string,
     ticketId: string,
-    input: { body: string; internal?: boolean; channel?: string },
-  ): Promise<{ id: string; sent: boolean }> {
+    input: { body: string; internal?: boolean; channel?: string; requestId?: string | null; /** The person answered in another way, e.g. by phone. */ recordOnly?: boolean; /** May write to customers. */ mayAnswer?: boolean; /** The last message of the chat this person had on the screen. */ seen?: number | null },
+  ): Promise<{ id: string; sent: boolean; state: string | null; detail?: string | null }> {
+    // The database takes no zero character and no half emoji.
+    input = { ...input, body: input.body.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "") };
     const internal = input.internal ?? true;
-    let customerId: string | null = null;
+    const userId = currentUserId();
+    if (!internal && !input.recordOnly && userId && this.deps.sendReply) {
+      const customerId = await withOrg(this.deps.pool, tenantId, async (client) => {
+        const ticket = (await client.query<{ customer_id: string | null }>("select customer_id from tickets where organization_id = $1 and id = $2", [tenantId, ticketId])).rows[0];
+        if (!ticket) throw new InboxError("Ticket not found.", 404);
+        return ticket.customer_id;
+      });
+      const sent = customerId === null ? null : await this.deps.sendReply(tenantId, { customerId, userId, mayAnswer: input.mayAnswer === true, seen: input.seen ?? null, body: input.body, requestId: input.requestId ?? randomUUID() }, async (client, messageId) => {
+        await client.query(
+          `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal, conversation_message_id)
+           values ($1, $2, 'whatsapp', 'outbound', $3, false, $4)`, [tenantId, ticketId, input.body, messageId]);
+      });
+      if (sent) return { id: ticketId, sent: !["failed", "uncertain", "sending"].includes(sent.state ?? "failed"), state: sent.state, detail: sent.errorDetail };
+    }
     await withOrg(this.deps.pool, tenantId, async (client) => {
-      const ticket = await client.query<{ customer_id: string | null }>(
-        `select customer_id from tickets where organization_id=$1 and id=$2`,
-        [tenantId, ticketId],
-      );
-      customerId = ticket.rows[0]?.customer_id ?? null;
       await client.query(
         `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
          values ($1,$2,$3,'outbound',$4,$5)`,
@@ -286,16 +307,7 @@ export class InboxService {
         );
       }
     });
-
-    let sent = false;
-    if (!internal && this.deps.send) {
-      sent = await this.deps.send({
-        channel: input.channel ?? "internal",
-        customerId,
-        body: input.body,
-      });
-    }
-    return { id: ticketId, sent };
+    return { id: ticketId, sent: false, state: null };
   }
 
   async listMessages(

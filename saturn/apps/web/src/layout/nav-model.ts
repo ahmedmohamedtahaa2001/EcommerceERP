@@ -229,6 +229,12 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         permission: "customers:read",
       },
       {
+        labelKey: "nav.inbox",
+        to: "/inbox",
+        icon: "inbox",
+        permission: "customers:read",
+      },
+      {
         labelKey: "nav.support",
         to: "/support",
         icon: "support",

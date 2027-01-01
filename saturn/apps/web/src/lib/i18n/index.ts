@@ -34,6 +34,7 @@ import { dict as libraryDict } from "../../pages/report-library/i18n";
 import { dict as salesDict } from "../../pages/sales/i18n";
 import { dict as fulfillmentDict } from "../../pages/fulfillment/i18n";
 import { dict as customerInsightsDict } from "../../pages/customers/insights-i18n";
+import { dict as inboxDict } from "../../pages/inbox/i18n";
 import { dict as supportDict } from "../../pages/support/i18n";
 import { flowsDict } from "../../pages/automations/flows/i18n";
 import { dict as recipesDict } from "../../pages/automations/i18n";
@@ -55,6 +56,7 @@ const DOMAIN_DICTS = [
   salesDict,
   fulfillmentDict,
   customerInsightsDict,
+  inboxDict,
   supportDict,
   recipesDict,
   flowsDict,

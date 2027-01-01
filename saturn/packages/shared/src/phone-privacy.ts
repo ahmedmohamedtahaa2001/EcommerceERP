@@ -2,7 +2,14 @@
 export type PhoneAccess = "full" | "masked" | "none";
 
 /** Egyptian mobiles inside any text, as people type them: Arabic digits, dots, spaces, without the first 0. Not inside a longer number, code or id. */
-const IN_TEXT = /(?<![\w-])(?:\+?20[\s.-]?|0020[\s.-]?)?0?1[0125](?:[\s.-]?\d){8}(?![\w-])/g;
+const USUAL = String.raw`(?:\+?20[\s.-]?|0020[\s.-]?)?0?1[0125](?:[\s.-]?\d){8}`;
+/** With its 0 or country code it is surely a number, so up to three signs may stand between the digits: "(010) 5551-2345", "010 / 5551 2345". */
+const GAP = String.raw`[\s.()/_\u200e\u200f\u202a-\u202e\u2066-\u2069-]{0,3}`;
+const LOOSE = String.raw`(?:(?:\+|00)${GAP}2${GAP}0${GAP}0?|0)1${GAP}[0125](?:${GAP}\d){8}`;
+/** Any other country's, when written with its plus. */
+const ABROAD = String.raw`\+(?:\d[\s.()/_\u200e\u200f-]{0,2}){7,14}\d`;
+const DATE = String.raw`\d{1,2}[/.-]\d{1,2}[/.-]\d{4}(?!\d)`;
+const IN_TEXT = new RegExp(String.raw`(?<![A-Za-z0-9-])(?!${DATE})(?:${LOOSE}|${ABROAD}|${USUAL})(?![A-Za-z0-9-])`, "g");
 /** One character each, so places in the text stay the same. */
 const latin = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf));
 const PHONE_FIELD = /phone|^recipient$|^whatsapp$/i;

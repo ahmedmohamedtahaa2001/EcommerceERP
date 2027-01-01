@@ -17,6 +17,7 @@ import type { OrderEventStore } from "../contexts/sales/orders/types";
 import { CodError, parseConfirmationReply } from "../contexts/sales/risk/service";
 import { callsToPeople } from "../contexts/sales/confirmations/to-people";
 import type { ReturnsService } from "../contexts/fulfillment/returns/service";
+import type { ThreadKeeper } from "../contexts/support/conversations/thread-keeper";
 import type { InboxService } from "../contexts/support/inbox/service";
 import { writeAudit } from "../contexts/platform/audit/pg";
 import { withOrg } from "../infrastructure/supabase/with-org";
@@ -36,13 +37,14 @@ export function flowPorts(deps: {
   lifecycle: OrderLifecycleService;
   exceptions: Pick<PgExceptionStore, "createOnce" | "assign" | "settleOf">;
   tickets: Pick<InboxService, "createTicket">;
+  chats: Pick<ThreadKeeper, "handOver">;
   returns: Pick<ReturnsService, "proposeRefund">;
   tags: OrderTagService;
   notes: Pick<OrderEventStore, "addAutomatedNote">;
   bosta: Pick<BostaService, "createDeliveries">;
   clock: { now(): Date };
 }): FlowPorts {
-  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tickets, returns, tags, notes, bosta, clock } = deps;
+  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tickets, chats, returns, tags, notes, bosta, clock } = deps;
   /** The service said no to this order as it is; anything else is a fault and is reported as one. */
   const saidNo = (error: unknown) => error instanceof OrderError || error instanceof CancellationError || error instanceof CodError;
   const look = (tenantId: string, orderId: string) => withOrg(pool, tenantId, async (c) => {
@@ -69,6 +71,10 @@ export function flowPorts(deps: {
       }, (c, made) => writeAudit(c, { tenantId, actorType: "system", actorId: null, action: "ticket.created", objectType: "ticket", objectId: made.id, after: { orderId, type: made.type, priority: made.priority, by: "automation" } }));
       return { ok: true, id: t.id, already: t.already === true };
     },
+
+    handOver: (tenantId, orderId, ask) => chats.handOver(tenantId, orderId, ask, (c, id) => writeAudit(c, {
+      tenantId, actorType: "system", actorId: null, action: "conversation.handed_over", objectType: "conversation", objectId: id, after: { orderId, by: "automation" },
+    })),
 
     requestRefund: (tenantId, orderId, { returnId, key }) => returns.proposeRefund(tenantId, { orderId, returnId, key }),
 

@@ -17,6 +17,7 @@ import type { ChannelImportService } from "../../sales/channels/service";
 import { verifyEasyOrders, verifySalla } from "../../sales/channels/mappers";
 import type { ConnectionService } from "./service";
 import type { TemplateRegistry } from "./templates";
+import { inboundForThreads, type ThreadPort } from "./threads";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,6 +37,8 @@ export function registerConnectionRoutes(
     templates?: TemplateRegistry;
     /** Asked first: not null when the message belongs to an automation, so nobody else reads it as something else. */
     automationReply?: (tenantId: string, message: ReturnType<typeof inboundWhatsAppTexts>[number]) => Promise<{ orderId: string | null } | null>;
+    /** Keeps the customers' conversations. */
+    threads?: ThreadPort;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
@@ -225,18 +228,37 @@ export function registerConnectionRoutes(
       return { error: "invalid signature" };
     }
     // What became of messages we sent. Kept as the provider's word, in its own table.
-    await options.messageLog?.report(conn.organizationId, deliveryReports(request.body));
+    const reports = deliveryReports(request.body);
+    await options.messageLog?.report(conn.organizationId, reports);
     let processed = 0;
     let again = false;
+    // The customer's words are kept before anybody acts on them. A thread that
+    // can't be written stops no answer to an order; Meta brings the message again.
+    const thread = async (what: (threads: ThreadPort) => Promise<void>): Promise<void> => {
+      if (!options.threads) return;
+      try {
+        await what(options.threads);
+      } catch (error) {
+        request.log.warn({ err: error, connectionId: id }, "conversation not written");
+        again = true;
+      }
+    };
+    if (reports.length > 0) await thread((x) => x.reported(conn.organizationId, reports.map((r) => r.messageId)));
+    for (const message of inboundForThreads(request.body, new Date())) await thread((x) => x.received(conn.organizationId, message));
     for (const message of inboundWhatsAppTexts(request.body)) {
       const turn = await options.messageLog?.take(conn.organizationId, message.messageId);
-      if (turn === "read before") continue;
+      const readBy = (by: Parameters<ThreadPort["readBy"]>[2]) => thread((x) => x.readBy(conn.organizationId, message.messageId, by));
+      if (turn === "read before") {
+        await thread(async (x) => x.readBefore(conn.organizationId, message.messageId, await options.messageLog?.readerOf(conn.organizationId, message.messageId) ?? null));
+        continue;
+      }
       // Still in other hands, which may break down: Meta brings it again.
       if (turn === "being read") { again = true; continue; }
       const broken = async (error: unknown, what: string) => {
         request.log.warn({ err: error, connectionId: id }, what);
         if (await options.messageLog?.unread(conn.organizationId, message.messageId)) again = true;
         else {
+          await readBy("nobody");
           await recordAudit(request, audit, { action: "connection.message_unread", objectType: "connection", objectId: id, after: { messageId: message.messageId } },
             { tenantId: conn.organizationId, actorType: "system", actorId: null });
         }
@@ -253,7 +275,8 @@ export function registerConnectionRoutes(
         try {
           const first = await options.marketing.optOut(conn.organizationId, message.from, "whatsapp_reply", message.messageId);
           await options.confirmations?.leaveOptOut(conn.organizationId, message.from, message.text, message.messageId);
-          await options.messageLog?.taken(conn.organizationId, message.messageId);
+          await options.messageLog?.taken(conn.organizationId, message.messageId, "opt_out");
+          await readBy("opt_out");
           processed++;
           if (first) {
             await recordAudit(request, audit, { action: "customer.opted_out", objectType: "connection", objectId: id, after: { channel: "whatsapp", purpose: "marketing" } },
@@ -274,7 +297,8 @@ export function registerConnectionRoutes(
       }
       if (forFlow) {
         processed++;
-        await options.messageLog?.taken(conn.organizationId, message.messageId);
+        await options.messageLog?.taken(conn.organizationId, message.messageId, "flow");
+        await readBy("flow");
         if (forFlow.orderId) {
           await recordAudit(
             request,
@@ -294,7 +318,9 @@ export function registerConnectionRoutes(
         // Refused for a reason that will not change.
         request.log.warn({ err: error, connectionId: id }, "whatsapp reply not applied");
       }
-      await options.messageLog?.taken(conn.organizationId, message.messageId);
+      const reader = result?.understood ? "confirmation" as const : "nobody" as const;
+      await options.messageLog?.taken(conn.organizationId, message.messageId, reader);
+      await readBy(reader);
       if (result) {
         processed++;
         await recordAudit(

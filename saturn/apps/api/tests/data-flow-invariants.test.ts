@@ -34,6 +34,8 @@ const AUDIT_EXEMPT = new Set<string>([
   "work-locks/routes.ts:POST /v1/work-locks/heartbeat",
   // Compares scanned codes with the order and saves nothing; sealing is audited.
   "warehouse/routes.ts:POST /v1/warehouse/orders/:id/pack-check",
+  // Moves the mark "somebody looked at this chat", as a list read does; not a decision.
+  "conversations/routes.ts:POST /v1/conversations/:id/read",
   // A trial of a flow and a count of the orders a tag rule fits: both save nothing.
   "flows/routes.ts:POST /v1/flows/preview",
   "flows/routes.ts:POST /v1/tag-rules/try",
@@ -53,6 +55,9 @@ const AUDIT_KNOWN_GAPS = new Set<string>([
 
 /** Modules with mutations that do not emit an outbox event yet (ROADMAP P0-S2-T09). */
 const OUTBOX_BASELINE = new Set<string>([
+  // Its events are written by database triggers on conversations and their
+  // messages (20270112000100), in the same transaction; tested in domain-events.
+  "conversations/routes.ts",
   // Flow, offer and tag-rule settings are audited; what a run does to an order
   // goes through the order's own services, which emit their events.
   "flows/routes.ts",
@@ -166,6 +171,9 @@ const OUTBOX_BASELINE = new Set<string>([
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
 const IDEMPOTENCY_BASELINE = new Set<string>([
+  // Every message, note and ticket carries a requestId that is unique in the
+  // database; the other changes set a state, so a repeat finds it done.
+  "conversations/routes.ts",
   // A repeated create makes one more draft that runs nothing; stop, retry and
   // the state changes are refused or find it done the second time.
   "flows/routes.ts",

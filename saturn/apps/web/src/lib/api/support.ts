@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+import type { MessageState } from "./conversations";
 
 export const TICKET_STATUSES = ["open", "assigned", "pending", "waiting", "resolved", "closed"] as const;
 export const PRIORITIES = ["critical", "high", "normal", "low"] as const;
@@ -32,7 +33,11 @@ export interface TicketDetail {
   orderNumber: string | null;
   slaDueAt: string;
   reopenedCount: number;
-  messages: { id: string; body: string; internal: boolean; direction: string; channel: string; createdAt: string }[];
+  /** A reply goes to the customer on WhatsApp; false: it is only written down. */
+  canSend: boolean;
+  /** The customer's chat: what waits there, and up to where it is shown here. */
+  chat: { id: string; seen: number; waiting: { id: string; kind: string; text: string | null; at: string }[] } | null;
+  messages: { id: string; body: string; internal: boolean; direction: string; channel: string; createdAt: string; state: MessageState | null; conversationId: string | null }[];
 }
 export interface CsMetrics {
   created: number;
@@ -55,8 +60,9 @@ export const setTicketStatus = (id: string, status: string) =>
   apiFetch(`/v1/support/tickets/${id}/status`, { method: "POST", body: { status } });
 export const setTicketPriority = (id: string, priority: string) =>
   apiFetch(`/v1/support/tickets/${id}/priority`, { method: "POST", body: { priority } });
-export const replyTicket = (id: string, body: string, internal: boolean) =>
-  apiFetch<{ id: string; sent: boolean }>(`/v1/tickets/${id}/reply`, { method: "POST", body: { body, internal, channel: internal ? "internal" : "whatsapp" } });
+/** `key` names one reply: asked twice, it goes out once. */
+export const replyTicket = (id: string, body: string, internal: boolean, key: string, more: { recordOnly?: boolean; seen?: number } = {}) =>
+  apiFetch<{ id: string; sent: boolean; state: MessageState | "recorded" | null; detail?: string }>(`/v1/tickets/${id}/reply`, { method: "POST", extraHeaders: { "idempotency-key": key }, body: { body, internal, channel: internal ? "internal" : "whatsapp", ...more } });
 export const createTicket = (input: {
   subject: string;
   body: string;

@@ -235,6 +235,8 @@ const lazyImports = {
     import("../pages/automations/flows/RunsPage").then((m) => ({ Component: m.RunsPage })),
   FlowRunPage: () =>
     import("../pages/automations/flows/RunPage").then((m) => ({ Component: m.RunPage })),
+  InboxPage: () =>
+    import("../pages/inbox/InboxPage").then((m) => ({ Component: m.InboxPage })),
   SupportPage: () =>
     import("../pages/support/SupportPage").then((m) => ({ Component: m.SupportPage })),
   CustomerInsightsPage: () =>
@@ -364,6 +366,7 @@ export const router = createBrowserRouter([
       { path: "platform/:storeId", lazy: lazyImports.PlatformStorePage },
       { path: "reports", lazy: lazyImports.ReportsPage },
       { path: "customers/insights", lazy: lazyImports.CustomerInsightsPage },
+      { path: "inbox", lazy: lazyImports.InboxPage },
       { path: "support", lazy: lazyImports.SupportPage },
       { path: "automations", lazy: lazyImports.AutomationsPage },
       { path: "automations/flows/:flowId", lazy: lazyImports.FlowEditorPage },

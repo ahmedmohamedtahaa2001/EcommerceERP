@@ -208,6 +208,9 @@ const NOT_A_USER_CHANGE = [
   /\/test(-connection)?$/,
   /\/render$/,
   /\/preview/,
+  // Looking at a chat is no change, and a sent message shows in the chat itself.
+  /^\/v1\/conversations\/[^/]+\/(read|messages|notes)/,
+  /^\/v1\/conversations\/open$/,
   /\/export/,
   /\.csv/,
 ];
