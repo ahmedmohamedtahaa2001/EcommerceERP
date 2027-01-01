@@ -39,6 +39,7 @@ import { registerDlqRoutes, type DlqRouteDeps } from "../contexts/platform/dlq/r
 import { registerRoutingRoutes, type RoutingRouteDeps } from "../contexts/sales/routing/routes";
 import { registerPurchasingRoutes, type PurchasingRouteDeps } from "../contexts/inventory/purchase-orders/routes";
 import { registerScorecardRoutes, type ScorecardRouteDeps } from "../contexts/analytics/scorecards/routes";
+import { registerConversationRoutes } from "../contexts/support/conversations/routes";
 import { registerInboxRoutes, type InboxRouteDeps } from "../contexts/support/inbox/routes";
 import { registerCrmRoutes, type CrmRouteDeps } from "../contexts/customers/crm/routes";
 import { registerAutomationRoutes, type AutomationRouteDeps } from "../contexts/automation/automations/routes";
@@ -100,6 +101,12 @@ export type OperationsServices = Omit<
   callQueue?: Parameters<typeof registerConfirmationRoutes>[1]["queue"];
   cartRecovery?: Parameters<typeof registerCartRecoveryRoutes>[1]["cartRecovery"];
   connections?: Parameters<typeof registerConnectionRoutes>[1]["connections"];
+  /** The Inbox: the threads themselves, what people do with them, and customers' files. */
+  conversations?: {
+    service: Parameters<typeof registerConversationRoutes>[1]["conversations"];
+    threads: NonNullable<Parameters<typeof registerConnectionRoutes>[1]["threads"]>;
+    file: Parameters<typeof registerConversationRoutes>[1]["file"];
+  };
   messageLog?: Parameters<typeof registerConnectionRoutes>[1]["messageLog"];
   messageRules?: MessageRulesService;
   teamNotices?: import("../contexts/automation/notifications/team-notices").TeamNoticeService;
@@ -167,6 +174,9 @@ export function registerOperationRoutes(
   registerPurchasingRoutes(app, deps);
   registerScorecardRoutes(app, deps);
   registerInboxRoutes(app, deps);
+  if (deps.conversations) {
+    registerConversationRoutes(app, { conversations: deps.conversations.service, file: deps.conversations.file, requestAuth: deps.requestAuth, audit: deps.audit });
+  }
   registerCrmRoutes(app, deps);
   registerAutomationRoutes(app, deps);
   registerKpiRoutes(app, deps);
@@ -242,6 +252,7 @@ export function registerOperationRoutes(
   }
   if (services.connections) {
     registerConnectionRoutes(app, {
+      ...(deps.conversations ? { threads: deps.conversations.threads } : {}),
       connections: services.connections,
       ...(services.messageLog ? { messageLog: services.messageLog } : {}),
       ...(services.marketing ? { marketing: services.marketing } : {}),

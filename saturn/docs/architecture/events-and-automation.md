@@ -49,7 +49,7 @@ started.
 | sales | orders, confirmation calls, problems (exceptions) | – |
 | fulfillment | parcels, asking the courier, returns, refund requests | says nothing about money received |
 | finance | payments, cash on delivery, settlements | – |
-| support | tickets | – |
+| support | tickets, conversations | – |
 | customers | profile, consent, opting out | – |
 | integration | channels, messages, store and courier | – |
 | automation | flows: when, in which order, under which conditions, waiting, retries, history | no business rules; flows change other domains only through their services (older exceptions: section 12) |
@@ -118,6 +118,11 @@ taken back).
 | `exception.overdue` | sales | problem | id | A problem is past its time. An older event: it holds the whole record. | on record |
 | `ticket.opened` | support | ticket | type, priority | A customer's question or complaint was written down. | `ticket_opened` |
 | `ticket.status_changed` | support | ticket | type, from?, to | The ticket moved on. | `ticket_status` |
+| `conversation.waiting` | support | conversation | channel, why | A customer waits for a person's answer. | `customer_waiting` |
+| `conversation.answered` | support | conversation | channel | WhatsApp took a person's answer. | – |
+| `conversation.message_failed` | support | conversation | channel | A person's answer did not reach the customer. | – |
+| `conversation.status_changed` | support | conversation | from, to | Closed, or opened again. | – |
+| `conversation.assigned` | support | conversation | userId | Somebody takes care of it. | – |
 | `customer.message_read` | integration | message | channel, readBy? | A customer's message was read. readBy is empty when it answered nothing we asked. | on record |
 | `customer.consent_changed` | customers | customer | channel, purpose, granted | What the customer allows, for a channel and a purpose. | on record |
 | `customer.opted_out` | customers | customer | source | This number wants no more offers. | on record |
@@ -145,6 +150,7 @@ own way out of the step; it is not an error and is not tried again.
 | `ship` | fulfillment | everything the "ship" button checks | the order's own request key. Never repeated when the result is not known |
 | `request_refund` | fulfillment | section 6 | one refund per return |
 | `open_ticket` | support | the order exists | one ticket per run and step |
+| `hand_over` | support | the customer has a conversation | one hand-over per run and step |
 | `message`, `ask`, `upsell` | integration | opted out, limits, hours, channel | written down before sending. Never repeated when the result is not known |
 | `notify_team` | integration | a team channel exists | as above |
 

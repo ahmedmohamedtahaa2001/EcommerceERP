@@ -64,6 +64,13 @@ export const DOMAIN_EVENTS = {
   "ticket.opened": spec("support", "ticket", "A customer's question or complaint was written down.", z.looseObject({ type: state, priority: state })),
   "ticket.status_changed": spec("support", "ticket", "The ticket moved on.", z.looseObject({ type: state, from: state.optional(), to: state })),
 
+  "conversation.waiting": spec("support", "conversation", "A customer waits for a person's answer: they wrote something nobody else read, or an automation gave the chat to a person.",
+    z.looseObject({ channel: state, why: z.enum(["message", "handed_over", "answer_failed"]) })),
+  "conversation.answered": spec("support", "conversation", "The provider took a person's answer. Not that it arrived.", z.looseObject({ channel: state })),
+  "conversation.message_failed": spec("support", "conversation", "A person's answer did not reach the customer, now or later.", z.looseObject({ channel: state })),
+  "conversation.status_changed": spec("support", "conversation", "It was closed, or opened again.", moved),
+  "conversation.assigned": spec("support", "conversation", "Somebody takes care of it.", z.looseObject({ userId: id })),
+
   "customer.message_read": spec("integration", "message", "A customer's message was read. readBy is empty when it answered nothing we asked.", z.looseObject({ channel: state, readBy: state.optional() })),
   "customer.consent_changed": spec("customers", "customer", "What the customer allows, for a channel and a purpose.", z.looseObject({ channel: state, purpose: state, granted: z.boolean() })),
   "customer.opted_out": spec("customers", "customer", "This number wants no more offers.", z.looseObject({ source: state })),

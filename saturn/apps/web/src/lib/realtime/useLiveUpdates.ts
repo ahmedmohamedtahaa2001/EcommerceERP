@@ -68,13 +68,20 @@ const ISOLATED: ReadonlyArray<{ keys: (key: string) => boolean; areas: ReadonlyS
   },
   {
     keys: (k) => k === "tickets" || k === "ticket",
-    areas: new Set(["tickets", "support", "inbox", "customers", "orders", "macros"]),
+    areas: new Set(["tickets", "support", "inbox", "conversations", "customers", "orders", "macros"]),
+  },
+  {
+    keys: (k) => k === "conversations",
+    areas: new Set(["conversations", "tickets", "support", "inbox", "customers", "orders"]),
   },
   {
     keys: (k) => k === "leads" || k === "lead-scorecards",
     areas: new Set(["leads", "customers", "orders"]),
   },
 ];
+
+/** Areas that matter only to the families naming them: customers write all day, and no other screen shows it. */
+const NARROW = new Set(["conversations"]);
 
 /**
  * Whether a change to `areas` can affect the query `queryKey`. Pure.
@@ -85,7 +92,7 @@ export function isAffected(queryKey: readonly unknown[], areas: ReadonlySet<stri
   if (areas.size === 0 || areas.has("*")) return true;
   const key = String(queryKey[0]);
   const family = ISOLATED.find((f) => f.keys(key));
-  if (!family) return true;
+  if (!family) return [...areas].some((a) => !NARROW.has(a));
   for (const area of areas) if (family.areas.has(area)) return true;
   return false;
 }

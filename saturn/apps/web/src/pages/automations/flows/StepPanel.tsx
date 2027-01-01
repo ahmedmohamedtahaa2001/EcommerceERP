@@ -99,14 +99,14 @@ export function StepPanel({ graph, node, names, tags, offers, people, problems, 
       form = (
         <>
           <Select label={t("fl.trigger")} value={c.type ?? ""} onChange={(e) => onConfig({
-            type: e.target.value as FlowTrigger, oncePerOrder: !["shipment_status", "call_released", "call_result", "manual", "order_edited", "ticket_opened", "return_status"].includes(e.target.value), ...(e.target.value === "order_waiting" ? { is: "validated", minutes: 1440 } : {}) })}
+            type: e.target.value as FlowTrigger, oncePerOrder: !["shipment_status", "call_released", "call_result", "manual", "order_edited", "ticket_opened", "return_status", "customer_waiting"].includes(e.target.value), ...(e.target.value === "order_waiting" ? { is: "validated", minutes: 1440 } : {}) })}
             options={FLOW_TRIGGERS.map((x) => ({ value: x, label: t(`fl.trigger.${x}`) }))} />
           {states ? (
             <Select label={t(any ? "fl.trigger.which" : "fl.trigger.is")} value={c.is ?? ""} onChange={(e) => set({ is: e.target.value || undefined } as never)}
               options={[...(any ? [{ value: "", label: t("fl.trigger.any") }] : []), ...states.map((s) => ({ value: s, label: startValue(type, s, t) }))]} />
           ) : null}
           {type === "order_waiting" ? <Minutes label={t("fl.trigger.for")} value={c.minutes} onChange={(minutes) => set({ minutes })} /> : null}
-          {["order_waiting", "call_result", "payment_collected", "problem_opened", "manual", "call_opened", "call_assigned", "return_status", "refund_status", "payment_partial", "ticket_opened", "ticket_status"].includes(type) ? <Note>{t(`fl.trigger.${type}.hint`)}</Note> : null}
+          {["order_waiting", "call_result", "payment_collected", "problem_opened", "manual", "call_opened", "call_assigned", "return_status", "refund_status", "payment_partial", "ticket_opened", "ticket_status", "customer_waiting"].includes(type) ? <Note>{t(`fl.trigger.${type}.hint`)}</Note> : null}
           {c.type === "order_created" ? <Input label={t("fl.trigger.channel")} hint={t("fl.trigger.channelHint")} dir="ltr" value={c.is ?? ""} maxLength={40} onChange={(e) => set({ is: e.target.value.trim() || undefined } as never)} /> : null}
           <label className="flex items-start gap-2 text-body2">
             <input type="checkbox" className="mt-1" checked={c.oncePerOrder !== false} onChange={(e) => set({ oncePerOrder: e.target.checked })} />
@@ -229,6 +229,15 @@ export function StepPanel({ graph, node, names, tags, offers, people, problems, 
           <Input label={t("fl.ticket.title")} dir="auto" value={c.title ?? ""} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
           <Words label={t("fl.ticket.text")} value={c.text} onChange={(text) => set({ text: text || undefined } as never)} max={500} />
           <Note>{t("fl.ticket.note")}</Note>
+        </>
+      );
+      break;
+    case "hand_over":
+      form = (
+        <>
+          {person(t("fl.handOver.who"), t("fl.handOver.anyone"))}
+          <Words label={t("fl.handOver.text")} value={c.text} onChange={(text) => set({ text: text || undefined } as never)} max={1000} />
+          <Note>{t("fl.handOver.note")}</Note>
         </>
       );
       break;

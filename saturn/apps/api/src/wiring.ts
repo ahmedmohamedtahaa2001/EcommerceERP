@@ -97,6 +97,7 @@ import { DEFAULT_QUEUE_RULES, queueRulesProblem } from "@saturn/domain";
 import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
 import { TemplateRegistry } from "./contexts/integration/connections/templates";
+import { customerFile } from "./contexts/integration/connections/threads";
 import { MessageLog } from "./contexts/integration/connections/message-log";
 import { MarketingGate } from "./contexts/integration/connections/marketing-gate";
 import { OrgMessenger } from "./contexts/integration/connections/messaging";
@@ -186,6 +187,8 @@ import { SourcingService } from "./contexts/inventory/suppliers/service";
 import { TenantSettingsService } from "./contexts/platform/settings/service";
 import { OutboundWebhookService } from "./contexts/integration/webhooks/outbound-service";
 import { InboxService } from "./contexts/support/inbox/service";
+import { ConversationService } from "./contexts/support/conversations/service";
+import { ThreadKeeper } from "./contexts/support/conversations/thread-keeper";
 import { systemClock } from "@saturn/shared";
 import { WorkLockService } from "./contexts/support/work-locks/service";
 import { PlatformAdminService } from "./contexts/platform/platform-admin/service";
@@ -309,7 +312,8 @@ export function buildFullApp(
   const messageLog = new MessageLog(pool);
   const marketingGate = new MarketingGate(pool);
   const catalogChanges = new CatalogChangeService(pool);
-  const messenger = new OrgMessenger(connections, undefined, messageLog, marketingGate);
+  const threads = new ThreadKeeper({ pool, clock: systemClock, changed: (tenantId) => events.changed(tenantId, "conversations", null) });
+  const messenger = new OrgMessenger(connections, undefined, messageLog, marketingGate, threads);
   const orderValidation = new OrderValidationService({
     onValidated: async (tenantId, order) => {
       if (order.payment.method === "cod" && confirmations) {
@@ -474,7 +478,19 @@ export function buildFullApp(
     floor: new FloorService({ pool, production }),
     workforce: new WorkforceService({ pool }),
   };
-  const inbox = new InboxService({ pool, clock: systemClock });
+  const inbox: InboxService = new InboxService({
+    pool, clock: systemClock,
+    sendReply: (tenantId, r, also) => conversations.replyForTicket(tenantId, r.customerId, r, r.body, r.requestId, also),
+  });
+  const conversations: ConversationService = new ConversationService({
+    pool, clock: systemClock, messenger, tickets: inbox, changed: (tenantId) => events.changed(tenantId, "conversations", null),
+    reported: (tenantId, messageIds) => threads.reported(tenantId, messageIds),
+    templates: async (tenantId) => {
+      const known = await templates.overview(tenantId);
+      return known.templates.filter((x) => x.status === "APPROVED" && x.language === known.language && !x.needsMore && x.body !== null)
+        .map((x) => ({ name: x.name, category: x.category, body: x.body!, values: x.values }));
+    },
+  });
   const kpiService = new KpiService({ pool, clock: systemClock });
   const crm = new CrmService({ pool, clock: systemClock, kpis: kpiService });
   const alertWatch = new AlertWatchService({ pool, settings });
@@ -583,7 +599,7 @@ export function buildFullApp(
   const orderTags = new OrderTagService(pool);
   const flowRunner = new FlowRunner({
     pool, messenger, words: flowWords, clock: systemClock, off: process.env.FLOWS_DISABLED === "1",
-    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tickets: inbox, returns, tags: orderTags, notes: eventStore, bosta, clock: systemClock }),
+    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tickets: inbox, chats: threads, returns, tags: orderTags, notes: eventStore, bosta, clock: systemClock }),
   });
   const tagRules = new TagRuleService({ pool, settings });
   const digest = new DigestService({ pool, messenger, settings });
@@ -717,6 +733,7 @@ export function buildFullApp(
       scorecards,
       manufacturing,
       inbox,
+      conversations: { service: conversations, threads, file: (tenantId, fileId) => customerFile({ connections }, tenantId, fileId) },
       crm,
       starterAutomations,
       leads,
@@ -734,7 +751,7 @@ export function buildFullApp(
       cancellations,
       fulfillment: new FulfillmentService(pool, settings),
       customerInsights: new CustomerInsightsService(pool, settings),
-      support: new SupportService(pool),
+      support: new SupportService(pool, (tenantId, customerId) => conversations.besideTicket(tenantId, customerId)),
       recipes,
       automation: { flows, why: new FlowWhy(pool), offers: new OfferService(pool), tagRules, runner: flowRunner, canReach: (tenantId) => messenger.hasWhatsApp(tenantId) },
       messageLog,
@@ -773,7 +790,7 @@ export function buildFullApp(
     pool,
     lock: sharedJobLock(controlPool),
     log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
-    jobs: backgroundJobs({ eventLog, callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
+    jobs: backgroundJobs({ eventLog, threads, callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
   });
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => jobs.start());

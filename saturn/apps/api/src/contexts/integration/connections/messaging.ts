@@ -6,6 +6,7 @@ import { graphUrl } from "./meta-api";
 import type { MessageLog } from "./message-log";
 import type { ConnectionService, Credentials } from "./service";
 import { smtpTransport } from "./service";
+import type { ThreadPort } from "./threads";
 import { redactSecrets } from "./vault";
 
 /**
@@ -51,6 +52,8 @@ export interface OutboundMessage {
   imageUrl?: string;
   /** Use this channel or none; absent: WhatsApp, and SMS when WhatsApp does not take it. */
   only?: "whatsapp" | "sms";
+  /** Whoever sends it keeps it in the customer's thread already. */
+  inThread?: true;
 }
 
 /**
@@ -117,6 +120,7 @@ export class OrgMessenger {
     private readonly fetch: ProviderFetch = defaultProviderFetch,
     private readonly log?: Pick<MessageLog, "accepted">,
     private readonly gate?: Pick<MarketingGate, "take" | "giveBack">,
+    private readonly threads?: Pick<ThreadPort, "sent">,
   ) {}
 
   /** A provider call whose failure says whether trying again is safe. */
@@ -158,6 +162,28 @@ export class OrgMessenger {
    * or "marketing_limit": no provider was asked, and no account is at fault.
    */
   async send(tenantId: string, message: OutboundMessage): Promise<SendResult> {
+    const told = (channel: "whatsapp" | "sms", messageId: string | null) => this.tellThread(tenantId, message, channel, messageId);
+    try {
+      const sent = await this.allowed(tenantId, message);
+      if (sent.channel !== "simulated") await told(sent.channel, sent.providerMessageId);
+      return sent;
+    } catch (error) {
+      // Perhaps the customer has it: whoever reads the thread must know.
+      if (failureOf(error) === "uncertain") await told(error instanceof MessagingError && error.message.startsWith("SMS") ? "sms" : "whatsapp", null);
+      throw error;
+    }
+  }
+
+  /** The customer's thread shows what SATURN wrote. It is out either way: a thread that can't be written must not make it look failed. */
+  private async tellThread(tenantId: string, m: OutboundMessage, channel: "whatsapp" | "sms", messageId: string | null): Promise<void> {
+    if (!this.threads || m.inThread || m.purpose === "team") return;
+    const choices = channel === "whatsapp" ? (m.buttons ?? m.list?.rows ?? []).map((b) => `[${b.title}]`).join(" ") : "";
+    await this.threads.sent(tenantId, {
+      to: m.to, channel, body: choices ? `${m.body}\n${choices}` : m.body, messageId, template: channel === "whatsapp" && m.templateParams !== undefined,
+    }).catch(() => undefined);
+  }
+
+  private async allowed(tenantId: string, message: OutboundMessage): Promise<SendResult> {
     if (message.purpose !== "marketing") return this.deliver(tenantId, message);
     // Without the gate nobody can say whether they may be written to.
     const place = this.gate ? await this.gate.take(tenantId, message.to, message.templateConfigKey ?? message.templateName ?? "message") : { refused: "opted_out" as const };
@@ -410,7 +436,7 @@ export function inboundWhatsAppTexts(body: unknown): InboundText[] {
       (m.button as { text?: string } | undefined)?.text ??
       (m.interactive as { button_reply?: { title?: string } } | undefined)?.button_reply?.title ??
       (m.interactive as { list_reply?: { title?: string } } | undefined)?.list_reply?.title;
-    if (typeof m.from === "string" && m.from !== "" && typeof text === "string" && typeof m.id === "string") {
+    if (typeof m.from === "string" && m.from !== "" && typeof text === "string" && typeof m.id === "string" && !/\p{Cc}/u.test(m.id)) {
       out.push({
         from: m.from, text, messageId: m.id,
         ...(buttonId ? { choiceId: buttonId } : {}),

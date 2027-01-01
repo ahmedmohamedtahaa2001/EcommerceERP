@@ -2,6 +2,7 @@ import { isHiddenPhone } from "../../components/PhoneLink";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CustomerPhones } from "./CustomerPhones";
+import { OpenChatButton } from "../inbox/OpenChatButton";
 import { CustomerTimeline } from "./CustomerTimeline";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -106,6 +107,7 @@ export function CustomerDetailPage() {
               <Button variant="outlined">{t("customers.detail.whatsapp")}</Button>
             </a>
           )}
+          <OpenChatButton by={{ customerId: customer.id }} />
           <Button variant="outlined" onClick={() => setEditOpen(true)}>
             {t("customers.detail.edit")}
           </Button>

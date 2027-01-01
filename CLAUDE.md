@@ -58,7 +58,8 @@ Everything that ships lives in `saturn/`.
 - **Money:** profit per order/product/governorate, COD with the courier,
   settlements, business costs.
 - **People & service:** customers (profiles, lifecycle, segments), leads and
-  routing, support desk/tickets, notifications, morning digest.
+  routing, support desk/tickets, the Inbox (customers' WhatsApp conversations,
+  `support/conversations/`, `docs/architecture/inbox.md`), notifications, morning digest.
 - **Platform:** RBAC roles per organization, audit trail, API keys, MCP server
   for agents (`apps/mcp`), n8n automations, platform super admin.
 

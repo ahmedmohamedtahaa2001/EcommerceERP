@@ -72,8 +72,8 @@ export const CONTEXT_MAP: Readonly<Record<ContextName, BoundedContext>> = {
   },
   support: {
     purpose: "Customer service: tickets and conversations, inbox, SLAs, work locks.",
-    modules: ["support", "tickets", "inbox", "work-locks"],
-    uses: ["finance"],
+    modules: ["support", "tickets", "inbox", "conversations", "work-locks"],
+    uses: ["finance", "integration"],
   },
   analytics: {
     purpose: "Read models: dashboard, KPIs, reports and report library, scorecards, morning digest, exports.",

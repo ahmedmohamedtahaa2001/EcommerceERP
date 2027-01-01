@@ -8,7 +8,7 @@ import type { DomainEventType } from "./domain-events";
 
 export const FLOW_TRIGGERS = ["order_created", "order_status", "shipment_created", "shipment_status", "call_released", "return_requested",
   "order_waiting", "call_result", "payment_collected", "problem_opened", "manual",
-  "order_edited", "call_opened", "call_assigned", "return_status", "refund_status", "payment_partial", "ticket_opened", "ticket_status"] as const;
+  "order_edited", "call_opened", "call_assigned", "return_status", "refund_status", "payment_partial", "ticket_opened", "ticket_status", "customer_waiting"] as const;
 export type FlowTrigger = (typeof FLOW_TRIGGERS)[number];
 
 export const FLOW_STATUSES = ["draft", "published", "paused", "archived"] as const;
@@ -19,7 +19,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export const FLOW_STEPS = [
   "message", "ask", "upsell", "notify_team",
-  "set_status", "assign", "tag", "note", "issue", "ship", "open_call", "open_ticket", "request_refund",
+  "set_status", "assign", "tag", "note", "issue", "ship", "open_call", "open_ticket", "request_refund", "hand_over",
   "check", "check_address", "wait",
 ] as const;
 export type FlowStepKind = (typeof FLOW_STEPS)[number];
@@ -179,6 +179,7 @@ export const TRIGGER_EVENTS: Readonly<Record<FlowTrigger, TriggerEvent | null>> 
   problem_opened: { event: "problem.opened", choice: "reason" },
   ticket_opened: { event: "ticket.opened", choice: "type", notByAutomation: true },
   ticket_status: { event: "ticket.status_changed", choice: "to", values: FLOW_TICKET_STATES, mustChoose: true, notByAutomation: true },
+  customer_waiting: { event: "conversation.waiting", only: { why: "message" }, notByAutomation: true },
   order_waiting: null,
   manual: null,
 };
@@ -342,6 +343,7 @@ export function exitsOf(node: Pick<FlowNode, "kind" | "config">): string[] {
     case "ship": return ["created", "failed"];
     case "open_call": case "open_ticket": return ["opened", "not_opened"];
     case "request_refund": return ["requested", "not_requested"];
+    case "hand_over": return ["handed_over", "not_handed_over"];
     case "check": return ["yes", "no"];
     case "check_address": return ["complete", "incomplete"];
     default: return ["next"];
@@ -422,6 +424,7 @@ function stepProblems(node: FlowNode): string[] {
       if (!text(c.title, 120)) out.push("title");
       if (!(TICKET_TYPES as readonly string[]).includes(c.ticketType ?? "")) out.push("ticket_type");
       break;
+    case "hand_over": if (c.text && !text(c.text, 1000)) out.push("text"); break;
     case "wait": if (!between(c.minutes, 1, MAX_WAIT_MINUTES)) out.push("minutes"); break;
     case "check": {
       const groups = c.groups ?? [];

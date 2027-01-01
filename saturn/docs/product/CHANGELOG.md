@@ -25,6 +25,24 @@ API, console and **one migration** (`20270111000100`: one table, three functions
 
 ---
 
+## The Inbox: customers' WhatsApp conversations
+
+API, console and **one migration** (`20270112000100`: new columns on a table nobody used on screen, one new table, one column on ticket messages; it changes no business row). Nothing is switched on by it, and without WhatsApp connected nothing can be sent.
+
+- **Customers → Inbox.** Every WhatsApp message of a customer is kept in one conversation per number, with our answers, automatic messages and notes for the team. Before, messages were read by the automations and then not shown anywhere.
+- **Who waits.** A customer waits until WhatsApp took an answer. If an answer fails, also hours later, they wait again. Lists for waiting, with nobody, mine, unread, all open and closed.
+- **Answers that tell the truth.** Each one shows whether it is being sent, taken, delivered, read, failed (with the reason) or unclear. An unclear one is never sent again by itself.
+- **WhatsApp's 24 hours.** After that only an approved template can be sent, and the screen says so.
+- **Two people.** Whoever answers second is told that a colleague has just answered.
+- **Beside it:** the customer, their last orders and open tickets; choose the customer, make a ticket, give it to a colleague.
+- **Support tickets:** with WhatsApp connected, a reply is really sent and shows what became of it. Without it, it is only written down, as before. "I answered another way" writes down an answer given by phone.
+- **Automation:** a new start "a customer writes and needs an answer" and a new step "give the chat to a person". The steps for a confirmation call, a support ticket and a refund are now also in the list of steps to add; they were missing there.
+- **Hidden numbers:** more ways of writing a phone number are now recognised and hidden from people who may not see them, everywhere in SATURN.
+- **For developers:** [how it works](../architecture/inbox.md).
+- **Checked** with invented data on local databases and in a browser, in both languages and on a phone's width. **Not checked:** real WhatsApp messages, pictures and delivery reports.
+
+---
+
 ## Automation as shared infrastructure
 
 API, console and **one migration** (`20270110000100`: columns and indexes, triggers that write events, stricter rights on the event log; it writes the events of the last 25 hours and changes no business row). Nothing is switched on by it.

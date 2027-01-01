@@ -9,13 +9,13 @@ type T = (key: string, params?: Record<string, string | number>) => string;
 export const STEP_HUE: Record<FlowNode["kind"], Hue> = {
   trigger: "violet",
   message: "green", ask: "green", upsell: "green", notify_team: "teal",
-  set_status: "blue", assign: "blue", tag: "blue", note: "blue", issue: "rose", open_call: "blue", open_ticket: "rose", request_refund: "amber", ship: "blue",
+  set_status: "blue", assign: "blue", tag: "blue", note: "blue", issue: "rose", open_call: "blue", open_ticket: "rose", hand_over: "teal", request_refund: "amber", ship: "blue",
   check: "amber", check_address: "amber", wait: "teal",
 };
 export const STEP_GROUPS: { key: string; kinds: Exclude<FlowNode["kind"], "trigger">[] }[] = [
   { key: "customer", kinds: ["message", "ask", "upsell"] },
-  { key: "order", kinds: ["set_status", "assign", "tag", "note", "issue", "ship"] },
-  { key: "team", kinds: ["notify_team"] },
+  { key: "order", kinds: ["set_status", "assign", "tag", "note", "issue", "open_call", "open_ticket", "request_refund", "ship"] },
+  { key: "team", kinds: ["notify_team", "hand_over"] },
   { key: "logic", kinds: ["check", "check_address", "wait"] },
 ];
 
@@ -108,6 +108,7 @@ export function summary(node: FlowNode, t: T, names: Names): string {
     case "open_call": return t("fl.sum.call");
     case "open_ticket": return c.title?.trim() || t("fl.sum.write");
     case "request_refund": return t("fl.sum.refund");
+    case "hand_over": return c.userId ? names.people.get(c.userId) ?? "—" : t("fl.sum.handOver");
     case "check": return rulesText(c.match, c.rules, c.groups, t) || t("fl.sum.choose");
     case "check_address": return t("fl.sum.address");
     case "wait": return minutesText(c.minutes, t);
@@ -130,6 +131,8 @@ export function eventValue(type: string, payload: Record<string, unknown>, t: T)
     case "shipment.request_changed": return known(["pending", "succeeded", "failed", "unknown"], "request", v("to"), t);
     case "payment.status_changed": return known(["pending", "partially_collected", "collected"], "money", v("to"), t);
     case "ticket.opened": return known(TICKET_TYPES, "ticket", v("type"), t);
+    case "conversation.waiting": return known(["message", "handed_over", "answer_failed"], "wait", v("why"), t);
+    case "conversation.status_changed": return known(["open", "closed"], "chat", v("to"), t);
     case "ticket.status_changed": return known(FLOW_TICKET_STATES, "ticketState", v("to"), t);
     case "problem.opened": case "problem.resolved": { const key = `reason.${v("reason")}`; const text = t(key); return text === key ? v("reason") : text; }
     default: return v("to");

@@ -533,6 +533,21 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["which-item", "المتجر مابيديش كود للمنتج ده، وفيه كذا مقاس بنفس الاسم. افتح الطلب وحدد أنهي واحد.", "The store gives this item no SKU, and several sizes share its name. Open the order and say which one it is."],
   ["product-not-for-sale", "اختار منتج معروض للبيع.", "Choose a product that is on sale."],
   ["tag-rule-rules", "كمّل الشروط.", "Complete the conditions."],
+  ["window-closed", "عدّى أكتر من ٢٤ ساعة على آخر رسالة من العميل. ابعت قالب معتمد.", "More than 24 hours since the customer's last message. Send an approved template."],
+  ["not-connected", "اربط واتساب الأول. مفيش حاجة اتبعتت.", "Connect WhatsApp first. Nothing was sent."],
+  ["no-number", "مفيش رقم موبايل مصري صحيح.", "There is no valid Egyptian mobile number."],
+  ["answered-meanwhile", "زميلك رد قبلك. اقرا رده الأول.", "A colleague has just answered. Read it first."],
+  ["assigned-meanwhile", "حد تاني لسه مغيّر مين ماسك المحادثة.", "Somebody else has just changed who has this conversation."],
+  ["already-retried", "الرسالة دي اتبعتت تاني قبل كده.", "This message was already sent again."],
+  ["may-have-arrived", "ممكن تكون وصلت. بص في واتساب الأول.", "It may have arrived. Check in WhatsApp first."],
+  ["did-not-fail", "الرسالة دي وصلت لواتساب، فمش محتاجة تتبعت تاني.", "This message did not fail, so it is not sent again."],
+  ["template-not-ready", "القالب ده مش متاح للإرسال دلوقتي.", "This template can't be sent now."],
+  ["template-values", "كمّل كل قيم القالب.", "Fill in every value of the template."],
+  ["person-may-not", "الشخص ده مالوش صلاحية يرد على العملاء.", "This person may not answer customers."],
+  ["phones-hidden", "ده متاح بس للي يقدر يشوف أرقام العملاء.", "Only those who may see customers' phone numbers can do this."],
+  ["file-gone", "الملف مش موجود.", "The file is not there."],
+  ["may-not-answer", "الرد على العملاء محتاج صلاحية تعديل العملاء. مفيش حاجة اتبعتت.", "Writing to customers needs the right to change customers. Nothing was sent."],
+  ["people-only", "ده لازم شخص يعمله بنفسه.", "Only signed-in people can do this."],
 ];
 
 export const dict = {

@@ -515,6 +515,11 @@ export class FlowRunner {
            left join tickets x on e.aggregate_type = 'ticket' and x.id = e.aggregate_id where e.id = $1`, [run.event_id]))).rows[0]?.status;
       return !now || (start.type === "ticket_opened" ? now !== "resolved" && now !== "closed" : now === (start.type === "payment_partial" ? "partially_collected" : start.is));
     }
+    // "We saw your message" must not come after a person answered it.
+    if (start.type === "customer_waiting") {
+      return (await this.server((c) => c.query(
+        "select 1 from outbox_events e join conversations v on v.id = e.aggregate_id where e.id = $1 and v.waiting_since is not null", [run.event_id]))).rowCount === 1;
+    }
     const parcel = start.type === "shipment_created" || start.type === "shipment_status";
     const now = !parcel ? order.status : (await this.server((c) => c.query<{ status: string }>(
       `select s.status from flow_runs r join shipments s on s.id = ${start.type === "shipment_created" ? "r.source_id" : "(select e.shipment_id from shipment_events e where e.id = r.source_id)"} where r.id = $1`,
@@ -632,6 +637,10 @@ export class FlowRunner {
       case "open_ticket": {
         const body = c.text ? fillWords(c.text, order.words(inArabic(c.text) ? "ar" : "en", now)) : undefined;
         return this.did(await ports.openTicket(tenant, order.orderId, { type: c.ticketType!, subject: c.title!, ...(body ? { body } : {}), key: `${run.id} ${node.id}` }), "opened", "not_opened", body ? { text: body } : {});
+      }
+      case "hand_over": {
+        const why = c.text ? fillWords(c.text, order.words(inArabic(c.text) ? "ar" : "en", now)) : run.flow_name;
+        return this.did(await ports.handOver(tenant, order.orderId, { key: `${run.id} ${node.id}`, userId: c.userId ?? null, why }), "handed_over", "not_handed_over", c.text ? { text: why } : {});
       }
       case "request_refund":
         return this.did(await ports.requestRefund(tenant, order.orderId, { returnId: await this.aboutId(run, "return"), key: `${run.id} ${node.id}` }), "requested", "not_requested");

@@ -1,6 +1,8 @@
 import type { Pool } from "pg";
 
 import { SLA_HOURS, type TicketPriority } from "../inbox/service";
+import type { ConversationService } from "../conversations/service";
+import { stateOf } from "../conversations/types";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 
 /**
@@ -27,11 +29,12 @@ const num = (v: unknown) => Number(v ?? 0);
 const round1 = (v: unknown) => (v === null || v === undefined ? null : Math.round(Number(v) * 10) / 10);
 
 export class SupportService {
-  constructor(private readonly pool: Pool) {}
+  /** `beside`: whether a reply can go out on WhatsApp from here, and what the customer's chat still waits for. */
+  constructor(private readonly pool: Pool, private readonly beside?: ConversationService["besideTicket"]) {}
 
   /** The ticket, its conversation, and who / what it's about. */
   async get(tenantId: string, id: string) {
-    return withOrg(this.pool, tenantId, async (c) => {
+    const ticket = await withOrg(this.pool, tenantId, async (c) => {
       const t = (
         await c.query(
           `select t.*, cu.full_name as customer_name, cu.phone as customer_phone, o.order_number,
@@ -49,8 +52,11 @@ export class SupportService {
       if (!t) throw new SupportError("Ticket not found.", 404);
       const messages = (
         await c.query(
-          `select id, body, internal, direction, channel, created_at from ticket_messages
-            where organization_id = $1 and ticket_id = $2 order by created_at`,
+          `select m.id, m.body, m.internal, m.direction, m.channel, m.created_at, x.conversation_id, x.status as own_state, x.provider_message_id,
+                  d.status as said from ticket_messages m
+             left join conversation_messages x on x.id = m.conversation_message_id
+             left join message_deliveries d on d.organization_id = x.organization_id and d.channel = x.channel and d.provider_message_id = x.provider_message_id
+            where m.organization_id = $1 and m.ticket_id = $2 order by m.created_at`,
           [tenantId, id],
         )
       ).rows;
@@ -75,9 +81,13 @@ export class SupportService {
         resolvedAt: t.resolved_at,
         messages: messages.map((m) => ({
           id: m.id, body: m.body, internal: m.internal, direction: m.direction, channel: m.channel, createdAt: m.created_at,
+          /** Sent from SATURN: what became of it, and where the conversation is. Null: only written down. */
+          state: m.own_state ? stateOf(m.own_state, m.said) : null, conversationId: m.conversation_id,
         })),
       };
     });
+    const beside = ticket.customerId && this.beside ? await this.beside(tenantId, ticket.customerId as string) : { canSend: false, chat: null };
+    return { ...ticket, ...beside };
   }
 
   /** The list for the desk: open first by SLA, with customer and order. */

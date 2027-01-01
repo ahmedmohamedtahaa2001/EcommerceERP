@@ -1,7 +1,7 @@
-import { requirePermission } from "../../platform/auth/context";
+import { principalCan, requirePermission, requirePrincipal } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";
 import { paginationOf, toPage } from "../../platform/platform/list-contract";
-import { routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
+import { requestKeyOf, routeTenantId as tenantOf } from "../../platform/auth/route-helpers";
 import type { AuditWriter } from "../../platform/audit/types";
 import type { FastifyInstance } from "fastify";
 import { InboxService } from "./service";
@@ -101,12 +101,16 @@ export function registerInboxRoutes(
         body: String(body.body ?? ""),
         internal: body.internal !== false,
         channel: (body.channel as string) ?? "internal",
+        requestId: requestKeyOf(request),
+        seen: typeof body.seen === "number" && Number.isSafeInteger(body.seen) && body.seen >= 0 ? body.seen : null,
+        recordOnly: body.recordOnly === true,
+        mayAnswer: principalCan(requirePrincipal(request), "customers:write"),
       });
       await recordAudit(request, audit, {
         action: "ticket.replied",
         objectType: "ticket",
         objectId: id,
-        after: result,
+        after: { id: result.id, sent: result.sent, state: result.state },
       });
       return result;
     },

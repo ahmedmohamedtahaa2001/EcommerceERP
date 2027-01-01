@@ -116,6 +116,10 @@ export const REDACT_PATHS = [
   "headers.authorization",
   'headers["x-api-key"]',
   "headers.cookie",
+  // A refused row is quoted there whole, with the customer's words.
+  "err.detail",
+  "err.where",
+  "error.detail",
   "body.apiKey",
   "body.password",
   "body.phone",
