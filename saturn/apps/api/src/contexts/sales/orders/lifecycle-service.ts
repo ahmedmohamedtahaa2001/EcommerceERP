@@ -1,17 +1,9 @@
 import { canTransition, ORDER_STATES, type OrderState } from "@saturn/domain";
 
-import { OrderError, OrderNotFoundError, OrderValidationError } from "./errors";
-import type { OrderEventContext, OrderStore } from "./types";
+import { InvalidOrderTransitionError, OrderError, OrderNotFoundError, OrderValidationError } from "./errors";
 
-export class InvalidOrderTransitionError extends OrderError {
-  constructor(from: string, to: string) {
-    super(
-      "invalid-transition",
-      `An order cannot move from ${from} to ${to}.`,
-      409,
-    );
-  }
-}
+export { InvalidOrderTransitionError } from "./errors";
+import type { OrderEventContext, OrderStore } from "./types";
 
 /** The label step needs a real shipment (a linked Bosta delivery or a carrier booking). */
 export class ShipmentRequiredError extends OrderError {

@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { getWarehouseProgress } from "../../lib/api/warehouse";
 import { formatDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { Card, Tag } from "../../components/ui";
+import { ApiError } from "../../lib/api/client";
+import { Card, ErrorState, Tag } from "../../components/ui";
 
 type Step = { key: string; done: boolean; detail?: string | undefined };
 
@@ -19,6 +20,9 @@ export function OrderWarehouseCard({ orderId }: { orderId: string }) {
     queryFn: () => getWarehouseProgress(orderId),
   });
   const p = query.data;
+  if (query.isError && !(query.error instanceof ApiError && query.error.status === 403)) {
+    return <Card className="p-6"><ErrorState error={query.error} onRetry={() => void query.refetch()} /></Card>;
+  }
   if (!p || (!p.inBatch && !p.packedAt)) return null;
 
   const steps: Step[] = [

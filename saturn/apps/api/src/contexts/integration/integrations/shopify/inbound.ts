@@ -46,7 +46,11 @@ export interface ShopifyOrderPayload {
   updated_at?: string | null;
   line_items?: Array<{
     sku?: string | null;
+    /** The store's own id of the product variant; absent for a custom item or a deleted one. */
+    variant_id?: number | string | null;
     title?: string | null;
+    /** The size or colour, as the store names it. */
+    variant_title?: string | null;
     quantity: number;
     price: string;
   }>;
@@ -263,12 +267,47 @@ export interface LineFact {
 
 /**
  * True when two orders carry the same items (SKU, quantity and price),
- * whatever their order. Pure, for tests.
+ * whatever their order and however an item is split over lines. Pure, for tests.
  */
 export function sameLines(a: readonly LineFact[], b: readonly LineFact[]): boolean {
-  const key = (lines: readonly LineFact[]) =>
-    lines.map((l) => `${l.sku}\u0000${l.quantity}\u0000${l.unitPriceMinor}`).sort().join("\n");
+  const key = (lines: readonly LineFact[]) => {
+    const sum = new Map<string, number>();
+    for (const l of lines) {
+      const k = `${l.sku}\u0000${l.unitPriceMinor}`;
+      sum.set(k, (sum.get(k) ?? 0) + l.quantity);
+    }
+    return [...sum].map(([k, n]) => `${k}\u0000${n}`).sort().join("\n");
+  };
   return key(a) === key(b);
+}
+
+/** The address text SATURN keeps of a store address. */
+export function addressText(a: ShopifyAddress | null | undefined): { line1: string; line2?: string; city?: string; governorate: string } {
+  const [line2, city] = [clean(a?.address2), clean(a?.city)];
+  return {
+    // An order with no street at all is still imported (so SATURN's orders and
+    // revenue match Shopify), marked so staff can ask the customer.
+    line1: clean(a?.address1) ?? NO_ADDRESS,
+    ...(line2 ? { line2 } : {}),
+    ...(city ? { city } : {}),
+    governorate: clean(a?.province) ?? city ?? NO_ADDRESS,
+  };
+}
+
+/** The name of an item's size, in one spelling. Empty: it has none. */
+export const itemSize = (item: ShopifyLineItem): string => {
+  const size = clean(item.variant_title)?.toLowerCase() ?? "";
+  return size === "default title" ? "" : size;
+};
+
+/** False for a copy from before SATURN read sizes: it can't say which one this is. */
+export const sizeKnown = (item: ShopifyLineItem): boolean => Boolean(clean(item.sku)) || item.variant_id !== undefined || item.variant_title !== undefined;
+
+/** Which of the store's items without a SKU this is: they share a title over all sizes. Empty for an item with a SKU. */
+export function storeItemKey(item: ShopifyLineItem): string {
+  if (clean(item.sku)) return "";
+  if (item.variant_id) return String(item.variant_id).slice(String(item.variant_id).lastIndexOf("/") + 1);
+  return itemSize(item) ? `title:${itemSize(item)}` : "";
 }
 
 /** Turns a Shopify order into an SATURN order request, or explains why it can't. */
@@ -302,11 +341,6 @@ export function mapShopifyOrder(
     );
   }
 
-  // An order with no street at all is still imported (so SATURN's orders and
-  // revenue match Shopify), marked so staff can ask the customer.
-  const line1 = clean(shipping?.address1) ?? NO_ADDRESS;
-  const governorate = clean(shipping?.province) ?? clean(shipping?.city) ?? NO_ADDRESS;
-
   const items = payload.line_items ?? [];
   if (items.length === 0) {
     throw new ShopifyMappingError(
@@ -327,9 +361,6 @@ export function mapShopifyOrder(
 
   const name =
     fullName(shipping) ?? fullName(payload.customer as ShopifyAddress);
-  const line2 = clean(shipping?.address2);
-  const city = clean(shipping?.city);
-
   const rawEmail = clean(payload.email)?.toLowerCase();
   const email =
     rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : undefined;
@@ -340,12 +371,7 @@ export function mapShopifyOrder(
       ...(name ? { fullName: name } : {}),
       ...(email ? { email } : {}),
     },
-    address: {
-      line1,
-      ...(line2 ? { line2 } : {}),
-      ...(city ? { city } : {}),
-      governorate,
-    },
+    address: addressText(shipping),
     lines,
     payment: {
       method: payload.financial_status === "paid" ? "prepaid" : "cod",

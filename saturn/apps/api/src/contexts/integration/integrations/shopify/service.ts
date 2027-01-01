@@ -1,11 +1,12 @@
 import { openField, sealField } from "../../connections/vault";
 import { withOrg } from "../../../../infrastructure/supabase/with-org";
 import { resolveGovernorate } from "@saturn/domain";
-import { DomainError } from "@saturn/shared";
-import type { Pool } from "pg";
+import { DomainError, normalizePhone } from "@saturn/shared";
+import type { Pool, PoolClient } from "pg";
 
 import { followStoreCurrency, type CurrencyChange } from "../../../platform/company/business-currency";
 import { IdempotencyConflictError } from "../../../sales/orders/errors";
+import { defaultDueAt } from "../../../sales/orders/exception-sla";
 import type { OrderService } from "../../../sales/orders/service";
 import {
   fetchShopInfo,
@@ -14,17 +15,21 @@ import {
   verifyLegacyToken,
 } from "./admin-auth";
 import {
+  decimalToMinor,
   fresherPayload,
+  lineSku,
   mapShopifyOrder,
   orderLineItems,
   sameLines,
+  sizeKnown,
   verifyShopifyHmac,
   type LineFact,
   type ShopifyOrderPayload,
 } from "./inbound";
+import { addressHash, productMatcher, withProductIds, type ShopifyDifference, withSaturnSkus } from "./order-link";
 import { IncompleteReadError } from "./read-all";
 
-/** Order states whose items may still change: nothing is reserved or packed yet. */
+/** Order states whose items may still change: the order has to pass its check (again) before it is packed. */
 const LINES_EDITABLE = new Set(["pending", "on_hold"]);
 
 /** What refreshing an imported order from Shopify changed. */
@@ -859,6 +864,8 @@ export class ShopifyService {
     // that copy is the one to import, and to keep for the next try.
     const payload = fresherPayload(existing.payload, incoming);
     let linked = false;
+    /** The product each item was filed under. */
+    let filed: Array<string | null> | null = null;
     const key = `shopify-${shopifyOrderId}`;
 
     let outcome: {
@@ -868,8 +875,10 @@ export class ShopifyService {
       detail: string | null;
     };
     try {
-      const request = mapShopifyOrder(payload);
-      const placeholders = await this.ensureVariants(tenantId, payload);
+      const matched = await this.matched(tenantId, payload);
+      filed = (matched.line_items ?? []).map((i) => i.sku ?? null);
+      const request = mapShopifyOrder(matched);
+      const placeholders = await this.ensureVariants(tenantId, matched);
       const created = await this.orders.createOrder(
         tenantId,
         key,
@@ -884,7 +893,7 @@ export class ShopifyService {
             tenantId,
             created.result.order.id,
             `Needs product link: ${placeholders.map((p) => `${p.title} (${p.sku})`).join(", ")} ` +
-              `no longer in the Shopify catalog; filed under archived products tagged "shopify-order-only".`,
+              `not in SATURN's catalog. Choose the right product on the item, then check the order again.`,
             false,
             null,
           )
@@ -909,7 +918,7 @@ export class ShopifyService {
         : refused ?? { status: "failed", orderId: null, code: (error as DomainError).code, detail: (error as DomainError).message };
     }
 
-    return withOrg(this.pool, tenantId, async (client) => {
+    const saved = await withOrg(this.pool, tenantId, async (client) => {
       // An order that entered keeps the copy it was made from, so the next sync
       // sees what changed since. A failed one keeps the freshest: another try
       // may have stored a newer copy while this one ran.
@@ -945,6 +954,12 @@ export class ShopifyService {
       );
       return toImport(done.rows[0]!);
     });
+    // A person matched one of its items while it entered: the order takes that product too.
+    if (saved.status === "imported" && saved.orderId && filed) {
+      const now = await this.matcher(tenantId, payload.line_items ?? []);
+      if ((payload.line_items ?? []).some((i, n) => now(i) !== filed![n])) await this.refreshImported(tenantId, saved.orderId, payload);
+    }
+    return saved;
   }
 
   /**
@@ -954,14 +969,23 @@ export class ShopifyService {
    * corrected). Shopify is the source of truth:
    *
    * - the delivery address always takes Shopify's;
-   * - the items are replaced while the order is pending or on hold and holds
-   *   no stock (a person's edit still on its way there is kept, unless it was
+   * - the items are replaced while the order is pending or on hold, and stock
+   *   it held for the old ones is freed (a person's edit still on its way there is kept, unless it was
    *   made on a list that was cut, see `lines_partial`); later, items are never changed under the warehouse's feet:
    *   the order gets a note with Shopify's items instead (once per change).
    *
    * Nothing here is sent back to Shopify.
    */
-  async refreshImported(tenantId: string, orderId: string, payload: ShopifyOrderPayload): Promise<OrderRefresh> {
+  async refreshImported(tenantId: string, orderId: string, sent: ShopifyOrderPayload, tries = 3): Promise<OrderRefresh> {
+    const copies = await withOrg(this.pool, tenantId, async (client) => (await client.query<{ items: unknown }>(
+      `select jsonb_path_query_array(payload, '$.line_items[*]') || jsonb_path_query_array(payload, '$.line_items_noted[*]') as items
+         from shopify_order_imports where organization_id = $1 and order_id = $2 limit 1`, [tenantId, orderId])).rows[0]?.items);
+    const all = [...(sent.line_items ?? []), ...(Array.isArray(copies) ? (copies as NonNullable<ShopifyOrderPayload["line_items"]>) : [])];
+    // An answer without product ids doesn't make SATURN forget the ones it knows.
+    const original = sent.line_items ? { ...sent, line_items: sent.line_items.map(withProductIds(all)) } : sent;
+    const match = await this.matcher(tenantId, all);
+    const payload = withSaturnSkus(original, match);
+    const read = (items: unknown[]) => mapShopifyOrderLines(payload, withSaturnSkus({ id: 0, line_items: items as NonNullable<ShopifyOrderPayload["line_items"]> }, match).line_items!);
     const outcome: OrderRefresh = { address: false, lines: "same" };
     let request: ReturnType<typeof mapShopifyOrder>;
     try {
@@ -976,8 +1000,9 @@ export class ShopifyService {
       unitPriceMinor: l.unitPriceMinor,
     }));
     const note = await withOrg(this.pool, tenantId, async (client) => {
-      const order = await client.query<{ status: string; address_id: string | null; held: boolean; seen: unknown; noted: unknown; partial: boolean | null }>(
+      const order = await client.query<{ status: string; address_id: string | null; held: boolean; seen: unknown; noted: unknown; copy: ShopifyOrderPayload | null; partial: boolean | null }>(
         `select o.status, o.address_id,
+                (select i.payload from shopify_order_imports i where i.organization_id = o.organization_id and i.order_id = o.id limit 1) as copy,
                 exists (select 1 from stock_reservations r
                          where r.organization_id = o.organization_id and r.order_id = o.id
                            and r.status = 'active') as held,
@@ -996,6 +1021,9 @@ export class ShopifyService {
       );
       const row = order.rows[0];
       if (!row) return null;
+      // A person matched an item while this was prepared: begin again with it.
+      const fresh = await productMatcher(client, tenantId, all);
+      if (tries > 1 && all.some((i) => fresh(i) !== match(i))) return "again" as const;
       // A person's edit still on its way to Shopify is kept, not overwritten.
       const waiting = await client.query<{ kind: string }>(
         `select kind from shopify_pending_writes
@@ -1007,6 +1035,8 @@ export class ShopifyService {
 
       if (row.address_id && !waits.has("order_address")) {
         const a = request.address;
+        const was = (await client.query<{ line1: string; line2: string | null; city: string | null; governorate: string | null }>(
+          "select line1, line2, city, coalesce(governorate_code, raw_governorate) as governorate from addresses where organization_id = $1 and id = $2", [tenantId, row.address_id])).rows[0];
         const changed = await client.query(
           `update addresses
               set line1 = $3, line2 = $4, city = $5, governorate_code = $6, raw_governorate = $7
@@ -1015,37 +1045,54 @@ export class ShopifyService {
                   is distinct from ($3, coalesce($4, ''), coalesce($5, ''), coalesce($7, ''))`,
           [tenantId, row.address_id, a.line1, a.line2 ?? null, a.city ?? null, resolveGovernorate(a.governorate), a.governorate],
         );
-        outcome.address = (changed.rowCount ?? 0) > 0;
+        // The same place written another way ("Cairo", "القاهرة") is no news.
+        outcome.address = (changed.rowCount ?? 0) > 0 && (!was || addressHash(was) !== addressHash(a));
+        // The label was made for the old one: only a person can tell the courier.
+        if (outcome.address && ON_THE_WAY.has(row.status)) await differs(client, tenantId, orderId, "SHOPIFY_ADDRESS_CHANGED");
       }
 
       const current = await client.query<{ sku: string; quantity: number; unit_price_minor: number }>(
-        `select sku, quantity, unit_price_minor from order_lines where organization_id = $1 and order_id = $2`,
+        // Compared as the product is called now, as Shopify's items are above.
+        `select v.sku, l.quantity, l.unit_price_minor from order_lines l join variants v on v.id = l.variant_id where l.organization_id = $1 and l.order_id = $2`,
         [tenantId, orderId],
       );
       const saturnLines = current.rows.map((l) => ({ sku: l.sku, quantity: l.quantity, unitPriceMinor: l.unit_price_minor }));
       // What Shopify said last time, so a note is written once per change.
-      const before = Array.isArray(row.seen) ? mapShopifyOrderLines(payload, row.seen) : null;
-      const said = Array.isArray(row.noted) ? mapShopifyOrderLines(payload, row.noted) : before;
+      const before = Array.isArray(row.seen) ? read(row.seen) : null;
+      const last = (Array.isArray(row.noted) ? row.noted : Array.isArray(row.seen) ? row.seen : []) as NonNullable<ShopifyOrderPayload["line_items"]>;
+      // A copy from before SATURN read sizes is replaced by one that tells them apart. Nothing changed in the store by that.
+      const vague = last.some((i) => !sizeKnown(i)) && (original.line_items ?? []).every(sizeKnown);
+      const plain = (items: NonNullable<ShopifyOrderPayload["line_items"]>) => items.map((i) => ({ sku: lineSku(i), quantity: i.quantity, unitPriceMinor: decimalToMinor(i.price) }));
+      const said = vague && sameLines(plain(last), plain(original.line_items ?? [])) ? shopifyLines : Array.isArray(row.noted) ? read(row.noted) : before;
       const keep = (copy: object) => client.query(
         `update shopify_order_imports set payload = $3, updated_at = now()
           where organization_id = $1 and order_id = $2`,
         [tenantId, orderId, JSON.stringify(copy)],
       );
-      if (!said || !sameLines(said, shopifyLines)) {
+      const phoneWas = phoneOf(row.copy);
+      const phoneIs = phoneOf(original);
+      // The number SATURN has already (corrected here first, say) is no news either.
+      const ours = phoneIs !== null && (await client.query("select 1 from orders o join customers c on c.id = o.customer_id where o.organization_id = $1 and o.id = $2 and c.phone = $3", [tenantId, orderId, phoneIs])).rowCount === 1;
+      const phoneChanged = phoneWas !== null && phoneIs !== null && phoneWas !== phoneIs;
+      if (phoneChanged && !ours && LIVE.has(row.status)) await differs(client, tenantId, orderId, "SHOPIFY_PHONE_CHANGED");
+      if (phoneChanged || vague || !said || !sameLines(said, shopifyLines)) {
         // Where SATURN's items may be cut, `line_items` stays the list they came
         // from: a longer one there would pass them off as whole below.
-        await keep(row.partial ? { ...payload, line_items: row.seen ?? [], line_items_noted: payload.line_items } : payload);
+        await keep(row.partial ? { ...original, line_items: row.seen ?? [], line_items_noted: original.line_items } : original);
       }
       /** SATURN's items are Shopify's whole list now. */
       const whole = async () => {
         if (!row.partial) return;
-        await keep(payload);
+        await keep(original);
         await client.query(
           `update shopify_order_imports set lines_partial = false where organization_id = $1 and order_id = $2`,
           [tenantId, orderId],
         );
       };
       if (sameLines(saturnLines, shopifyLines)) {
+        await client.query(
+          `update exceptions set status = 'resolved', resolution = 'auto: the same as in Shopify again', resolved_at = now()
+            where organization_id = $1 and order_id = $2 and reason_code = 'SHOPIFY_ITEMS_DIFFER' and status = 'open'`, [tenantId, orderId]);
         await whole();
         return null;
       }
@@ -1055,13 +1102,15 @@ export class ShopifyService {
         if (!row.partial || (before && sameLines(before, shopifyLines))) return null;
       }
 
-      if (LINES_EDITABLE.has(row.status) && !row.held) {
+      if (LINES_EDITABLE.has(row.status)) {
         const variants = await client.query<{ id: string; sku: string }>(
           `select id, sku from variants where organization_id = $1 and sku = any($2::text[])`,
           [tenantId, request.lines.map((l) => l.sku)],
         );
         const bySku = new Map(variants.rows.map((v) => [v.sku, v.id]));
         if (request.lines.some((l) => !bySku.has(l.sku))) return null;
+        // Put on hold after its check: what it held was for the old items.
+        if (row.held) await client.query("select app_release_order_reservations($1, $2, null, null)", [tenantId, orderId]);
         await client.query(`delete from order_lines where organization_id = $1 and order_id = $2`, [tenantId, orderId]);
         for (const line of request.lines) {
           await client.query(
@@ -1076,12 +1125,14 @@ export class ShopifyService {
       }
       if (said && sameLines(said, shopifyLines)) return null; // already noted
       outcome.lines = "noted";
+      if (LIVE.has(row.status)) await differs(client, tenantId, orderId, "SHOPIFY_ITEMS_DIFFER");
       return `Shopify now has these items: ${describeLines(shopifyLines)}. ` +
         `SATURN kept ${describeLines(saturnLines)} because the order is already ${row.status.replace(/_/g, " ")}; ` +
         `check it before packing.`;
     });
-    if (note) {
-      await this.orders.addNote(tenantId, orderId, note, false, null).catch(() => undefined);
+    if (note === "again") return this.refreshImported(tenantId, orderId, sent, tries - 1);
+    for (const text of [note, outcome.address ? "The delivery address was changed in Shopify and taken over." : null]) {
+      if (text) await this.orders.addNote(tenantId, orderId, text, false, null).catch(() => undefined);
     }
     return outcome;
   }
@@ -1140,6 +1191,14 @@ export class ShopifyService {
     });
   }
 
+  private matcher(tenantId: string, items: NonNullable<ShopifyOrderPayload["line_items"]>) {
+    return withOrg(this.pool, tenantId, (client) => productMatcher(client, tenantId, items));
+  }
+
+  private async matched(tenantId: string, payload: ShopifyOrderPayload): Promise<ShopifyOrderPayload> {
+    return withSaturnSkus(payload, await this.matcher(tenantId, payload.line_items ?? []));
+  }
+
   private async orderIdByKey(tenantId: string, key: string): Promise<string | null> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{ id: string }>(
@@ -1195,7 +1254,7 @@ export class ShopifyService {
    * Tries a failed import again, e.g. after the missing SKU was added. One
    * that Shopify gave only in part is read again from Shopify first.
    */
-  async retryImport(tenantId: string, id: string): Promise<ShopifyOrderImport> {
+  async retryImport(tenantId: string, id: string, fresh = false): Promise<ShopifyOrderImport> {
     const find = () => withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<ImportRow & { payload: ShopifyOrderPayload }>(
         `select ${IMPORT_COLUMNS}, payload from shopify_order_imports where organization_id = $1 and id = $2`,
@@ -1207,7 +1266,12 @@ export class ShopifyService {
     if (!row) throw new ShopifyImportNotFoundError();
     // Kept without its items (a part is never tried as the whole): read again, whatever the last error was.
     const cut = !row.payload.line_items?.length && "line_items_seen" in row.payload;
-    if (row.status === "imported" || (row.error_code !== ORDER_INCOMPLETE && !cut)) return this.importOrder(tenantId, row.payload, true);
+    if (row.status === "imported") return toImport(row);
+    if (row.error_code !== ORDER_INCOMPLETE && !cut) {
+      // A person usually corrected the order in the store first: try that copy. Not to be had, the kept one is tried.
+      const now = fresh && this.readWhole ? await this.readWhole(tenantId, row.shopify_order_id).catch(() => null) : null;
+      return this.importOrder(tenantId, now ?? row.payload, true);
+    }
     let whole: ShopifyOrderPayload;
     try {
       if (!this.readWhole) throw new IncompleteReadError("This order must be read again from Shopify; the next sync does it.");
@@ -1220,6 +1284,29 @@ export class ShopifyService {
     }
     return this.importOrder(tenantId, whole, true);
   }
+}
+
+/** Nothing has reached the customer yet: a difference with the store still matters. */
+const LIVE: ReadonlySet<string> = new Set(["pending", "validated", "on_hold", "confirmed", "allocated", "label_created", "shipped", "out_for_delivery"]);
+/** A label was made, with the address as it was. */
+const ON_THE_WAY: ReadonlySet<string> = new Set(["label_created", "shipped", "out_for_delivery"]);
+
+/** The number the order would be delivered with, or null when the copy can't be read. */
+function phoneOf(payload: ShopifyOrderPayload | null): string | null {
+  try {
+    return payload ? normalizePhone(mapShopifyOrder(payload).customer.phone) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One open problem per kind, for whoever compares the two. */
+async function differs(client: PoolClient, tenantId: string, orderId: string, reason: ShopifyDifference): Promise<void> {
+  await client.query(
+    `insert into exceptions (organization_id, order_id, reason_code, status, due_at)
+     select $1, $2, $3, 'open', $4
+      where not exists (select 1 from exceptions where organization_id = $1 and order_id = $2 and reason_code = $3 and status = 'open')`,
+    [tenantId, orderId, reason, defaultDueAt(new Date())]);
 }
 
 /** "2 × 8031-82-2, 1 × TEE-M" */

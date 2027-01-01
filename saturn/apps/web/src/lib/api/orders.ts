@@ -53,6 +53,8 @@ export interface OrderLine {
   /** Integer minor units (piastres). */
   unitPriceMinor: number;
   currency: string;
+  /** What the item is; absent for someone who may not see products. */
+  product?: { id: string; nameAr: string; nameEn: string; options: string | null; imageUrl: string | null; unknown: boolean };
 }
 
 export interface Payment {
@@ -103,11 +105,56 @@ export interface OrderDetail {
   payment: Payment;
   customer: Customer;
   address: Address | null;
-  /** Statuses this order may move to next, from the server's state machine. */
-  nextStatuses?: string[];
-  /** Whether a return can start (the goods have left the warehouse). */
-  canStartReturn?: boolean;
+  /** What this person may do to the order now, and why not. The server's answer; screens don't work it out again. */
+  actions?: OrderAction[];
 }
+
+export interface OrderAction {
+  /** `move` goes to the status in `to`. */
+  action: "validate" | "move" | "cancel" | "edit_items" | "edit_address" | "start_return";
+  to?: string;
+  allowed: boolean;
+  reason?: "permission" | "status" | "cancel_waiting" | "shipment_required";
+}
+
+export const mayDo = (detail: Pick<OrderDetail, "actions">, action: OrderAction["action"]): boolean =>
+  (detail.actions ?? []).some((a) => a.action === action && a.allowed);
+
+/** `GET /v1/orders/:id/related`. A part this person may not see is null. */
+export interface OrderRelated {
+  problems: Array<{ id: string; reasonCode: string; since: string; dueAt: string | null; waitingFor: string | null; ownerName: string | null }>;
+  returns: Array<{ id: string; status: string; reasonCode: string; kind: string; createdAt: string; units: number; sellable: number; notSellable: number }>;
+  refunds: Array<{ id: string; status: string; amountMinor: number; currency: string; createdAt: string }> | null;
+  call: { status: string; attempts: number; lastResult: string | null; assignedName: string | null; nextAt: string | null; messages: number; lastMessageAt: string | null; messageStatus: string | null } | null;
+  tickets: Array<{ id: string; subject: string | null; type: string; status: string; priority: string; createdAt: string }> | null;
+  otherOrders: { total: number; latest: Array<{ id: string; orderNumber: string; status: string; totalMinor: number; currency: string; createdAt: string }> } | null;
+}
+
+/** `GET /v1/orders/:id/sync`: null for an order that is not from a store. */
+export interface OrderSync {
+  shop: string | null;
+  storeOrderName: string | null;
+  storeOrderId: string;
+  storeStatus: string | null;
+  storePayment: string | null;
+  readAt: string | null;
+  statusError: string | null;
+  /** Items the catalog doesn't have, and what a person said they are. */
+  items: Array<{ sku: string; item: string; title: string; size: string | null; matchedTo: string | null }>;
+  edits: Array<{ id: string; what: "order" | "order_address" | "order_lines"; status: "pending" | "failed"; attempts: number; error: string | null; changedInStore: boolean; since: string; nextAt: string | null }>;
+}
+
+const orderPath = (id: string) => `/v1/orders/${encodeURIComponent(id)}`;
+export const getOrderRelated = (id: string) => apiFetch<OrderRelated>(`${orderPath(id)}/related`);
+export const getOrderSync = (id: string) => apiFetch<{ sync: OrderSync | null }>(`${orderPath(id)}/sync`);
+export const decideOrderEdit = (id: string, editId: string, decision: "send" | "drop") =>
+  apiFetch(`${orderPath(id)}/sync/edits/${encodeURIComponent(editId)}`, { method: "POST", body: { decision } });
+export const addOrderNote = (id: string, note: string) => apiFetch(`${orderPath(id)}/events`, { method: "POST", body: { note } });
+/** The warehouses an order can be checked against (names only; no warehouse rights needed). */
+export const listCheckLocations = () => apiFetch<{ locations: Array<{ id: string; name: string; code: string | null }> }>("/v1/orders/check-locations");
+/** Says which product an unknown store item is. Orders still waiting for their check get it now. */
+export const matchStoreItem = (orderId: string, what: { sku: string; item: string }, variantId: string) =>
+  apiFetch<{ sku: string; orders: Array<{ id: string; orderNumber: string }> }>("/v1/integrations/shopify/product-matches", { method: "POST", body: { ...what, orderId, variantId } });
 
 /** Who or what caused a timeline event (apps/api/src/contexts/sales/orders/types.ts). */
 export type OrderEventSource =
@@ -345,7 +392,7 @@ export function listOrderEvents(id: string): Promise<{ events: OrderEvent[] }> {
 /** `POST /v1/orders/:id/transition` → 200. Cancelling releases reserved stock; shipping deducts it. */
 export function transitionOrder(
   id: string,
-  body: { to: string; note?: string | undefined; cancelReason?: CancelReason | undefined },
+  body: { to: string; note?: string | undefined; cancelReason?: CancelReason | undefined; /** The status on screen: an order that moved since is not moved again. */ expectedFrom?: string },
 ): Promise<{ to: string; cancellation?: Cancellation }> {
   return apiFetch<{ to: string; cancellation?: Cancellation }>(
     `/v1/orders/${encodeURIComponent(id)}/transition`,

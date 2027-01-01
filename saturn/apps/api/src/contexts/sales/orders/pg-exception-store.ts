@@ -1,8 +1,12 @@
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { appendOutboxEvent } from "@saturn/events";
 import type { Pool, PoolClient } from "pg";
 
+import { OrderValidationError } from "./errors";
 import type { ExceptionRecord, ExceptionStore, WaitingFor } from "./types";
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 interface ExceptionRow {
   id: string;
@@ -71,6 +75,16 @@ export class PgExceptionStore implements ExceptionStore {
         ],
       );
       return toRecord(result.rows[0]!);
+    });
+  }
+
+  async createWhileOnHold(tenantId: string, orderId: string, reasonCode: string, dueAt: Date): Promise<ExceptionRecord | null> {
+    return withOrg(this.pool, tenantId, async (client) => {
+      const order = await client.query("select 1 from orders where organization_id = $1 and id = $2 and status = 'on_hold' for update", [tenantId, orderId]);
+      if (!order.rowCount) return null;
+      const made = await client.query<ExceptionRow>(
+        "insert into exceptions (organization_id, order_id, reason_code, due_at) values ($1, $2, $3, $4) returning *", [tenantId, orderId, reasonCode, dueAt]);
+      return toRecord(made.rows[0]!);
     });
   }
 
@@ -176,7 +190,12 @@ export class PgExceptionStore implements ExceptionStore {
     id: string,
     ownerId: string,
   ): Promise<ExceptionRecord | null> {
+    // Somebody who left the team still has a name here, but takes on nothing.
+    const active = UUID.test(ownerId) && (await runAsServer(() => withOrg(this.pool, tenantId, (client) =>
+      client.query("select 1 from memberships where organization_id = $1 and user_id = $2 and active", [tenantId, ownerId])))).rowCount === 1;
     return withOrg(this.pool, tenantId, async (client) => {
+      const known = active && (await client.query<{ name: string | null }>("select app_member_name($1, $2) as name", [tenantId, ownerId])).rows[0]?.name;
+      if (!known) throw new OrderValidationError("Choose somebody of your team.");
       const result = await client.query<ExceptionRow>(
         `update exceptions set owner_id = $3
           where organization_id = $1 and id = $2

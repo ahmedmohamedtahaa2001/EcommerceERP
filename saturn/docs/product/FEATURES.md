@@ -72,6 +72,14 @@ is validated.
 **How it helps:** two customers can never buy the last unit. Every order's
 status is in one place, not spread across chats and spreadsheets.
 
+### The order's page
+**What it is:** products, money, parcel, last call, returns, tickets, problems
+and how the order stands in Shopify, on one page. Buttons that can't be used
+now say why. An item nobody knows gets its product there, and a change made
+both here and in Shopify waits for a person's choice.
+**How it helps:** whoever answers the phone sees the whole story, and neither
+side's change is lost.
+
 ### Orders that did not enter
 **What it is:** store orders SATURN could not record, with the reason, where to
 fix each one, and retry for one or all. A notice on the Orders page shows them
@@ -126,8 +134,8 @@ screenshots, and discounts stay under control.
 
 ### Orders from other stores
 **What it is:** orders arrive automatically from Shopify, Salla and
-EasyOrders. An order that can't be imported (for example an unknown product
-code) is kept with the reason and can be retried after you fix it.
+EasyOrders. An order that can't be imported (for example without a
+phone number) is kept with the reason and can be retried after you fix it.
 **How it helps:** no copying orders by hand, and nothing silently goes
 missing.
 

@@ -9,6 +9,8 @@ import { ApiError } from "../../lib/api/client";
 import { problemMessage } from "../../lib/api/problem-message";
 import {
   getOrder,
+  getOrderRelated,
+  mayDo,
   listOrderEvents,
   transitionOrder,
   validateOrder,
@@ -39,6 +41,11 @@ import { OrderDetailsCard } from "./OrderDetailsCard";
 import { receiveRefused } from "../../lib/api/returns";
 import { useCan } from "../../lib/auth/use-can";
 import { OrderShippingCard } from "./OrderShippingCard";
+import { OrderNoteForm } from "./OrderNoteForm";
+import { OrderProblemsCard } from "./OrderProblemsCard";
+import { OrderRelatedCard } from "./OrderRelatedCard";
+import { OrderStoreCard } from "./OrderStoreCard";
+import { FINAL_MOVES } from "./order-lines";
 import { OrderFlowsCard } from "../automations/flows/OrderFlowsCard";
 import { OrderWarehouseCard } from "./OrderWarehouseCard";
 import { OrderProfitCard } from "../finance/ProfitWidgets";
@@ -61,9 +68,8 @@ export function OrderDetailPage() {
   const [ticketOpen, setTicketOpen] = useState(false);
   const permissions = useSession().session?.user.permissions ?? [];
   const canSeeProfit = permissions.includes("finance:read");
-  // Validate, status moves, cancel and returns all need orders:write on the
-  // server; the API lists next statuses regardless, so hide them here.
   const canWrite = permissions.includes("orders:write");
+  const [moving, setMoving] = useState<string | null>(null);
   const [cancelNote, setCancelNote] = useState("");
   const [cancelReason, setCancelReason] = useState<CancelReason | "">("");
   const [validationResult, setValidationResult] =
@@ -85,18 +91,22 @@ export function OrderDetailPage() {
     enabled: id !== "",
   });
 
+  const relatedQuery = useQuery({ queryKey: ["order-related", id], queryFn: () => getOrderRelated(id), enabled: orderQuery.isSuccess });
+  const related = relatedQuery.data;
+
   const approvedPolicy = useApprovedPolicy();
   const transitionMutation = useMutation({
     mutationFn: (input: { to: string; note?: string; cancelReason?: CancelReason }) =>
-      transitionOrder(id, input),
+      transitionOrder(id, { ...input, ...(orderQuery.data ? { expectedFrom: orderQuery.data.order.status } : {}) }),
     onSuccess: (result) => {
+      setMoving(null);
       setCancelOpen(false);
       setCancelNote("");
       setCancelReason("");
       void queryClient.invalidateQueries({ queryKey: ["order", id] });
       void queryClient.invalidateQueries({ queryKey: ["order-events", id] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
-      void queryClient.invalidateQueries({ queryKey: ["cancellations", id] });
+      for (const key of ["cancellations", "order-related", "order-sync"]) void queryClient.invalidateQueries({ queryKey: [key, id] });
       if (result.cancellation && result.cancellation.status !== "done") {
         toast.showToast("warning", t(`cancel.saved.${result.cancellation.status}`));
         return;
@@ -107,6 +117,9 @@ export function OrderDetailPage() {
       );
     },
     onError: (error) => {
+      setMoving(null);
+      // Somebody moved it first: show where it is now.
+      if (error instanceof ApiError && error.status === 409) void queryClient.invalidateQueries({ queryKey: ["order", id] });
       toast.showToast("error", problemMessage(error, t("state.error")));
     },
   });
@@ -119,6 +132,7 @@ export function OrderDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["order-events", id] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       void queryClient.invalidateQueries({ queryKey: ["exceptions"] });
+      void queryClient.invalidateQueries({ queryKey: ["order-related", id] });
       const orderNumber = orderQuery.data?.order.orderNumber ?? id;
       if (result.status === "validated") {
         // Success needs no further reading; on hold keeps the dialog open to show why.
@@ -229,12 +243,12 @@ export function OrderDetailPage() {
                   {t("returns.refusedAction")}
                 </Button>
               ) : null}
-              {canWrite && detail.canStartReturn ? (
+              {mayDo(detail, "start_return") ? (
                 <Button variant="outlined" onClick={() => setReturnOpen(true)}>
                   {t("returns.startAction")}
                 </Button>
               ) : null}
-              {canWrite && (detail.nextStatuses ?? []).includes("validated") ? (
+              {mayDo(detail, "validate") ? (
                 <Button
                   onClick={() => {
                     setValidationResult(null);
@@ -244,31 +258,23 @@ export function OrderDetailPage() {
                   {t("action.validate")}
                 </Button>
               ) : null}
-              {(canWrite ? detail.nextStatuses ?? [] : [])
-                .filter(
-                  (status) =>
-                    status !== "validated" &&
-                    status !== "cancelled" &&
-                    // A label exists only once the courier shipment is linked
-                    // (Shipping panel below), which moves the order itself.
-                    status !== "label_created",
-                )
-                .map((status) => (
+              {(detail.actions ?? [])
+                // A label exists only once the courier shipment is linked
+                // (Shipping panel below), which moves the order itself.
+                .flatMap((a) => (a.action === "move" && a.allowed && a.to && a.to !== "label_created" ? [a.to] : []))
+                .map((to) => (
                   <Button
-                    key={status}
+                    key={to}
                     variant="outlined"
-                    loading={
-                      transitionMutation.isPending &&
-                      transitionMutation.variables?.to === status
-                    }
+                    loading={transitionMutation.isPending && transitionMutation.variables?.to === to}
                     // One status move at a time: a second click can't race the first.
                     disabled={transitionMutation.isPending}
-                    onClick={() => transitionMutation.mutate({ to: status })}
+                    onClick={() => (FINAL_MOVES.has(to) ? setMoving(to) : transitionMutation.mutate({ to }))}
                   >
-                    {t(`orders.moveTo.${status}`)}
+                    {t(`orders.moveTo.${to}`)}
                   </Button>
                 ))}
-              {canWrite && (detail.nextStatuses ?? []).includes("cancelled") ? (
+              {mayDo(detail, "cancel") ? (
                 <Button variant="ghost" onClick={() => setCancelOpen(true)}>
                   {t("orders.moveTo.cancelled")}
                 </Button>
@@ -283,6 +289,8 @@ export function OrderDetailPage() {
 
       {detail ? <OrderTagsRow orderId={id} /> : null}
       {detail && approvedPolicy ? <CancellationCard orderId={id} /> : null}
+      {detail ? <OrderProblemsCard detail={detail} problems={related?.problems ?? []} /> : null}
+      {detail?.actions?.some((a) => a.reason === "cancel_waiting") ? <p role="status" className="text-body2 text-ink-700">{t("orders.actions.cancelWaiting")}</p> : null}
 
       {detail ? (
         <OrderProgress
@@ -318,12 +326,18 @@ export function OrderDetailPage() {
               cancelled={detail.order.status === "cancelled"}
               sent={["label_created", "shipped", "out_for_delivery"].includes(detail.order.status)}
             />
+            {relatedQuery.isError ? (
+              <Card className="p-6"><ErrorState error={relatedQuery.error} onRetry={() => void relatedQuery.refetch()} /></Card>
+            ) : related ? <OrderRelatedCard related={related} customerId={detail.order.customerId} /> : relatedQuery.isLoading ? <Skeleton className="h-32" /> : null}
+            {detail.order.channel === "shopify" ? <OrderStoreCard orderId={id} /> : null}
             <OrderFlowsCard orderId={id} cancelled={detail.order.status === "cancelled"} />
           </div>
           <Card className="p-6 lg:sticky lg:top-20">
             <h2 className="text-subtitle2 font-semibold text-ink-900">
               {t("orders.detail.timeline.title")}
             </h2>
+            {canWrite ? <OrderNoteForm orderId={id} /> : null}
+            {eventsQuery.isError ? <ErrorState error={eventsQuery.error} onRetry={() => void eventsQuery.refetch()} /> : null}
             <div className="mt-4">
               <Timeline
                 items={timelineEntries(eventsQuery.data?.events ?? [], t).map((entry) => ({
@@ -347,6 +361,18 @@ export function OrderDetailPage() {
         </div>
       ) : null}
 
+      <ConfirmDialog
+        open={moving !== null}
+        onClose={() => setMoving(null)}
+        loading={transitionMutation.isPending}
+        title={moving ? t(`orders.moveTo.${moving}`) : ""}
+        body={<>
+          <p>{t("orders.move.final", { status: moving ? t(`orderStatus.${moving}`) : "" })}</p>
+          {moving === "delivered" ? <p>{t("orders.move.noCash")}</p> : moving === "returned_to_sender" ? <p>{t("orders.move.noStock")}</p> : moving === "shipped" ? <p>{t("orders.move.stockLeaves")}</p> : null}
+        </>}
+        confirmLabel={moving ? t(`orders.moveTo.${moving}`) : ""}
+        onConfirm={() => { if (moving) transitionMutation.mutate({ to: moving }); }}
+      />
       <ConfirmDialog
         open={cancelOpen}
         onClose={() => {

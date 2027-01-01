@@ -262,7 +262,7 @@ describe.skipIf(!runDbTests)("orders longer than one page of Shopify's list", ()
 
   it("the sixth shipment counts: a delivery past the list's five is seen", async () => {
     shop = [order(1, 1, 1)];
-    shop[0]!.fulfillments = [...Array.from({ length: 5 }, () => ({ displayStatus: "IN_TRANSIT" })), { displayStatus: "DELIVERED" }];
+    shop[0]!.fulfillments = [...Array.from({ length: 5 }, () => ({ displayStatus: "FAILURE" })), { displayStatus: "DELIVERED" }];
     await backfill.run(tenantId, { phase: "changes" });
     expect((await one<{ s: string }>("select shopify_status as s from shopify_order_imports where organization_id = $1")).s).toBe("delivered");
   });

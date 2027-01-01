@@ -258,12 +258,12 @@ export function ExceptionsPage() {
   const assignMutation = useMutation({
     mutationFn: ({ id, ownerId }: { id: string; ownerId: string }) =>
       assignException(id, ownerId),
-    onSuccess: (exception) => {
+    onSuccess: () => {
       invalidate();
       setAssignTarget(null);
       toast.showToast(
         "success",
-        t("exceptions.toast.assigned", { owner: exception.ownerId ?? "" }),
+        t("exceptions.toast.assigned"),
       );
     },
     onError: (e) => toast.showToast("error", problemMessage(e, t("exceptions.toast.failed"))),

@@ -47,6 +47,10 @@ class FakeExceptionStore implements ExceptionStore {
     return record;
   }
 
+  createWhileOnHold(tenantId: string, orderId: string, reasonCode: string, dueAt: Date) {
+    return this.create(tenantId, orderId, reasonCode, dueAt);
+  }
+
   async getById(tenantId: string, id: string): Promise<ExceptionRecord | null> {
     const record = this.records.get(id);
     return record && record.tenantId === tenantId ? record : null;

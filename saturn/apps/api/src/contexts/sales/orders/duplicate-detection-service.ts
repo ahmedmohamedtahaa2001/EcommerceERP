@@ -1,12 +1,13 @@
 import type { Asker, Cancellation, CancellationService } from "./cancellation-service";
 import type { OrderStockReleaser } from "./lifecycle-service";
-import { transition, type OrderState } from "@saturn/domain";
+import { canTransition, type OrderState } from "@saturn/domain";
 
 import {
   ExceptionAlreadyResolvedError,
   ExceptionNotFoundError,
   NotADuplicateExceptionError,
 } from "./duplicate-errors";
+import { InvalidOrderTransitionError } from "./errors";
 import { defaultDueAt } from "./exception-sla";
 import type { ExceptionStore, OrderStore, OrderWithDetails } from "./types";
 
@@ -75,14 +76,16 @@ export class DuplicateDetectionService {
       }
     }
 
-    const windowStart = new Date(
-      Date.now() - DUPLICATE_DETECTION_WINDOW_HOURS * 60 * 60 * 1000,
-    );
+    // Around the day the order was placed: one brought in later is compared
+    // with the orders of its own time, not with today's.
+    const placed = order.order.createdAt.getTime();
+    const reach = DUPLICATE_DETECTION_WINDOW_HOURS * 60 * 60 * 1000;
     const candidates = await this.store.findRecentOrdersForCustomer(
       tenantId,
       order.order.customerId,
       order.order.id,
-      windowStart,
+      new Date(placed - reach),
+      new Date(placed + reach),
     );
     const orderSkus = order.lines.map((line) => line.sku);
     for (const candidate of candidates) {
@@ -142,8 +145,11 @@ export class DuplicateDetectionService {
     } else if (action === "merge") {
       const order = await this.store.getById(tenantId, exception.orderId);
       if (order) {
-        transition(order.order.status as OrderState, "cancelled");
-        await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order", { cancelReason: "duplicate" });
+        const from = order.order.status as OrderState;
+        // Someone may have sent or cancelled it since this screen was opened: that stays.
+        const moved = canTransition(from, "cancelled") &&
+          (await this.store.updateStatus(tenantId, exception.orderId, "cancelled", actor, "Duplicate: merged into the earlier order", { cancelReason: "duplicate", expectedFrom: from }));
+        if (!moved) throw new InvalidOrderTransitionError(from, "cancelled");
         // Its reserved stock is free again.
         await this.stock?.releaseForOrder(tenantId, exception.orderId, actor);
         cancelledOrderId = exception.orderId;

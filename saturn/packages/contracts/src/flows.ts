@@ -133,6 +133,7 @@ export const FLOW_CALL_RESULTS = ["no_answer", "busy", "switched_off", "call_bac
 export const FLOW_PROBLEMS = [
   "INSUFFICIENT_STOCK", "PRODUCT_NOT_FOUND", "PRODUCT_NOT_ACTIVE", "ADDRESS_INCOMPLETE", "INVALID_PHONE", "DUPLICATE_SUSPECTED",
   "CONFIRMATION_CHANGE_REQUESTED", "PACKING_PROBLEM", "SHIPMENT_CREATE_UNCLEAR", "DELIVERY_EXCEPTION", "DELIVERY_ESCALATION", "SHIPMENT_LOST",
+  "SHOPIFY_ITEMS_DIFFER", "SHOPIFY_ADDRESS_CHANGED", "SHOPIFY_PHONE_CHANGED",
 ] as const;
 /** A return's states after "requested", in order. "dispositioned": every unit was inspected and decided on. */
 export const FLOW_RETURN_STATES = ["approved", "label_issued", "in_transit_back", "received", "inspected", "dispositioned", "closed"] as const;

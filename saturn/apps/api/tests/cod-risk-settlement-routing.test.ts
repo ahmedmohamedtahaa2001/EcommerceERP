@@ -295,34 +295,27 @@ describe.skipIf(!runDbTests)("Phase 2 services against Postgres", () => {
   it("stores a COD task and counts unanswered attempts", async () => {
     const { CodService } = await import("../src/contexts/sales/risk/service");
     const service = new CodService({ pool, clock: { now: () => new Date() } });
-    const task = await service.createTask(tenantId, { orderId: randomUUID() });
+    await expect(service.createTask(tenantId, { orderId: randomUUID() })).rejects.toMatchObject({ statusCode: 404 });
+    const order = (await client.query<{ id: string }>(
+      `with c as (insert into customers (organization_id, phone, full_name) values ($1, '+201000000777', 'Invented') returning id)
+       insert into orders (organization_id, order_number, customer_id, status, currency) select $1, 'COD-T1', id, 'validated', 'EGP' from c returning id`, [tenantId])).rows[0]!.id;
+    const task = await service.createTask(tenantId, { orderId: order });
     expect(task.status).toBe("pending");
 
-    let last = await service.recordAttempt(tenantId, task.id, {
+    let last = await service.recordNoAnswer(tenantId, task.id, {
       channel: "whatsapp",
-      outcome: "no_answer",
     });
     expect(last.attempts).toBe(1);
     expect(last.status).toBe("pending");
 
-    await service.recordAttempt(tenantId, task.id, {
+    await service.recordNoAnswer(tenantId, task.id, {
       channel: "whatsapp",
-      outcome: "no_answer",
     });
-    last = await service.recordAttempt(tenantId, task.id, {
+    last = await service.recordNoAnswer(tenantId, task.id, {
       channel: "whatsapp",
-      outcome: "no_answer",
     });
     expect(last.attempts).toBe(3);
     expect(last.status).toBe("needs_agent");
-
-    const confirmed = await service.recordAttempt(tenantId, task.id, {
-      channel: "whatsapp",
-      outcome: "confirmed",
-      response: "ايوه",
-    });
-    expect(confirmed.status).toBe("resolved");
-    expect(confirmed.outcome).toBe("confirmed");
   });
 
   it("imports a settlement file once", async () => {

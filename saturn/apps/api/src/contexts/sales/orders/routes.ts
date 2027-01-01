@@ -1,5 +1,5 @@
 import { windowFromQuery, type WindowQuery } from "./window";
-import { type CancelReason, CANCEL_REASONS, canStartReturn, isCancelReason, nextStates, type OrderState } from "@saturn/domain";
+import { type CancelReason, CANCEL_REASONS, canStartReturn, isCancelReason, nextStates, orderActions, ORDER_STATES, type OrderState } from "@saturn/domain";
 import { askerOf } from "./cancellation-routes";
 import type { CancellationService } from "./cancellation-service";
 import type { OrderLifecycleService } from "./lifecycle-service";
@@ -18,6 +18,7 @@ import type { AuditWriter } from "../../platform/audit/types";
 import { OrderValidationError } from "./errors";
 import type { DuplicateDetectionService } from "./duplicate-detection-service";
 import { parseAddressEdit, parseLinesEdit, type OrderEditService } from "./edit-service";
+import type { PgOrderRelatedStore } from "./related-store";
 import type { OrderService } from "./service";
 import type { OrderValidationService } from "./validation-service";
 
@@ -31,12 +32,29 @@ export function registerOrderRoutes(
     cancellations?: CancellationService;
     /** Editing an order's address and items (sent to Shopify for imported orders). */
     edits?: OrderEditService;
+    /** What `orderActions` has to know besides the status. */
+    actionFacts?: (tenantId: string, orderId: string) => Promise<{ cancelWaiting: boolean; hasShipment: boolean }>;
+    /** What returns, calls and support know about an order. */
+    related?: PgOrderRelatedStore;
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
 ): void {
   const { service, validation, duplicateDetection, requestAuth, audit } =
     options;
+
+  /** An order with what this person may do to it now, and why not. */
+  const described = async (request: FastifyRequest, tenantId: string, id: string) => {
+    const detail = await service.getById(tenantId, id);
+    const status = detail.order.status as OrderState;
+    const facts = (await options.actionFacts?.(tenantId, id)) ?? { cancelWaiting: false, hasShipment: false };
+    return {
+      ...detail,
+      nextStatuses: nextStates(status),
+      canStartReturn: canStartReturn(status),
+      actions: orderActions(status, { ...facts, mayWrite: principalCan(requirePrincipal(request), "orders:write") }),
+    };
+  };
 
   if (options.lifecycle) {
     const lifecycle = options.lifecycle;
@@ -49,7 +67,7 @@ export function registerOrderRoutes(
           typeof request.body === "object" && request.body !== null
             ? request.body
             : {}
-        ) as { to?: unknown; note?: unknown; cancelReason?: unknown };
+        ) as { to?: unknown; note?: unknown; cancelReason?: unknown; expectedFrom?: unknown };
         const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
         const note =
           typeof body.note === "string" && body.note.trim() !== ""
@@ -58,12 +76,17 @@ export function registerOrderRoutes(
         if (body.cancelReason !== undefined && !isCancelReason(body.cancelReason)) {
           throw new OrderValidationError(`cancelReason must be one of: ${CANCEL_REASONS.join(", ")}.`);
         }
+        // The status the person saw: an order that moved since is not moved again from an old screen.
+        if (body.expectedFrom !== undefined && !(ORDER_STATES as readonly unknown[]).includes(body.expectedFrom)) {
+          throw new OrderValidationError("expectedFrom must be the status you saw.");
+        }
+        const expectedFrom = body.expectedFrom as OrderState | undefined;
         const cancelReason = body.to === "cancelled" ? body.cancelReason : undefined;
         if (cancelReason === "other" && !note) throw new OrderValidationError("Write the reason in the note.");
         if (body.to === "cancelled" && (await options.cancellations?.approved(tenantId))) {
           if (!cancelReason) throw new OrderValidationError("Choose why the order is cancelled (cancelReason).");
           const cancellation = await options.cancellations!.ask(tenantId, id, askerOf(requirePrincipal(request)),
-            { reason: cancelReason as CancelReason, source: actor.kind === "user" ? "console" : "program", note });
+            { reason: cancelReason as CancelReason, source: actor.kind === "user" ? "console" : "program", note, ...(expectedFrom ? { expectedFrom } : {}) });
           await recordAudit(request, audit, { action: "order.cancellation_asked", objectType: "order", objectId: id, after: cancellation });
           return { to: cancellation.orderStatus, cancellation };
         }
@@ -73,7 +96,7 @@ export function registerOrderRoutes(
           body.to,
           { type: actor.kind === "user" ? "user" : "api_key", id: actor.id },
           note,
-          cancelReason ? { cancelReason } : undefined,
+          { ...(cancelReason ? { cancelReason } : {}), ...(expectedFrom ? { expectedFrom } : {}) },
         );
         await recordAudit(request, audit, {
           action: "order.transitioned",
@@ -170,14 +193,23 @@ export function registerOrderRoutes(
     async (request) => {
       const { id } = request.params as { id: string };
       const { tenantId } = actorAndTenant(requirePrincipal(request));
-      const detail = await service.getById(tenantId, id);
-      return {
-        ...detail,
-        nextStatuses: nextStates(detail.order.status as OrderState),
-        canStartReturn: canStartReturn(detail.order.status),
-      };
+      return described(request, tenantId, id);
     },
   );
+
+  if (options.related) {
+    const related = options.related;
+    app.get("/v1/orders/:id/related", { preHandler: requirePermission(requestAuth, "orders:read") }, async (request) => {
+      const { id } = request.params as { id: string };
+      const principal = requirePrincipal(request);
+      const { tenantId } = actorAndTenant(principal);
+      await service.getById(tenantId, id);
+      return related.read(tenantId, id, { refunds: principalCan(principal, "refunds:read"), customers: principalCan(principal, "customers:read") });
+    });
+    app.get("/v1/orders/check-locations", { preHandler: requirePermission(requestAuth, "orders:write") }, async (request) => {
+      return { locations: await related.checkLocations(actorAndTenant(requirePrincipal(request)).tenantId) };
+    });
+  }
 
   app.get(
     "/v1/orders/:id/events",
@@ -297,7 +329,7 @@ export function registerOrderRoutes(
           before: result.before,
           after: result.after,
         });
-        return service.getById(tenantId, id);
+        return described(request, tenantId, id);
       },
     );
     app.put(
@@ -306,8 +338,8 @@ export function registerOrderRoutes(
       async (request) => {
         const { id } = request.params as { id: string };
         const edit = parseLinesEdit(request.body);
-        const { tenantId } = actorAndTenant(requirePrincipal(request));
-        const result = await edits.editLines(tenantId, id, edit);
+        const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+        const result = await edits.editLines(tenantId, id, edit, { type: actor.kind === "user" ? "user" : "api_key", id: actor.id });
         await recordAudit(request, audit, {
           action: "order.items_changed",
           objectType: "order",
@@ -315,7 +347,7 @@ export function registerOrderRoutes(
           before: result.before,
           after: result.after,
         });
-        return service.getById(tenantId, id);
+        return described(request, tenantId, id);
       },
     );
   }

@@ -157,7 +157,7 @@ export function DashboardKpis({
         accessibilityLabel={t("dashboard.kpi.openExceptionsAlt")}
       />
       <LinkedStat
-        to="/orders?status=on_hold"
+        to="/orders?status=on_hold&range=all"
         label={t("dashboard.kpi.onHoldOrders")}
         hint={t("dashboard.kpi.onHoldHint")}
         icon={<PauseIcon />}

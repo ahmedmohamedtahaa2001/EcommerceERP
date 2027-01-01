@@ -22,21 +22,20 @@ export interface CreateReservationRequest {
   orderId?: string | null;
 }
 
+export type ReservationActor = { type: "user" | "api_key"; id: string } | null;
+
 export interface ReservationStore {
-  create(record: StockReservationRecord): Promise<void>;
+  /** Refuses what is not available (`InsufficientStockError`); otherwise writes the hold and its movement together. */
+  create(record: StockReservationRecord, actor: ReservationActor): Promise<void>;
   getById(tenantId: string, id: string): Promise<StockReservationRecord | null>;
-  /** Marks an active reservation released/expired; no-op (returns false) if it
-   * isn't active (already released/expired, or a concurrent call won the race). */
+  /** Closes an active reservation and frees its units together; false when somebody closed it first. */
   closeActive(
-    tenantId: string,
-    id: string,
+    record: StockReservationRecord,
     status: "released" | "expired",
     releasedAt: Date,
+    reason: string,
+    actor: ReservationActor,
   ): Promise<boolean>;
-  listActiveByOrder(
-    tenantId: string,
-    orderId: string,
-  ): Promise<StockReservationRecord[]>;
   /**
    * Releases every active reservation of an order in one transaction, also at
    * locations the person is not assigned to; returns how many were released.
@@ -65,42 +64,13 @@ export interface ReservationStore {
   ): Promise<StockReservationRecord[]>;
 }
 
-export interface ReservationBalanceReader {
-  getBucketQuantities(
-    tenantId: string,
-    variantId: string,
-    locationId: string,
-  ): Promise<{
-    onHand: number;
-    reserved: number;
-    quarantined: number;
-    damaged: number;
-  }>;
-}
-
-export interface MovementRecorder {
-  recordMovement(
-    request: {
-      variantId: string;
-      locationId: string;
-      bucket: "reserved" | "on_hand";
-      delta: number;
-      reason: string;
-      reference?: string;
-    },
-    tenantId: string,
-    actor: { type: "user" | "api_key"; id: string } | null,
-  ): Promise<unknown>;
-}
-
 export interface ReservationLock {
-  withLock<T>(key: string, work: () => Promise<T>): Promise<T>;
+  /** `ttlMs`: how long the lock may last if its holder dies. */
+  withLock<T>(key: string, work: () => Promise<T>, ttlMs?: number): Promise<T>;
 }
 
 export interface ReservationServiceDeps {
   store: ReservationStore;
-  balances: ReservationBalanceReader;
-  movements: MovementRecorder;
   lock: ReservationLock;
   clock: { now(): Date };
 }

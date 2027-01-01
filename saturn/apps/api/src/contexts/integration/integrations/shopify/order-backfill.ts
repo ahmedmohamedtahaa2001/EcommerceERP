@@ -100,6 +100,8 @@ interface GqlLine {
   id: string;
   sku: string | null;
   title: string;
+  variantTitle?: string | null;
+  variant?: { id: string } | null;
   quantity: number;
   /** After order edits, removals and refunds (0: no longer in the order). */
   currentQuantity?: number;
@@ -154,7 +156,7 @@ interface WholeOrder {
 }
 
 const LINE_FIELDS = `pageInfo { hasNextPage endCursor }
-          nodes { id sku title quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }`;
+          nodes { id sku title variantTitle variant { id } quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } }`;
 const FULFILLMENT_FIELDS = `displayStatus createdAt deliveredAt updatedAt trackingInfo(first: 3) { number company }`;
 
 /** Every order field SATURN reads, for the list pages and the date repair. */
@@ -272,14 +274,16 @@ interface RunState {
 /** `gid://shopify/Order/123` → `123`. */
 const numericId = (gid: string): string => gid.slice(gid.lastIndexOf("/") + 1);
 
-const NOT_APPROVED = /not approved to use the (\w+) field/i;
+/** Too much asked in one query: the products' ids are what can be left out (items are then known by their SKU). */
+const TOO_LARGE = /exceeds the .*cost limit|MAX_COST_EXCEEDED/i;
+const NOT_APPROVED = /not approved to use the (\w+) field|access denied for (variant) field/i;
 
 /**
  * Removes one field Shopify refused (protected customer data the app is not
  * approved for) from the query, plus any selection block left empty.
  */
 export function withoutField(query: string, field: string): string {
-  let next = query.replace(new RegExp(`(?<![\\w$])${field}(?![\\w(])`, "g"), "");
+  let next = query.replace(new RegExp(`(?<![\\w$])${field}(?![\\w(])(?:\\s*\\{[^{}]*\\})?`, "g"), "");
   for (;;) {
     const pruned = next.replace(/\b\w+\s*\{\s*\}/g, "");
     if (pruned === next) return next;
@@ -326,7 +330,9 @@ export function toWebhookPayload(
     financial_status: order.displayFinancialStatus?.toLowerCase() ?? null,
     line_items: currentLines(order.lineItems.nodes).map((item) => ({
       sku: item.sku,
+      variant_id: item.variant ? numericId(item.variant.id) : null,
       title: item.title,
+      variant_title: item.variantTitle ?? null,
       quantity: item.quantity,
       price: item.originalUnitPriceSet.shopMoney.amount,
     })),
@@ -791,8 +797,10 @@ export class ShopifyOrderBackfill {
         // Staff edit orders in Shopify after they arrive: take its items and
         // address. From a part of its items nothing is taken: they stay.
         if (linesProblem) await askAgain(String(payload.id));
-        const changed = linesProblem ? null : await this.shopify.refreshImported(tenantId, known, payload).catch((error: unknown) => {
+        const changed = linesProblem ? null : await this.shopify.refreshImported(tenantId, known, payload).catch(async (error: unknown) => {
           console.warn(`[shopify] order ${payload.name ?? payload.id} could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
+          report.failed += 1;
+          await askAgain(String(payload.id));
           return null;
         });
         if (changed && (changed.address || changed.lines !== "same")) report.refreshed += 1;
@@ -947,7 +955,8 @@ export class ShopifyOrderBackfill {
       try {
         return await this.callOnce<T>(run, run.skipped.reduce(withoutField, query), variables, timeoutMs);
       } catch (error) {
-        const field = error instanceof Error ? NOT_APPROVED.exec(error.message)?.[1] : undefined;
+        const refused = error instanceof Error ? NOT_APPROVED.exec(error.message) : null;
+        const field = refused?.[1] ?? refused?.[2] ?? (error instanceof Error && TOO_LARGE.test(error.message) ? "variant" : undefined);
         if (!field || attempt >= 20 || run.skipped.includes(field)) throw error;
         run.skipped.push(field);
       }

@@ -42,3 +42,13 @@ export class OrderNotFoundError extends OrderError {
     super("order-not-found", "Order not found.", 404);
   }
 }
+
+export class InvalidOrderTransitionError extends OrderError {
+  constructor(from: string, to: string) {
+    super(
+      "invalid-transition",
+      `An order cannot move from ${from} to ${to}.`,
+      409,
+    );
+  }
+}

@@ -203,6 +203,9 @@ export class CodService {
       [tenantId, input.orderId],
     );
     const existing = open.rows[0];
+    if (!existing && !(await client.query("select 1 from orders where organization_id = $1 and id = $2", [tenantId, input.orderId])).rowCount) {
+      throw new CodError("Order not found.", 404);
+    }
     if (existing) return { id: existing.id, status: existing.status, attempts: existing.attempts, dueAt: existing.due_at };
     await client.query(
       `insert into cod_tasks (id, organization_id, order_id, status, channel, due_at)
@@ -212,71 +215,29 @@ export class CodService {
     return { id, status: "pending", attempts: 0, dueAt };
   }
 
-  /** Records one attempt. After `maxNoAnswers` unanswered attempts the task
-   * is handed to an agent queue. */
-  async recordAttempt(
+  /**
+   * Counts one unanswered try. After `maxNoAnswers` the task is handed to a
+   * person. An answer moves the order too: ConfirmationService.answer.
+   */
+  async recordNoAnswer(
     tenantId: string,
     taskId: string,
-    input: {
-      channel: "whatsapp" | "sms" | "call";
-      outcome: CodOutcome;
-      response?: string;
-    },
+    input: { channel: "whatsapp" | "sms" | "call"; response?: string },
     maxNoAnswers = 3,
-  ): Promise<{
-    taskId: string;
-    attempts: number;
-    status: string;
-    outcome: CodOutcome | null;
-  }> {
-    const result = await withOrg(
-      this.deps.pool,
-      tenantId,
-      async (client) => {
-        const task = await client.query<{
-          id: string;
-          attempts: number;
-          status: string;
-        }>(
-          `select id, attempts, status from cod_tasks where organization_id=$1 and id=$2 for update`,
-          [tenantId, taskId],
-        );
-        const row = task.rows[0];
-        if (!row) throw new CodError("Confirmation task not found.", 404);
-        if (row.status === "resolved") {
-          throw new CodError("This task is already resolved.");
-        }
-
-        const attempts = row.attempts + 1;
-        const resolved = input.outcome !== "no_answer";
-        const status = resolved
-          ? "resolved"
-          : attempts >= maxNoAnswers || row.status === "needs_agent"
-            ? "needs_agent"
-            : "pending";
-        const outcome = resolved ? input.outcome : null;
-
-        await client.query(
-          `insert into cod_attempts (organization_id, task_id, channel, outcome, response)
-         values ($1,$2,$3,$4,$5)`,
-          [
-            tenantId,
-            taskId,
-            input.channel,
-            input.outcome,
-            input.response ?? null,
-          ],
-        );
-        await client.query(
-          `update cod_tasks set attempts=$3, status=$4, outcome=$5,
-                resolved_at = case when $4='resolved' then now() else null end
-          where organization_id=$1 and id=$2`,
-          [tenantId, taskId, attempts, status, outcome],
-        );
-        return { taskId, attempts, status, outcome };
-      },
-    );
-    return result;
+  ): Promise<{ taskId: string; attempts: number; status: string; outcome: null }> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const row = (await client.query<{ attempts: number; status: string }>(
+        `select attempts, status from cod_tasks where organization_id=$1 and id=$2 for update`, [tenantId, taskId])).rows[0];
+      if (!row) throw new CodError("Confirmation task not found.", 404);
+      if (row.status === "resolved") throw new CodError("This task is already resolved.");
+      const attempts = row.attempts + 1;
+      const status = attempts >= maxNoAnswers || row.status === "needs_agent" ? "needs_agent" : "pending";
+      await client.query(
+        `insert into cod_attempts (organization_id, task_id, channel, outcome, response) values ($1,$2,$3,'no_answer',$4)`,
+        [tenantId, taskId, input.channel, input.response ?? null]);
+      await client.query(`update cod_tasks set attempts=$3, status=$4 where organization_id=$1 and id=$2`, [tenantId, taskId, attempts, status]);
+      return { taskId, attempts, status, outcome: null };
+    });
   }
 
   async listTasks(

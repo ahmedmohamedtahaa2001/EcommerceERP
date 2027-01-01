@@ -147,6 +147,8 @@ export class PgStockStore implements StockStore, StockTransactionStore {
       `select bucket, quantity from stock_balances
         where organization_id = $1 and variant_id = $2 and location_id = $3
           and bucket in ('on_hand', 'reserved', 'quarantined', 'damaged')
+        -- "reserved" before "on_hand", like shipping does: two at once never wait for each other.
+        order by bucket::text desc
         for update`,
       [tenantId, variantId, locationId],
     );
@@ -173,14 +175,18 @@ export class PgStockStore implements StockStore, StockTransactionStore {
 
   async transfer(input: StockTransferInput): Promise<StockTransferResult> {
     return withOrg(this.pool, input.tenantId, async (client) => {
-      const locked = await client.query<{ bucket: string; quantity: number }>(
-        `select bucket, quantity from stock_balances
-          where organization_id = $1 and variant_id = $2 and location_id = $3
+      // Both places at once, in the one order everybody locks balances in
+      // (place, then "reserved" before "on_hand"): checks of orders and a
+      // transfer the other way would otherwise wait for each other.
+      const locked = await client.query<{ location_id: string; bucket: string; quantity: number }>(
+        `select location_id, bucket, quantity from stock_balances
+          where organization_id = $1 and variant_id = $2 and location_id in ($3, $4)
             and bucket in ('on_hand', 'reserved', 'quarantined', 'damaged')
+          order by location_id, bucket::text desc
           for update`,
-        [input.tenantId, input.variantId, input.fromLocationId],
+        [input.tenantId, input.variantId, input.fromLocationId, input.toLocationId],
       );
-      const byBucket = new Map(locked.rows.map((r) => [r.bucket, r.quantity]));
+      const byBucket = new Map(locked.rows.filter((r) => r.location_id === input.fromLocationId).map((r) => [r.bucket, r.quantity]));
       const available =
         (byBucket.get("on_hand") ?? 0) -
         (byBucket.get("reserved") ?? 0) -

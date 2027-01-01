@@ -107,10 +107,13 @@ The Dashboard shows a **setup checklist** until everything is done. Work through
 `pending → validated → confirmed → allocated → picked → packed → handed over → out for delivery → delivered`
 Side exits: `on hold`, `cancelled`, `returned to sender`.
 
-**Orders that did not enter.** When Shopify sends an order SATURN cannot record (no phone, no items, an unknown SKU), a yellow notice on this page says how many. Open it to see each order's reason and where to fix it:
-- Wrong in Shopify: correct it there. SATURN takes the corrected order at the next sync.
-- Product missing here: add it with the same SKU, or sync products, then press **Retry**.
-- **Try all again** goes through the list, oldest first.
+**An item SATURN doesn't know.** The order enters, and a card on its page names the item. Press **Choose the product** and pick it from your catalog (you need the right to change products). Other waiting orders and later ones get it too. Then run the check again. Chose the wrong one? Press **Change** under *This order in Shopify*.
+
+**Changed here and in the store.** Under *This order in Shopify* you see when an edit did not go out because somebody changed the same thing in Shopify. Compare both, then press **Send ours** or **Keep the store's**. Nothing is lost until you choose.
+
+**Actions on many orders.** Choose rows, then the action. Orders that could not do it are listed with the reason; the others are done.
+
+**Orders that did not enter.** When Shopify sends an order SATURN cannot record (no usable phone, no items), a yellow notice on this page says how many. Open it to see each order's reason. Correct it in Shopify, then press **Retry**; SATURN reads the order again first. **Try all again** goes through the list, oldest first.
 
 **Somebody changed this order.** If a colleague saved a change while you were editing the same order, yours is not saved. Close the window, look at the order again, then make your change.
 

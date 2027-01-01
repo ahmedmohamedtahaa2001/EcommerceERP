@@ -1,3 +1,4 @@
+import type { OrderHold } from "../../inventory/stock/hold-order";
 import type { RecordedCancelReason } from "@saturn/domain";
 import type { PricedOrderRequest } from "./pricing";
 
@@ -31,6 +32,17 @@ export interface OrderLineRecord {
   quantity: number;
   unitPriceMinor: number;
   currency: string;
+  /** What the item is, for a screen; absent when this person may not see products. */
+  product?: {
+    id: string;
+    nameAr: string;
+    nameEn: string;
+    /** "M / Blue"; null for a product without options. */
+    options: string | null;
+    imageUrl: string | null;
+    /** A store item nobody has matched to a product yet. */
+    unknown: boolean;
+  };
 }
 
 export interface PaymentRecord {
@@ -207,6 +219,7 @@ export interface OrderStore {
     customerId: string,
     excludeOrderId: string,
     createdAfter: Date,
+    createdBefore: Date,
   ): Promise<{ id: string; orderNumber: string; skus: string[] }[]>;
   findByExternalOrderId(
     tenantId: string,
@@ -251,6 +264,8 @@ export interface ExceptionStore {
     dueAt: Date,
     metadata?: Record<string, unknown>,
   ): Promise<ExceptionRecord>;
+  /** Like `create`, for an order on hold; null when it isn't any more. */
+  createWhileOnHold(tenantId: string, orderId: string, reasonCode: string, dueAt: Date): Promise<ExceptionRecord | null>;
   getById(tenantId: string, id: string): Promise<ExceptionRecord | null>;
   /**
    * Closes this order's still-open exceptions with one of `reasonCodes`
@@ -295,6 +310,7 @@ export interface ExceptionStore {
 }
 
 export interface VariantLookup {
+  getById(tenantId: string, id: string): Promise<{ id: string; productId: string } | null>;
   getBySku(
     tenantId: string,
     sku: string,
@@ -367,6 +383,8 @@ export interface OrderEventContext {
    * must not replace a newer state).
    */
   expectedFrom?: string;
+  /** Hold this stock in the same transaction. If that fails, the order doesn't move. */
+  hold?: OrderHold;
   /** Cancel only if no parcel, money or sending stands against it, looked at again in the same transaction. */
   onlyIfFree?: boolean;
   /** Why it is cancelled (`CANCEL_REASONS`); used only for `cancelled`. */

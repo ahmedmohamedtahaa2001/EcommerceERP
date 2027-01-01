@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
+
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
+import { PgStockStore } from "./pg-store";
+import { InsufficientStockError } from "./reservation-errors";
 import type {
-  ReservationBalanceReader,
+  ReservationActor,
   ReservationStatus,
   ReservationStore,
   StockReservationRecord,
@@ -38,11 +42,29 @@ function toRecord(row: ReservationRow): StockReservationRecord {
 }
 
 export class PgReservationStore implements ReservationStore {
-  constructor(private readonly pool: Pool) {}
+  private readonly ledger: PgStockStore;
+  constructor(private readonly pool: Pool) {
+    this.ledger = new PgStockStore(pool);
+  }
 
-  async create(record: StockReservationRecord): Promise<void> {
-    await withOrg(this.pool, record.tenantId, (client) =>
-      client.query(
+  private move(client: PoolClient, r: StockReservationRecord, delta: number, reason: string, at: Date, actor: ReservationActor) {
+    return this.ledger.recordMovementWith(client, {
+      id: randomUUID(), tenantId: r.tenantId, variantId: r.variantId, locationId: r.locationId, bucket: "reserved", delta, reason,
+      reference: r.id, actorType: actor?.type ?? null, actorId: actor?.id ?? null, createdAt: at,
+    });
+  }
+
+  async create(record: StockReservationRecord, actor: ReservationActor): Promise<void> {
+    await withOrg(this.pool, record.tenantId, async (client) => {
+      // A product never held before gets its "reserved" row first, so that row is what everybody waits on.
+      await client.query(
+        `insert into stock_balances (organization_id, variant_id, location_id, bucket, quantity)
+         select $1, v.id, l.id, 'reserved', 0 from variants v, locations l
+          where v.organization_id = $1 and v.id = $2 and l.organization_id = $1 and l.id = $3
+         on conflict (variant_id, location_id, bucket) do nothing`, [record.tenantId, record.variantId, record.locationId]);
+      const available = Math.max(0, await this.ledger.lockAvailable(client, record.tenantId, record.variantId, record.locationId));
+      if (record.quantity > available) throw new InsufficientStockError(available, record.quantity);
+      await client.query(
         `insert into stock_reservations
            (id, organization_id, variant_id, location_id, quantity, status,
             expires_at, created_at, released_at, order_id)
@@ -59,21 +81,8 @@ export class PgReservationStore implements ReservationStore {
           record.releasedAt,
           record.orderId,
         ],
-      ),
-    );
-  }
-
-  async listActiveByOrder(
-    tenantId: string,
-    orderId: string,
-  ): Promise<StockReservationRecord[]> {
-    return withOrg(this.pool, tenantId, async (client) => {
-      const result = await client.query<ReservationRow>(
-        `select * from stock_reservations
-          where organization_id = $1 and order_id = $2 and status = 'active'`,
-        [tenantId, orderId],
       );
-      return result.rows.map(toRecord);
+      await this.move(client, record, record.quantity, "RESERVATION_CREATED", record.createdAt, actor);
     });
   }
 
@@ -149,20 +158,17 @@ export class PgReservationStore implements ReservationStore {
     });
   }
 
-  async closeActive(
-    tenantId: string,
-    id: string,
-    status: "released" | "expired",
-    releasedAt: Date,
-  ): Promise<boolean> {
-    return withOrg(this.pool, tenantId, async (client) => {
+  async closeActive(record: StockReservationRecord, status: "released" | "expired", releasedAt: Date, reason: string, actor: ReservationActor): Promise<boolean> {
+    return withOrg(this.pool, record.tenantId, async (client) => {
       const result = await client.query(
         `update stock_reservations
             set status = $3, released_at = $4
           where organization_id = $1 and id = $2 and status = 'active'`,
-        [tenantId, id, status, releasedAt],
+        [record.tenantId, record.id, status, releasedAt],
       );
-      return result.rowCount === 1;
+      if (result.rowCount !== 1) return false;
+      await this.move(client, record, -record.quantity, reason, releasedAt, actor);
+      return true;
     });
   }
 
@@ -191,40 +197,6 @@ export class PgReservationStore implements ReservationStore {
         [tenantId, asOf],
       );
       return result.rows.map(toRecord);
-    });
-  }
-}
-
-/** Reads the four ATP-relevant buckets directly, for the reservation hot path. */
-export class PgReservationBalanceReader implements ReservationBalanceReader {
-  constructor(private readonly pool: Pool) {}
-
-  async getBucketQuantities(
-    tenantId: string,
-    variantId: string,
-    locationId: string,
-  ): Promise<{
-    onHand: number;
-    reserved: number;
-    quarantined: number;
-    damaged: number;
-  }> {
-    return withOrg(this.pool, tenantId, async (client) => {
-      const result = await client.query<{ bucket: string; quantity: number }>(
-        `select bucket, quantity from stock_balances
-          where organization_id = $1 and variant_id = $2 and location_id = $3
-            and bucket in ('on_hand', 'reserved', 'quarantined', 'damaged')`,
-        [tenantId, variantId, locationId],
-      );
-      const buckets = { onHand: 0, reserved: 0, quarantined: 0, damaged: 0 };
-      for (const row of result.rows) {
-        if (row.bucket === "on_hand") buckets.onHand = row.quantity;
-        else if (row.bucket === "reserved") buckets.reserved = row.quantity;
-        else if (row.bucket === "quarantined")
-          buckets.quarantined = row.quantity;
-        else if (row.bucket === "damaged") buckets.damaged = row.quantity;
-      }
-      return buckets;
     });
   }
 }

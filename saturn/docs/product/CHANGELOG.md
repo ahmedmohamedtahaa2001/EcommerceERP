@@ -5,6 +5,26 @@ and what was not.
 
 ---
 
+## Orders: one check, one hold, and the truth about the store
+
+API, console and **one migration** (`20270111000100`: one table, three functions, one index, two trigger functions replaced; no row is changed).
+
+- **The automatic check** runs once at a time for each order, and holding the stock and moving the order are one step. Before, two checks at once or a crash could hold stock twice, and a cancelled order could come back.
+- **An item SATURN doesn't know** no longer stops anything: the order enters, its page names the item, and somebody with the right to change products chooses the product. Waiting and later orders follow. A wrong choice can be corrected.
+- **Changed here and in Shopify:** SATURN stops and asks *Send ours* or *Keep the store's*. Before, ours went over the store's change without a word.
+- **Changed in Shopify after the order was checked:** a problem says so (items, phone, or address after the label), and closes by itself when both agree on the items.
+- **The order's page** shows products with pictures and sizes, problems, the last call, returns, refunds, tickets, other orders of the customer, and how the order stands in the store. Every button that can't be used now says why.
+- **Actions on many orders** list each order that did not go through, with its reason, leave orders alone that moved since the list was read, and stop when you leave the page.
+- **Warehouses:** who may not hold stock in a warehouse is told so. Before, the order went on hold as "out of stock".
+- **A problem** can be given only to an active member of the team.
+- **The reconciliation report** no longer moves orders. It only reports.
+- **Automations** can start from the three new problems.
+- **For programs:** `POST /v1/cod-tasks/:id/attempt` with confirmed, cancelled or changed now ends in the call centre like a call does: it is recorded as a call, needs a checked order to confirm, and no longer answers with `attempts`.
+- **For developers:** [the module](../architecture/orders.md), [sync, money and repair](../architecture/orders-operations.md).
+- **Checked** with invented data on local databases, with an imitation of Shopify, and in a browser. **Not checked:** a real Shopify store, Bosta or real messages.
+
+---
+
 ## Automation as shared infrastructure
 
 API, console and **one migration** (`20270110000100`: columns and indexes, triggers that write events, stricter rights on the event log; it writes the events of the last 25 hours and changes no business row). Nothing is switched on by it.

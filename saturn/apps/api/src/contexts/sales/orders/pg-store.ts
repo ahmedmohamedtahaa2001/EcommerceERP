@@ -1,3 +1,4 @@
+import { holdOrderStock } from "../../inventory/stock/hold-order";
 import { cancellationFacts, freeToCancel, mayStillCancel } from "./cancellation-facts";
 import { windowConditions } from "./window";
 import { currentPhoneAccess } from "../../../infrastructure/supabase/request-context";
@@ -65,6 +66,7 @@ interface OrderLineRow {
   quantity: number;
   unit_price_minor: number;
   currency: string;
+  product: OrderLineRecord["product"] | null;
 }
 
 interface PaymentRow {
@@ -156,6 +158,7 @@ function toLine(row: OrderLineRow): OrderLineRecord {
     quantity: row.quantity,
     unitPriceMinor: row.unit_price_minor,
     currency: row.currency,
+    ...(row.product ? { product: row.product } : {}),
   };
 }
 
@@ -232,7 +235,13 @@ async function loadDetails(
     return null;
   }
   const linesResult = await client.query<OrderLineRow>(
-    `select * from order_lines where organization_id = $1 and order_id = $2 order by id asc`,
+    `select l.*, case when p.id is null then null else jsonb_build_object(
+              'id', p.id, 'nameAr', p.name_ar, 'nameEn', p.name_en,
+              'options', (select string_agg(a.value, ' / ' order by a.key) from jsonb_each_text(v.attributes) a where a.value not in ('', 'Default Title')),
+              'imageUrl', coalesce(v.images ->> 0, p.images ->> 0),
+              'unknown', p.tags ? 'shopify-order-only') end as product
+       from order_lines l left join variants v on v.id = l.variant_id left join products p on p.id = v.product_id
+      where l.organization_id = $1 and l.order_id = $2 order by l.id asc`,
     [tenantId, orderId],
   );
   const paymentResult = await client.query<PaymentRow>(
@@ -601,6 +610,7 @@ export class PgOrderStore implements OrderStore {
       if (event?.expectedFrom !== undefined && fromStatus !== event.expectedFrom) return false;
       if (status === "cancelled" && event?.cancellationId && !mayStillCancel(await cancellationFacts(client, tenantId, orderId))) return false;
       if (status === "cancelled" && event?.onlyIfFree && !freeToCancel(await cancellationFacts(client, tenantId, orderId))) return false;
+      if (event?.hold) await holdOrderStock(client, tenantId, orderId, event.hold, actor ?? null);
       const cancelReason = status !== "cancelled" ? null
         : event?.cancelReason ?? (eventSourceOf(actor, event) === "shopify" ? "cancelled_in_shopify" : null);
 
@@ -653,6 +663,7 @@ export class PgOrderStore implements OrderStore {
     customerId: string,
     excludeOrderId: string,
     createdAfter: Date,
+    createdBefore: Date,
   ): Promise<{ id: string; orderNumber: string; skus: string[] }[]> {
     return withOrg(this.pool, tenantId, async (client) => {
       const result = await client.query<{
@@ -668,9 +679,9 @@ export class PgOrderStore implements OrderStore {
             and o.customer_id = $2
             and o.id != $3
             and o.status != 'cancelled'
-            and o.created_at >= $4
+            and o.created_at between $4 and $5
           group by o.id, o.order_number`,
-        [tenantId, customerId, excludeOrderId, createdAfter],
+        [tenantId, customerId, excludeOrderId, createdAfter, createdBefore],
       );
       return result.rows.map((row) => ({
         id: row.id,

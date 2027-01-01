@@ -14,12 +14,14 @@ import type { ShopifyProductSync } from "./product-sync";
 import type { TenantSyncLock } from "../../sync/tenant-lock";
 import type { ShopifyOrderBackfill } from "./order-backfill";
 import type { ShopifyStockSync } from "./stock-sync";
+import type { ShopifyOrderLink } from "./order-link";
 import type { PendingWriteStatus, ShopifyPendingWrites } from "./pending-writes";
 import type { InboxService } from "../../webhook-inbox/service";
 import { shopifyDeliveryId } from "../../webhook-inbox/rules";
 import { parseTriggeredAt, type ShopifyAppLifecycle } from "./app-lifecycle";
 import {
   ShopifyImportNotFoundError,
+  ShopifySettingsError,
   type ShopifyService,
 } from "./service";
 
@@ -47,6 +49,7 @@ export function registerShopifyRoutes(
     inbox?: { store: Pick<InboxService, "enqueue">; kick: () => void };
     /** The queue of people's edits waiting to go to Shopify. */
     pendingWrites?: ShopifyPendingWrites;
+    orderLink?: ShopifyOrderLink;
     /** The per-business sync lock shared with scheduled and change-triggered syncs. */
     syncLock?: TenantSyncLock;
     /** Asks for a sync of this business soon (optional store-change webhooks). */
@@ -356,7 +359,7 @@ export function registerShopifyRoutes(
       const { tenantId } = actorAndTenant(requirePrincipal(request));
       // Shopify's data, not this person's edit: run as the server (like the
       // scheduled sync) so the DB triggers don't queue it back to Shopify.
-      const result = await runAsServer(() => service.retryImport(tenantId, id));
+      const result = await runAsServer(() => service.retryImport(tenantId, id, true));
       await recordAudit(request, audit, {
         action: "shopify.import_retried",
         objectType: "shopify_order_import",
@@ -519,6 +522,60 @@ export function registerShopifyRoutes(
         after: { status: "succeeded" },
       });
       return { ok: true };
+    },
+  );
+
+  /** An order and its store: what each says, and edits that have not arrived. */
+  app.get(
+    "/v1/orders/:id/sync",
+    { preHandler: requirePermission(requestAuth, "orders:read") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { tenantId } = actorAndTenant(requirePrincipal(request));
+      return { sync: UUID_PATTERN.test(id) ? await options.orderLink?.view(tenantId, id) ?? null : null };
+    },
+  );
+
+  app.post(
+    "/v1/orders/:id/sync/edits/:editId",
+    { preHandler: requirePermission(requestAuth, "orders:write") },
+    async (request) => {
+      const { id, editId } = request.params as { id: string; editId: string };
+      const { decision } = (request.body ?? {}) as { decision?: unknown };
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      if (decision !== "send" && decision !== "drop") throw new ShopifySettingsError('decision must be "send" or "drop".');
+      if (actor.kind !== "user") throw Object.assign(new Error("Only a signed-in person can change the store."), { statusCode: 403, code: "person-needed" });
+      if (!options.orderLink || !UUID_PATTERN.test(id) || !UUID_PATTERN.test(editId) || !(await options.orderLink.decide(tenantId, id, editId, decision))) {
+        throw Object.assign(new Error("This change is not waiting any more. Look again."), { statusCode: 409, code: "nothing-to-send" });
+      }
+      options.onStoreChange?.(tenantId);
+      await recordAudit(request, audit, { action: `shopify.order_edit_${decision === "send" ? "resent" : "dropped"}`, objectType: "order", objectId: id, after: { editId, decision } });
+      return { ok: true, sync: "soon" };
+    },
+  );
+
+  /** Which product an unknown item of the store's orders is. */
+  app.post(
+    "/v1/integrations/shopify/product-matches",
+    { preHandler: requirePermission(requestAuth, "products:write") },
+    async (request) => {
+      const body = (request.body ?? {}) as { sku?: unknown; variantId?: unknown; orderId?: unknown; item?: unknown };
+      const { actor, tenantId } = actorAndTenant(requirePrincipal(request));
+      const text = (v: unknown): v is string => typeof v === "string" && v.length <= 300 && !v.includes("\u0000");
+      if (!text(body.sku) || body.sku === "" || typeof body.variantId !== "string" || !UUID_PATTERN.test(body.variantId)
+        || (body.orderId !== undefined && (typeof body.orderId !== "string" || !UUID_PATTERN.test(body.orderId))) || (body.item !== undefined && !text(body.item))) {
+        throw new ShopifySettingsError("sku and variantId are required.");
+      }
+      if (!options.orderLink) throw new ShopifySettingsError("Matching is not configured.");
+      const result = await options.orderLink.matchProduct(tenantId, {
+        sku: body.sku, variantId: body.variantId, ...(body.orderId ? { orderId: body.orderId as string } : {}), ...(body.item !== undefined ? { item: body.item as string } : {}),
+      }, actor.kind === "user" ? actor.id : null).catch((error: unknown) => {
+        // Its order has to be read from the store again first: ask for that soon.
+        if ((error as { code?: string }).code === "size-not-read") options.onStoreChange?.(tenantId);
+        throw error;
+      });
+      await recordAudit(request, audit, { action: "shopify.product_matched", objectType: "variant", objectId: body.variantId, after: { storeSku: body.sku, storeItem: body.item ?? null, sku: result.sku, orders: result.orders.length } });
+      return result;
     },
   );
 

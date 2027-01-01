@@ -8,6 +8,7 @@ import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { writeAudit } from "../../platform/audit/pg";
 import { askedOfCustomer } from "../../finance/payments/collection-sql";
 import { LOCK_TTL_SECONDS } from "../../support/work-locks/service";
+import { latinDigits } from "../orders/window";
 import { CodError } from "../risk/service";
 
 /**
@@ -213,7 +214,7 @@ export class CallQueueService {
       people?: boolean;
     },
   ): Promise<{ rows: QueueRow[]; total: number; counts: Record<QueueFilter, number> }> {
-    const q = input.q?.trim() ?? "";
+    const q = latinDigits(input.q?.trim() ?? "");
     // "%" and "_" typed by a person are letters, not wildcards.
     const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
     // Whoever may not read a phone may not find it out by searching either.

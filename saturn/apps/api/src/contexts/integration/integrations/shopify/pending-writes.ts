@@ -9,7 +9,8 @@ import type { AdminTokenManager } from "./admin-token";
 import type { ShopifyCostSync } from "./cost-sync";
 import { isMoneyPushBlockCode, MoneyPushBlockedError, waitsForCurrency } from "./currency-guard";
 import type { ShopifyCustomerSync } from "./customer-sync";
-import type { ShopifyOrderEdits } from "./order-edits";
+import type { EditFacts, ShopifyOrderEdits } from "./order-edits";
+import { ChangedInShopifyError } from "./order-link";
 import type { ShopifyOrderSync } from "./order-sync";
 import type { ShopifyProductSync } from "./product-sync";
 import { ProductNotSentError, type NotSentCode } from "./product-variants";
@@ -61,7 +62,7 @@ interface PendingRow {
     sent_at?: string;
     /** Stock: a person was asked to compare the numbers; their "send again" is the answer. */
     asked?: boolean;
-  };
+  } & EditFacts;
   requested_by: string | null;
   attempts: number;
   /** Changes whenever the row does: tells a newer save made while this one was being sent. */
@@ -78,6 +79,9 @@ export interface OpenProductEdit {
   reason: string | null;
   since: string;
 }
+
+/** Saved again while it was about to be sent: the newer one goes with the next run, without using up a try. */
+class NewerSaveError extends Error {}
 
 /** The stock of an item that is still on its way to Shopify: sent after the item, never dropped. */
 class WaitsForProductError extends Error {
@@ -211,6 +215,10 @@ export class ShopifyPendingWrites {
         if (sent) report.sent += 1;
         else report.skipped += 1;
       } catch (error) {
+        if (error instanceof NewerSaveError) {
+          report.skipped += 1;
+          continue;
+        }
         if (error instanceof WaitsForProductError || (error instanceof MoneyPushBlockedError && waitsForCurrency(error.code))) {
           // Kept, without using up a try: the next sync sends it once its
           // product is in Shopify, or the store's currency is known and agrees
@@ -236,16 +244,18 @@ export class ShopifyPendingWrites {
         report.failed += 1;
         if (report.errors.length < 5) report.errors.push(message);
         // Only a person can say whether it arrived: no further tries by itself.
-        const attempts = error instanceof StockOutcomeUnknownError ? MAX_ATTEMPTS : row.attempts + 1;
-        const code = error instanceof ProductNotSentError ? error.code : null;
+        const attempts = error instanceof StockOutcomeUnknownError || error instanceof ChangedInShopifyError ? MAX_ATTEMPTS : row.attempts + 1;
+        const code = error instanceof ProductNotSentError ? error.code : error instanceof ChangedInShopifyError ? "changed-in-shopify" : null;
         await withOrg(this.pool, tenantId, (client) =>
           client.query(
             `update shopify_pending_writes
                 set attempts = $4, last_error = $3, last_attempt_at = now(), status = $5,
                     next_attempt_at = now() + ($6::double precision * interval '1 millisecond'),
-                    detail = case when kind = 'product' then detail || jsonb_build_object('code', $7::text) else detail end
+                    detail = case when kind = 'product' or $7::text is not null then detail || jsonb_build_object('code', $7::text) else detail end
+                             || case when $9::text is null then '{}'::jsonb else jsonb_build_object('theirs', $9::text) end
               where organization_id = $1 and id = $2 and done_at is null and (kind = 'stock' or xmin::text = $8)`,
-            [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts), code, row.version],
+            [tenantId, row.id, message.slice(0, 500), attempts, statusAfterFailure(attempts), nextAttemptDelayMs(attempts), code, row.version,
+              error instanceof ChangedInShopifyError ? error.theirs : null],
           ),
         );
       }
@@ -282,10 +292,21 @@ export class ShopifyPendingWrites {
         return r !== null && r.pushed > 0;
       }
       case "order_address":
-        return this.parts.orderEdits ? this.parts.orderEdits.sendAddress(tenantId, shop, row.entity_id) : false;
+        return this.parts.orderEdits ? this.parts.orderEdits.sendAddress(tenantId, shop, row.entity_id, row.detail, (sent) => this.rememberSent(tenantId, row, sent)) : false;
       case "order_lines":
-        return this.parts.orderEdits ? this.parts.orderEdits.sendLines(tenantId, shop, row.entity_id) : false;
+        return this.parts.orderEdits ? this.parts.orderEdits.sendLines(tenantId, shop, row.entity_id, row.detail, (sent) => this.rememberSent(tenantId, row, sent)) : false;
     }
+  }
+
+  /** The store's next state is ours: written down before it goes out, so a lost answer or a newer save is not taken for somebody else's change. */
+  private async rememberSent(tenantId: string, row: PendingRow, sent: string): Promise<void> {
+    const kept = await withOrg(this.pool, tenantId, (client) => client.query<{ version: string }>(
+      `update shopify_pending_writes set detail = detail || jsonb_build_object('sent', jsonb_path_query_array(
+                coalesce(detail -> 'sent', '[]') || to_jsonb($3::text), '$[last - 4 to last]'))
+        where organization_id = $1 and id = $2 and done_at is null and xmin::text = $4 returning xmin::text as version`,
+      [tenantId, row.id, sent, row.version]));
+    if (!kept.rows[0]) throw new NewerSaveError();
+    row.version = kept.rows[0].version;
   }
 
   /** Applies the person's stock change to Shopify as the same delta. */
@@ -542,7 +563,8 @@ export class ShopifyPendingWrites {
   async retry(tenantId: string, id: string): Promise<boolean> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query(
-        `update shopify_pending_writes set status = 'pending', attempts = 0, next_attempt_at = null
+        `update shopify_pending_writes set status = 'pending', attempts = 0, next_attempt_at = null,
+                detail = case when detail ->> 'code' = 'changed-in-shopify' then (detail - 'code' - 'theirs') || jsonb_build_object('mine', detail -> 'theirs') else detail end
           where organization_id = $1 and id = $2 and done_at is null`,
         [tenantId, id],
       );

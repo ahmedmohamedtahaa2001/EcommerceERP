@@ -290,6 +290,7 @@ const entries: Array<[code: string, ar: string, en: string]> = [
     "A location that still holds stock can't be deactivated.",
   ],
   ["location-not-found", "المخزن غير موجود.", "Location not found."],
+  ["not-your-warehouse", "إنت مش مضاف على المخزن ده، فمش هتقدر تحجز منه.", "You are not assigned to this warehouse, so you can't hold its stock."],
   [
     "negative-stock",
     "الكمية المطلوب خصمها أكبر من الموجود في هذا المخزن. لم يتغير شيء.",
@@ -496,7 +497,7 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["telegram-missing", "اربط تليجرام الأول.", "Connect Telegram first."],
   ["message-rules", "العروض: من ١ لـ ٥ في اليوم ومن ١ لـ ١٤ في الأسبوع. التنظيف: من ٣٠ لـ ٣٦٥٠ يوم.", "Offers: 1 to 5 a day and 1 to 14 a week. Cleaning: 30 to 3650 days."],
   ["person-needed", "لازم شخص مسجّل دخوله يعمل ده.", "A signed-in person has to do this."],
-  ["nothing-to-send", "مفيش إلغاء يتبعت لـ Shopify للطلب ده.", "There is no cancellation to send to Shopify for this order."],
+  ["nothing-to-send", "مفيش حاجة مستنية تتبعت لـ Shopify للطلب ده. حدّث الصفحة.", "Nothing of this order is waiting to be sent to Shopify. Refresh the page."],
   ["bosta-parcel-other-order", "اسم الطلب المكتوب على الشحنة عند بوسطة لطلب تاني.", "Bosta's reference on this parcel names another order."],
   ["bosta-parcel-other-phone", "رقم التليفون على الشحنة مش رقم العميل ده.", "The phone on this parcel is not this customer's."],
   ["flow-missing", "المسار ده مش موجود.", "This flow is not there."],
@@ -525,6 +526,12 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["tag-rule-tag", "اختار علامة موجودة.", "Choose a tag that exists."],
   ["order-changed-meanwhile", "حد عدّل الطلب ده وإنت بتعدّله. اقفل النافذة، راجع الطلب، وعدّل من جديد.", "Somebody changed this order while you were editing it. Close this window, look at the order again, then make your change."],
   ["shopify-order-incomplete", "الطلب طويل ومقدرناش نقرا كل منتجاته من Shopify. هنجرّب تاني لوحدنا.", "This is a long order and not all its items could be read from Shopify. It is tried again by itself."],
+  ["busy", "حد تاني شغال على نفس الحاجة دلوقتي. استنى ثواني وجرّب تاني.", "Somebody else is working on the same thing right now. Wait a few seconds and try again."],
+  ["item-at-two-prices", "المنتج ده على الطلب بسعرين مختلفين، فماينفعش نغيّر عدده من هنا. غيّره من المتجر.", "This item is on the order at two prices, so its number can't change here. Change it in the store."],
+  ["not-unmatched", "المنتج ده مش مستني اختيار. حدّث الصفحة.", "This item is not waiting for a product. Refresh the page."],
+  ["size-not-read", "الطلب ده دخل قبل ما SATURN يقرا المقاسات. هيتقرا من المتجر تاني مع المزامنة الجاية؛ اختار المنتج بعدها.", "This order came in before SATURN read sizes. It is read again from the store with the next sync; choose the product after that."],
+  ["which-item", "المتجر مابيديش كود للمنتج ده، وفيه كذا مقاس بنفس الاسم. افتح الطلب وحدد أنهي واحد.", "The store gives this item no SKU, and several sizes share its name. Open the order and say which one it is."],
+  ["product-not-for-sale", "اختار منتج معروض للبيع.", "Choose a product that is on sale."],
   ["tag-rule-rules", "كمّل الشروط.", "Complete the conditions."],
 ];
 

@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import { useSession } from "../../lib/auth/store";
 import { useT } from "../../lib/i18n";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
+import { useQuery } from "@tanstack/react-query";
+import { listMembers } from "../../lib/api/users";
+import { useCan } from "../../lib/auth/use-can";
 
 export interface AssignDialogProps {
   open: boolean;
@@ -18,15 +21,20 @@ export function AssignDialog({
 }: AssignDialogProps) {
   const t = useT();
   const { session } = useSession();
-  const [ownerId, setOwnerId] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const me = session?.user.id ?? "";
+  const [ownerId, setOwnerId] = useState(me);
+  // Without the right to see the team, a person can still take the problem themselves.
+  const canSeeTeam = useCan("users:read");
+  const team = useQuery({ queryKey: ["team-members"], queryFn: listMembers, enabled: open && canSeeTeam, staleTime: 300_000 });
+  const people = (team.data?.members ?? []).filter((m) => m.active && m.userId !== session?.user.id);
 
   useEffect(() => {
     if (!open) {
       setOwnerId("");
-      setSubmitted(false);
+    } else if (me) {
+      setOwnerId(me);
     }
-  }, [open]);
+  }, [open, me]);
 
   const canSubmit = ownerId.trim() !== "" && !assigning;
 
@@ -44,7 +52,6 @@ export function AssignDialog({
             loading={assigning}
             disabled={!canSubmit}
             onClick={() => {
-              setSubmitted(true);
               if (ownerId.trim() !== "") {
                 onAssign(ownerId.trim());
               }
@@ -55,29 +62,15 @@ export function AssignDialog({
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <Input
-          label={t("exceptions.assign.ownerId")}
-          value={ownerId}
-          onChange={(event) => setOwnerId(event.target.value)}
-          hint={t("exceptions.assign.hint")}
-          error={
-            submitted && ownerId.trim() === ""
-              ? t("exceptions.assign.required")
-              : null
-          }
-        />
-        {session?.user.id ? (
-          <Button
-            variant="outlined"
-            size="sm"
-            className="self-start"
-            onClick={() => setOwnerId(session.user.id)}
-          >
-            {t("exceptions.assign.toMe")}
-          </Button>
-        ) : null}
-      </div>
+      <Select
+        label={t("exceptions.assign.ownerId")}
+        value={ownerId}
+        onChange={(event) => setOwnerId(event.target.value)}
+        options={[
+          ...(me ? [{ value: me, label: t("exceptions.assign.me") }] : []),
+          ...people.map((m) => ({ value: m.userId, label: m.fullName ?? m.email })),
+        ]}
+      />
     </Modal>
   );
 }

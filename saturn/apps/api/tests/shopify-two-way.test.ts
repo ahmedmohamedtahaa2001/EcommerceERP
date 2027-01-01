@@ -65,6 +65,13 @@ describe("order status between Shopify and SATURN", () => {
     expect(shopifySideStatus(state({}))).toBe("open");
     expect(shopifySideStatus(state({ displayFulfillmentStatus: "FULFILLED" }))).toBe("fulfilled");
     expect(shopifySideStatus(state({ fulfillments: [{ displayStatus: "DELIVERED", trackingInfo: [] }] }))).toBe("delivered");
+    // One parcel of two, or items still to send: the customer does not have the whole order.
+    const parcel = (displayStatus: string) => ({ displayStatus, trackingInfo: [] });
+    expect(shopifySideStatus(state({ displayFulfillmentStatus: "FULFILLED", fulfillments: [parcel("DELIVERED"), parcel("IN_TRANSIT")] }))).toBe("fulfilled");
+    expect(shopifySideStatus(state({ displayFulfillmentStatus: "PARTIALLY_FULFILLED", fulfillments: [parcel("DELIVERED")] }))).toBe("open");
+    // One came back while another is on its way, or items are still to send: not the order coming back.
+    expect(shopifySideStatus(state({ displayFulfillmentStatus: "FULFILLED", fulfillments: [parcel("DELIVERED"), parcel("FAILURE"), parcel("IN_TRANSIT")] }))).toBe("fulfilled");
+    expect(shopifySideStatus(state({ displayFulfillmentStatus: "PARTIALLY_FULFILLED", fulfillments: [parcel("DELIVERED"), parcel("NOT_DELIVERED")] }))).toBe("open");
     expect(shopifySideStatus(state({ cancelledAt: "2026-11-29T10:00:00Z", displayFulfillmentStatus: "FULFILLED" }))).toBe("cancelled");
   });
 

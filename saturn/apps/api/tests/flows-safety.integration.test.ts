@@ -113,7 +113,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     const id = randomUUID();
     const address = (await db.query("insert into addresses (organization_id, customer_id, line1, city, governorate_code) values ($1, $2, '12 Example Street, floor 3', 'Nasr City', 'CAI') returning id", [ORG, customer])).rows[0].id;
     await db.query("insert into orders (id, organization_id, order_number, customer_id, address_id, status, subtotal_minor, total_minor, created_at) values ($1, $2, $3, $4, $5, $6, 35000, 35000, now() - $7::interval)",
-      [id, ORG, `FS-${id.slice(0, 6)}`, customer, address, o.status ?? "validated", o.age ?? "0"]);
+      [id, ORG, `FS-${id.slice(0, 13)}`, customer, address, o.status ?? "validated", o.age ?? "0"]);
     await db.query("insert into payments (organization_id, order_id, method, amount_minor, currency, status) values ($1, $2, $3, 35000, 'EGP', 'pending')", [ORG, id, o.method ?? "cod"]);
     if (o.sku) await db.query("insert into order_lines (organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency) select $1, $2, id, sku, 1, 35000, 'EGP' from variants where organization_id = $1 and sku = $3", [ORG, id, o.sku]);
     if (o.task !== false) await db.query("insert into cod_tasks (organization_id, order_id, channel, status, due_at, created_at) values ($1, $2, 'whatsapp', 'pending', now() + interval '1 day', now() - interval '5 minutes')", [ORG, id]);

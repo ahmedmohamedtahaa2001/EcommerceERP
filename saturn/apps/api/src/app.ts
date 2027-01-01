@@ -1,4 +1,5 @@
 import { orderWindowSql } from "./contexts/sales/orders/window";
+import type { PgOrderRelatedStore } from "./contexts/sales/orders/related-store";
 import { randomUUID } from "node:crypto";
 
 import Fastify, {
@@ -68,6 +69,7 @@ import type { InboxService as WebhookInboxService } from "./contexts/integration
 import type { BostaService } from "./contexts/integration/integrations/bosta/service";
 import type { ShopifyService } from "./contexts/integration/integrations/shopify/service";
 import type { RemovedByPerson, ShopifyProductSync } from "./contexts/integration/integrations/shopify/product-sync";
+import type { ShopifyOrderLink } from "./contexts/integration/integrations/shopify/order-link";
 import type { ShopifyPendingWrites } from "./contexts/integration/integrations/shopify/pending-writes";
 import type { ShopifyOrderBackfill } from "./contexts/integration/integrations/shopify/order-backfill";
 import type { ShopifyStockSync } from "./contexts/integration/integrations/shopify/stock-sync";
@@ -179,6 +181,7 @@ export interface BuildAppOptions {
   productSync?: ShopifyProductSync;
   /** SATURN → Shopify edit queue: listed and retried from the console. */
   pendingWrites?: ShopifyPendingWrites;
+  shopifyOrderLink?: ShopifyOrderLink;
   productSales?: ProductSalesService;
   catalogChanges?: CatalogChangeService;
   orderBackfill?: ShopifyOrderBackfill;
@@ -197,6 +200,9 @@ export interface BuildAppOptions {
   orderLifecycle?: OrderLifecycleService;
   cancellations?: CancellationService;
   orderEdits?: OrderEditService;
+  /** See `orderActions`. */
+  orderRelated?: PgOrderRelatedStore;
+  orderActionFacts?: (tenantId: string, orderId: string) => Promise<{ cancelWaiting: boolean; hasShipment: boolean }>;
   carrierEvents?: ProcessedEvents;
   carrierStatusMappings?: Record<string, StatusMapping>;
   carriers?: Record<string, ShippingCarrier>;
@@ -554,7 +560,9 @@ ${Object.entries(buildOpenApiDocument().paths)
           ? { lifecycle: options.orderLifecycle }
           : {}),
         ...(options.orderEdits ? { edits: options.orderEdits } : {}),
+        ...(options.orderActionFacts ? { actionFacts: options.orderActionFacts } : {}),
         ...(options.cancellations ? { cancellations: options.cancellations } : {}),
+        ...(options.orderRelated ? { related: options.orderRelated } : {}),
         requestAuth,
         audit: options.audit,
       });
@@ -591,6 +599,7 @@ ${Object.entries(buildOpenApiDocument().paths)
         audit: options.audit,
         ...(options.productSync ? { productSync: options.productSync } : {}),
         ...(options.pendingWrites ? { pendingWrites: options.pendingWrites } : {}),
+        ...(options.shopifyOrderLink ? { orderLink: options.shopifyOrderLink } : {}),
         ...(options.webhookInbox
           ? { inbox: { store: options.webhookInbox.service, kick: options.webhookInbox.kick } }
           : {}),

@@ -4,6 +4,9 @@ import { ORDER_COURIER_FILTERS, ORDER_FINANCIAL_STATUSES, type OrderWindowFilter
 
 /** The filters of the orders list, in one place: the list, its totals and the download all use them. */
 
+/** Arabic and Persian digits as 0 to 9: a phone or number typed on an Arabic keyboard finds the same orders. */
+export const latinDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf));
+
 /** Query-string form of the orders window filter. */
 export interface WindowQuery {
   since?: string;
@@ -77,7 +80,7 @@ export function windowFromQuery(query: WindowQuery): OrderWindowFilter {
     ...(query.since ? { since: query.since } : {}),
     ...(statuses && statuses.length > 0 ? { statuses } : {}),
     ...(query.channel ? { channel: query.channel } : {}),
-    ...(query.q ? { search: query.q } : {}),
+    ...(query.q ? { search: latinDigits(query.q) } : {}),
     ...(query.until ? { until: query.until } : {}),
     ...(query.governorate ? { governorate: query.governorate } : {}),
     ...(query.payment ? { paymentMethod: paymentFromQuery(query.payment) } : {}),
@@ -136,6 +139,7 @@ export function windowOf(filter: OrderWindowFilter): OrderWindowFilter {
     out.courier = filter.courier;
   }
   if (filter.hasNote !== undefined) out.hasNote = filter.hasNote;
+  if (filter.tagIds && filter.tagIds.length > 0) out.tagIds = filter.tagIds;
   return out;
 }
 
@@ -241,7 +245,8 @@ export function windowConditions(filter: OrderWindowFilter, conditions: string[]
         or c.email ilike ${like}
         or exists (select 1 from shopify_order_imports i
                     where i.organization_id = o.organization_id and i.order_id = o.id
-                      and i.shopify_order_name ilike ${like}))`,
+                      and (i.shopify_order_name ilike ${like} or i.tracking_number ilike ${like}))
+        or exists (select 1 from shipments sh where sh.organization_id = o.organization_id and sh.order_id = o.id and sh.tracking_number ilike ${like}))`,
     );
   }
 }

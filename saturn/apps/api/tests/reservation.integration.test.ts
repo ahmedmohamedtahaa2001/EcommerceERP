@@ -11,7 +11,6 @@ import {
   ReservationAlreadyClosedError,
 } from "../src/contexts/inventory/stock/reservation-errors";
 import {
-  PgReservationBalanceReader,
   PgReservationStore,
 } from "../src/contexts/inventory/stock/pg-reservation-store";
 import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
@@ -67,8 +66,6 @@ describe.skipIf(!runDbTests)("Reservations against Postgres and Redis", () => {
     stock = new StockService({ store: stockStore, clock: systemClock });
     service = new ReservationService({
       store: new PgReservationStore(pool),
-      balances: new PgReservationBalanceReader(pool),
-      movements: stock,
       lock: new RedisLock(redis),
       clock: systemClock,
     });

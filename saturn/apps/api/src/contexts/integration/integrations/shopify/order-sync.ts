@@ -74,11 +74,17 @@ export function shopifyStatusTime(o: ShopifyOrderState, side: ShopifySideStatus)
   return at && !Number.isNaN(Date.parse(at)) ? new Date(at) : null;
 }
 
+const ON_ITS_WAY = ["CONFIRMED", "LABEL_PRINTED", "LABEL_PURCHASED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY", "ATTEMPTED_DELIVERY", "READY_FOR_PICKUP", "DELAYED"];
+
 /** Shopify's order state, reduced to the four states SATURN tracks. */
 export function shopifySideStatus(o: ShopifyOrderState): ShopifySideStatus {
   if (o.cancelledAt) return "cancelled";
-  if (o.fulfillments.some((f) => f.displayStatus === "DELIVERED")) return "delivered";
-  if (o.fulfillments.some((f) => f.displayStatus !== null && FAILED_DELIVERY.includes(f.displayStatus))) {
+  // Delivered means all of it: with items still to send, or another parcel
+  // still on its way, the customer does not have the whole order.
+  const more = o.displayFulfillmentStatus === "PARTIALLY_FULFILLED" || o.fulfillments.some((f) => f.displayStatus !== null && ON_ITS_WAY.includes(f.displayStatus));
+  if (!more && o.fulfillments.some((f) => f.displayStatus === "DELIVERED")) return "delivered";
+  // One parcel that came back while others are on their way is not the order coming back.
+  if (!more && o.fulfillments.some((f) => f.displayStatus !== null && FAILED_DELIVERY.includes(f.displayStatus))) {
     return "returned";
   }
   if (o.displayFulfillmentStatus === "FULFILLED") return "fulfilled";

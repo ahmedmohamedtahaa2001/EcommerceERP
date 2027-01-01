@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useT } from "../../lib/i18n";
-import { listLocations } from "../../lib/api/inventory";
-import type { OrderValidationResult } from "../../lib/api/orders";
-import { Button, Modal, Select, Skeleton } from "../../components/ui";
+import { listCheckLocations, type OrderValidationResult } from "../../lib/api/orders";
+import { Button, ErrorState, Modal, Select, Skeleton } from "../../components/ui";
 
 export interface ValidateOrderDialogProps {
   open: boolean;
@@ -32,8 +31,8 @@ export function ValidateOrderDialog({
   const [locationId, setLocationId] = useState("");
 
   const locations = useQuery({
-    queryKey: ["locations", "list"],
-    queryFn: listLocations,
+    queryKey: ["check-locations"],
+    queryFn: listCheckLocations,
     enabled: open,
   });
   const options = locations.data?.locations ?? [];
@@ -86,6 +85,8 @@ export function ValidateOrderDialog({
             <Skeleton className="h-11 w-full" />
             <Skeleton className="h-4 w-2/3" />
           </div>
+        ) : locations.isError ? (
+          <ErrorState error={locations.error} onRetry={() => void locations.refetch()} />
         ) : options.length === 0 ? (
           <p role="status" className="text-body2 font-semibold text-warning-dark">
             {t("orders.detail.noLocations")}

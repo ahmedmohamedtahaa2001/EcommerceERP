@@ -80,6 +80,12 @@ describe("sameLines", () => {
     ).toBe(true);
   });
 
+  it("counts an item split over two lines together, unless the prices differ", () => {
+    const line = (quantity: number, unitPriceMinor = 100) => ({ sku: "A", quantity, unitPriceMinor });
+    expect(sameLines([line(2), line(1)], [line(3)])).toBe(true);
+    expect(sameLines([line(2), line(1, 90)], [line(3)])).toBe(false);
+  });
+
   it("sees a swapped size, a changed quantity and a removed item", () => {
     const base = [{ sku: "8031-82-1", quantity: 1, unitPriceMinor: 100 }];
     expect(sameLines(base, [{ sku: "8031-82-2", quantity: 1, unitPriceMinor: 100 }])).toBe(false);

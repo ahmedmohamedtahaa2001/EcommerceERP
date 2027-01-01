@@ -64,7 +64,7 @@ export function NeedsYouNow() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <QueueCard title={t("needs.toConfirm")} hint={t("needs.none")} queue={a.toConfirm} to="/confirmations" urgentAfterHours={6} />
         <QueueCard title={t("needs.toShip")} hint={t("needs.none")} queue={a.toShip} to="/shipping" urgentAfterHours={24} />
-        <QueueCard title={t("needs.onHold")} hint={t("needs.none")} queue={a.onHold} to="/orders?status=on_hold" urgentAfterHours={24} />
+        <QueueCard title={t("needs.onHold")} hint={t("needs.none")} queue={a.onHold} to="/orders?status=on_hold&range=all" urgentAfterHours={24} />
         <Link
           to="/exceptions"
           className={`block rounded-lg border p-4 transition-colors hover:bg-ink-100/60 ${

@@ -758,7 +758,9 @@ export class ReturnsService {
 
       let restocked = 0;
       let awaitingRepair = 0;
-      for (const r of results) {
+      // Product by product, as everybody takes stock, so that it never waits for an order being checked that waits for it.
+      const product = (r: (typeof results)[number]) => `${byLine.get(r.orderLineId)!.variant_id ?? ""} ${r.locationId ?? ""}`;
+      for (const r of [...results].sort((a, b) => (product(a) < product(b) ? -1 : product(a) > product(b) ? 1 : 0))) {
         await client.query(
           `insert into return_inspections
              (organization_id, return_id, order_line_id, outcome, quantity, after_repair, location_id, note, inspected_by, cause)
@@ -857,7 +859,8 @@ export class ReturnsService {
       // After an approved one a person may ask for the rest, but never for more than the order was worth.
       const worth = (await client.query<{ total: string | null; asked: string }>(
         `select greatest(o.total_minor, ${shopifyOriginalTotal("o")})::text as total, ${saturnRefunds("o")}::text as asked from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, input.orderId])).rows[0];
-      if (worth?.total != null && Number(worth.asked) + input.amountMinor > Number(worth.total)) throw new ReturnsError("All refunds of this order together would be more than its total.", 409);
+      if (!worth) throw new ReturnsError("Order not found.", 404);
+      if (worth.total != null && Number(worth.asked) + input.amountMinor > Number(worth.total)) throw new ReturnsError("All refunds of this order together would be more than its total.", 409);
       await client.query(
         // A refund is in its order's currency (never the column default).
         `insert into refunds

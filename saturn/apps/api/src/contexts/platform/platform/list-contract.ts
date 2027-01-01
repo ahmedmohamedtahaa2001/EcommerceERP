@@ -57,12 +57,9 @@ export function toPage<T extends { id: string | number }>(
   rows: T[],
   limit: number,
   /** The timestamp the list is sorted by; defaults to `createdAt`. */
-  timestampOf: (row: T) => string = (row) =>
-    String(
-      (row as { createdAt?: Date; updatedAt?: Date }).createdAt ??
-        (row as { updatedAt?: Date }).updatedAt ??
-        new Date(0),
-    ),
+  timestampOf: (row: T) => string | Date = (row) =>
+    // As a Date: its text form loses the milliseconds, and rows of that second with them.
+    (row as { createdAt?: Date }).createdAt ?? (row as { updatedAt?: Date }).updatedAt ?? new Date(0),
 ): { items: T[]; nextCursor: string | null } {
   const hasMore = rows.length > limit;
   const items = hasMore ? rows.slice(0, limit) : rows;

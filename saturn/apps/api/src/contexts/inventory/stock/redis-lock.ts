@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import { DomainError } from "@saturn/shared";
 import type Redis from "ioredis";
 
 /** Raised when a lock can't be acquired within the retry budget. */
-export class LockTimeoutError extends Error {
-  constructor(key: string) {
-    super(`Could not acquire lock for ${key} in time.`);
+export class LockTimeoutError extends DomainError {
+  readonly statusCode = 409;
+  constructor(readonly key: string) {
+    super("busy", "Somebody else is working on this right now. Try again in a moment.");
   }
 }
 
@@ -24,12 +26,12 @@ export class RedisLock {
   ) {}
 
   /** Runs `work` while holding the lock for `key`; releases it afterward. */
-  async withLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+  async withLock<T>(key: string, work: () => Promise<T>, ttlMs = this.ttlMs): Promise<T> {
     const token = randomUUID();
     const deadline = Date.now() + this.maxWaitMs;
 
     while (true) {
-      const acquired = await this.redis.set(key, token, "PX", this.ttlMs, "NX");
+      const acquired = await this.redis.set(key, token, "PX", ttlMs, "NX");
       if (acquired === "OK") {
         break;
       }

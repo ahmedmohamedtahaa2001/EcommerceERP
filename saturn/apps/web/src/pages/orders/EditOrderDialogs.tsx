@@ -1,16 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { useT } from "../../lib/i18n";
+import { useLocale, useT } from "../../lib/i18n";
 import { problemCode, problemMessage } from "../../lib/api/problem-message";
 import { updateOrderAddress, updateOrderLines, type OrderDetail } from "../../lib/api/orders";
 import { Button, Input, Modal } from "../../components/ui";
 import { useToast } from "../../components/ui/Toast";
-
-/** Order states whose address may change (the parcel has not left). Matches the API. */
-export const ADDRESS_EDITABLE = ["pending", "validated", "on_hold", "confirmed", "allocated"];
-/** Order states whose items may change (nothing reserved yet). Matches the API. */
-export const ITEMS_EDITABLE = ["pending", "on_hold"];
+import { lineName } from "./order-lines";
+import { VariantChoice } from "./VariantChoice";
 
 function useOrderSaved(id: string, onDone: () => void) {
   const t = useT();
@@ -18,17 +15,8 @@ function useOrderSaved(id: string, onDone: () => void) {
   const queryClient = useQueryClient();
   return {
     onSuccess: (detail: OrderDetail) => {
-      // The edit reply has no next steps; an edit never changes the status,
-      // so keep the ones on screen (the action buttons don't blink away).
-      queryClient.setQueryData<OrderDetail>(["order", id], (previous) => {
-        const nextStatuses = detail.nextStatuses ?? previous?.nextStatuses;
-        const canStartReturn = detail.canStartReturn ?? previous?.canStartReturn;
-        return {
-          ...detail,
-          ...(nextStatuses ? { nextStatuses } : {}),
-          ...(canStartReturn !== undefined ? { canStartReturn } : {}),
-        };
-      });
+      queryClient.setQueryData<OrderDetail>(["order", id], detail);
+      for (const key of ["order-events", "order-related", "order-sync"]) void queryClient.invalidateQueries({ queryKey: [key, id] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       toast.showToast("success", t(detail.order.sourceOrderName ? "orders.edit.savedShopify" : "orders.edit.saved"));
       onDone();
@@ -96,13 +84,16 @@ interface DraftLine {
   key: number;
   sku: string;
   quantity: string;
+  name?: string | undefined;
 }
 
 /** Edit an order's items: change quantities, remove a line, add a SKU. */
 export function EditItemsDialog({ detail, open, onClose }: { detail: OrderDetail; open: boolean; onClose: () => void }) {
   const t = useT();
+  const { locale } = useLocale();
+  const [adding, setAdding] = useState(false);
   const [lines, setLines] = useState<DraftLine[]>(() =>
-    detail.lines.map((l, i) => ({ key: i, sku: l.sku, quantity: String(l.quantity) })),
+    detail.lines.map((l, i) => ({ key: i, sku: l.sku, quantity: String(l.quantity), name: lineName(l, locale) })),
   );
   const [next, setNext] = useState(detail.lines.length);
   const [seen] = useState(() => detail.lines.map((l) => ({ sku: l.sku, quantity: l.quantity })));
@@ -139,13 +130,9 @@ export function EditItemsDialog({ detail, open, onClose }: { detail: OrderDetail
       <div className="flex flex-col gap-3">
         {lines.map((line) => (
           <div key={line.key} className="flex items-end gap-2">
-            <div className="flex-1">
-              <Input
-                label={t("orders.detail.sku")}
-                value={line.sku}
-                dir="ltr"
-                onChange={(e) => set(line.key, { sku: e.target.value })}
-              />
+            <div className="min-w-0 flex-1 self-center">
+              <p className="font-semibold text-ink-900" dir="auto">{line.name ?? line.sku}</p>
+              <p className="font-mono text-caption text-ink-600" dir="ltr">{line.sku}</p>
             </div>
             <div className="w-24">
               <Input
@@ -166,15 +153,21 @@ export function EditItemsDialog({ detail, open, onClose }: { detail: OrderDetail
           </div>
         ))}
         <div>
-          <Button
-            variant="text"
-            onClick={() => {
-              setLines((all) => [...all, { key: next, sku: "", quantity: "1" }]);
-              setNext(next + 1);
-            }}
-          >
-            {t("orders.edit.addLine")}
-          </Button>
+          {adding ? (
+            <VariantChoice
+              label={t("orders.edit.addLine")}
+              onChoose={(v) => {
+                // The same product twice is one line with a bigger number.
+                setLines((all) => all.some((l) => l.sku === v.sku)
+                  ? all.map((l, i) => (i === all.findIndex((x) => x.sku === v.sku) ? { ...l, quantity: String(Number(l.quantity) + 1) } : l))
+                  : [...all, { key: next, sku: v.sku, quantity: "1", name: v.name }]);
+                setNext(next + 1);
+                setAdding(false);
+              }}
+            />
+          ) : (
+            <Button variant="text" onClick={() => setAdding(true)}>{t("orders.edit.addLine")}</Button>
+          )}
         </div>
         <p className="text-caption text-ink-500">
           {t(detail.order.sourceOrderName ? "orders.edit.itemsShopifyHint" : "orders.edit.itemsHint")}

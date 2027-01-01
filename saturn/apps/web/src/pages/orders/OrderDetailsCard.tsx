@@ -1,12 +1,12 @@
 import { useState } from "react";
 
-import { useT } from "../../lib/i18n";
-import { useCan } from "../../lib/auth/use-can";
+import { useLocale, useT } from "../../lib/i18n";
 import { formatMoney } from "../../lib/format";
-import type { OrderDetail } from "../../lib/api/orders";
+import { mayDo, type OrderDetail } from "../../lib/api/orders";
 import { Button, Card, Table, TD, TH, THead, TR, Tag } from "../../components/ui";
 import { codState } from "./payment-state";
-import { ADDRESS_EDITABLE, EditAddressDialog, EditItemsDialog, ITEMS_EDITABLE } from "./EditOrderDialogs";
+import { EditAddressDialog, EditItemsDialog } from "./EditOrderDialogs";
+import { lineName } from "./order-lines";
 
 export interface OrderDetailsCardProps {
   detail: OrderDetail;
@@ -29,14 +29,15 @@ function Field({
 
 function AddressLine({ detail }: { detail: OrderDetail }) {
   const t = useT();
+  const { locale } = useLocale();
   const { address } = detail;
   if (address === null) {
-    return <span className="text-ink-500">{t("orders.detail.noAddress")}</span>;
+    return <span className="text-ink-500">{t(detail.order.addressId ? "orders.detail.addressHidden" : "orders.detail.noAddress")}</span>;
   }
   const parts = [address.line1, address.line2, address.city].filter(
     (part): part is string => part !== null && part !== "",
   );
-  return <>{parts.join("، ")}</>;
+  return <span dir="auto">{parts.join(locale === "ar" ? "، " : ", ")}</span>;
 }
 
 function PaymentTag({ detail }: { detail: OrderDetail }) {
@@ -63,9 +64,10 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
   const cod = codState(payment);
   const deposit = payment.prepaidMinor ?? 0;
   const [editing, setEditing] = useState<"address" | "items" | null>(null);
-  const canWrite = useCan("orders:write");
-  const canEditAddress = canWrite && ADDRESS_EDITABLE.includes(order.status);
-  const canEditItems = canWrite && ITEMS_EDITABLE.includes(order.status);
+  const { locale } = useLocale();
+  // Whoever may not see the address may not write over it either.
+  const canEditAddress = mayDo(detail, "edit_address") && !(address === null && order.addressId !== null);
+  const canEditItems = mayDo(detail, "edit_items");
 
   const linesMinor = detail.lines.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity,
@@ -110,7 +112,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         </Field>
         <Field label={t("orders.detail.phone")}>
           <span className="font-mono" dir="ltr">
-            {customer.phone || "—"}
+            {customer.phone || t("orders.detail.customerHidden")}
           </span>
         </Field>
         <Field label={t("orders.detail.governorate")}>
@@ -177,7 +179,7 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
         <Table ariaLabel={t("orders.detail.lines")}>
           <THead>
             <tr>
-              <TH>{t("orders.detail.sku")}</TH>
+              <TH>{t("orders.detail.item")}</TH>
               <TH>{t("orders.detail.quantity")}</TH>
               <TH>{t("orders.detail.unitPrice")}</TH>
               <TH>{t("orders.detail.lineTotal")}</TH>
@@ -186,7 +188,16 @@ export function OrderDetailsCard({ detail }: OrderDetailsCardProps) {
           <tbody>
             {detail.lines.map((line) => (
               <TR key={line.id}>
-                <TD className="font-mono">{line.sku}</TD>
+                <TD>
+                  <div className="flex items-center gap-3">
+                    {line.product?.imageUrl ? <img src={line.product.imageUrl} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded border border-ink-200 object-cover" /> : null}
+                    <div className="min-w-0">
+                      {line.product ? <p className="text-ink-900" dir="auto">{lineName(line, locale)}</p> : null}
+                      <p className="font-mono text-caption text-ink-600" dir="ltr">{line.sku}</p>
+                      {line.product?.unknown ? <Tag tone="warning">{t("orders.match.tag")}</Tag> : null}
+                    </div>
+                  </div>
+                </TD>
                 <TD>{line.quantity}</TD>
                 <TD>{formatMoney(line.unitPriceMinor, line.currency)}</TD>
                 <TD className="font-semibold">

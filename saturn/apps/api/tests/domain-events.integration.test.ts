@@ -21,6 +21,9 @@ import { DlqService } from "../src/contexts/platform/dlq/service";
 import { CallQueueService } from "../src/contexts/sales/confirmations/queue-service";
 import { ConfirmationService } from "../src/contexts/sales/confirmations/service";
 import { cancelGate, CancellationService } from "../src/contexts/sales/orders/cancellation-service";
+import { OrderService } from "../src/contexts/sales/orders/service";
+import { PgVariantStore } from "../src/contexts/catalog/catalog/pg-store";
+import { ShopifyService } from "../src/contexts/integration/integrations/shopify/service";
 import { OrderEditService } from "../src/contexts/sales/orders/edit-service";
 import { OrderLifecycleService } from "../src/contexts/sales/orders/lifecycle-service";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
@@ -597,6 +600,27 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("domain events and the automat
     // The flow waits for something else now: what it did then is still shown.
     await db.query("update flows set trigger_type = 'payment_collected' where id = $1", [f]);
     expect(await whyOf(e.id, f)).toMatchObject({ run: { status: "completed" } });
+  });
+
+  it("[workflow G] the store changes an order the team took on: the problem starts a flow, the flow asks support, and the order keeps its items", async () => {
+    const f = await live({ type: "problem_opened", is: "SHOPIFY_ITEMS_DIFFER" }, [node("k", "open_ticket", { title: "Store changed {order}", ticketType: "general" })]);
+    const orders = new OrderService({ store: new PgOrderStore(pool), variants: new PgVariantStore(pool), businessCurrency: async () => "EGP", events: new PgOrderEventStore(pool) });
+    const shopify = new ShopifyService(pool, orders);
+    const payload = (quantity: number) => ({ id: 880_001, name: "#G880001", currency: "EGP", phone: "01000088001", financial_status: "pending", line_items: [{ sku: "EV-1", title: "EV", quantity, price: "100.00" }], shipping_address: { first_name: "Mona", address1: "1 Nile St", province: "Cairo" } }) as never;
+    const id = (await shopify.importPayload(ORG, payload(1))).orderId!;
+    await db.query("update orders set status = 'confirmed' where id = $1", [id]);
+    await shopify.refreshImported(ORG, id, payload(3));
+    await shopify.refreshImported(ORG, id, payload(3));
+    await pass(); await pass();
+    expect(await one(id, "problem.opened")).toHaveLength(1);
+    expect((await runOf(id))!).toMatchObject({ flowId: f, status: "completed" });
+    expect(await count("tickets", id)).toBe(1);
+    expect((await db.query("select sum(quantity)::int as q from order_lines where order_id = $1", [id])).rows[0].q).toBe(1);
+    // Both agree again: the problem ends by itself, and nobody is asked twice.
+    await shopify.refreshImported(ORG, id, payload(1));
+    await pass();
+    expect(await one(id, "problem.resolved")).toHaveLength(1);
+    expect(await count("tickets", id)).toBe(1);
   });
 
   /* ── When things break ────────────────────────────────────────────── */

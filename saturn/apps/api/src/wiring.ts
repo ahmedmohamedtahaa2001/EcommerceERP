@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { PgOrderRelatedStore } from "./contexts/sales/orders/related-store";
 import Redis from "ioredis";
 
 import type { FastifyInstance } from "fastify";
@@ -66,7 +67,6 @@ import {
   MessengerWhatsAppSender,
 } from "./contexts/automation/notifications/service";
 import {
-  PgReservationBalanceReader,
   PgReservationStore,
 } from "./contexts/inventory/stock/pg-reservation-store";
 import { PgStockStore } from "./contexts/inventory/stock/pg-store";
@@ -157,6 +157,7 @@ import { ShopifyStockSync } from "./contexts/integration/integrations/shopify/st
 import { ShopifyOrderSync } from "./contexts/integration/integrations/shopify/order-sync";
 import { ShopifyOrderEdits } from "./contexts/integration/integrations/shopify/order-edits";
 import { OrderEditService } from "./contexts/sales/orders/edit-service";
+import { ShopifyOrderLink } from "./contexts/integration/integrations/shopify/order-link";
 import { ShopifyPendingWrites } from "./contexts/integration/integrations/shopify/pending-writes";
 import { ShopifyCostSync } from "./contexts/integration/integrations/shopify/cost-sync";
 import { ShopifyCustomerSync } from "./contexts/integration/integrations/shopify/customer-sync";
@@ -277,8 +278,6 @@ export function buildFullApp(
 
   const reservations = new ReservationService({
     store: new PgReservationStore(pool),
-    balances: new PgReservationBalanceReader(pool),
-    movements: stock,
     lock: new RedisLock(redis),
     clock: systemClock,
   });
@@ -322,6 +321,7 @@ export function buildFullApp(
     variants: variantStore,
     products: productStore,
     reservations,
+    cancelGate: cancelGate(pool),
     clock: systemClock,
   });
   const exceptions = new ExceptionService({
@@ -358,15 +358,18 @@ export function buildFullApp(
   const webhookRegistrar = new ShopifyWebhookRegistrar(shopifyTokens);
   const webhookWatch = new ShopifyWebhookWatch({ pool, registrar: webhookRegistrar, audit, repair: process.env.SHOPIFY_WEBHOOK_REPAIR === "1" });
   const shipmentStore = new PgShipmentStore(pool);
+  const hasShipment = async (tenantId: string, orderId: string) =>
+    (await shipmentStore.list(tenantId, { orderId })).some((s) => s.status !== "cancelled");
   const orderLifecycle = new OrderLifecycleService({
     store: orderStore,
     stock: reservations,
-    shipments: {
-      hasShipment: async (tenantId, orderId) =>
-        (await shipmentStore.list(tenantId, { orderId })).some((s) => s.status !== "cancelled"),
-    },
+    shipments: { hasShipment },
     cancelGate: cancelGate(pool),
   });
+  const orderActionFacts = async (tenantId: string, orderId: string) => {
+    const [gate, shipped] = await Promise.all([cancelGate(pool)(tenantId, orderId), hasShipment(tenantId, orderId)]);
+    return { cancelWaiting: gate.waiting, hasShipment: shipped };
+  };
 
   const shipments = new ShipmentService({
     store: shipmentStore,
@@ -442,7 +445,7 @@ export function buildFullApp(
   const quotes = new QuoteService({ pool, approvals, orders, settings });
   const leads = new LeadService(pool);
   const riskGate = new RiskGateService({ pool, cod });
-  const reconciler = new ReconcilerService({ pool, clock: systemClock });
+  const reconciler = new ReconcilerService({ pool });
   const cycleCounts = new StockCountService({ pool, stock });
 
   const sourcing = new SourcingService({
@@ -673,6 +676,9 @@ export function buildFullApp(
     orderLifecycle,
     cancellations,
     orderEdits: new OrderEditService(pool),
+    shopifyOrderLink: new ShopifyOrderLink(pool),
+    orderActionFacts,
+    orderRelated: new PgOrderRelatedStore(pool),
     carrierEvents: new PgProcessedEventStore(pool),
     carrierStatusMappings: { bosta: BOSTA_STATUS_MAP },
     catalogImport,

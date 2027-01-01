@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  InsufficientStockError,
   ReservationAlreadyClosedError,
   ReservationNotFoundError,
   ReservationValidationError,
@@ -13,19 +12,14 @@ import type {
 } from "./reservation-types";
 
 const MAX_TTL_SECONDS = 24 * 60 * 60;
-
-function lockKey(
-  tenantId: string,
-  variantId: string,
-  locationId: string,
-): string {
-  return `stock-lock:${tenantId}:${variantId}:${locationId}`;
-}
+/** Checking a long order takes some seconds. */
+const ORDER_LOCK_MS = 60_000;
 
 /**
- * Short-lived holds against available stock. `withLock` serializes
- * concurrent allocation attempts for the same variant+location so two
- * requests racing for the last unit can never both succeed.
+ * Holds against available stock. The store checks and writes each one under
+ * the balance rows' locks, in one transaction, so two requests racing for the
+ * last unit can never both succeed and no hold exists without its movement.
+ * An order's own stock is held by `holdOrderStock` (hold-order.ts).
  */
 export class ReservationService {
   constructor(private readonly deps: ReservationServiceDeps) {}
@@ -50,55 +44,26 @@ export class ReservationService {
       );
     }
 
-    return this.deps.lock.withLock(
-      lockKey(tenantId, request.variantId, request.locationId),
-      async () => {
-        const buckets = await this.deps.balances.getBucketQuantities(
-          tenantId,
-          request.variantId,
-          request.locationId,
-        );
-        const atp =
-          buckets.onHand -
-          buckets.reserved -
-          buckets.quarantined -
-          buckets.damaged;
-        const available = Math.max(0, atp);
-        if (request.quantity > available) {
-          throw new InsufficientStockError(available, request.quantity);
-        }
+    const now = this.deps.clock.now();
+    const record: StockReservationRecord = {
+      id: randomUUID(),
+      tenantId,
+      variantId: request.variantId,
+      locationId: request.locationId,
+      quantity: request.quantity,
+      status: "active",
+      orderId: request.orderId ?? null,
+      expiresAt: new Date(now.getTime() + request.ttlSeconds * 1000),
+      createdAt: now,
+      releasedAt: null,
+    };
+    await this.deps.store.create(record, actor);
+    return record;
+  }
 
-        const now = this.deps.clock.now();
-        const record: StockReservationRecord = {
-          id: randomUUID(),
-          tenantId,
-          variantId: request.variantId,
-          locationId: request.locationId,
-          quantity: request.quantity,
-          status: "active",
-          orderId: request.orderId ?? null,
-          expiresAt: new Date(now.getTime() + request.ttlSeconds * 1000),
-          createdAt: now,
-          releasedAt: null,
-        };
-
-        await this.deps.store.create(record);
-        await this.deps.movements.recordMovement(
-          {
-            variantId: record.variantId,
-            locationId: record.locationId,
-            bucket: "reserved",
-            delta: record.quantity,
-            reason: "RESERVATION_CREATED",
-            reference: record.id,
-          },
-          tenantId,
-          actor,
-        );
-
-        return record;
-      },
-    );
+  /** Runs `work` while nobody else holds or frees stock for the same order this way. */
+  async forOrder<T>(tenantId: string, orderId: string, work: () => Promise<T>): Promise<T> {
+    return this.deps.lock.withLock(`order-stock:${tenantId}:${orderId}`, work, ORDER_LOCK_MS);
   }
 
   /** Releases every active reservation held for an order; returns how many were released. */
@@ -209,29 +174,9 @@ export class ReservationService {
     }
 
     const releasedAt = this.deps.clock.now();
-    const closed = await this.deps.store.closeActive(
-      tenantId,
-      id,
-      status,
-      releasedAt,
-    );
-    if (!closed) {
+    if (!(await this.deps.store.closeActive(existing, status, releasedAt, reason, actor))) {
       throw new ReservationAlreadyClosedError();
     }
-
-    await this.deps.movements.recordMovement(
-      {
-        variantId: existing.variantId,
-        locationId: existing.locationId,
-        bucket: "reserved",
-        delta: -existing.quantity,
-        reason,
-        reference: existing.id,
-      },
-      tenantId,
-      actor,
-    );
-
     return { ...existing, status, releasedAt };
   }
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { OrdersBulkBar } from "./OrdersBulkBar";
+import { BulkLeftOver, OrdersBulkBar, type BulkResult } from "./OrdersBulkBar";
+import { lateDay } from "./order-lines";
 import { useSession } from "../../lib/auth/store";
 
 import { useT } from "../../lib/i18n";
@@ -10,7 +11,7 @@ import { problemMessage } from "../../lib/api/problem-message";
 import { useApprovedPolicy, useCan } from "../../lib/auth/use-can";
 import { getOrdersSummary, listOrdersPage, windowParams } from "../../lib/api/orders";
 import type { OrderListItem } from "../../lib/api/orders";
-import { Button, PageHeader, Segmented, useToast, ViewMenu } from "../../components/ui";
+import { Button, ErrorState, PageHeader, Segmented, useToast, ViewMenu } from "../../components/ui";
 import { HeldOrdersNotice } from "../../components/held-orders/HeldOrdersNotice";
 import { OrdersFilters } from "./OrdersFilters";
 import { useColumnPrefs } from "../../lib/ui-prefs/columns";
@@ -49,6 +50,7 @@ const PAGE_SIZE = 50;
  */
 export function OrdersPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const canWrite = (useSession().session?.user.permissions ?? []).includes(
     "orders:write",
   );
@@ -114,6 +116,17 @@ export function OrdersPage() {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
+  // Chosen rows belong to the list they were chosen in: another filter starts empty.
+  const listKey = `${since ?? "all"}|${statuses.join(",")}|${channel}|${search}|${extraKey}`;
+  // While an action runs, its bar stays, so that nobody starts a second one unseen.
+  const [bulkBusy, setBulkBusy] = useState(false);
+  useEffect(() => setSelected(new Set()), [listKey]);
+
+  // Late orders of every date, and the same ones the card opens.
+  const late = lateDay();
+  const lateQuery = useQuery({ queryKey: ["orders", "summary", "late", late], queryFn: () => getOrdersSummary({ until: dayEnd(late) }) });
+  const lateCount = lateQuery.data ? summaryCounts(lateQuery.data.statuses).byStage.action : undefined;
+
   const { showToast } = useToast();
   const approved = useApprovedPolicy();
   const mayExport = useCan("orders:export") || !approved;
@@ -156,6 +169,7 @@ export function OrdersPage() {
         actions={
           <>
             <SavedViews query={searchParams.toString()} onOpen={(view) => { setSelected(new Set()); setSearchParams(new URLSearchParams(view)); }} />
+            {canWrite ? <Link to="/orders/new"><Button>{t("orders.new")}</Button></Link> : null}
             <Link to="/orders/board">
               <Button variant="outlined">{t("board.boardView")}</Button>
             </Link>
@@ -164,6 +178,7 @@ export function OrdersPage() {
       />
 
       <HeldOrdersNotice />
+      {summaryQuery.isError ? <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
@@ -181,13 +196,13 @@ export function OrdersPage() {
       <div className="kpi-strip grid grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t("orders.summary.count")}
-          value={formatNumber(totals?.count ?? 0)}
+          value={totals ? formatNumber(totals.count) : "—"}
           loading={summaryQuery.isLoading}
-          hint={t("orders.summary.ofAll", { total: formatNumber(counts?.total ?? 0) })}
+          hint={counts ? t("orders.summary.ofAll", { total: formatNumber(counts.total) }) : undefined}
         />
         <StatCard
           label={t("orders.summary.value")}
-          value={<span dir="ltr">{formatMoney(totals?.valueMinor ?? 0, currency)}</span>}
+          value={<span dir="ltr">{totals ? formatMoney(totals.valueMinor, currency) : "—"}</span>}
           loading={summaryQuery.isLoading}
           hint={
             totals && totals.count > 0
@@ -199,17 +214,17 @@ export function OrdersPage() {
         />
         <StatCard
           label={t("orders.summary.cod")}
-          value={<span dir="ltr">{formatMoney(totals?.codMinor ?? 0, currency)}</span>}
+          value={<span dir="ltr">{totals ? formatMoney(totals.codMinor, currency) : "—"}</span>}
           loading={summaryQuery.isLoading}
-          hint={t("orders.summary.codOrders", { count: totals?.codCount ?? 0 })}
+          hint={totals ? t("orders.summary.codOrders", { count: totals.codCount }) : undefined}
         />
         <StatCard
           label={t("orders.summary.stale")}
-          value={formatNumber(totals?.stale ?? 0)}
-          tone={(totals?.stale ?? 0) > 0 ? "warning" : "neutral"}
-          loading={summaryQuery.isLoading}
+          value={lateCount === undefined ? "—" : formatNumber(lateCount)}
+          tone={lateCount ? "warning" : "neutral"}
+          loading={lateQuery.isLoading}
           hint={t("orders.summary.staleHint")}
-          to={(totals?.stale ?? 0) > 0 ? "/orders?stage=action" : undefined}
+          to={lateCount ? `/orders?stage=action&range=all&to=${late}` : undefined}
         />
       </div>
 
@@ -269,12 +284,14 @@ export function OrdersPage() {
       </div>
         </div>
 
-      {selected.size > 0 ? (
+      {selected.size > 0 || bulkBusy ? (
         <OrdersBulkBar
-          ids={[...selected]}
-          onDone={() => setSelected(new Set())}
+          onBusy={setBulkBusy}
+          orders={rows.filter((r) => selected.has(r.id)).map((r) => ({ id: r.id, orderNumber: r.orderNumber, status: r.status }))}
+          onDone={(result) => { setSelected(new Set()); setBulkResult(result ?? null); }}
         />
       ) : null}
+      {bulkResult ? <BulkLeftOver result={bulkResult} onClose={() => setBulkResult(null)} /> : null}
       <OrdersTable
         embedded
         isColumnVisible={columnPrefs.isVisible}

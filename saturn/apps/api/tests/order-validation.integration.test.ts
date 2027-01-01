@@ -12,13 +12,10 @@ import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderService } from "../src/contexts/sales/orders/service";
 import { OrderValidationService } from "../src/contexts/sales/orders/validation-service";
 import {
-  PgReservationBalanceReader,
   PgReservationStore,
 } from "../src/contexts/inventory/stock/pg-reservation-store";
-import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
 import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
 import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
-import { StockService } from "../src/contexts/inventory/stock/service";
 import { businessCurrencyReader } from "../src/contexts/platform/company/business-currency";
 
 const databaseUrl =
@@ -98,12 +95,8 @@ describe.skipIf(!runDbTests)(
         [tenantA, sku, locationId],
       );
 
-      const stockStore = new PgStockStore(pool);
-      const stock = new StockService({ store: stockStore, clock: systemClock });
       const reservations = new ReservationService({
         store: new PgReservationStore(pool),
-        balances: new PgReservationBalanceReader(pool),
-        movements: stock,
         lock: new RedisLock(redis),
         clock: systemClock,
       });

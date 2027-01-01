@@ -1,16 +1,11 @@
 import type { Pool } from "pg";
 
-import { resolveGovernorate } from "@saturn/domain";
+import { ADDRESS_EDITABLE, ITEMS_EDITABLE, resolveGovernorate } from "@saturn/domain";
 import { emitDomainEvent } from "@saturn/events";
 import { DomainError } from "@saturn/shared";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { OrderError, OrderNotFoundError, OrderValidationError } from "./errors";
-
-/** Order states whose items may still change: nothing is reserved or packed yet. */
-export const ITEMS_EDITABLE = ["pending", "on_hold"] as const;
-/** Order states whose delivery address may still change: the parcel has not left. */
-export const ADDRESS_EDITABLE = ["pending", "validated", "on_hold", "confirmed", "allocated"] as const;
 
 export class OrderNotEditableError extends DomainError {
   readonly statusCode = 409;
@@ -149,25 +144,22 @@ export class OrderEditService {
     });
   }
 
-  async editLines(tenantId: string, orderId: string, edit: LinesEdit) {
+  async editLines(tenantId: string, orderId: string, edit: LinesEdit, actor: { type: "user" | "api_key"; id: string } | null = null) {
     return withOrg(this.pool, tenantId, async (client) => {
-      const order = await client.query<{ status: string; currency: string; held: boolean }>(
-        `select o.status, o.currency,
-                exists (select 1 from stock_reservations r
-                         where r.organization_id = o.organization_id and r.order_id = o.id and r.status = 'active') as held
-           from orders o where o.organization_id = $1 and o.id = $2 for update`,
+      const order = await client.query<{ status: string; currency: string }>(
+        `select status, currency from orders where organization_id = $1 and id = $2 for update`,
         [tenantId, orderId],
       );
       const row = order.rows[0];
       if (!row) throw new OrderNotFoundError();
-      if (!(ITEMS_EDITABLE as readonly string[]).includes(row.status) || row.held) {
+      if (!(ITEMS_EDITABLE as readonly string[]).includes(row.status)) {
         throw new OrderNotEditableError(
           "order-not-editable",
-          "Items can only change while the order is pending or on hold and holds no stock.",
+          "Items can only change while the order is pending or on hold.",
         );
       }
-      const before = await client.query<{ sku: string; quantity: number; unit_price_minor: number }>(
-        `select sku, quantity, unit_price_minor from order_lines where organization_id = $1 and order_id = $2`,
+      const before = await client.query<{ variant_id: string; sku: string; quantity: number; unit_price_minor: number }>(
+        `select variant_id, sku, quantity, unit_price_minor from order_lines where organization_id = $1 and order_id = $2`,
         [tenantId, orderId],
       );
       if (edit.seen && !sameLines(before.rows, edit.seen)) throw new OrderChangedMeanwhileError();
@@ -175,15 +167,23 @@ export class OrderEditService {
         `select id, sku, price_minor, currency from variants where organization_id = $1 and sku = any($2::text[])`,
         [tenantId, edit.lines.map((l) => l.sku)],
       );
-      const bySku = new Map(variants.rows.map((v) => [v.sku, v]));
+      const bySku = new Map<string, { id: string; price_minor: number | null; currency: string }>(variants.rows.map((v) => [v.sku, v]));
+      // An item already on the order stays the product it is, also when its SKU was renamed since.
+      for (const l of before.rows) bySku.set(l.sku, { id: l.variant_id, price_minor: l.unit_price_minor, currency: row.currency });
       const unknown = edit.lines.filter((l) => !bySku.has(l.sku)).map((l) => l.sku);
       if (unknown.length > 0) throw new OrderValidationError(`Unknown SKU: ${unknown.join(", ")}.`);
       // A kept item keeps the price it was sold at; a new one takes today's
       // price, which must exist and be in the order's currency (never
       // relabelled, never 0 for a missing price).
-      const soldAt = new Map(before.rows.map((l) => [l.sku, l.unit_price_minor]));
+      const soldAt = new Map<string, typeof before.rows>();
+      for (const l of before.rows) soldAt.set(l.sku, [...(soldAt.get(l.sku) ?? []), l]);
       for (const line of edit.lines) {
-        if (soldAt.has(line.sku)) continue;
+        const sold = soldAt.get(line.sku);
+        // Sold on two lines at two prices: fewer or more of it has no one right price.
+        if (sold && new Set(sold.map((l) => l.unit_price_minor)).size > 1 && sold.reduce((n, l) => n + l.quantity, 0) !== line.quantity) {
+          throw new OrderError("item-at-two-prices", `${line.sku} is on this order at two prices, so its number can't change here. Change it in the store.`, 422);
+        }
+        if (sold) continue;
         const variant = bySku.get(line.sku)!;
         if (variant.price_minor === null) {
           throw new OrderError("variant-unpriced", `${line.sku} has no price in the catalog; set one first.`, 422);
@@ -196,17 +196,24 @@ export class OrderEditService {
           );
         }
       }
+      // What it held was for the old items; the next check holds the new ones.
+      await client.query(`select app_release_order_reservations($1, $2, $3, $4)`, [tenantId, orderId, actor?.type ?? null, actor?.id ?? null]);
       await client.query(`delete from order_lines where organization_id = $1 and order_id = $2`, [tenantId, orderId]);
       let subtotal = 0;
       for (const line of edit.lines) {
         const variant = bySku.get(line.sku)!;
-        const price = soldAt.get(line.sku) ?? variant.price_minor!;
-        subtotal += price * line.quantity;
-        await client.query(
-          `insert into order_lines (organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)
-           values ($1, $2, $3, $4, $5, $6, $7)`,
-          [tenantId, orderId, variant.id, line.sku, line.quantity, price, row.currency],
-        );
+        const sold = soldAt.get(line.sku);
+        const parts = sold && new Set(sold.map((l) => l.unit_price_minor)).size > 1
+          ? sold.map((l) => ({ quantity: l.quantity, price: l.unit_price_minor }))
+          : [{ quantity: line.quantity, price: sold?.[0]?.unit_price_minor ?? variant.price_minor! }];
+        for (const { quantity, price } of parts) {
+          subtotal += price * quantity;
+          await client.query(
+            `insert into order_lines (organization_id, order_id, variant_id, sku, quantity, unit_price_minor, currency)
+             values ($1, $2, $3, $4, $5, $6, $7)`,
+            [tenantId, orderId, variant.id, line.sku, quantity, price, row.currency],
+          );
+        }
       }
       // The saved subtotal is after the discount, as Shopify's is: total =
       // subtotal + shipping + tax. A discount never exceeds the items.
@@ -221,7 +228,7 @@ export class OrderEditService {
         [tenantId, orderId, subtotal],
       );
       await emitDomainEvent(client, { tenantId, type: "order.edited", producer: "sales", aggregateType: "order", aggregateId: orderId, orderId, payload: { what: "items" } });
-      return { before: before.rows, after: edit.lines };
+      return { before: before.rows.map(({ sku, quantity, unit_price_minor }) => ({ sku, quantity, unit_price_minor })), after: edit.lines };
     });
   }
 }

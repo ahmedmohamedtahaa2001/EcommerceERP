@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ExceptionService } from "../src/contexts/sales/orders/exception-service";
 import { PgExceptionStore } from "../src/contexts/sales/orders/pg-exception-store";
+import { addTestMember } from "./helpers/act-as";
 
 const databaseUrl =
   process.env.DATABASE_URL ??
@@ -98,6 +99,7 @@ describe.skipIf(!runDbTests)("PgExceptionStore against Postgres", () => {
     const listed = await store.list(tenantA, { status: "open" });
     expect(listed.map((e) => e.id)).toContain(created.id);
 
+    await addTestMember(client, tenantA, "support", userId);
     const assigned = await store.assign(tenantA, created.id, userId);
     expect(assigned?.ownerId).toBe(userId);
 

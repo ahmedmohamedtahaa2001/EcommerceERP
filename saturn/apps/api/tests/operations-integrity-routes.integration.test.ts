@@ -4,11 +4,9 @@ import Redis from "ioredis";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { PgReservationBalanceReader, PgReservationStore } from "../src/contexts/inventory/stock/pg-reservation-store";
-import { PgStockStore } from "../src/contexts/inventory/stock/pg-store";
+import { PgReservationStore } from "../src/contexts/inventory/stock/pg-reservation-store";
 import { RedisLock } from "../src/contexts/inventory/stock/redis-lock";
 import { ReservationService } from "../src/contexts/inventory/stock/reservation-service";
-import { StockService } from "../src/contexts/inventory/stock/service";
 import { ShopifyOrderSync } from "../src/contexts/integration/integrations/shopify/order-sync";
 import { argon2Hasher } from "../src/contexts/platform/auth/passwords";
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
@@ -194,11 +192,9 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("operations integrity over HTT
     await setOrder("confirmed");
     const shopifyId = String(Date.now());
     await client.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, order_id) values ($1, $2, 'imported', '{}', $3)", [org, shopifyId, orderId]);
-    const store = new PgStockStore(pool);
     const clock = { now: () => new Date() };
     const reservations = new ReservationService({
-      store: new PgReservationStore(pool), balances: new PgReservationBalanceReader(pool),
-      movements: new StockService({ store, transactions: store, clock } as never), lock: new RedisLock(redis), clock,
+      store: new PgReservationStore(pool), lock: new RedisLock(redis), clock,
     } as never);
     const sync = new ShopifyOrderSync(pool, {} as never, new PgOrderStore(pool), reservations);
     const state = { cancelledAt: null, displayFulfillmentStatus: "FULFILLED", fulfillments: [{ createdAt: new Date().toISOString(), trackingInfo: [{ number: "81234567", company: "Bosta" }] }] };
