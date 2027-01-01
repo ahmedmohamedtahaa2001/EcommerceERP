@@ -116,8 +116,9 @@ import { RecipeService } from "./contexts/automation/recipes/service";
 import { OfferService } from "./contexts/automation/flows/offers";
 import { FlowRunner } from "./contexts/automation/flows/runner";
 import { FlowService } from "./contexts/automation/flows/service";
+import { FlowWhy } from "./contexts/automation/flows/why";
 import { TagRuleService } from "./contexts/automation/flows/tag-rules";
-import { flowPorts, flowWords } from "./operations/flow-ports";
+import { flowPorts, flowWords, watchPorts } from "./operations/flow-ports";
 import { ChannelImportService } from "./contexts/sales/channels/service";
 import { HandoverService } from "./contexts/inventory/warehouse/handover-service";
 import { WarehouseService } from "./contexts/inventory/warehouse/service";
@@ -175,6 +176,7 @@ import { ShopifyCheckoutSource } from "./contexts/sales/cart-recovery/shopify-so
 import { BostaService } from "./contexts/integration/integrations/bosta/service";
 import { cancelGate, CancellationService } from "./contexts/sales/orders/cancellation-service";
 import { OrderLifecycleService } from "./contexts/sales/orders/lifecycle-service";
+import { EVENT_DEAD_LETTER, EventLog } from "./infrastructure/events/event-log";
 import { PgProcessedEventStore } from "./infrastructure/events/pg-processed-event-store";
 import { BOSTA_STATUS_MAP } from "./contexts/fulfillment/shipments/normalize";
 import { CustomerPhoneService } from "./contexts/customers/customers/phone-service";
@@ -431,7 +433,11 @@ export function buildFullApp(
       csvSettlementParser("jt"),
     ],
   });
-  const dlq = new DlqService({ pool, clock: systemClock });
+  const eventLog = new EventLog(pool);
+  const dlq = new DlqService({
+    pool, clock: systemClock,
+    handler: async (source, payload, tenantId) => source === EVENT_DEAD_LETTER && (await eventLog.again(tenantId, String((payload as { eventId?: unknown } | null)?.eventId ?? ""))),
+  });
   const routing = new RoutingService(pool);
   const quotes = new QuoteService({ pool, approvals, orders, settings });
   const leads = new LeadService(pool);
@@ -566,7 +572,7 @@ export function buildFullApp(
   const teamNotices = new TeamNoticeService({ pool, messenger, settings });
   const messageRules = new MessageRulesService({ pool, settings });
   const recipes = new RecipeService({ pool, messenger, settings, clock: systemClock });
-  const flows = new FlowService(pool);
+  const flows = new FlowService(pool, watchPorts(exceptionStore));
   const templates = new TemplateRegistry({
     pool, connections, uses: async (tenantId) => [...(await recipes.templateUses(tenantId)), ...(await flows.templateUses(tenantId))],
   });
@@ -574,7 +580,7 @@ export function buildFullApp(
   const orderTags = new OrderTagService(pool);
   const flowRunner = new FlowRunner({
     pool, messenger, words: flowWords, clock: systemClock, off: process.env.FLOWS_DISABLED === "1",
-    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tags: orderTags, notes: eventStore, bosta, clock: systemClock }),
+    ports: flowPorts({ pool, confirmations: confirmations!, queue: callQueue, cancellations, lifecycle: orderLifecycle, exceptions: exceptionStore, tickets: inbox, returns, tags: orderTags, notes: eventStore, bosta, clock: systemClock }),
   });
   const tagRules = new TagRuleService({ pool, settings });
   const digest = new DigestService({ pool, messenger, settings });
@@ -724,7 +730,7 @@ export function buildFullApp(
       customerInsights: new CustomerInsightsService(pool, settings),
       support: new SupportService(pool),
       recipes,
-      automation: { flows, offers: new OfferService(pool), tagRules, runner: flowRunner, canReach: (tenantId) => messenger.hasWhatsApp(tenantId) },
+      automation: { flows, why: new FlowWhy(pool), offers: new OfferService(pool), tagRules, runner: flowRunner, canReach: (tenantId) => messenger.hasWhatsApp(tenantId) },
       messageLog,
       marketing: marketingGate,
       teamNotices,
@@ -761,7 +767,7 @@ export function buildFullApp(
     pool,
     lock: sharedJobLock(controlPool),
     log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
-    jobs: backgroundJobs({ callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
+    jobs: backgroundJobs({ eventLog, callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
   });
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => jobs.start());

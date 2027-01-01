@@ -1,6 +1,6 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { appendOutboxEvent } from "@saturn/events";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import type { ExceptionRecord, ExceptionStore, WaitingFor } from "./types";
 
@@ -87,6 +87,13 @@ export class PgExceptionStore implements ExceptionStore {
       );
       return result.rows[0] ? toRecord(result.rows[0]) : null;
     });
+  }
+
+  /** What an automation opened itself is answered: closed in its own transaction. */
+  async settleOf(c: Pick<PoolClient, "query">, tenantId: string, orderId: string, reasonCode: string, same: Record<string, unknown>, resolution: string | null): Promise<void> {
+    await c.query(
+      `update exceptions set status = 'resolved', resolution = coalesce($5, resolution), resolved_at = now()
+        where organization_id = $1 and order_id = $2 and reason_code = $3 and status = 'open' and metadata @> $4::jsonb`, [tenantId, orderId, reasonCode, JSON.stringify(same), resolution]);
   }
 
   async getById(tenantId: string, id: string): Promise<ExceptionRecord | null> {

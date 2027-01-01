@@ -1321,6 +1321,13 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     tag: "Returns",
     scope: "refunds:approve",
   },
+  {
+    method: "post",
+    path: "/v1/refunds/:id/reject",
+    summary: "Refuse a refund that waits for approval",
+    tag: "Returns",
+    scope: "refunds:approve",
+  },
 
   // Settlement and reconciliation
   {
@@ -2297,6 +2304,20 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     method: "get",
     path: "/v1/flow-runs",
     summary: "Runs of flows (flowId, orderId, view=active|attention|failed|…, q for an order number, trigger, reason, from and to as days, before for the next page)",
+    tag: "Automations",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/events",
+    summary: "What happened in the business, newest first: ids, states and codes only. Filter by orderId, q (order number), type, state (open, quiet, waiting, refused); before = `next` of the page before",
+    tag: "Automations",
+    scope: "orders:read",
+  },
+  {
+    method: "get",
+    path: "/v1/events/:id",
+    summary: "One event: which flows it started, why others did not start, and everything else of the same story",
     tag: "Automations",
     scope: "orders:read",
   },

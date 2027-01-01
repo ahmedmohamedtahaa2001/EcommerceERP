@@ -285,7 +285,7 @@ describe.skipIf(!runDbTests)("Cart recovery against Postgres", () => {
 
   it("an order the store has and SATURN could not take in yet counts as an order", async () => {
     checkouts = [cart({ id: "held", ageHours: 2, phone: "+201000000701" })];
-    await client.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, received_at) values ($1, 'H1', 'failed', $2, now())", [tenantId, JSON.stringify({ shipping_address: { phone: "+20 100 000 0701" } })]);
+    await client.query("insert into shopify_order_imports (organization_id, shopify_order_id, status, payload, received_at) values ($1, 'H1', 'failed', $2, $3)", [tenantId, JSON.stringify({ shipping_address: { phone: "+20 100 000 0701" } }), now]);
     expect((await service.run(tenantId)).sent).toBe(0);
     expect(tried).toBe(0);
     expect(await states()).toEqual({ held: "pending:" });

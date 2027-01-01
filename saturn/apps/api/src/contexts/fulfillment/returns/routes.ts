@@ -233,6 +233,19 @@ export function registerReturnsRoutes(
     },
   );
 
+  app.post(
+    "/v1/refunds/:id/reject",
+    { preHandler: requirePermission(requestAuth, "refunds:approve") },
+    async (request) => {
+      const { id } = request.params as { id: string };
+      const { tenantId, actor: who } = actor(request);
+      if (who.type !== "user") throw new ReturnsError("Only a signed-in person can refuse a refund.", 403);
+      const result = await returns.rejectRefund(tenantId, id);
+      await recordAudit(request, audit, { action: "refund.rejected", objectType: "refund", objectId: id, after: result });
+      return result;
+    },
+  );
+
   // Refused until exchanges are built as a linked order (G18): this one held no
   // stock, charged the purchase cost and could answer "done" with nothing saved.
   app.post(

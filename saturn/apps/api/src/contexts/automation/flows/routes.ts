@@ -7,6 +7,7 @@ import { ForbiddenError } from "../../platform/auth/errors";
 import type { OfferService } from "./offers";
 import type { FlowService, RunFilter, Starter } from "./service";
 import type { TagRuleService } from "./tag-rules";
+import type { FlowWhy } from "./why";
 
 /**
  * Automation flows, offers and tag rules. Whoever manages the settings draws
@@ -15,9 +16,9 @@ import type { TagRuleService } from "./tag-rules";
  */
 export function registerFlowRoutes(
   app: FastifyInstance,
-  options: { flows: FlowService; /** A run was started by hand: carry it out now. */ started?: (tenantId: string) => void; offers: OfferService; tagRules: TagRuleService; canReach: (tenantId: string) => Promise<boolean>; requestAuth: RequestAuthenticator; audit: AuditWriter },
+  options: { flows: FlowService; why: FlowWhy; /** A run was started by hand: carry it out now. */ started?: (tenantId: string) => void; offers: OfferService; tagRules: TagRuleService; canReach: (tenantId: string) => Promise<boolean>; requestAuth: RequestAuthenticator; audit: AuditWriter },
 ): void {
-  const { flows, offers, tagRules, requestAuth, audit } = options;
+  const { flows, why, offers, tagRules, requestAuth, audit } = options;
   const read = { preHandler: requirePermission(requestAuth, "orders:read") };
   const manage = { preHandler: requirePermission(requestAuth, "settings:write") };
   const act = { preHandler: requirePermission(requestAuth, "orders:write") };
@@ -25,6 +26,7 @@ export function registerFlowRoutes(
     const { actor, tenantId } = actorAndTenant(requirePrincipal(r));
     return { tenantId, userId: actor.kind === "user" ? actor.id : null };
   };
+  const sight = (r: FastifyRequest) => { const p = requirePrincipal(r); return { customers: principalCan(p, "customers:read"), refunds: principalCan(p, "refunds:read") }; };
   const starter = (r: FastifyRequest): Starter => {
     const p = requirePrincipal(r);
     // The same people who may move a customer to another caller on the calls page.
@@ -121,6 +123,10 @@ export function registerFlowRoutes(
   });
   // Changes nothing: it only walks the drawing.
   app.post("/v1/flows/preview", manage, async (request) => flows.preview(who(request).tenantId, body(request)));
+
+  // What happened in the business and what the flows made of it. Ids, states and codes only.
+  app.get("/v1/events", read, async (request) => why.events(who(request).tenantId, sight(request), request.query as Record<string, unknown>));
+  app.get("/v1/events/:id", read, async (request) => why.event(who(request).tenantId, sight(request), id(request)));
 
   app.get("/v1/flow-runs", read, async (request) => {
     const page = await flows.runs(who(request).tenantId, request.query as RunFilter);

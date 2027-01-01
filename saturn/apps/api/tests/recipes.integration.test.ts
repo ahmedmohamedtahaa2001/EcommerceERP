@@ -121,6 +121,15 @@ describe.skipIf(!runDbTests)("automation recipes", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("what the log calls no news is told to nobody", async () => {
+    const id = await order("Quiet", "cod", "shipped");
+    await event(id, "shipped");
+    await client.query("update outbox_events set quiet = 'passed_over' where order_id = $1 and event_type = 'order.status_changed'", [id]);
+    await recipes.runFor(ORG);
+    expect((await client.query("select 1 from recipe_runs where order_id = $1", [id])).rowCount).toBe(0);
+    await client.query("delete from orders where id = $1", [id]);
+  });
+
   it("switched on again, it tells only what happens from then on", async () => {
     const s = await recipes.getSettings(ORG);
     s.recipes.order_confirmed.enabled = true;

@@ -1,4 +1,6 @@
-import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { randomUUID } from "node:crypto";
+
+import { runApart, runWithTrace } from "../../../infrastructure/supabase/request-context";
 import type { InboxService } from "./service";
 import { type InboxEvent, type InboxHandler, type InboxProvider, InboxRetryLater } from "./types";
 
@@ -100,7 +102,8 @@ export class InboxWorker {
   private async process(event: InboxEvent): Promise<void> {
     const handler = this.handlers[`${event.provider}:${event.topic}`];
     try {
-      if (handler) await runAsServer(() => handler(event));
+      // Each delivery begins its own story, whoever woke the worker.
+      if (handler) await runApart(() => runWithTrace({ correlationId: randomUUID() }, () => handler(event)));
       await this.inbox.complete(event);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

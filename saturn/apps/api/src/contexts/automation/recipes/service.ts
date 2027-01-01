@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { ACCOUNT_WAIT_MINUTES, failureOf, type MessagingError, retryAfterMinutes, type OrgMessenger } from "../../integration/connections/messaging";
 import type { TemplateUse } from "../../integration/connections/templates";
+import { EventLog } from "../../../infrastructure/events/event-log";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { mayTell, notTold, told } from "./once-per-event";
@@ -290,6 +291,8 @@ export class RecipeService {
   async runFor(tenantId: string, stopping: () => boolean = () => false): Promise<number> {
     const settings = await this.getSettings(tenantId);
     const on = RECIPE_KEYS.filter((k) => settings.recipes[k].enabled);
+    // What is queued is sent all the same; the job "domain-events" reads the same rows and reports the fault.
+    if (on.length > 0) await new EventLog(this.deps.pool).accept(tenantId).catch(() => undefined);
     let count = await this.server(async (c) => {
       for (const key of on) await this.note(c, tenantId, key, settings.recipes[key].since ?? null);
       return this.closeOld(c, tenantId, on);
@@ -335,29 +338,22 @@ export class RecipeService {
 
   /** One row per event, however often this runs: the unique key is (business, recipe, event). */
   private async note(c: PoolClient, tenantId: string, key: RecipeKey, since: string | null): Promise<void> {
-    if (key === "return_alert") {
-      await c.query(
-        `insert into recipe_runs (organization_id, recipe, source_id, order_id, status, next_attempt_at, expires_at)
-         select $1, $2, r.id, r.order_id, 'queued', now(), r.created_at + interval '24 hours'
-           from returns r where r.organization_id = $1 and r.kind is distinct from 'refused' and r.created_at > now() - make_interval(hours => $3) and ($4::timestamptz is null or r.created_at >= $4) order by r.created_at limit 500
-         on conflict do nothing`, [tenantId, key, LOOKBACK_HOURS, since]);
-      return;
-    }
+    // What counts as news is the domain's to say: passed-over steps and parcels refused at the door don't come here.
+    const about = key === "return_alert" ? { event: "return.requested", to: null } : { event: "order.status_changed", to: RECIPES[key].status };
     await c.query(
       `insert into recipe_runs (organization_id, recipe, source_id, order_id, status, next_attempt_at, expires_at)
-       select $1, $2, e.id, e.order_id, 'queued', now(),
+       select $1, $2, e.source_id, e.order_id, 'queued', now(),
               -- "Out for delivery today" is true only until the day ends.
-              case when $2 = 'cash_reminder' then ((e.created_at at time zone 'Africa/Cairo')::date + 1)::timestamp at time zone 'Africa/Cairo'
-                   else e.created_at + interval '24 hours' end
-         from order_events e join orders o on o.id = e.order_id
-        where e.organization_id = $1 and e.to_status = $4
+              case when $2 = 'cash_reminder' then ((e.occurred_at at time zone 'Africa/Cairo')::date + 1)::timestamp at time zone 'Africa/Cairo'
+                   else e.occurred_at + interval '24 hours' end
+         from outbox_events e join orders o on o.id = e.order_id
+        where e.organization_id = $1 and e.event_type = $7 and e.quiet is null and e.published_at is not null and e.producer is not null and ($4::text is null or e.payload ->> 'to' = $4)
           -- An old order that moves in a clean-up must not message its customer.
           and ($5::int is null or o.created_at > now() - make_interval(days => $5::int))
-          -- Steps passed over on the way (never really happened on their own) send nothing.
-          and coalesce(e.metadata ->> 'implied', 'false') <> 'true' and e.created_at > now() - make_interval(hours => $3) and ($6::timestamptz is null or e.created_at >= $6)
-          and not exists (select 1 from recipe_runs x where x.organization_id = $1 and x.recipe = $2 and x.source_id = e.id)
-        order by e.created_at limit 500
-       on conflict do nothing`, [tenantId, key, LOOKBACK_HOURS, RECIPES[key].status, RECIPES[key].audience === "customer" ? ORDER_AGE_DAYS : null, since]);
+          and e.occurred_at > now() - make_interval(hours => $3) and ($6::timestamptz is null or e.occurred_at >= $6)
+          and not exists (select 1 from recipe_runs x where x.organization_id = $1 and x.recipe = $2 and x.source_id = e.source_id)
+        order by e.occurred_at limit 500
+       on conflict do nothing`, [tenantId, key, LOOKBACK_HOURS, about.to, RECIPES[key].audience === "customer" ? ORDER_AGE_DAYS : null, since, about.event]);
   }
 
   private async closeOld(c: PoolClient, tenantId: string, on: RecipeKey[]): Promise<number> {

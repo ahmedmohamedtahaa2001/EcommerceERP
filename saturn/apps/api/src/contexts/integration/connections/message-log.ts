@@ -86,6 +86,11 @@ export async function readAs(c: PoolClient, tenantId: string, messageId: string,
   await c.query("update inbound_messages set order_id = $3, read_by = $4 where organization_id = $1 and message_id = $2 and order_id is null", [tenantId, messageId.slice(0, 300), orderId, by]);
 }
 
+/** What it answered is kept: another reading of it must not ask a person about it as well. */
+export async function readAnswerKept(c: PoolClient, tenantId: string, messageId: string): Promise<void> {
+  await c.query("update inbound_messages set read_by = 'flow_saved' where organization_id = $1 and message_id = $2 and read_by = 'flow'", [tenantId, messageId.slice(0, 300)]);
+}
+
 /** Delivery reports in a WhatsApp Cloud API webhook (`value.statuses`). Pure. */
 export function deliveryReports(body: unknown): DeliveryUpdate[] {
   const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);

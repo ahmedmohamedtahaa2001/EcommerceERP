@@ -35,3 +35,30 @@ export async function appendOutboxEvent(
     [event.tenantId, event.eventType, JSON.stringify(event.payload)],
   );
 }
+
+export interface NewDomainEvent {
+  tenantId: string;
+  /** One of `DOMAIN_EVENTS` in @saturn/contracts. */
+  type: string;
+  /** The domain that says so. */
+  producer: string;
+  aggregateType: string;
+  aggregateId: string;
+  orderId?: string | null;
+  /** The row that proves it, if there is one: told twice, it is still one event. */
+  sourceId?: string | null;
+  /** Ids, states and codes only. */
+  payload: Record<string, unknown>;
+}
+
+/**
+ * Writes an event the database cannot know by itself (most are written by
+ * triggers on the domain's own rows). Same rule as above: the same
+ * transaction as the change.
+ */
+export async function emitDomainEvent(client: Queryable, event: NewDomainEvent): Promise<void> {
+  await client.query(
+    "select emit_domain_event($1, $2, $3, $4, $5, $6, $7::jsonb, $8)",
+    [event.tenantId, event.type, event.producer, event.aggregateType, event.aggregateId, event.orderId ?? null, JSON.stringify(event.payload), event.sourceId ?? null],
+  );
+}

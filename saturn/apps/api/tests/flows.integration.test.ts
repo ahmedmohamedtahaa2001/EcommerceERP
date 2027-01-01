@@ -24,8 +24,10 @@ import { PgOrderEventStore } from "../src/contexts/sales/orders/pg-order-event-s
 import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderTagService } from "../src/contexts/sales/orders/tag-service";
 import { CodService } from "../src/contexts/sales/risk/service";
+import { InboxService } from "../src/contexts/support/inbox/service";
+import { ReturnsService } from "../src/contexts/fulfillment/returns/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
-import { flowPorts, flowWords } from "../src/operations/flow-ports";
+import { flowPorts, flowWords, watchPorts } from "../src/operations/flow-ports";
 import { bindUser, openRequestScope } from "../src/infrastructure/supabase/request-context";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
 
@@ -60,11 +62,11 @@ describe.skipIf(!runDbTests)("automation flows", () => {
   const confirmations = new ConfirmationService({ releaseStock: async () => 0, pool, cod: new CodService({ pool, clock }), lifecycle, cancellations, exceptions, messenger, clock });
   const shipped: string[] = [];
   const ports = flowPorts({
-    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock,
+    pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tickets: new InboxService({ pool, clock }), returns: new ReturnsService({ pool, clock, stock: {} as never }), tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock,
     bosta: { createDeliveries: async (_t, ids) => ids.map((orderId) => { shipped.push(orderId); return { orderId, ok: true, trackingNumber: "TRK1" }; }) },
   });
   const runner = new FlowRunner({ pool, messenger, words: flowWords, clock, ports });
-  const flows = new FlowService(pool);
+  const flows = new FlowService(pool, watchPorts(exceptions));
   const offers = new OfferService(pool);
   const tagRules = new TagRuleService({ pool, settings });
 

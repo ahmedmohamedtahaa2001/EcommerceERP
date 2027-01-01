@@ -1,4 +1,4 @@
-import { FLOW_CALL_RESULTS, FLOW_ORDER_STATES, FLOW_SHIPMENT_STATES, flowField, operatorNeedsValue, type FlowNode, type FlowRule, type FlowRuleGroup } from "@saturn/contracts";
+import { FLOW_CALL_RESULTS, FLOW_EDITS, FLOW_REFUND_STATES, FLOW_RETURN_STATES, FLOW_TICKET_STATES, TICKET_TYPES, TRIGGER_EVENTS, FLOW_ORDER_STATES, FLOW_SHIPMENT_STATES, flowField, operatorNeedsValue, type FlowNode, type FlowRule, type FlowRuleGroup } from "@saturn/contracts";
 
 import type { Hue } from "../../../components/ui";
 import { formatNumber } from "../../../lib/format";
@@ -9,7 +9,7 @@ type T = (key: string, params?: Record<string, string | number>) => string;
 export const STEP_HUE: Record<FlowNode["kind"], Hue> = {
   trigger: "violet",
   message: "green", ask: "green", upsell: "green", notify_team: "teal",
-  set_status: "blue", assign: "blue", tag: "blue", note: "blue", issue: "rose", ship: "blue",
+  set_status: "blue", assign: "blue", tag: "blue", note: "blue", issue: "rose", open_call: "blue", open_ticket: "rose", request_refund: "amber", ship: "blue",
   check: "amber", check_address: "amber", wait: "teal",
 };
 export const STEP_GROUPS: { key: string; kinds: Exclude<FlowNode["kind"], "trigger">[] }[] = [
@@ -31,6 +31,8 @@ export const stateText = (state: string | undefined, t: T): string =>
 export const parcelText = (state: string | undefined, t: T): string =>
   (FLOW_SHIPMENT_STATES as readonly string[]).includes(state ?? "") ? t(`fl.parcel.${state}`) : state ?? "";
 
+const known = (list: readonly string[], kind: string, value: string, t: T): string => (list.includes(value) ? t(`fl.${kind}.${value}`) : value);
+
 /** What the start is about: a state, how a call ended, a kind of problem, a channel. Empty: any. */
 export function startValue(trigger: string, is: string | null | undefined, t: T): string {
   if (!is) return "";
@@ -39,6 +41,11 @@ export function startValue(trigger: string, is: string | null | undefined, t: T)
     case "shipment_status": return parcelText(is, t);
     case "call_result": return (FLOW_CALL_RESULTS as readonly string[]).includes(is) ? t(`fl.call.${is}`) : is;
     case "problem_opened": return t(`reason.${is}`);
+    case "order_edited": return known(FLOW_EDITS, "edit", is, t);
+    case "return_status": return known(FLOW_RETURN_STATES, "ret", is, t);
+    case "refund_status": return known(FLOW_REFUND_STATES, "refund", is, t);
+    case "ticket_opened": return known(TICKET_TYPES, "ticket", is, t);
+    case "ticket_status": return known(FLOW_TICKET_STATES, "ticketState", is, t);
     case "order_created": case "shipment_created": return is;
     default: return "";
   }
@@ -85,7 +92,7 @@ export function summary(node: FlowNode, t: T, names: Names): string {
       const what = t(`fl.trigger.${c.type}`);
       const is = startValue(c.type, c.is, t);
       if (c.type === "order_waiting") return `${what}: ${is || t("fl.sum.choose")} · ${minutesText(c.minutes, t)}`;
-      if (c.type === "order_status" || c.type === "shipment_status") return `${what}: ${is || t("fl.sum.choose")}`;
+      if (c.type && TRIGGER_EVENTS[c.type]?.mustChoose) return `${what}: ${is || t("fl.sum.choose")}`;
       return is ? `${what}: ${is}` : what;
     }
     case "message": case "ask": case "notify_team": case "note": return c.text?.trim() || t("fl.sum.write");
@@ -98,8 +105,33 @@ export function summary(node: FlowNode, t: T, names: Names): string {
     }
     case "issue": return c.title?.trim() || t("fl.sum.write");
     case "ship": return t("fl.sum.ship");
+    case "open_call": return t("fl.sum.call");
+    case "open_ticket": return c.title?.trim() || t("fl.sum.write");
+    case "request_refund": return t("fl.sum.refund");
     case "check": return rulesText(c.match, c.rules, c.groups, t) || t("fl.sum.choose");
     case "check_address": return t("fl.sum.address");
     case "wait": return minutesText(c.minutes, t);
+  }
+}
+
+/** What an event says, in one line: "Confirmed", "Delivery issue". Codes we have no words for are shown as they are. */
+export function eventValue(type: string, payload: Record<string, unknown>, t: T): string {
+  const v = (key: string): string => (typeof payload[key] === "string" ? payload[key] : "");
+  switch (type) {
+    case "order.created": return v("channel");
+    case "order.status_changed": return stateText(v("to"), t);
+    case "order.edited": return known(FLOW_EDITS, "edit", v("what"), t);
+    case "call.recorded": return known([...FLOW_CALL_RESULTS, "confirmed", "cancelled"], "call", v("outcome"), t);
+    case "shipment.status_changed": return parcelText(v("to"), t);
+    case "shipment.created": return v("carrier");
+    case "return.status_changed": return known(FLOW_RETURN_STATES, "ret", v("to"), t);
+    case "refund.status_changed": return known(FLOW_REFUND_STATES, "refund", v("to"), t);
+    case "call_task.status_changed": return known(["pending", "needs_agent", "resolved"], "task", v("to"), t);
+    case "shipment.request_changed": return known(["pending", "succeeded", "failed", "unknown"], "request", v("to"), t);
+    case "payment.status_changed": return known(["pending", "partially_collected", "collected"], "money", v("to"), t);
+    case "ticket.opened": return known(TICKET_TYPES, "ticket", v("type"), t);
+    case "ticket.status_changed": return known(FLOW_TICKET_STATES, "ticketState", v("to"), t);
+    case "problem.opened": case "problem.resolved": { const key = `reason.${v("reason")}`; const text = t(key); return text === key ? v("reason") : text; }
+    default: return v("to");
   }
 }

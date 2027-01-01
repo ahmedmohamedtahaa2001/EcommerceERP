@@ -21,18 +21,14 @@ client (web console, Shopify/Bosta webhook, API key)
 
 Reads follow the same path without the write steps. Tenant isolation is enforced by Postgres row-level security on `app.tenant_id`, not only by application filters.
 
-## 2. Background path (events out)
+## 2. Events
 
-```
-outbox_events (unpublished)
-  -> OutboxDispatcher.publishPending()   packages/events/src/dispatcher.ts
-  -> pg-boss queue                       apps/api/src/events/pg-boss-queue.ts
-  -> worker                              apps/api/src/events/worker.ts
-  -> idempotent consumer                 packages/events/src/idempotent-consumer.ts (processed_events)
-  -> outbound webhooks / notifications   webhooks/*, notifications/*
-```
+Every important change of an order, call, parcel, return, refund, payment,
+problem, ticket or customer's consent is written to `outbox_events` by a
+database trigger, in the same transaction. Automations read that log. Everything
+about it is in [events-and-automation.md](events-and-automation.md).
 
-At-least-once delivery. Consumers dedupe on `event_id`.
+The queue worker (`apps/api/src/infrastructure/events/worker.ts`) is not started.
 
 ## 3. Inbound paths (events in)
 
@@ -52,14 +48,14 @@ At-least-once delivery. Consumers dedupe on `event_id`.
 | Every table has `tenant_id` and RLS | 77 of 78 tables have RLS. `users` does not (global identity table; memberships link it to tenants). `tenants` has RLS but no `tenant_id` column (it is the tenant). | Live `pg_class` query, 2026-11-17 |
 | Every write endpoint that creates or triggers something accepts `Idempotency-Key` | Not met. 94 POST routes; only `orders` references idempotency keys. | `ratchet` in data-flow-invariants.test.ts |
 | Every state change writes an audit entry | Met for route modules except `shipments/webhook-routes.ts` (carrier webhook) and the `auth/logout` exemption. The audit test previously skipped every file not named `routes.ts`; it now scans all route files. | `audit-coverage.test.ts`, `data-flow-invariants.test.ts` |
-| Every state change emits an outbox event in the same transaction | Not met. Only 2 call sites exist (`catalog/pg-store.ts`, `orders/pg-exception-store.ts`). All 27 route modules with mutations emit none directly. Stock movements (`stock/pg-store.ts`) emit no events. | `outbox ratchet` |
+| Every state change emits an outbox event in the same transaction | Met since migration `20270110000100` for orders, calls, parcels, returns, refunds, payments, problems, tickets and consent, by database triggers. Stock movements, purchases and manufacturing write none. | `tests/domain-events.test.ts` |
 | Money is integer minor units plus currency | Met for the schema (`*_minor` integer columns). One `toFixed` use remains, in the Shopify product-sync payload, which formats for an external API. That is a presentation boundary and is acceptable. | `grep` of `packages/db/src/schema` |
 | Phone numbers normalize to E.164 on input | Met for orders and customers (`packages/shared/src/phone.ts`). | unit tests in packages/shared |
 | User-facing strings are i18n keys with `ar` and `en` | Partly met. Admin pages use `pages/admin/i18n.ts`; some strings remain inline. | not yet tested |
 
 ## 5. Known gaps, in priority order
 
-1. **Outbox events are missing for almost all state changes.** Downstream automations (n8n, notifications, outbound webhooks) cannot react to stock changes, order transitions, or shipment updates. This is roadmap item I-11. Fix per module, then shrink `OUTBOX_BASELINE`.
+1. **No events for stock, purchases and manufacturing.** Add them as described in [events-and-automation.md](events-and-automation.md), section 11, when something needs them.
 2. **Idempotency keys are missing on 93 of 94 POST routes.** Retries on flaky networks (Shopify, Bosta, the web console) can create duplicates. Start with stock adjustments, reservations, receipts, and purchase orders. Then shrink `IDEMPOTENCY_BASELINE`.
 3. **Carrier webhook writes without an audit entry.** Use a system actor, as the Bosta and Shopify webhooks do. Then delete the entry from `AUDIT_KNOWN_GAPS`.
 4. **`users` has no RLS.** Decide whether it is an intentional global table. If so, record the decision as an ADR in `docs/decisions/`. If not, add RLS.

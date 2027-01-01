@@ -2,10 +2,11 @@ import { asksForConfirmation, CUSTOMER_STEPS, FLOW_TRIGGERS, flowProblems, readG
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import { notTold } from "../recipes/once-per-event";
-import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { currentTrace, runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { FlowError, UUID, uuidOr404 } from "./errors";
 import { ordersNow } from "./facts";
+import type { WatchPorts } from "./ports";
 import { previewFlow, SAMPLE_ORDER, type PreviewStep } from "./preview";
 
 /** Drawing, publishing and watching flows. Carrying them out is `runner.ts`. */
@@ -101,6 +102,8 @@ export interface RunRow {
   triggerIs: string | null;
   /** When the thing happened that started it. */
   eventAt: Date | null;
+  /** The event on the log that started it; null when none did, or for older runs. */
+  eventId: string | null;
   /** Who started it by hand. */
   startedBy: string | null;
   /** Failed, and a person said it is dealt with. */
@@ -166,11 +169,11 @@ const toRun = (r: QueryResultRow): RunRow => ({
   id: r.id, flowId: r.flow_id, flowName: r.flow_name, version: r.version, orderId: r.order_id, orderNumber: r.order_number, status: r.status,
   waitingFor: r.waiting_for, resumeAt: r.status === "waiting" ? r.resume_at : null, nodeId: r.node_id, attempt: r.attempt,
   errorCode: r.error_code, errorDetail: r.error_detail, startedAt: r.started_at, finishedAt: r.finished_at,
-  trigger: r.trigger_type ?? "", triggerIs: r.trigger_is, eventAt: r.event_at, startedBy: r.started_name, handledAt: r.handled_at, handledBy: r.handled_name,
+  trigger: r.trigger_type ?? "", triggerIs: r.trigger_is, eventAt: r.event_at, eventId: r.event_id, startedBy: r.started_name, handledAt: r.handled_at, handledBy: r.handled_name,
 });
 
 export class FlowService {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly ports: WatchPorts) {}
 
   async list(tenantId: string): Promise<FlowRow[]> {
     return withOrg(this.pool, tenantId, async (c) =>
@@ -421,9 +424,9 @@ export class FlowService {
         throw new FlowError("This flow has already run for this order.", 409, "flow-ran");
       }
       const run = (await c.query<{ id: string }>(
-        `insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, asks_confirmation, event_at, started_by, notes)
-         values ($1, $2, $3, $4, $5, $6, $7, now(), $8, jsonb_build_object('start', $9::text)) on conflict (flow_id, source_id) do nothing returning id`,
-        [tenantId, id, flow.version, orderId, requestId, start.id, asksForConfirmation(flow.graph), userId, order.status])).rows[0];
+        `insert into flow_runs (organization_id, flow_id, version, order_id, source_id, node_id, asks_confirmation, event_at, started_by, notes, correlation_id)
+         values ($1, $2, $3, $4, $5, $6, $7, now(), $8, jsonb_build_object('start', $9::text), $10) on conflict (flow_id, source_id) do nothing returning id`,
+        [tenantId, id, flow.version, orderId, requestId, start.id, asksForConfirmation(flow.graph), userId, order.status, currentTrace()?.correlationId ?? null])).rows[0];
       // The same request for another order, at the very same moment.
       if (!run) throw new FlowError("This request was already used for another order.", 409, "flow-request");
       return { runId: run.id, orderId, version: flow.version, repeated: false };
@@ -479,7 +482,7 @@ export class FlowService {
       for (const r of stopped) if (r.telling) await notTold(c, tenantId, r.order_id, r.telling, "flow", r.id);
       await c.query("update flow_run_steps set status = 'done', finished_at = now() where run_id = any($1::uuid[]) and status = 'waiting'", [stopped.map((r) => r.id)]);
       // They were asked and nobody listens any more: a person calls.
-      await c.query("update cod_tasks set status = 'needs_agent' where organization_id = $1 and order_id = any($2::uuid[]) and status = 'pending'", [tenantId, stopped.filter((r) => r.asked).map((r) => r.order_id)]);
+      await this.ports.toPeople(c, tenantId, stopped.filter((r) => r.asked).map((r) => r.order_id));
       if (which.runId && stopped.length === 0) throw new FlowError("This run has already ended.", 409, "flow-run-ended");
       return stopped.length;
     }));
@@ -555,8 +558,7 @@ export class FlowService {
           `update flow_runs set status = 'waiting', waiting_for = 'answer', error_code = null, error_detail = null, finished_at = null,
                   notes = notes || '{"again": true}'::jsonb, resume_at = now() + make_interval(mins => $2) where id = $1`, [id, node.config.minutes ?? 60]);
       } else throw new FlowError("Only a message can be settled like this. Look at the order or at Bosta, then close it.", 409, "flow-settle-kind");
-      await c.query(
-        "update exceptions set status = 'resolved', resolved_at = now() where organization_id = $1 and order_id = $2 and reason_code = 'FLOW_UNCLEAR' and status = 'open' and metadata ->> 'runId' = $3", [tenantId, run.order_id, id]);
+      await this.ports.unclearSettled(c, tenantId, run.order_id, id, null);
       return { before: run.error_code!, nodeId: run.node_id };
     }));
   }

@@ -1,3 +1,5 @@
+import type { DomainEventType } from "./domain-events";
+
 /**
  * Automation flows: what a flow is made of and when it is sound. Pure; the
  * console draws from it and the API checks and runs by it, so both always
@@ -5,7 +7,8 @@
  */
 
 export const FLOW_TRIGGERS = ["order_created", "order_status", "shipment_created", "shipment_status", "call_released", "return_requested",
-  "order_waiting", "call_result", "payment_collected", "problem_opened", "manual"] as const;
+  "order_waiting", "call_result", "payment_collected", "problem_opened", "manual",
+  "order_edited", "call_opened", "call_assigned", "return_status", "refund_status", "payment_partial", "ticket_opened", "ticket_status"] as const;
 export type FlowTrigger = (typeof FLOW_TRIGGERS)[number];
 
 export const FLOW_STATUSES = ["draft", "published", "paused", "archived"] as const;
@@ -16,7 +19,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export const FLOW_STEPS = [
   "message", "ask", "upsell", "notify_team",
-  "set_status", "assign", "tag", "note", "issue", "ship",
+  "set_status", "assign", "tag", "note", "issue", "ship", "open_call", "open_ticket", "request_refund",
   "check", "check_address", "wait",
 ] as const;
 export type FlowStepKind = (typeof FLOW_STEPS)[number];
@@ -50,6 +53,8 @@ export interface FlowRuleGroup {
 export interface FlowStepConfig {
   text?: string;
   channel?: "whatsapp" | "sms";
+  /** open_ticket: what kind of question it is. */
+  ticketType?: string;
   /** An approved WhatsApp template and its values, in Meta's order. */
   template?: string;
   params?: string[];
@@ -129,7 +134,53 @@ export const FLOW_PROBLEMS = [
   "INSUFFICIENT_STOCK", "PRODUCT_NOT_FOUND", "PRODUCT_NOT_ACTIVE", "ADDRESS_INCOMPLETE", "INVALID_PHONE", "DUPLICATE_SUSPECTED",
   "CONFIRMATION_CHANGE_REQUESTED", "PACKING_PROBLEM", "SHIPMENT_CREATE_UNCLEAR", "DELIVERY_EXCEPTION", "DELIVERY_ESCALATION", "SHIPMENT_LOST",
 ] as const;
+/** A return's states after "requested", in order. "dispositioned": every unit was inspected and decided on. */
+export const FLOW_RETURN_STATES = ["approved", "label_issued", "in_transit_back", "received", "inspected", "dispositioned", "closed"] as const;
+/** What SATURN knows about a refund. Approved does not say the money was paid back. */
+export const FLOW_REFUND_STATES = ["pending_approval", "approved"] as const;
+export const FLOW_EDITS = ["address", "items"] as const;
+export const TICKET_TYPES = ["general", "complaint", "refund_request", "delivery_issue", "wismo", "question"] as const;
+export const FLOW_TICKET_STATES = ["assigned", "pending", "waiting", "resolved", "closed"] as const;
 export const WEEKDAYS = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
+
+/* ── What starts a flow, as events ─────────────────────────────────────── */
+
+export interface TriggerEvent {
+  event: DomainEventType;
+  /** The key of the payload that `is` chooses by. Absent: there is nothing to choose, and a leftover setting is ignored. */
+  choice?: string;
+  /** What the choice can be; no other value starts anything. Absent: any. */
+  values?: readonly string[];
+  /** One of `values` has to be chosen. */
+  mustChoose?: true;
+  /** What else has to be in the payload. */
+  only?: Readonly<Record<string, string>>;
+  /** What an automation did itself does not start it, or a flow could answer itself for ever. */
+  notByAutomation?: true;
+}
+/** Null: no event starts it. "Stays in a state" starts when a time is over, "manual" when a person says so. */
+export const TRIGGER_EVENTS: Readonly<Record<FlowTrigger, TriggerEvent | null>> = {
+  order_created: { event: "order.created", choice: "channel" },
+  order_status: { event: "order.status_changed", choice: "to", mustChoose: true },
+  order_edited: { event: "order.edited", choice: "what", values: FLOW_EDITS },
+  shipment_created: { event: "shipment.created", choice: "carrier" },
+  shipment_status: { event: "shipment.status_changed", choice: "to", mustChoose: true },
+  call_released: { event: "call_task.released" },
+  call_opened: { event: "call_task.created", notByAutomation: true },
+  call_assigned: { event: "call_task.assigned", notByAutomation: true },
+  // Only calls by people: an answer a flow asked for must not start the next flow.
+  call_result: { event: "call.recorded", choice: "outcome", values: FLOW_CALL_RESULTS, only: { channel: "call" } },
+  return_requested: { event: "return.requested" },
+  return_status: { event: "return.status_changed", choice: "to", values: FLOW_RETURN_STATES, mustChoose: true, only: { kind: "customer" } },
+  refund_status: { event: "refund.status_changed", choice: "to", values: FLOW_REFUND_STATES, mustChoose: true, notByAutomation: true },
+  payment_collected: { event: "payment.collected" },
+  payment_partial: { event: "payment.status_changed", only: { method: "cod", to: "partially_collected" } },
+  problem_opened: { event: "problem.opened", choice: "reason" },
+  ticket_opened: { event: "ticket.opened", choice: "type", notByAutomation: true },
+  ticket_status: { event: "ticket.status_changed", choice: "to", values: FLOW_TICKET_STATES, mustChoose: true, notByAutomation: true },
+  order_waiting: null,
+  manual: null,
+};
 
 /* ── What a check can look at ─────────────────────────────────────────── */
 
@@ -288,6 +339,8 @@ export function exitsOf(node: Pick<FlowNode, "kind" | "config">): string[] {
     case "set_status": return ["updated", "not_updated"];
     case "assign": return ["assigned", "not_assigned"];
     case "ship": return ["created", "failed"];
+    case "open_call": case "open_ticket": return ["opened", "not_opened"];
+    case "request_refund": return ["requested", "not_requested"];
     case "check": return ["yes", "no"];
     case "check_address": return ["complete", "incomplete"];
     default: return ["next"];
@@ -319,7 +372,12 @@ function stepProblems(node: FlowNode): string[] {
         if (!(FLOW_ORDER_STATES as readonly string[]).includes(c.is ?? "")) out.push("trigger_status");
         if (!between(c.minutes, 5, MAX_FLOW_MINUTES)) out.push("trigger_minutes");
       }
-      if (c.type === "call_result" && c.is && !(FLOW_CALL_RESULTS as readonly string[]).includes(c.is)) out.push("trigger_status");
+      {
+        // For every start, also one added later: what has to be chosen, and only from its own list.
+        const spec = c.type ? TRIGGER_EVENTS[c.type] : null;
+        if (spec && (c.is ? spec.values && !spec.values.includes(c.is) : spec.mustChoose) && !out.includes("trigger_status")) out.push("trigger_status");
+      }
+      if (c.type === "ticket_opened" && c.is && !(TICKET_TYPES as readonly string[]).includes(c.is)) out.push("trigger_status");
       if (c.type === "problem_opened" && c.is && !(FLOW_PROBLEMS as readonly string[]).includes(c.is)) out.push("trigger_status");
       break;
     case "message":
@@ -358,6 +416,10 @@ function stepProblems(node: FlowNode): string[] {
     case "issue":
       if (!text(c.title, 120)) out.push("title");
       if (!between(c.hours, 1, 168)) out.push("hours");
+      break;
+    case "open_ticket":
+      if (!text(c.title, 120)) out.push("title");
+      if (!(TICKET_TYPES as readonly string[]).includes(c.ticketType ?? "")) out.push("ticket_type");
       break;
     case "wait": if (!between(c.minutes, 1, MAX_WAIT_MINUTES)) out.push("minutes"); break;
     case "check": {
@@ -422,6 +484,8 @@ export function flowProblems(graph: FlowGraph): FlowProblem[] {
   if (graph.nodes.length < 2) out.push({ code: "two_steps" });
   if (graph.nodes.length > MAX_STEPS) out.push({ code: "too_many" });
   if (ids.size !== graph.nodes.length) out.push({ code: "broken" });
+  // Whoever starts it by hand could approve what it asked for: they ask on the returns page, under their own name.
+  if (start[0]?.config.type === "manual") for (const n of graph.nodes) if (n.kind === "request_refund") out.push({ nodeId: n.id, code: "refund_by_hand" });
   const left = new Set<string>();
   for (const e of graph.edges) {
     const from = graph.nodes.find((n) => n.id === e.from);
@@ -465,7 +529,7 @@ export function readGraph(input: unknown): FlowGraph | null {
       text: str(c.text, 1000), channel: c.channel === "sms" ? "sms" : c.channel === "whatsapp" ? "whatsapp" : undefined,
       template: str(c.template, 512)?.trim() || undefined, params: strs(c.params, 10, 200), imageUrl: str(c.imageUrl, 1000)?.trim() || undefined, marketing: c.marketing === true ? true : undefined,
       question: str(c.question, 20), minutes: num(c.minutes), offerId: str(c.offerId, 40), to: str(c.to, 20), userId: str(c.userId, 40) || undefined,
-      add: strs(c.add, 20, 40), remove: strs(c.remove, 20, 40), title: str(c.title, 120), hours: num(c.hours),
+      add: strs(c.add, 20, 40), remove: strs(c.remove, 20, 40), title: str(c.title, 120), hours: num(c.hours), ticketType: str(c.ticketType, 40),
       match: c.match === "any" ? "any" : c.match === "all" ? "all" : undefined,
       choices: Array.isArray(c.choices) ? (c.choices as Record<string, unknown>[]).slice(0, MAX_CHOICES).map((x) => ({
         id: str(x?.id, 10) ?? "", title: str(x?.title, 60) ?? "", means: x?.means === "confirm" || x?.means === "cancel" ? x.means : "nothing" })) : undefined,

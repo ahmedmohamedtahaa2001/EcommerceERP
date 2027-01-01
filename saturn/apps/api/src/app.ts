@@ -261,7 +261,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   // Per-request scope for the signed-in user. On the Supabase backend,
   // `withOrg` reads it to run queries as that user under RLS. It must be a
   // callback-style hook so everything after it runs inside the scope.
-  app.addHook("onRequest", (_request, _reply, done) => openRequestScope(done));
+  // What one request changes is one story on the event log; reading changes nothing.
+  app.addHook("onRequest", (request, _reply, done) => openRequestScope(done, request.method === "GET" ? undefined : { correlationId: randomUUID() }));
 
   const hsts = process.env.NODE_ENV === "production";
   // The one place that hides customers' phones, whichever route answers: the

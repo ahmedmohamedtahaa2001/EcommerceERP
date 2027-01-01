@@ -3,7 +3,7 @@ import { keysetClause } from "../../platform/platform/service";
 import { aboutMessages, normalizeReply } from "@saturn/domain";
 import { randomUUID } from "node:crypto";
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 export type RiskTier = "low" | "medium" | "high";
 export type CodOutcome = "confirmed" | "changed" | "cancelled" | "no_answer";
@@ -182,27 +182,34 @@ export class CodService {
       dueAt?: Date;
     },
   ): Promise<{ id: string; status: string; attempts: number; dueAt: Date }> {
+    return withOrg(this.deps.pool, tenantId, (client) => this.createTaskIn(client, tenantId, input));
+  }
+
+  /** The same, inside the caller's transaction. */
+  async createTaskIn(
+    client: PoolClient,
+    tenantId: string,
+    input: { orderId: string; channel?: "whatsapp" | "sms" | "call"; dueAt?: Date },
+  ): Promise<{ id: string; status: string; attempts: number; dueAt: Date }> {
     const id = randomUUID();
     const dueAt =
       input.dueAt ??
       new Date(this.deps.clock.now().getTime() + 24 * 3600 * 1000);
-    return withOrg(this.deps.pool, tenantId, async (client) => {
-      // One open question per order, also when two requests validate it at once.
-      await client.query(`select pg_advisory_xact_lock(hashtextextended('cod-task:' || $1, 0))`, [input.orderId]);
-      const open = await client.query<{ id: string; status: string; attempts: number; due_at: Date }>(
-        `select id, status, attempts, due_at from cod_tasks
-          where organization_id = $1 and order_id = $2 and status in ('pending', 'needs_agent') limit 1`,
-        [tenantId, input.orderId],
-      );
-      const existing = open.rows[0];
-      if (existing) return { id: existing.id, status: existing.status, attempts: existing.attempts, dueAt: existing.due_at };
-      await client.query(
-        `insert into cod_tasks (id, organization_id, order_id, status, channel, due_at)
-         values ($1,$2,$3,'pending',$4,$5)`,
-        [id, tenantId, input.orderId, input.channel ?? "whatsapp", dueAt],
-      );
-      return { id, status: "pending", attempts: 0, dueAt };
-    });
+    // One open question per order, also when two requests validate it at once.
+    await client.query(`select pg_advisory_xact_lock(hashtextextended('cod-task:' || $1, 0))`, [input.orderId]);
+    const open = await client.query<{ id: string; status: string; attempts: number; due_at: Date }>(
+      `select id, status, attempts, due_at from cod_tasks
+        where organization_id = $1 and order_id = $2 and status in ('pending', 'needs_agent') limit 1`,
+      [tenantId, input.orderId],
+    );
+    const existing = open.rows[0];
+    if (existing) return { id: existing.id, status: existing.status, attempts: existing.attempts, dueAt: existing.due_at };
+    await client.query(
+      `insert into cod_tasks (id, organization_id, order_id, status, channel, due_at)
+       values ($1,$2,$3,'pending',$4,$5)`,
+      [id, tenantId, input.orderId, input.channel ?? "whatsapp", dueAt],
+    );
+    return { id, status: "pending", attempts: 0, dueAt };
   }
 
   /** Records one attempt. After `maxNoAnswers` unanswered attempts the task

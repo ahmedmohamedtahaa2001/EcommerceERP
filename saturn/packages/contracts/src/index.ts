@@ -5,3 +5,4 @@ export * from "./sync";
 export * from "./integration-health";
 export * from "./flows";
 export * from "./deposits";
+export * from "./domain-events";

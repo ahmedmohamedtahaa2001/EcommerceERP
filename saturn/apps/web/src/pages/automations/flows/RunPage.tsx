@@ -60,6 +60,10 @@ export function RunPage() {
   const ended = !["pending", "running", "waiting"].includes(run.status);
   const words = (s: FlowRunStep): string | null => {
     const o = s.output;
+    if (["open_call", "open_ticket", "request_refund"].includes(s.kind)) {
+      if (typeof o.reason === "string") return t(`fl.no.${o.reason}`);
+      if (o.already === true) return t("fl.did.already");
+    }
     if (o.left === "recipe") return t("fl.said.recipe");
     if (o.already === "asked" || o.already === "calling") return t(`fl.said.${o.already}`);
     if (typeof o.template === "string") return [t("fl.said.template", { name: o.template }), ...(Array.isArray(o.values) ? [o.values.join(" | ")] : [])].join("\n");
@@ -98,7 +102,7 @@ export function RunPage() {
             <div><dt className="text-caption text-ink-600">{t("fl.col.result")}</dt><dd className="mt-1"><RunState run={run} /></dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.order")}</dt><dd className="mt-1"><Link className="font-mono text-primary hover:underline" to={`/orders/${run.orderId}`}>{run.orderNumber}</Link></dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.trigger")}</dt><dd className="mt-1">{run.trigger ? startText(run.trigger, run.triggerIs, t) : "—"}{run.startedBy ? <span className="block text-caption text-ink-600" dir="auto">{t("fl.byPerson", { name: run.startedBy })}</span> : run.trigger === "manual" ? <span className="block text-caption text-ink-600">{t("fl.byProgram")}</span> : null}</dd></div>
-            <div><dt className="text-caption text-ink-600">{t("fl.col.event")}</dt><dd className="mt-1">{run.eventAt ? formatDate(run.eventAt) : "—"}</dd></div>
+            <div><dt className="text-caption text-ink-600">{t("fl.col.event")}</dt><dd className="mt-1">{run.eventAt ? formatDate(run.eventAt) : "—"}{run.eventId ? <Link className="block text-caption text-primary hover:underline" to={`${canManage ? "/automations" : "/automations/runs"}?tab=events&event=${run.eventId}`}>{t("ev.open")}</Link> : null}</dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.started")}</dt><dd className="mt-1">{formatDate(run.startedAt)}</dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.col.ended")}</dt><dd className="mt-1">{run.finishedAt ? formatDate(run.finishedAt) : "—"}</dd></div>
             <div><dt className="text-caption text-ink-600">{t("fl.versions")}</dt><dd className="mt-1">{canManage ? <Link className="text-primary hover:underline" to={`/automations/flows/${run.flowId}`}>{t("fl.version", { n: formatNumber(run.version) })}</Link> : t("fl.version", { n: formatNumber(run.version) })}</dd></div>

@@ -17,6 +17,7 @@ import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthen
 import type { CartRecoveryService } from "../contexts/sales/cart-recovery/service";
 import type { CallQueueService } from "../contexts/sales/confirmations/queue-service";
 import type { ConfirmationService } from "../contexts/sales/confirmations/service";
+import type { EventLog } from "../infrastructure/events/event-log";
 import type { Job, JobScheduler } from "../infrastructure/jobs/scheduler";
 
 const MINUTE = 60;
@@ -35,7 +36,7 @@ function minutes(env: NodeJS.ProcessEnv, name: string, fallback: number): number
  */
 export function backgroundJobs(
   s: {
-    callQueue: CallQueueService; bosta: BostaService; confirmations: ConfirmationService; leads: LeadService; reservations: ReservationService; recipes: RecipeService;
+    eventLog: EventLog; callQueue: CallQueueService; bosta: BostaService; confirmations: ConfirmationService; leads: LeadService; reservations: ReservationService; recipes: RecipeService;
     flowRunner: FlowRunner; tagRules: TagRuleService; catalogChanges: CatalogChangeService; digest: DigestService; alertWatch: AlertWatchService;
     cartRecovery: CartRecoveryService; teamNotices: TeamNoticeService; messageRules: MessageRulesService;
     notifications: { closeCutOff(): Promise<number> };
@@ -48,6 +49,8 @@ export function backgroundJobs(
   const followUps = minutes(env, "CONFIRMATION_FOLLOWUP_MINUTES", 5);
   const leadWait = minutes(env, "LEAD_RESPONSE_MINUTES", 30);
   return [
+    // Also for businesses without an automation: nothing may wait unread, and a bad event must be seen.
+    { key: "domain-events", everySeconds: MINUTE, run: async () => ({ ...(await s.eventLog.accept()) }) },
     {
       // Webhooks give the fast path; this catches what a webhook missed.
       key: "bosta-sync", everySeconds: (bosta || 10) * MINUTE, off: !bosta,

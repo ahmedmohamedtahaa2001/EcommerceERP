@@ -412,6 +412,8 @@ Open **Automations**. Only people who may change settings can edit; others see o
 - **Conditions:** what is not known meets no condition, except "is empty". A group counts as one condition.
 - **Needs a person** (in History) lists failed runs. **Try again**, or **Mark as dealt with** when you solved it in another way. If it is not known whether something was sent, open the run and say what you found out.
 - **Automation history** (link on the order's page) shows the same runs to people who may not edit flows.
+- **What happened** lists what goes on with orders, calls, parcels, returns, money and tickets. Press **Why?** to see which flows it started, why others did not start, and everything that followed.
+- **Ask for a refund** works only after a return is fully inspected and nothing is left to judge. It waits for a person's approval on the returns page. Otherwise the flow goes on by **A person must decide**.
 - **Running now** and **History** show every run. Open one to see the way it took and why it stopped. **Try again** repeats the failed step; if SATURN is not sure whether it already happened, it warns you first.
 - Steps that write to a customer need WhatsApp connected. After 24 hours without a word from the customer, only an approved template can be sent.
 - Accepted offers, sent addresses and wishes to cancel that need a decision arrive under **Exceptions**.

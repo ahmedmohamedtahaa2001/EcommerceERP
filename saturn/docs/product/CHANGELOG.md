@@ -5,6 +5,23 @@ and what was not.
 
 ---
 
+## Automation as shared infrastructure
+
+API, console and **one migration** (`20270110000100`: columns and indexes, triggers that write events, stricter rights on the event log; it writes the events of the last 25 hours and changes no business row). Nothing is switched on by it.
+
+- **One log of what happened.** Every important change of an order, call, parcel, return, refund, payment, problem, ticket or consent is written down together with the change. Automations read this log and no longer the tables of other parts.
+- **What happened** is a new tab under Automations and in the automation history. For each event it shows which flows it started, why others did not start, and everything that followed from it.
+- **Eight new starts:** a person edits the order, the order joins the call list, a call is given to somebody, the return reaches a state, the refund reaches a state, only part of the cash came in, a ticket is opened, a ticket reaches a state.
+- **Three new steps:** a confirmation call, a support ticket, and asking for a refund. The refund is asked for only when there is nothing to judge, always waits for the approval of somebody who did not inspect the return, and moves no money.
+- **Returns page:** ask for a refund of an inspected return, and refuse one that waits. While one waits, no second one can be asked for, and all refunds of an order together never pass its total. Before, a refund could only be asked for through the API and never refused.
+- **Two more ready-made drafts:** call after a failed delivery, refund after the inspection.
+- **An event nobody can read** starts nothing and shows up on the health page, where it can be tried again.
+- **What automation does** in calls, tickets and refunds is in the audit log.
+- **For developers:** [how it works and how a new module joins](../architecture/events-and-automation.md).
+- **Checked** with invented data on local databases and in a browser, in both languages. **Not checked:** real WhatsApp, Telegram, Bosta and Shopify.
+
+---
+
 ## Automation: more ways to start, and a history people work from
 
 API, console and **one migration** (`20270109000100`: four columns and six indexes; no row is changed). Nothing is switched on by it.

@@ -18,6 +18,8 @@ describe.skipIf(!runDbTests)("customer service desk", () => {
   const client = new Client({ connectionString: databaseUrl });
   const inbox = new InboxService({ pool, clock: systemClock });
   const support = new SupportService(pool);
+  // The ticket is half an hour old: just after midnight that was yesterday.
+  const from = new Date(Date.now() - 1_800_000).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
   let agent = "";
   let customer = "";
@@ -52,7 +54,7 @@ describe.skipIf(!runDbTests)("customer service desk", () => {
     expect(detail.messages).toHaveLength(3);
 
     await runWithUser(agent, () => support.setStatus(ORG, t.id, "resolved"));
-    const m = await runWithUser(agent, () => support.metrics(ORG, { from: today, to: today }));
+    const m = await runWithUser(agent, () => support.metrics(ORG, { from, to: today }));
     expect(m).toMatchObject({ created: 1, resolved: 1, firstContactResolutionRate: 100, backlog: 0 });
     expect(m.firstResponseMinutes.p50).toBeCloseTo(30, 0);
     expect(m.agents[0]).toMatchObject({ handled: 1, resolved: 1, reopened: 0 });
@@ -61,14 +63,14 @@ describe.skipIf(!runDbTests)("customer service desk", () => {
     const reopened = await runWithUser(agent, () => support.setStatus(ORG, t.id, "open"));
     expect(reopened.reopened).toBe(true);
     await runWithUser(agent, () => support.setStatus(ORG, t.id, "resolved"));
-    const after = await runWithUser(agent, () => support.metrics(ORG, { from: today, to: today }));
+    const after = await runWithUser(agent, () => support.metrics(ORG, { from, to: today }));
     expect(after.firstContactResolutionRate).toBe(0);
   });
 
   it("an unanswered ticket past its SLA shows as breached and oldest waiting", async () => {
     const t = await runWithUser(agent, () => inbox.createTicket(ORG, { customerId: customer, type: "general", body: "hi" }));
     await client.query("update tickets set created_at = now() - interval '3 hours', sla_due_at = now() - interval '1 hour' where id = $1", [t.id]);
-    const m = await runWithUser(agent, () => support.metrics(ORG, { from: today, to: today }));
+    const m = await runWithUser(agent, () => support.metrics(ORG, { from, to: today }));
     expect(m).toMatchObject({ backlog: 1, slaBreached: 1 });
     expect(m.oldestWaitingMinutes).toBeGreaterThanOrEqual(179);
     const list = await runWithUser(agent, () => support.list(ORG, { status: "active" }));

@@ -64,7 +64,9 @@ export interface ReturnListItem {
 export interface RefundListItem {
   id: string;
   orderId: string;
+  orderNumber: string | null;
   returnId: string | null;
+  byAutomation: boolean;
   amountMinor: number;
   status: string;
   requestedBy: string | null;
@@ -130,6 +132,9 @@ export const inspectReturn = (
 
 export const receiveRefused = (orderId: string) =>
   apiFetch<{ id: string; status: ReturnStatus }>("/v1/returns/refused", { method: "POST", body: { orderId } });
+
+export const rejectRefund = (refundId: string) => apiFetch<unknown>(`/v1/refunds/${encodeURIComponent(refundId)}/reject`, { method: "POST", body: {} });
+export const requestRefund = (body: { orderId: string; returnId: string; amountMinor: number }) => apiFetch<{ id: string; needsApproval: boolean }>("/v1/refunds", { method: "POST", body });
 
 export async function approveRefund(refundId: string): Promise<unknown> {
   return apiFetch(`/v1/refunds/${encodeURIComponent(refundId)}/approve`, {

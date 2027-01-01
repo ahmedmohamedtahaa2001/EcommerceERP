@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import { resolveGovernorate } from "@saturn/domain";
+import { emitDomainEvent } from "@saturn/events";
 import { DomainError } from "@saturn/shared";
 
 import { withOrg } from "../../../infrastructure/supabase/with-org";
@@ -143,6 +144,7 @@ export class OrderEditService {
         ]);
       }
       await client.query(`update orders set updated_at = now() where organization_id = $1 and id = $2`, [tenantId, orderId]);
+      await emitDomainEvent(client, { tenantId, type: "order.edited", producer: "sales", aggregateType: "order", aggregateId: orderId, orderId, payload: { what: "address" } });
       return { before, after: { ...after, governorateCode } };
     });
   }
@@ -218,6 +220,7 @@ export class OrderEditService {
           where organization_id = $1 and id = $2`,
         [tenantId, orderId, subtotal],
       );
+      await emitDomainEvent(client, { tenantId, type: "order.edited", producer: "sales", aggregateType: "order", aggregateId: orderId, orderId, payload: { what: "items" } });
       return { before: before.rows, after: edit.lines };
     });
   }

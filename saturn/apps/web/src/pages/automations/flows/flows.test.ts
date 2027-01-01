@@ -1,4 +1,4 @@
-import { exitsOf, FLOW_CALL_RESULTS, FLOW_FIELDS, FLOW_PROBLEMS, FLOW_STEPS, FLOW_TRIGGERS, flowProblems, OPERATORS, WEEKDAYS, type FlowGraph } from "@saturn/contracts";
+import { exitsOf, DOMAIN_EVENT_TYPES, EVENT_DOMAINS, FLOW_CALL_RESULTS, FLOW_EDITS, FLOW_REFUND_STATES, FLOW_RETURN_STATES, FLOW_TICKET_STATES, QUIET_REASONS, TICKET_TYPES, FLOW_FIELDS, FLOW_PROBLEMS, FLOW_STEPS, FLOW_TRIGGERS, flowProblems, OPERATORS, WEEKDAYS, type FlowGraph } from "@saturn/contracts";
 import { describe, expect, it } from "vitest";
 
 import { translate } from "../../../lib/i18n";
@@ -68,7 +68,12 @@ describe("words", () => {
   it("every start, step, field, comparison and choice has a name in both languages", () => {
     const keys = [...FLOW_TRIGGERS.map((x) => `fl.trigger.${x}`), ...FLOW_STEPS.flatMap((x) => [`fl.step.${x}`, `fl.step.${x}.hint`]), ...FLOW_FIELDS.map((f) => `fl.field.${f.key}`),
       ...Object.values(OPERATORS).flat().map((o) => `fl.op.${o}`), ...[...FLOW_CALL_RESULTS, "confirmed", "cancelled"].map((x) => `fl.call.${x}`), ...FLOW_PROBLEMS.map((x) => `reason.${x}`), ...WEEKDAYS.map((x) => `fl.day.${x}`),
-      ...["trigger_minutes", "too_long"].map((x) => `fl.problem.${x}`), "fl.code.too_old", "fl.run.attention"];
+      ...["trigger_minutes", "too_long"].map((x) => `fl.problem.${x}`), "fl.code.too_old", "fl.run.attention",
+      ...DOMAIN_EVENT_TYPES.map((x) => `ev.type.${x}`), ...EVENT_DOMAINS.map((x) => `ev.domain.${x}`), ...QUIET_REASONS.map((x) => `ev.quiet.${x}`),
+      ...FLOW_RETURN_STATES.map((x) => `fl.ret.${x}`), ...FLOW_REFUND_STATES.map((x) => `fl.refund.${x}`), ...FLOW_EDITS.map((x) => `fl.edit.${x}`), ...TICKET_TYPES.map((x) => `fl.ticket.${x}`), ...FLOW_TICKET_STATES.map((x) => `fl.ticketState.${x}`),
+      ...["opened", "not_opened", "requested", "not_requested"].map((x) => `fl.exit.${x}`), "fl.problem.ticket_type", "fl.task.needs_agent", "fl.request.unknown", "fl.money.collected", "fl.problem.refund_by_hand",
+      ...["not_read", "refused", "quiet", "no_order", "order_gone", "not_live", "before_live", "other_choice", "by_automation", "order_over", "order_old", "once", "too_old", "soon"].map((x) => `ev.why.${x}`),
+      ...["order_gone", "order_not_waiting", "cancellation_waiting", "not_cod", "no_return", "refused_parcel", "exchange", "not_inspected", "inspection_needs_person", "amount_needs_person", "refunded_before", "money_not_in"].map((x) => `fl.no.${x}`)];
     for (const key of keys) for (const locale of ["ar", "en"] as const) expect(translate(locale, key), `${locale} ${key}`).not.toBe(key);
   });
   it("says groups in brackets, and what starts a flow", () => {

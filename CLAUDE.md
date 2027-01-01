@@ -170,6 +170,7 @@ saturn/
 | Changing anything Shopify | the section above, `saturn/docs/architecture/sync-reliability.md`, `saturn/docs/shopify-connection.md`, `write-guard.ts`, `contexts/integration/sync/sync-service.ts` |
 | Writing a migration or SQL | `saturn/docs/database.md`, `saturn/docs/architecture/rbac-schema.md` |
 | Following data between modules | `saturn/docs/architecture/data-flow.md` |
+| Touching events, automation, or letting a module react to another | `saturn/docs/architecture/events-and-automation.md` |
 | Deploying or touching hosting | `saturn/docs/hosting.md`, `render.yaml` |
 | Adding an API route or scope | `packages/contracts/src/openapi.ts`, `saturn/docs/api/scopes.md` |
 | Working on the MCP server | `saturn/docs/agents/claude.md` |

@@ -19,6 +19,9 @@ export type DomainEventJob = DeliveredJob & {
 };
 
 /**
+ * NOT STARTED anywhere, and must not be started beside `event-log.ts`: both
+ * mark an event as published. SATURN's events are read from the log itself.
+ *
  * Starts the pg-boss worker: a dispatcher that polls `outbox_events` and
  * sends each unpublished row to the `domain-events` queue, plus one
  * idempotent consumer per registered handler. Call `stop()` to shut both

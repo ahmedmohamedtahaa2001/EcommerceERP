@@ -544,12 +544,14 @@ what your ads really earn.
 ### Flows
 **What it is:** a drawing of what SATURN does by itself. It starts at an event
 (new order, a status, too long in a status, a parcel, how a call ended, a
-returned call, collected cash, a problem, a return request, or a person's
-click on the order) and goes step by step: write to the customer, ask and wait for the answer, offer one
+returned call, collected cash, a problem, a return and its inspection, a
+refund, an edit, a support ticket, or a person's click on the order) and goes step by step: write to the customer, ask and wait for the answer, offer one
 more product, check a condition or the address, wait, add tags, open a problem,
-give the call to a person, change the status, write a note, create the parcel,
-tell the team. Conditions can be grouped ("A and (B or C)"). Sixteen ready-made drafts, versions, a trial without effects, and a record of
-every run with retry. Failed runs stay on a list until a person deals with them.
+open a support ticket, put the order on the call list, give the call to a person,
+ask for a refund (a person approves), change the status, write a note, create the parcel,
+tell the team. Conditions can be grouped ("A and (B or C)"). Eighteen ready-made drafts, versions, a trial without effects, and a record of
+every run with retry. **What happened** lists every event of the business and
+says which flows it started and why others did not. Failed runs stay on a list until a person deals with them.
 **How it helps:** the repeated work is done the same way each time, and people
 get only the cases that need them.
 

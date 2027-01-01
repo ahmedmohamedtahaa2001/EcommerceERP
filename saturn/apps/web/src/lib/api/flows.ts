@@ -70,6 +70,8 @@ export interface FlowRun {
   trigger: string;
   triggerIs: string | null;
   eventAt: string | null;
+  /** The event on the log that started it, for newer runs. */
+  eventId: string | null;
   startedBy: string | null;
   handledAt: string | null;
   handledBy: string | null;
@@ -150,6 +152,26 @@ export interface TagRule {
 }
 export interface TagRuleSettings { mode: "one" | "many"; removeUnmatched: boolean }
 
+/** Something that happened in the business, as the log has it: ids, states and codes. */
+export interface EventRow {
+  id: string;
+  type: string;
+  producer: string | null;
+  orderId: string | null;
+  orderNumber: string | null;
+  payload: Record<string, unknown>;
+  occurredAt: string;
+  state: "waiting" | "open" | "quiet" | "refused";
+  quiet: string | null;
+  refused: string | null;
+  causedByRun: string | null;
+  runs: number;
+}
+export interface EventDetail extends EventRow {
+  flows: { flowId: string; flowName: string; run: { id: string; status: RunStatus; errorCode: string | null } | null; why: string | null }[];
+  story: { events: EventRow[]; runs: { id: string; flowName: string; status: RunStatus; startedAt: string; eventId: string | null }[] };
+}
+
 const at = (id: string) => `/v1/flows/${encodeURIComponent(id)}`;
 const run = (id: string) => `/v1/flow-runs/${encodeURIComponent(id)}`;
 
@@ -164,6 +186,8 @@ export const stopFlowRuns = (id: string) => apiFetch<{ stopped: number }>(`${at(
 export const previewFlow = (body: { graph: FlowGraph; orderNumber?: string; picks: Record<string, string> }) =>
   apiFetch<{ orderNumber: string | null; steps: PreviewStep[] }>("/v1/flows/preview", { method: "POST", body });
 
+export const listEvents = (p: { q?: string | undefined; type?: string | undefined; state?: string | undefined; before?: string | undefined }) => apiFetch<{ events: EventRow[]; next: string | null }>("/v1/events", { searchParams: { ...p } });
+export const getEvent = (id: string) => apiFetch<EventDetail>(`/v1/events/${encodeURIComponent(id)}`);
 export const listFlowRuns = (p: RunFilter) => apiFetch<{ runs: FlowRun[]; next: string | null }>("/v1/flow-runs", { searchParams: { ...p } });
 export const flowRunStats = (days: number) => apiFetch<RunStats>("/v1/flow-runs/stats", { searchParams: { days: String(days) } });
 export const handleFlowRuns = (ids: string[]) => apiFetch<{ handled: number; left: number }>("/v1/flow-runs/handled", { method: "POST", body: { ids } });

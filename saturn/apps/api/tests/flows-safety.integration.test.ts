@@ -35,8 +35,10 @@ import { PgOrderStore } from "../src/contexts/sales/orders/pg-store";
 import { OrderTagService } from "../src/contexts/sales/orders/tag-service";
 import { CodService } from "../src/contexts/sales/risk/service";
 import { runAsServer } from "../src/infrastructure/supabase/request-context";
+import { InboxService } from "../src/contexts/support/inbox/service";
+import { ReturnsService } from "../src/contexts/fulfillment/returns/service";
 import { OperixPool } from "../src/infrastructure/supabase/pool";
-import { flowPorts, flowWords } from "../src/operations/flow-ports";
+import { flowPorts, flowWords, watchPorts } from "../src/operations/flow-ports";
 import { flowReply } from "../src/operations/register";
 import { addTestMember, removeTestMembers } from "./helpers/act-as";
 
@@ -94,10 +96,10 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
   const courier = new BostaService(pool, new PgShipmentStore(pool),
     { transition: (t: string, id: string, status: string) => db.query("update orders set status = $3 where organization_id = $1 and id = $2", [t, id, status]) } as never,
     (key) => new BostaClient(key, bostaUrl, ((u: string, init: RequestInit) => fetch(u, { ...init, signal: AbortSignal.timeout(300) })) as typeof fetch));
-  const portDeps = { pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock, bosta: courier };
+  const portDeps = { pool, confirmations, queue: new CallQueueService(pool), cancellations, lifecycle, exceptions, tickets: new InboxService({ pool, clock }), returns: new ReturnsService({ pool, clock, stock: {} as never }), tags: new OrderTagService(pool), notes: new PgOrderEventStore(pool), clock, bosta: courier };
   const runnerWith = (more: object = {}) => new FlowRunner({ pool, messenger, words: flowWords, clock, ports: flowPorts(portDeps), ...more });
   const runner = runnerWith();
-  const flows = new FlowService(pool);
+  const flows = new FlowService(pool, watchPorts(exceptions));
   const offers = new OfferService(pool);
   const recipeNow = new Date("2026-12-01T10:00:00Z");
   const recipes = new RecipeService({ pool, messenger, settings, clock: { now: () => recipeNow } });

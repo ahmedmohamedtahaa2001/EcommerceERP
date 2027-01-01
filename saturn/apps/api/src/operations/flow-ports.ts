@@ -1,7 +1,7 @@
 import { AWAITING_ANSWER, GOVERNORATES, normalizeReply } from "@saturn/domain";
 import type { Pool } from "pg";
 
-import type { FlowPorts } from "../contexts/automation/flows/ports";
+import type { FlowPorts, WatchPorts } from "../contexts/automation/flows/ports";
 import type { FlowWords } from "../contexts/automation/flows/runner";
 import { BostaNotConnectedError, type BostaService } from "../contexts/integration/integrations/bosta/service";
 import { callTimeOn, daysToOffer, REASONS_TO_ASK, requestIdOf } from "../contexts/sales/confirmations/by-message";
@@ -15,7 +15,17 @@ import type { OrderTagService } from "../contexts/sales/orders/tag-service";
 import type { PgExceptionStore } from "../contexts/sales/orders/pg-exception-store";
 import type { OrderEventStore } from "../contexts/sales/orders/types";
 import { CodError, parseConfirmationReply } from "../contexts/sales/risk/service";
+import { callsToPeople } from "../contexts/sales/confirmations/to-people";
+import type { ReturnsService } from "../contexts/fulfillment/returns/service";
+import type { InboxService } from "../contexts/support/inbox/service";
+import { writeAudit } from "../contexts/platform/audit/pg";
 import { withOrg } from "../infrastructure/supabase/with-org";
+
+/** The part that works inside an automation's own transaction. */
+export const watchPorts = (exceptions: Pick<PgExceptionStore, "settleOf">): WatchPorts => ({
+  toPeople: callsToPeople,
+  unclearSettled: (c, tenantId, orderId, runId, resolution) => exceptions.settleOf(c, tenantId, orderId, "FLOW_UNCLEAR", { runId }, resolution),
+});
 
 /** What automation flows may ask of other contexts, each through the service a person's click uses. */
 export function flowPorts(deps: {
@@ -24,13 +34,15 @@ export function flowPorts(deps: {
   queue: CallQueueService;
   cancellations: CancellationService;
   lifecycle: OrderLifecycleService;
-  exceptions: Pick<PgExceptionStore, "createOnce" | "assign">;
+  exceptions: Pick<PgExceptionStore, "createOnce" | "assign" | "settleOf">;
+  tickets: Pick<InboxService, "createTicket">;
+  returns: Pick<ReturnsService, "proposeRefund">;
   tags: OrderTagService;
   notes: Pick<OrderEventStore, "addAutomatedNote">;
   bosta: Pick<BostaService, "createDeliveries">;
   clock: { now(): Date };
 }): FlowPorts {
-  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tags, notes, bosta, clock } = deps;
+  const { pool, confirmations, queue, cancellations, lifecycle, exceptions, tickets, returns, tags, notes, bosta, clock } = deps;
   /** The service said no to this order as it is; anything else is a fault and is reported as one. */
   const saidNo = (error: unknown) => error instanceof OrderError || error instanceof CancellationError || error instanceof CodError;
   const look = (tenantId: string, orderId: string) => withOrg(pool, tenantId, async (c) => {
@@ -42,6 +54,24 @@ export function flowPorts(deps: {
   });
 
   return {
+    ...watchPorts(exceptions),
+
+    openCall: (tenantId, orderId) => confirmations.requestCall(tenantId, orderId),
+
+    async openTicket(tenantId, orderId, { type, subject, body, key }) {
+      const order = (await withOrg(pool, tenantId, (c) => c.query<{ customer_id: string | null; shipment: string | null }>(
+        `select customer_id, (select s.id from shipments s where s.organization_id = $1 and s.order_id = o.id order by s.created_at desc limit 1) as shipment
+           from orders o where organization_id = $1 and id = $2`, [tenantId, orderId]))).rows[0];
+      if (!order) return { ok: false, reason: "order_gone" };
+      const t = await tickets.createTicket(tenantId, {
+        orderId, type, subject, requestKey: key, internal: true, ...(body ? { body } : {}), ...(order.shipment ? { shipmentId: order.shipment } : {}),
+        ...(order.customer_id ? { customerId: order.customer_id } : { unknownCustomer: true }),
+      }, (c, made) => writeAudit(c, { tenantId, actorType: "system", actorId: null, action: "ticket.created", objectType: "ticket", objectId: made.id, after: { orderId, type: made.type, priority: made.priority, by: "automation" } }));
+      return { ok: true, id: t.id, already: t.already === true };
+    },
+
+    requestRefund: (tenantId, orderId, { returnId, key }) => returns.proposeRefund(tenantId, { orderId, returnId, key }),
+
     async customerSaid(tenantId, orderId, said, messageId, reason) {
       const now = await look(tenantId, orderId);
       if (!now) return "refused";
@@ -124,7 +154,9 @@ export function flowPorts(deps: {
       if (!to) return null;
       if (now.assigned_to !== to.userId) {
         try {
-          await queue.assign(tenantId, now.task, { to: to.userId, from: now.assigned_to, by: null, manager: true });
+          await queue.assign(tenantId, now.task, { to: to.userId, from: now.assigned_to, by: null, manager: true }, (c, done) => writeAudit(c, {
+            tenantId, actorType: "system", actorId: null, action: "confirmation.assigned", objectType: "cod_task", objectId: done.taskId, before: { assignedTo: done.from }, after: { assignedTo: done.to, orders: done.orders, by: "automation" },
+          }));
         } catch (error) {
           if (saidNo(error)) return null;
           throw error;

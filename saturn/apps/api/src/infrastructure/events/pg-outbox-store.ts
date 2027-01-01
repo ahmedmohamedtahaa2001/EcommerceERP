@@ -34,7 +34,7 @@ export class PgOutboxStore implements OutboxStore {
 
   async listUnpublished(limit: number): Promise<OutboxEventRecord[]> {
     const result = await this.pool.query<OutboxRow>(
-      `select * from outbox_events where published_at is null
+      `select * from outbox_events where published_at is null and producer is null
         order by created_at asc
         limit $1`,
       [limit],

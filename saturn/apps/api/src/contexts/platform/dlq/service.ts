@@ -29,7 +29,7 @@ export class DlqService {
       pool: Pool;
       clock: { now(): Date };
       /** Re-runs a dead payload. Returns true when it succeeded. */
-      handler?: (source: string, payload: unknown) => Promise<boolean>;
+      handler?: (source: string, payload: unknown, tenantId: string) => Promise<boolean>;
     },
   ) {}
 
@@ -133,7 +133,7 @@ export class DlqService {
 
     // Without something that runs the job again, it was not replayed.
     const ok = this.deps.handler
-      ? await this.deps.handler(String(entry.source), entry.payload)
+      ? await this.deps.handler(String(entry.source), entry.payload, tenantId)
       : false;
 
     await withOrg(this.deps.pool, tenantId, async (client) => {

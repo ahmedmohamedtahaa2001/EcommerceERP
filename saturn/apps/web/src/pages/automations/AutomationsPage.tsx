@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { PageHeader, Tabs } from "../../components/ui";
 import { useCan } from "../../lib/auth/use-can";
 import { useT } from "../../lib/i18n";
+import { EventsTab } from "./flows/EventsTab";
 import { FlowsTab } from "./flows/FlowsTab";
 import { OffersTab } from "./flows/OffersTab";
 import { RunsTab } from "./flows/RunsTab";
@@ -11,7 +12,7 @@ import { CartsTab } from "./carts/CartsTab";
 import { RulesTab } from "./RulesTab";
 import { RecipesTab } from "./RecipesTab";
 
-const TABS = ["flows", "running", "log", "offers", "tags", "messages", "carts", "rules"] as const;
+const TABS = ["flows", "running", "log", "events", "offers", "tags", "messages", "carts", "rules"] as const;
 
 /** Everything SATURN does by itself, and what it did. */
 export function AutomationsPage() {
@@ -27,6 +28,7 @@ export function AutomationsPage() {
         {tab === "flows" ? <FlowsTab canManage={canManage} />
           : tab === "running" ? <RunsTab key="running" active />
           : tab === "log" ? <RunsTab key={`log ${params.get("flow") ?? ""} ${params.get("view") ?? ""}`} flowId={params.get("flow") ?? undefined} view={params.get("view") ?? undefined} />
+          : tab === "events" ? <EventsTab />
           : tab === "offers" ? <OffersTab canManage={canManage} />
           : tab === "tags" ? <TagRulesTab canManage={canManage} />
           : tab === "carts" ? <CartsTab canManage={canManage} />

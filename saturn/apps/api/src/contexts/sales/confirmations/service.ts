@@ -10,6 +10,8 @@ import type { OrderLifecycleService } from "../orders/lifecycle-service";
 import { defaultDueAt } from "../orders/exception-sla";
 import type { ExceptionStore } from "../orders/types";
 import { CodError, mentionsCancel, parseConfirmationReply, startsWithNo, type CodOutcome, type CodService } from "../risk/service";
+import { writeAudit } from "../../platform/audit/pg";
+import { callsToPeople } from "./to-people";
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import {
@@ -135,6 +137,27 @@ export class ConfirmationService {
     if (existing) return existing;
     const task = await this.deps.cod.createTask(tenantId, { orderId, channel: "whatsapp" });
     return task.id;
+  }
+
+  /**
+   * A person calls this customer about the confirmation, asked for by an
+   * automation. Only for an order that waits for an answer and is paid on
+   * delivery: the call list knows no other calls. An open task is used again.
+   */
+  async requestCall(tenantId: string, orderId: string): Promise<{ ok: true; id: string; already: boolean } | { ok: false; reason: "order_gone" | "order_not_waiting" | "cancellation_waiting" | "not_cod" }> {
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      // Held, so the order can't move on between looking and opening.
+      const order = (await c.query<{ status: string }>("select status from orders where organization_id = $1 and id = $2 for update", [tenantId, orderId])).rows[0];
+      if (!order) return { ok: false, reason: "order_gone" };
+      if (!(AWAITING_ANSWER as readonly string[]).includes(order.status)) return { ok: false, reason: "order_not_waiting" };
+      if ((await c.query("select 1 from order_cancellations where organization_id = $1 and order_id = $2 and status in ('waiting_approval', 'blocked', 'authorized') limit 1", [tenantId, orderId])).rowCount) return { ok: false, reason: "cancellation_waiting" };
+      if (!(await c.query("select 1 from payments where organization_id = $1 and order_id = $2 and method = 'cod' limit 1", [tenantId, orderId])).rowCount) return { ok: false, reason: "not_cod" };
+      const open = (await c.query<{ id: string }>("select id from cod_tasks where organization_id = $1 and order_id = $2 and status in ('pending', 'needs_agent') limit 1", [tenantId, orderId])).rows[0];
+      const task = open ?? (await this.deps.cod.createTaskIn(c, tenantId, { orderId, channel: "call" }));
+      await callsToPeople(c, tenantId, [orderId]);
+      if (!open) await writeAudit(c, { tenantId, actorType: "system", actorId: null, action: "confirmation.opened", objectType: "cod_task", objectId: task.id, after: { orderId, by: "automation" } });
+      return { ok: true, id: task.id, already: open !== undefined };
+    });
   }
 
   async list(

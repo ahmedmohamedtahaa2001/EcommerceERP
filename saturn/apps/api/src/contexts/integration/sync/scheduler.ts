@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { runAsServer } from "../../../infrastructure/supabase/request-context";
+import { runApart } from "../../../infrastructure/supabase/request-context";
 import { HISTORY_ONLY, mergeSyncAreas, type SyncArea, type SyncService, type SyncTrigger } from "./sync-service";
 
 export interface SchedulerOptions {
@@ -113,7 +113,7 @@ export class SyncScheduler {
     const wait = Math.max(this.options.debounceSeconds * 1000, gapWait);
     // The timer must not inherit the request's signed-in user.
     const by = requestedBy;
-    const timer = runAsServer(() =>
+    const timer = runApart(() =>
       setTimeout(() => {
         this.pending.delete(tenantId);
         void this.runNow(tenantId, "change", by, want);
@@ -180,7 +180,7 @@ export class SyncScheduler {
    */
   private continueSoon(tenantId: string): void {
     if (this.stopped || !this.options.autoSync) return;
-    const timer = runAsServer(() =>
+    const timer = runApart(() =>
       setTimeout(() => void this.runNow(tenantId, "scheduled", null, HISTORY_ONLY), CONTINUE_AFTER_MS),
     );
     timer.unref();

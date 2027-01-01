@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import {
   approveRefund,
+  rejectRefund,
   getReturnSummary,
   listRefunds,
   listReturns,
@@ -18,6 +19,7 @@ import { formatNumber } from "../../lib/format";
 import { Button, Card, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast, ErrorState } from "../../components/ui";
 
 import { ClaimsPanel } from "./ClaimsPanel";
+import { AskRefundDialog } from "./AskRefundDialog";
 import { InspectReturnDialog } from "./InspectReturnDialog";
 
 type Tab = "returns" | "refunds" | "claims" | "summary";
@@ -35,6 +37,8 @@ export function ReturnsPage() {
   const canWrite = useCan("orders:write");
   const canStock = useCan("inventory:write");
   const [inspecting, setInspecting] = useState<{ id: string; orderNumber: string } | null>(null);
+  const canRefund = useCan("refunds:approve");
+  const [asking, setAsking] = useState<{ id: string; orderId: string; orderNumber: string } | null>(null);
   const [status, setStatus] = useState("");
 
   const returnsQuery = useQuery({
@@ -74,6 +78,17 @@ export function ReturnsPage() {
     onError: (error) =>
       toast.showToast("error", problemMessage(error, t("returns.actionFailed"))),
   });
+
+  const reject = useMutation({
+    mutationFn: (id: string) => rejectRefund(id),
+    onSuccess: () => {
+      toast.showToast("success", t("refund.rejected"));
+      void queryClient.invalidateQueries({ queryKey: ["refunds"] });
+    },
+    onError: (error) =>
+      toast.showToast("error", problemMessage(error, t("returns.actionFailed"))),
+  });
+  const refundState = (s: string) => (["pending_approval", "approved", "rejected"].includes(s) ? t(`refund.state.${s}`) : s);
 
   const statusOptions = [
     { value: "", label: t("returns.allStatuses") },
@@ -208,6 +223,9 @@ export function ReturnsPage() {
                             {t("returns.advanceTo", { status: t(`returns.state.${next}`) })}
                           </Button>
                         ) : null}
+                        {canRefund && ["dispositioned", "closed"].includes(row.status) ? (
+                          <Button size="sm" variant="outlined" className="ms-2" onClick={() => setAsking({ id: row.id, orderId: row.orderId, orderNumber: row.orderNumber ?? row.orderId.slice(0, 8) })}>{t("refund.ask")}</Button>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -237,20 +255,24 @@ export function ReturnsPage() {
               <tbody>
                 {(refundsQuery.data?.refunds ?? []).map((row) => (
                   <tr key={row.id} className="border-t border-ink-100">
-                    <td className="p-3 font-mono">{row.orderId.slice(0, 8)}</td>
+                    <td className="p-3"><Link className="font-mono text-primary hover:underline" to={`/orders/${row.orderId}`}>{row.orderNumber ?? row.orderId.slice(0, 8)}</Link>{row.byAutomation ? <span className="block text-caption text-ink-600">{t("refund.byFlow")}</span> : null}</td>
                     <td className="p-3">
                       {formatNumber(row.amountMinor / 100)}
                     </td>
-                    <td className="p-3">{row.status}</td>
+                    <td className="p-3">{refundState(row.status)}</td>
                     <td className="p-3">
                       {row.status === "pending_approval" ? (
-                        <Button
-                          size="sm"
-                          loading={approve.isPending}
-                          onClick={() => approve.mutate(row.id)}
-                        >
-                          {t("returns.approve")}
-                        </Button>
+                        <span className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            loading={approve.isPending}
+                            disabled={reject.isPending}
+                            onClick={() => approve.mutate(row.id)}
+                          >
+                            {t("returns.approve")}
+                          </Button>
+                          <Button size="sm" variant="danger-outlined" loading={reject.isPending} disabled={approve.isPending} onClick={() => reject.mutate(row.id)}>{t("refund.reject")}</Button>
+                        </span>
                       ) : null}
                     </td>
                   </tr>
@@ -260,6 +282,7 @@ export function ReturnsPage() {
           )}
         </Card>
       ) : null}
+      {asking ? <AskRefundDialog {...asking} onClose={() => setAsking(null)} /> : null}
       {inspecting ? (
         <InspectReturnDialog returnId={inspecting.id} orderNumber={inspecting.orderNumber} onClose={() => setInspecting(null)} />
       ) : null}

@@ -169,7 +169,7 @@ export class ModuleAnalyticsService {
 
       const [ob] = await q<{ n: string; oldest: Date | null }>(
         `select count(*)::text as n, min(created_at) as oldest
-           from outbox_events where organization_id=$1 and published_at is null`,
+           from outbox_events where organization_id=$1 and published_at is null and refused is null`,
       );
       const [dlq] = await q<{ n: string }>(
         `select count(*)::text as n from dlq_entries where organization_id=$1 and status='dead'`,

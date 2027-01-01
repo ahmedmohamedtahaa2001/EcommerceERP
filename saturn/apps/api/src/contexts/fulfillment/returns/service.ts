@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 
 import type { Pool } from "pg";
 
+import { saturnRefunds, shopifyRefunds, shopifyOriginalTotal } from "../../finance/finance/money-sql";
+import { codCovered } from "../../finance/payments/collection-sql";
+import { writeAudit } from "../../platform/audit/pg";
 import { StockService } from "../../inventory/stock/service";
 import type { MovementActor } from "../../inventory/stock/types";
 
@@ -35,6 +38,9 @@ export interface InspectionResult {
   cause?: DamageCause | null;
   note?: string | null;
 }
+
+/** Why a refund was not asked for by itself. Each of them is for a person. */
+export type RefundRefusal = "no_return" | "refused_parcel" | "exchange" | "not_inspected" | "inspection_needs_person" | "amount_needs_person" | "refunded_before" | "money_not_in";
 
 export class ReturnsError extends Error {
   readonly statusCode: number;
@@ -468,9 +474,12 @@ export class ReturnsService {
     {
       id: string;
       orderId: string;
+      orderNumber: string | null;
       returnId: string | null;
       amountMinor: number;
       status: string;
+      /** An automation asked for it. */
+      byAutomation: boolean;
       requestedBy: string | null;
       approvedBy: string | null;
       createdAt: Date;
@@ -493,6 +502,8 @@ export class ReturnsService {
       const r = await client.query<{
         id: string;
         order_id: string;
+        order_number: string | null;
+        by_automation: boolean;
         return_id: string | null;
         amount_minor: number;
         status: string;
@@ -500,7 +511,8 @@ export class ReturnsService {
         approved_by: string | null;
         created_at: Date;
       }>(
-        `select id, order_id, return_id, amount_minor, status,
+        `select id, order_id, (select o.order_number from orders o where o.organization_id = refunds.organization_id and o.id = refunds.order_id) as order_number,
+                return_id, amount_minor, status, request_key is not null as by_automation,
                 requested_by, approved_by, created_at
            from refunds where ${conditions.join(" and ")}
           order by created_at desc, id desc
@@ -510,6 +522,8 @@ export class ReturnsService {
       return r.rows.map((row) => ({
         id: row.id,
         orderId: row.order_id,
+        orderNumber: row.order_number,
+        byAutomation: row.by_automation,
         returnId: row.return_id,
         amountMinor: row.amount_minor,
         status: row.status,
@@ -831,6 +845,19 @@ export class ReturnsService {
     const needsApproval = requestedBy === null || input.amountMinor > threshold;
     const id = randomUUID();
     await withOrg(this.deps.pool, tenantId, async (client) => {
+      // One after the other with whoever else asks for this order: a person or an automation.
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`return:${input.orderId}`]);
+      if (input.returnId) {
+        const ret = (await client.query<{ waits: boolean }>(
+          `select exists (select 1 from refunds f where f.organization_id = $1 and f.return_id = r.id and f.status = 'pending_approval') as waits
+             from returns r where r.organization_id = $1 and r.id = $2 and r.order_id = $3`, [tenantId, input.returnId, input.orderId])).rows[0];
+        if (!ret) throw new ReturnsError("Return not found on this order.", 404);
+        if (ret.waits) throw new ReturnsError("A refund of this return is already waiting for approval.", 409);
+      }
+      // After an approved one a person may ask for the rest, but never for more than the order was worth.
+      const worth = (await client.query<{ total: string | null; asked: string }>(
+        `select greatest(o.total_minor, ${shopifyOriginalTotal("o")})::text as total, ${saturnRefunds("o")}::text as asked from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, input.orderId])).rows[0];
+      if (worth?.total != null && Number(worth.asked) + input.amountMinor > Number(worth.total)) throw new ReturnsError("All refunds of this order together would be more than its total.", 409);
       await client.query(
         // A refund is in its order's currency (never the column default).
         `insert into refunds
@@ -864,6 +891,60 @@ export class ReturnsService {
   }
 
   /**
+   * Asks for the refund of a return that is back and inspected, for who may
+   * not or does not judge: an automation. The amount is ours to find, and only
+   * where there is nothing to judge: every unit came back sellable, the order
+   * is its items and the delivery and nothing else (no discount or tax to share
+   * out), and the whole order is proven to be paid: after a part payment the
+   * customer may have paid for exactly what they kept.
+   * In every other case it says why, and a person decides on the returns page.
+   * It always waits for a person's approval, and no money moves.
+   */
+  async proposeRefund(tenantId: string, input: { orderId: string; returnId?: string | null; key: string }): Promise<{ ok: true; id: string; already: boolean } | { ok: false; reason: RefundRefusal }> {
+    return withOrg(this.deps.pool, tenantId, async (c) => {
+      const no = (reason: RefundRefusal) => ({ ok: false as const, reason });
+      await c.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`return:${input.orderId}`]);
+      const before = (await c.query<{ id: string }>("select id from refunds where organization_id = $1 and request_key = $2", [tenantId, input.key])).rows[0];
+      if (before) return { ok: true, id: before.id, already: true };
+      const order = (await c.query<{ currency: string; discount: number; total: number | null; plain: boolean; saturn: string; shopify: string }>(
+        `select o.currency, coalesce(o.discount_minor, 0) as discount, o.total_minor as total,
+                o.total_minor - coalesce(o.shipping_fee_minor, 0) = (select sum(l.quantity::bigint * l.unit_price_minor) from order_lines l where l.organization_id = o.organization_id and l.order_id = o.id) as plain, ${saturnRefunds("o")} as saturn, ${shopifyRefunds("o")} as shopify
+           from orders o where o.organization_id = $1 and o.id = $2`, [tenantId, input.orderId])).rows[0];
+      if (!order) return no("no_return");
+      const ret = (await c.query<{ id: string; status: ReturnStatus; kind: string; exchange: boolean }>(
+        `select id, status, kind, exchange_variant_id is not null as exchange from returns
+          where organization_id = $1 and order_id = $2 and ($3::uuid is null or id = $3) order by (kind = 'customer') desc, created_at desc limit 1`, [tenantId, input.orderId, input.returnId ?? null])).rows[0];
+      if (!ret) return no("no_return");
+      // The customer never paid for a parcel they refused.
+      if (ret.kind === "refused") return no("refused_parcel");
+      if (ret.exchange) return no("exchange");
+      if (ret.status !== "dispositioned" && ret.status !== "closed") return no("not_inspected");
+      const asked = (await c.query<{ id: string }>("select id from refunds where organization_id = $1 and return_id = $2 and status not in ('rejected', 'cancelled') limit 1", [tenantId, ret.id])).rows[0];
+      if (asked) return { ok: true, id: asked.id, already: true };
+      const found = (await c.query<{ units: number; sellable: number; amount: string; mixed: boolean }>(
+        `select coalesce(sum(rl.quantity), 0)::int as units, coalesce(sum(rl.amount_minor), 0)::text as amount, coalesce(bool_or(rl.currency <> $3), false) as mixed,
+                coalesce((select sum(i.quantity) from return_inspections i where i.organization_id = $1 and i.return_id = $2 and i.outcome = 'sellable' and not i.after_repair), 0)::int as sellable
+           from return_lines rl where rl.organization_id = $1 and rl.return_id = $2`, [tenantId, ret.id, order.currency])).rows[0]!;
+      if (found.units === 0 || found.sellable !== found.units) return no("inspection_needs_person");
+      if (order.discount > 0 || found.mixed || order.total === null || !order.plain) return no("amount_needs_person");
+      if (Number(order.saturn) > 0 || Number(order.shopify) > 0) return no("refunded_before");
+      // What the payments themselves say is in. An order that was delivered proves nothing about the money.
+      const received = Number((await c.query<{ n: string }>(
+        `select coalesce(sum(case when p.currency <> $3 then 0 when p.method = 'cod' then ${codCovered("p")} + coalesce(p.prepaid_minor, 0) when p.status = 'collected' then p.amount_minor else 0 end), 0)::text as n
+           from payments p where p.organization_id = $1 and p.order_id = $2`, [tenantId, input.orderId, order.currency])).rows[0]!.n);
+      const amountMinor = Number(found.amount);
+      if (amountMinor <= 0) return no("amount_needs_person");
+      if (received < order.total || received < amountMinor) return no("money_not_in");
+      const id = (await c.query<{ id: string }>(
+        `insert into refunds (organization_id, order_id, return_id, amount_minor, currency, status, requested_by, request_key) values ($1, $2, $3, $4, $5, 'pending_approval', null, $6) returning id`,
+        [tenantId, input.orderId, ret.id, amountMinor, order.currency, input.key])).rows[0]!.id;
+      await writeAudit(c, { tenantId, actorType: "system", actorId: null, action: "refund.requested", objectType: "refund", objectId: id,
+        after: { orderId: input.orderId, returnId: ret.id, amountMinor, status: "pending_approval", by: "automation" } });
+      return { ok: true, id, already: false };
+    });
+  }
+
+  /**
    * Approves a refund. The approver must not be the requester (four-eyes),
    * and a refund that requires a return receipt cannot be released before
    * the return has been received.
@@ -878,9 +959,13 @@ export class ReturnsService {
         requested_by: string | null;
         status: string;
         return_id: string | null;
+        inspected: boolean;
       }>(
-        `select requested_by, status, return_id from refunds where organization_id=$1 and id=$2`,
-        [tenantId, refundId],
+        // Locked: approved and refused at once must not both succeed.
+        `select requested_by, status, return_id,
+                request_key is not null and exists (select 1 from return_inspections i where i.organization_id = refunds.organization_id and i.return_id = refunds.return_id and i.inspected_by = $3) as inspected
+           from refunds where organization_id=$1 and id=$2 for update`,
+        [tenantId, refundId, approverId],
       );
       const row = r.rows[0];
       if (!row) throw new ReturnsError("Refund not found.", 404);
@@ -892,6 +977,8 @@ export class ReturnsService {
           "A refund must be approved by someone other than the requester.",
         );
       }
+      // An automation asked because of what the inspection said: who inspected would approve their own word.
+      if (row.inspected) throw new ReturnsError("This refund must be approved by someone other than the person who inspected the return.");
       if (this.deps.requireReturnReceipt !== false && row.return_id) {
         const ret = await client.query<{ status: string }>(
           `select status from returns where organization_id=$1 and id=$2`,
@@ -911,6 +998,17 @@ export class ReturnsService {
         [tenantId, refundId, approverId],
       );
       return { id: refundId, status: "approved" };
+    });
+  }
+
+  /** Says no to a refund that waits. Another one may be asked for after it. */
+  async rejectRefund(tenantId: string, refundId: string): Promise<{ id: string; status: string }> {
+    return withOrg(this.deps.pool, tenantId, async (client) => {
+      const row = (await client.query<{ status: string }>("select status from refunds where organization_id = $1 and id = $2 for update", [tenantId, refundId])).rows[0];
+      if (!row) throw new ReturnsError("Refund not found.", 404);
+      if (row.status !== "pending_approval") throw new ReturnsError("This refund is not waiting for approval.");
+      await client.query("update refunds set status = 'rejected' where organization_id = $1 and id = $2", [tenantId, refundId]);
+      return { id: refundId, status: "rejected" };
     });
   }
 }

@@ -1,7 +1,7 @@
 import type { FlowGraph, FlowNode } from "@saturn/contracts";
 
 /** Ready-made flows. Each opens as a draft to read, change and publish. */
-export const TEMPLATE_KEYS = ["confirm", "address", "shipped", "out_for_delivery", "failed_delivery", "refuser", "released", "delivered", "upsell", "waiting", "no_answer", "big_order", "stuck", "returned", "problem", "by_hand"] as const;
+export const TEMPLATE_KEYS = ["confirm", "address", "shipped", "out_for_delivery", "failed_delivery", "refuser", "released", "delivered", "upsell", "waiting", "no_answer", "big_order", "stuck", "returned", "problem", "by_hand", "delivery_call", "refund"] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 const node = (id: string, kind: FlowNode["kind"], config: FlowNode["config"] = {}): FlowNode => ({ id, kind, config });
@@ -121,6 +121,17 @@ export function templateFlow(key: TemplateKey, lang: "ar" | "en"): FlowGraph {
         node("t", "trigger", { type: "problem_opened", is: "DELIVERY_EXCEPTION", oncePerOrder: false }),
         node("n", "notify_team", { text: say("مشكلة في توصيل الطلب {order}. محتاج حد يتابعها.", "There is a delivery problem with order {order}. Someone should follow it up.") }),
       ], [["t", "next", "n"]]);
+    case "delivery_call":
+      return flow([
+        node("t", "trigger", { type: "shipment_status", is: "delivery_exception", oncePerOrder: false }),
+        node("k", "open_ticket", { ticketType: "delivery_issue", title: say("كلّم العميل: التوصيل ما نجحش", "Call the customer: the delivery failed"), text: say("الطلب {order} ما اتسلمش. اتفقوا على ميعاد جديد مع شركة الشحن.", "Order {order} was not delivered. Agree on a new day, with the courier.") }),
+      ], [["t", "next", "k"]]);
+    case "refund":
+      return flow([
+        node("t", "trigger", { type: "return_status", is: "dispositioned", oncePerOrder: false }),
+        node("r", "request_refund"),
+        node("i", "issue", { title: say("المرتجع اتفحص: حد يقرر الاسترداد", "The return is inspected: a person decides on the refund"), hours: 24 }),
+      ], [["t", "next", "r"], ["r", "not_requested", "i"]]);
     case "by_hand":
       return flow([
         node("t", "trigger", { type: "manual", oncePerOrder: true }),
@@ -144,6 +155,7 @@ export function newConfig(kind: FlowNode["kind"], lang: "ar" | "en"): FlowNode["
     case "tag": return { add: [], remove: [] };
     case "note": return { text: "" };
     case "issue": return { title: "", hours: 24 };
+    case "open_ticket": return { title: "", ticketType: "general" };
     case "check": return { match: "all", rules: [{ field: "payment", op: "eq", value: "cod" }] };
     case "wait": return { minutes: 60 };
     default: return {};

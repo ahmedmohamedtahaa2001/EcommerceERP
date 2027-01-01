@@ -1,7 +1,7 @@
 import { withOrg } from "../../../infrastructure/supabase/with-org";
 import { randomUUID } from "node:crypto";
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { normalizePhone } from "@saturn/shared";
 
 export type TicketPriority = "critical" | "high" | "normal" | "low";
@@ -114,8 +114,14 @@ export class InboxService {
       channel?: string;
       /** An unknown customer must be explicit. */
       unknownCustomer?: boolean;
+      /** Our own words, never shown as the customer's. */
+      internal?: boolean;
+      /** Who asks with the same key again gets the ticket that is there. */
+      requestKey?: string;
     },
-  ): Promise<TicketRecord> {
+    /** Written down in the same transaction, when one is made. */
+    record?: (client: PoolClient, ticket: TicketRecord) => Promise<void>,
+  ): Promise<TicketRecord & { already?: true }> {
     if (!input.customerId && !input.unknownCustomer) {
       throw new InboxError(
         "A ticket needs a customer, or the explicit `unknownCustomer` flag.",
@@ -144,8 +150,9 @@ export class InboxService {
       }
       const r = await client.query<Record<string, unknown>>(
         `insert into tickets
-           (id, organization_id, customer_id, order_id, shipment_id, type, priority, status, sla_due_at, subject)
-         values ($1,$2,$3,$4,$5,$6,$7,'open',$8,$9) returning *`,
+           (id, organization_id, customer_id, order_id, shipment_id, type, priority, status, sla_due_at, subject, request_key)
+         values ($1,$2,$3,$4,$5,$6,$7,'open',$8,$9,$10)
+         on conflict (organization_id, request_key) where request_key is not null do nothing returning *`,
         [
           id,
           tenantId,
@@ -156,16 +163,23 @@ export class InboxService {
           priority,
           slaDueAt,
           input.subject?.trim().slice(0, 200) || null,
+          input.requestKey ?? null,
         ],
       );
+      if (!r.rows[0]) {
+        const there = await client.query<Record<string, unknown>>("select * from tickets where organization_id = $1 and request_key = $2", [tenantId, input.requestKey]);
+        return { ...this.toTicket(there.rows[0]!), already: true as const };
+      }
       if (input.body) {
         await client.query(
           `insert into ticket_messages (organization_id, ticket_id, channel, direction, body, internal)
-           values ($1,$2,$3,'inbound',$4,false)`,
-          [tenantId, id, input.channel ?? "internal", input.body],
+           values ($1,$2,$3,$5,$4,$6)`,
+          [tenantId, id, input.channel ?? "internal", input.body, input.internal ? "outbound" : "inbound", input.internal === true],
         );
       }
-      return this.toTicket(r.rows[0]!);
+      const ticket = this.toTicket(r.rows[0]);
+      await record?.(client, ticket);
+      return ticket;
     });
   }
 

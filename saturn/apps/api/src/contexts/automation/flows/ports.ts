@@ -1,4 +1,12 @@
 import type { CancelReason } from "@saturn/domain";
+import type { PoolClient } from "pg";
+
+/**
+ * What a domain answers when it is asked to do something: done (`already`: it
+ * was there, nothing was made twice), or no, with a code a screen can explain.
+ * A fault of ours is thrown instead, so nobody takes it for a "no".
+ */
+export type ActionResult = { ok: true; id: string; already?: boolean } | { ok: false; reason: string };
 
 /**
  * What flows ask of the rest of SATURN. Each call goes through the same
@@ -27,4 +35,20 @@ export interface FlowPorts {
   problem(tenantId: string, orderId: string, code: string, details: Record<string, unknown>, hours: number, ownerId: string | null, eachMessage?: boolean): Promise<void>;
   /** Makes the parcel at the courier, with every check of the To ship page. `unclear`: it may exist, so nobody tries again blindly. */
   ship(tenantId: string, orderId: string): Promise<{ ok: boolean; trackingNumber?: string | undefined; error?: string | undefined; unclear?: boolean | undefined }>;
+  /** A person calls this customer about the confirmation. Only while the order waits for one; there is never a second task. */
+  openCall(tenantId: string, orderId: string): Promise<ActionResult>;
+  /** A ticket for the support desk, about this order and its customer. The same `key` twice makes one. */
+  openTicket(tenantId: string, orderId: string, ticket: { type: string; subject: string; body?: string; key: string }): Promise<ActionResult>;
+  /**
+   * Asks for the refund of an inspected return. The returns desk decides
+   * whether and how much; a person always approves it, and no money moves.
+   */
+  requestRefund(tenantId: string, orderId: string, ask: { returnId: string | null; key: string }): Promise<ActionResult>;
+  /** The open calls of these orders go from messages to people. In the caller's transaction. */
+  toPeople(c: PoolClient, tenantId: string, orderIds: string[]): Promise<void>;
+  /** The open question "did this step happen?" of a run is answered. In the caller's transaction. */
+  unclearSettled(c: PoolClient, tenantId: string, orderId: string, runId: string, resolution: string | null): Promise<void>;
 }
+
+/** What drawing and watching flows needs of the other domains; the rest is the runner's. */
+export type WatchPorts = Pick<FlowPorts, "toPeople" | "unclearSettled">;

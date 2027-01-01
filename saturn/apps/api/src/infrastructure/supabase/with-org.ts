@@ -1,10 +1,21 @@
 import type { Pool, PoolClient } from "pg";
 
 import { connectionUser, scopeStatement } from "./pool";
-import { currentUserId } from "./request-context";
+import { currentTrace, currentUserId, runWithTrace, type Trace } from "./request-context";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Read by `emit_domain_event`, for this transaction only. Ids that are no UUID are left out, so nothing can be slipped in. */
+export function traceStatement(): string {
+  const trace = currentTrace();
+  if (!trace || !UUID_PATTERN.test(trace.correlationId)) return "";
+  const causation = trace.causationId && UUID_PATTERN.test(trace.causationId) ? trace.causationId : "";
+  return `; select set_config('app.correlation_id', '${trace.correlationId}', true), set_config('app.causation_id', '${causation}', true)`;
+}
+
+/** What the open transaction writes from here on belongs to this. */
+export const actFor = (c: PoolClient, trace: Trace) => runWithTrace(trace, () => c.query(`select 1${traceStatement()}`));
 
 /**
  * Supabase counterpart of `withTenant`: runs `work` in one transaction.
@@ -37,10 +48,10 @@ export async function withOrg<T>(
   let broken: Error | undefined;
   try {
     if (userId === null || connectionUser(client) === userId) {
-      await client.query("begin");
+      await client.query(`begin${traceStatement()}`);
     } else {
       // Transaction-local (`set local` / is_local), reverted at commit.
-      await client.query(`begin; ${scopeStatement(userId, true)}`);
+      await client.query(`begin; ${scopeStatement(userId, true)}${traceStatement()}`);
     }
     const result = await work(client);
     await client.query("commit");
