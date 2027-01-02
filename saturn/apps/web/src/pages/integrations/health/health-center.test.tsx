@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { HealthIssue, HealthOverviewResponse, ProviderOverview } from "../../../lib/api/integration-health";
 import { I18nContext, translate } from "../../../lib/i18n";
-import { formatDuration } from "./bits";
+import { formatDuration, ProviderMark } from "./bits";
 import { FreshnessTable, IssueList, ProviderCard, SummaryTiles } from "./overview-parts";
 import { lastDays } from "./SyncTrends";
 
@@ -67,6 +67,13 @@ describe("Health Center helpers", () => {
 });
 
 describe("Health Center parts", () => {
+  it("has a mark and a name for WhatsApp, and a mark for a provider it does not know", () => {
+    inLocale("en", <><ProviderMark provider="whatsapp" /><ProviderMark provider={"new_one" as "whatsapp"} /></>);
+    expect(screen.getByText("W")).toBeInTheDocument();
+    expect(screen.getByText("?")).toBeInTheDocument();
+    expect([translate("en", "health.provider.whatsapp"), translate("ar", "health.provider.whatsapp")]).toEqual(["WhatsApp", "واتساب (WhatsApp)"]);
+  });
+
   it("shows connection and sync as two facts, and links to the details", () => {
     inLocale("en", <ProviderCard p={shopify()} />);
     expect(screen.getByText("Connected")).toBeInTheDocument();

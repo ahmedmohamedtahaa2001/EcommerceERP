@@ -77,7 +77,7 @@ export function closeArrivedEdit(id: string): Promise<{ ok: true }> {
 
 export interface InboxDelivery {
   id: string;
-  provider: "shopify" | "bosta";
+  provider: "shopify" | "bosta" | "whatsapp";
   topic: string;
   externalResourceId: string | null;
   status: "received" | "processing" | "processed" | "failed" | "dead";

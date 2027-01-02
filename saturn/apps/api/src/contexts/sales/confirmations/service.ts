@@ -89,6 +89,15 @@ export interface ConfirmationsReport {
 const THEIR_PHONE = (digits: string) => `(regexp_replace(cu.phone, '[^0-9]', '', 'g') = ${digits}
   or exists (select 1 from customer_phones cp where cp.organization_id = cu.organization_id and cp.customer_id = cu.id and regexp_replace(cp.phone, '[^0-9]', '', 'g') = ${digits}))`;
 
+/** Whether words written then can answer this question: asked before, and nobody here wrote in between. Pure. */
+export function isAnswerTo(question: { since: Date | null; last: Date | null }, writtenAt: Date, personWroteAt: Date | null): boolean {
+  // Clocks differ a little.
+  const latest = writtenAt.getTime() + 5_000;
+  if (question.since && question.since.getTime() > latest) return false;
+  const asked = question.last && question.last.getTime() <= latest ? question.last : question.since;
+  return !personWroteAt || !asked || asked >= personWroteAt;
+}
+
 /** An automation asks this customer itself, or did: not the same question twice. `off`: automations stand still, so only what was asked counts. */
 const FLOW_ASKS = (orderId: string, off: string) => `exists (select 1 from flow_runs f where f.order_id = ${orderId}
   and (f.asked_at is not null or (f.asks_confirmation and not ${off}::boolean and f.status in ('pending', 'running', 'waiting'))))`;
@@ -224,14 +233,16 @@ export class ConfirmationService {
   async send(
     tenantId: string,
     taskId: string,
+    /** Not again within so many minutes. */
+    notWithin = 2,
   ): Promise<{ taskId: string; sends: number; channel: Channel }> {
     const task = await this.taskWithOrder(tenantId, taskId);
     if (task.status === "resolved") throw new CodError("This order is already answered.");
     this.assertAwaiting(task);
     await this.assertNotAskedByFlow(tenantId, task.order_id);
     const mine = await withOrg(this.deps.pool, tenantId, (c) => c.query(
-      "update cod_tasks set sending_at = now() where organization_id = $1 and id = $2 and (sending_at is null or sending_at < now() - interval '1 minute')", [tenantId, taskId]));
-    if (!mine.rowCount) throw new CodError("This question was sent a moment ago.", 409, "just-sent");
+      "update cod_tasks set sending_at = now() where organization_id = $1 and id = $2 and (sending_at is null or sending_at < now() - make_interval(mins => $3))", [tenantId, taskId, notWithin]));
+    if (!mine.rowCount) throw new CodError(notWithin > 2 ? "This question was already sent within the last hour." : "This question was sent a moment ago.", 409, "just-sent");
     // The order's own currency, in each language (never an assumed one).
     const amountEn = messageAmount(task.amount_minor, task.currency, "en");
     const amountAr = messageAmount(task.amount_minor, task.currency, "ar");
@@ -411,15 +422,16 @@ export class ConfirmationService {
   /**
    * A reply that arrived on WhatsApp from a phone number. A tapped button
    * names its own order. A typed answer goes to the message it answers, else
-   * to that customer's only open question. When it isn't sure which order is
-   * meant, nothing is confirmed or cancelled and a person sees the words.
+   * to that customer's only open question: one that was really asked, before
+   * they wrote, and with no message of a person in between. When it isn't
+   * sure, nothing is confirmed or cancelled and a person sees the words.
    * Null when nothing was applied.
    */
   async replyFromPhone(
     tenantId: string,
     phone: string,
     text: string,
-    message: { messageId?: string; choiceId?: string; answersTo?: string } = {},
+    message: { messageId?: string; choiceId?: string; answersTo?: string; writtenAt?: Date; personWroteAt?: Date | null } = {},
   ): Promise<{ taskId: string; understood: boolean; outcome: CallResult | null } | null> {
     const digits = digitsOnly(phone);
     if (digits.length < 8) return null;
@@ -434,8 +446,10 @@ export class ConfirmationService {
       // Meta may deliver one message twice; the second must not reach another order.
       repeated: requestId ? (await c.query<{ task_id: string; outcome: CallResult }>(
         "select task_id, outcome from cod_attempts where organization_id = $1 and request_id = $2", [tenantId, requestId])).rows[0] : undefined,
-      tasks: (await c.query<{ id: string; order_id: string; order_status: string; open: boolean; asked: boolean }>(
-        `select t.id, t.order_id, o.status as order_status, t.sends > 0 as asked,
+      tasks: (await c.query<{ id: string; order_id: string; order_status: string; open: boolean; asked: boolean; since: Date | null; last: Date | null }>(
+        // A quick customer answers before the provider told us that the question is out.
+        `select t.id, t.order_id, o.status as order_status, t.sends > 0 or coalesce(t.sending_at > now() - interval '2 minutes', false) as asked,
+                least(t.first_sent_at, t.sending_at, t.last_sent_at) as since, t.last_sent_at as last,
                 t.status in ('pending','needs_agent') and o.status in ('pending','on_hold','validated') as open
            from cod_tasks t join orders o on o.id = t.order_id join customers cu on cu.id = o.customer_id
           where t.organization_id = $1 and ${THEIR_PHONE("$2")}
@@ -456,7 +470,21 @@ export class ConfirmationService {
     if (!task) return null;
     if (candidates.length > 1 || !task.open) {
       // Every open question they may mean goes to a person, readable or not.
-      for (const t of candidates) if (said || startsWithNo(text) || mentionsCancel(text) || (t.open && t.asked)) await this.leaveToPerson(tenantId, t, text, message.messageId ?? "");
+      for (const t of candidates) {
+        const readable = said || startsWithNo(text) || mentionsCancel(text);
+        // Never asked about: it keeps its turn to be asked.
+        if (t.open && !t.asked) { if (readable) await this.notAsked(tenantId, t, text, messageId); }
+        else if (readable || t.open) await this.leaveToPerson(tenantId, t, text, messageId ?? "");
+      }
+      return null;
+    }
+    // Nobody asked about this order: "no" may be meant for anything, and a cancelled order does not come back.
+    if (!task.asked) {
+      if (said || startsWithNo(text) || mentionsCancel(text)) await this.notAsked(tenantId, task, text, messageId);
+      return null;
+    }
+    if (!before && !message.answersTo && !isAnswerTo(task, message.writtenAt ?? this.deps.clock.now(), message.personWroteAt ?? null)) {
+      await this.leaveToPerson(tenantId, task, text, messageId ?? "");
       return null;
     }
     if (messageId) await this.server((c) => readAs(c, tenantId, messageId, task.order_id, "usual"));
@@ -477,8 +505,8 @@ export class ConfirmationService {
     });
   }
 
-  /** "Stop" can also be the answer to an open question: the order is left alone, and a person reads it. */
-  async leaveOptOut(tenantId: string, phone: string, text: string, messageId: string): Promise<void> {
+  /** "Stop", or a number that fits no one question, can still be meant for an open one: the orders are left alone, and a person reads it. */
+  async leaveWithAll(tenantId: string, phone: string, text: string, messageId: string): Promise<void> {
     const digits = digitsOnly(phone);
     if (digits.length < 8) return;
     const asked = await withOrg(this.deps.pool, tenantId, (c) => c.query<{ order_id: string }>(
@@ -508,11 +536,17 @@ export class ConfirmationService {
 
   /** The words are kept on the order. An open question goes to a person; "cancel" after the answer opens a problem. */
   private async leaveToPerson(tenantId: string, task: { id: string; order_id: string; order_status: string; open: boolean }, text: string, messageId: string): Promise<void> {
-    const first = await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it was not clear which one, or it was already answered.`, messageId);
+    const first = await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it was not clear that this answers its question.`, messageId);
     if (task.open) await this.toPerson(tenantId, task.id);
     else if (first && (mentionsCancel(text) || parseConfirmationReply(text) === "cancelled") && canTransition(task.order_status as OrderState, "cancelled")) {
       await this.askForChange(tenantId, task.order_id, text.trim().slice(0, 200));
     }
+  }
+
+  /** A bare "no" or "2" may be meant for anything: a note. "Cancel the order" is a wish of its own: a person reads it. */
+  private async notAsked(tenantId: string, task: { id: string; order_id: string }, text: string, messageId = ""): Promise<void> {
+    await this.note(tenantId, task.order_id, `Customer wrote "${text.trim().slice(0, 200)}". SATURN did not change the order: it had not asked about it.`, messageId);
+    if (mentionsCancel(text)) await this.toPerson(tenantId, task.id);
   }
 
   /** A note from the customer's message, once per message. */

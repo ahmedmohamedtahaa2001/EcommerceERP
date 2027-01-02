@@ -530,13 +530,27 @@ Used for: COD confirmations, follow-ups, recipes, the morning report, and suppor
    - a **permanent access token** (system user);
    - the **App secret** (*App settings → Basic*).
 2. In Operix, go to **Connections → WhatsApp Cloud** and fill these in.
-   - Leave **Verify token** empty to have one generated.
+   - Type a **Verify token** of your own: a generated one can't be read afterwards.
    - Save, then **Test**.
 3. Copy the **webhook URL** that Operix shows (`https://<your-api>/v1/webhooks/connections/<id>`) and the verify token.
 4. In Meta, go to *WhatsApp → Configuration → Webhook*. Paste the URL and verify token, click **Verify**, then subscribe to **messages**.
 5. Incoming replies are checked against your App secret. Replies to confirmation messages are matched to orders; other messages open support tickets.
 
 Message templates must be approved by Meta before you can start a conversation with a customer.
+
+The details, and what each warning means: `docs/integrations/whatsapp-cloud.md`.
+
+### 12.3b WhatsApp through your own gateway (OpenWA)
+Not an official service: WhatsApp can block the number. Use a number you can afford to lose.
+
+1. Someone technical sets up the OpenWA server (`docs/integrations/openwa.md`) and gives you its address, session ID and key.
+2. **Connections → WhatsApp through your own gateway**: enter them and a secret of your own, save, and give the webhook address back to them.
+3. In the WhatsApp card press **Link the phone** and scan the code with WhatsApp → Linked devices.
+4. Choose OpenWA as the one that carries the messages. Customers will get them from that number.
+
+If the card says the phone was logged out, scan again soon: order questions wait, automations try for some hours, and what a person writes in the Inbox fails at once.
+
+Answer customers from the Inbox and not on the phone itself. SATURN does not see what is typed there, and could take the answer to it for the answer to an order question.
 
 ### 12.4 Twilio SMS
 **Connections → Twilio SMS**: enter the Account SID, Auth token and sending number. SMS is used as a fallback channel for confirmations and alerts.

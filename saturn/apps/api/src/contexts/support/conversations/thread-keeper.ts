@@ -65,6 +65,22 @@ export class ThreadKeeper implements ThreadPort {
     if (fresh) this.deps.changed(tenantId);
   }
 
+  async personWroteAt(tenantId: string, phone: string, until: Date): Promise<Date | null> {
+    return this.server(tenantId, async (c) => (await c.query<{ at: Date | null }>(
+      // Two branches, each with its own index: an "or" would read every business's messages.
+      `select max(m.occurred_at) as at from conversation_messages m
+        where m.conversation_id in (
+                select id from conversations where organization_id = $1 and contact_key = $2
+                -- Also to another number of theirs.
+                union select id from conversations where organization_id = $1 and contact_key is not null and customer_id = any(array(
+                  select id from customers where organization_id = $1 and phone = $2
+                  union select customer_id from customer_phones where organization_id = $1 and phone = $2)))
+          and m.direction = 'out' and m.sender = 'person' and m.status is distinct from 'failed'
+          -- Providers give whole seconds, and clocks differ a little: in doubt the words are for the person.
+          and m.occurred_at <= $3::timestamptz + interval '5 seconds'`,
+      [tenantId, `+${phone.replace(/\D/g, "")}`, until])).rows[0]?.at ?? null);
+  }
+
   readBy(tenantId: string, messageId: string, by: Parameters<ThreadPort["readBy"]>[2]): Promise<void> {
     return this.handled(tenantId, messageId, by === "nobody" ? "needs_person" : by, false);
   }

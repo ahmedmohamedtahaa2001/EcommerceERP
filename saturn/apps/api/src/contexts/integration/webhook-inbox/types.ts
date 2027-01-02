@@ -4,7 +4,8 @@
  * once (by its delivery id) and answers at once; `InboxWorker` processes it.
  */
 
-export type InboxProvider = "shopify" | "bosta";
+export const INBOX_PROVIDERS = ["shopify", "bosta", "whatsapp"] as const;
+export type InboxProvider = (typeof INBOX_PROVIDERS)[number];
 export type InboxStatus = "received" | "processing" | "processed" | "failed" | "dead";
 
 export interface InboxEventInput {

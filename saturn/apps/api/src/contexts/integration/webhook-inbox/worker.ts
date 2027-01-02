@@ -15,6 +15,8 @@ export interface InboxWorkerOptions {
   /** Deliveries claimed per round. */
   batch?: number;
   log?: Log;
+  /** Only these providers' deliveries; another worker takes the rest. */
+  only?: readonly InboxProvider[];
 }
 
 /** `provider:topic` → handler. A delivery with no handler is marked processed. */
@@ -77,7 +79,7 @@ export class InboxWorker {
       do {
         this.again = false;
         for (;;) {
-          const events = await this.inbox.claim(this.options.batch ?? 20);
+          const events = await this.inbox.claim(this.options.batch ?? 20, this.options.only);
           if (events.length === 0) break;
           for (const event of events) {
             await this.process(event);

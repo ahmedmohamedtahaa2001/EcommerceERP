@@ -23,6 +23,10 @@ export interface ConversationDetail extends ConversationRow {
   noOffers: boolean;
   /** Free words may be sent until then; null: only an approved template. */
   freeUntil: string | null;
+  /** Free words may always be written: no 24-hour rule. Missing from an older server. */
+  freeAlways?: boolean;
+  /** Approved templates exist. Missing from an older server, which always had them. */
+  usesTemplates?: boolean;
   canReceive: boolean;
   whatsappConnected: boolean;
   totals: { orders: number; delivered: number };

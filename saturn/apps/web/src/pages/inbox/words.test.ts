@@ -20,6 +20,9 @@ describe("the Inbox's words", () => {
     const base = { canReceive: true, whatsappConnected: true, freeUntil: "2027-01-01T10:00:00Z" };
     const at = Date.parse("2027-01-01T09:00:00Z");
     expect([writingOf(base, at), writingOf(base, at + 3_600_000), writingOf({ ...base, freeUntil: null }, at), writingOf({ ...base, whatsappConnected: false }, at), writingOf({ ...base, canReceive: false }, at)]).toEqual(["free", "template", "template", "nothing", "nothing"]);
+    // A provider without the 24-hour rule; the number and the connection are still needed.
+    const always = { ...base, freeUntil: null, freeAlways: true };
+    expect([writingOf(always, at), writingOf({ ...always, whatsappConnected: false }, at), writingOf({ ...always, canReceive: false }, at), writingOf({ ...base, freeUntil: null, freeAlways: false }, at)]).toEqual(["free", "nothing", "nothing", "template"]);
   });
   it("never calls an unclear message failed, and shows a code nobody knows", () => {
     expect([failureText({ state: "uncertain", errorCode: "131026" }, t), failureText({ state: "failed", errorCode: "99" }, t), failureText({ state: "failed", errorCode: null }, t)])

@@ -1,8 +1,3 @@
-import type { ProviderFetch } from "./providers";
-import { defaultProviderFetch } from "./providers";
-import { graphUrl } from "./meta-api";
-import type { ConnectionService } from "./service";
-
 /** Who read a customer's message. */
 export type Reader = "flow" | "confirmation" | "opt_out" | "nobody";
 
@@ -18,6 +13,8 @@ export interface ThreadPort {
   readBy(tenantId: string, messageId: string, by: Reader): Promise<void>;
   /** A copy of a message that was read before, by whom if that is known; else a person looks. Changes nothing that was already said. */
   readBefore(tenantId: string, messageId: string, by: Reader | null): Promise<void>;
+  /** When a person here last wrote to this number, up to then. Null: never. */
+  personWroteAt(tenantId: string, phone: string, until: Date): Promise<Date | null>;
   /** SATURN wrote to a customer by itself. `messageId` null: nobody knows whether it arrived. */
   sent(tenantId: string, message: { to: string; channel: "whatsapp" | "sms"; body: string; messageId: string | null; template: boolean }): Promise<void>;
   /** The provider said something new about these messages of ours. */
@@ -92,57 +89,4 @@ export function inboundForThreads(body: unknown, now: Date): InboundMessage[] {
     }
   }
   return out;
-}
-
-/* ── Files customers send ─────────────────────────────────────────────── */
-
-export class FileError extends Error {
-  constructor(message: string, readonly statusCode: number, readonly code: string) { super(message); }
-}
-/** WhatsApp's own limit for a video is 16 MB, for a document 100: that one is opened in WhatsApp. */
-export const MAX_FILE_BYTES = 16 * 1024 * 1024;
-/** Meta hands out the file's address; only its own servers may get the access token. */
-const META_HOSTS = /^([a-z0-9-]+\.)*(fbsbx\.com|whatsapp\.net|facebook\.com|fbcdn\.net)$/;
-const SHOWN = new Set(["image/jpeg", "image/png", "image/webp", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/amr", "video/mp4", "video/3gpp", "application/pdf"]);
-
-/** A customer's file, fetched from Meta when somebody opens it. SATURN keeps no copy. */
-export async function customerFile(
-  deps: { connections: Pick<ConnectionService, "credentialsFor">; fetch?: ProviderFetch }, tenantId: string, fileId: string,
-): Promise<{ bytes: Buffer; mime: string; shown: boolean }> {
-  const fetcher = deps.fetch ?? defaultProviderFetch;
-  const creds = await deps.connections.credentialsFor(tenantId, "whatsapp_cloud");
-  if (!creds) throw new FileError("Connect WhatsApp first.", 409, "not-connected");
-  const headers = { authorization: `Bearer ${creds.secrets.access_token}` };
-  const gone = () => new FileError("WhatsApp does not have this file any more.", 404, "file-gone");
-  const failed = () => new FileError("WhatsApp did not give the file. Try again.", 502, "file-failed");
-  let res: Response;
-  let address: URL;
-  try {
-    res = await fetcher(graphUrl(fileId), { headers });
-    const about = (await res.json().catch(() => null)) as Json | null;
-    if (res.status === 400 || res.status === 404) throw gone();
-    if (!res.ok || typeof about?.url !== "string") throw failed();
-    if (Number(about.file_size) > MAX_FILE_BYTES) throw new FileError("This file is too large to open here. Open it in WhatsApp.", 413, "file-too-large");
-    address = new URL(about.url);
-    if (address.protocol !== "https:" || !META_HOSTS.test(address.hostname)) throw failed();
-    res = await fetcher(address.href, { headers, redirect: "error" });
-    if (res.status === 404) throw gone();
-    if (!res.ok || !res.body) throw failed();
-  } catch (error) {
-    throw error instanceof FileError ? error : failed();
-  }
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-      size += part.byteLength;
-      if (size > MAX_FILE_BYTES) throw new FileError("This file is too large to open here. Open it in WhatsApp.", 413, "file-too-large");
-      parts.push(part);
-    }
-  } catch (error) {
-    throw error instanceof FileError ? error : failed();
-  }
-  const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-  const shown = SHOWN.has(mime);
-  return { bytes: Buffer.concat(parts), mime: shown ? mime : "application/octet-stream", shown };
 }

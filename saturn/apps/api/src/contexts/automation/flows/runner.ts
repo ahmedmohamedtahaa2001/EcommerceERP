@@ -108,6 +108,10 @@ export interface InboundAnswer {
   messageId: string;
   choiceId?: string;
   answersTo?: string;
+  /** When the customer wrote it. An answer can't be older than its question. */
+  writtenAt?: Date;
+  /** When somebody here last wrote to them before that: then the words answer that person. */
+  personWroteAt?: Date | null;
 }
 
 /** Something a flow wrote to a customer. */
@@ -910,14 +914,16 @@ export class FlowRunner {
           order by r.id, s.node_id, s.started_at desc`, [tenantId, digits, message.answersTo ?? null, RECENT_HOURS, PERHAPS_ASKED])).rows
         .sort((a, b) => b.at.getTime() - a.at.getTime()),
       // The usual question, open for any customer with this phone.
-      usual: (await c.query<{ order_id: string; at: Date | null }>(
-        `select t.order_id, t.last_sent_at as at from cod_tasks t join orders o on o.id = t.order_id join customers cu on cu.id = o.customer_id
+      usual: (await c.query<{ order_id: string; at: Date | null; since: Date | null }>(
+        `select t.order_id, t.last_sent_at as at, least(t.first_sent_at, t.sending_at, t.last_sent_at) as since from cod_tasks t join orders o on o.id = t.order_id join customers cu on cu.id = o.customer_id
           where t.organization_id = $1 and t.sends > 0 and t.status in ('pending', 'needs_agent') and o.status in ('pending', 'on_hold', 'validated') and ${THEIR_PHONE}
           order by t.last_sent_at desc nulls last limit 10`, [tenantId, digits])).rows,
     }));
     const about = <T>(list: T[], order: (x: T) => string) => (before ? list.filter((x) => order(x) === before.orderId) : list);
-    const sent = about(found.sent, (s) => s.orderId);
-    const usual = about(found.usual, (t) => t.order_id);
+    // What was asked after these words were written is not what they answer. Clocks differ a little.
+    const latest = (message.writtenAt ?? this.deps.clock.now()).getTime() + 5_000;
+    const sent = about(found.sent, (s) => s.orderId).filter((s) => before || s.at.getTime() <= latest);
+    const usual = about(found.usual, (t) => t.order_id).filter((t) => before || !t.since || t.since.getTime() <= latest);
     const last = sent[0];
     if (!last) return before ? { orderId: before.orderId } : null;
     const said = this.deps.words.yesOrNo(message.text);
@@ -943,7 +949,9 @@ export class FlowRunner {
       return { orderId: (question ?? last).orderId };
     }
     const [one] = open;
-    if (open.length === 1 && others.length === 0 && one && !this.deps.off) {
+    // Somebody here wrote to them after the question: the words may be for that person, unless they quote ours.
+    const ours = !!message.answersTo || !message.personWroteAt || !one || one.at >= message.personWroteAt;
+    if (open.length === 1 && others.length === 0 && one && ours && !this.deps.off) {
       const node = one.graph.nodes.find((n) => n.id === one.nodeId);
       const answer = node ? this.understood(node, message.text, said) : null;
       if (answer) {

@@ -4,6 +4,7 @@ import { checkTemplates, getTemplates, type TemplateOverview, type TemplateState
 import { problemMessage } from "../../lib/api/problem-message";
 import { formatRelative } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { useWhatsAppStatus } from "./WhatsAppCard";
 import { Button, Card, ErrorState, Skeleton, Table, Tag, TD, TH, THead, TR, useToast } from "../../components/ui";
 
 const TONE = {
@@ -25,12 +26,15 @@ export function TemplateStateTag({ use }: { use: Pick<TemplateOverview["uses"][n
 /** A word Meta adds later is shown as Meta writes it. */
 const statusWord = (status: string, t: ReturnType<typeof useT>) => (STATUSES.includes(status) ? t(`tpl.status.${status}`) : status);
 
-/** What Meta says about the templates SATURN uses. Shown once WhatsApp is connected. */
+/** What Meta says about the templates SATURN uses. Shown once Meta's WhatsApp is connected. */
 export function TemplatesCard() {
   const t = useT();
   const qc = useQueryClient();
   const { showToast } = useToast();
   const q = useQuery({ queryKey: ["message-templates"], queryFn: getTemplates });
+  const whatsapp = useWhatsAppStatus().data;
+  // Whoever carries messages now has no templates.
+  const notNeeded = whatsapp?.providers.find((p) => p.id === whatsapp.active)?.capabilities.templates === false;
   const check = useMutation({
     mutationFn: checkTemplates,
     onSuccess: (r) => {
@@ -42,7 +46,14 @@ export function TemplatesCard() {
   if (q.isLoading) return <Skeleton className="h-32" />;
   if (!q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
-  if (!d.connected) return null;
+  if (!d.connected) {
+    return notNeeded ? (
+      <Card className="p-4">
+        <h2 className="text-heading6 font-semibold text-ink-900">{t("tpl.title")}</h2>
+        <p className="text-body2 text-ink-600">{t("tpl.notNeeded")}</p>
+      </Card>
+    ) : null;
+  }
   const place = (p: string) => (p.startsWith("recipe:") ? t(`rc.${p.slice(7)}.title`) : t(`tpl.place.${p}`));
 
   return (
@@ -55,6 +66,7 @@ export function TemplatesCard() {
         </div>
         <Button size="sm" variant="outlined" loading={check.isPending} disabled={!d.hasAccount} onClick={() => check.mutate()}>{t("tpl.check")}</Button>
       </div>
+      {notNeeded ? <p role="status" className="rounded-md bg-info-light px-3 py-2 text-body2 text-info-dark">{t("tpl.idle")}</p> : null}
       {d.apiNotice ? <p role="alert" className="text-body2 text-warning">{t(`tpl.api.${d.apiNotice}`)}</p> : null}
       {!d.hasAccount ? <p className="text-body2 text-warning">{t("tpl.noAccount")}</p> : null}
       <h3 className="font-semibold">{t("tpl.used")}</h3>

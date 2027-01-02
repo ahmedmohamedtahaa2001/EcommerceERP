@@ -15,7 +15,7 @@ import { IS_LOW, RUNNING_OUT } from "../dashboard/service";
  * can be imported, nothing says what was collected, so every business would
  * look late.
  */
-export const ALERT_CHECKS = ["store_not_synced", "edits_not_sent", "oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "flows_failing", "parcels_unscanned", "low_stock"] as const;
+export const ALERT_CHECKS = ["store_not_synced", "edits_not_sent", "oversold", "orders_held", "problems_late", "tickets_late", "messages_failed", "whatsapp_down", "flows_failing", "parcels_unscanned", "low_stock"] as const;
 export type AlertCheckKey = (typeof ALERT_CHECKS)[number];
 export const ALERT_CHECKS_SETTING = "alert_checks";
 
@@ -37,6 +37,7 @@ export const DEFAULT_LIMITS: CheckLimits = {
   problems_late: { on: true, limit: 0 },
   tickets_late: { on: true, limit: 0 },
   messages_failed: { on: true, limit: 0 },
+  whatsapp_down: { on: true, limit: 0 },
   flows_failing: { on: true, limit: 0 },
   parcels_unscanned: { on: false, limit: 0, hours: 24 },
   // A choice, not a fault: many shops sell out on purpose.
@@ -122,8 +123,29 @@ const CHECKS: Record<AlertCheckKey, { kind: string; severity: "warning" | "criti
                and greatest(s.finished_at, d.updated_at) > now() - interval '24 hours')
          + (select count(*) from cart_recovery_sends s left join message_deliveries d on d.organization_id = s.organization_id and d.channel = s.channel and d.provider_message_id = s.provider_message_id
              where s.organization_id = $1 and (s.status = 'uncertain' or (s.status = 'failed' and s.error_code is distinct from 'marketing_limit' and s.error_code is distinct from 'opted_out') or d.status = 'failed')
-               and greatest(s.created_at, d.updated_at) > now() - interval '24 hours'))::int as n where $2::int is not null`,
+               and greatest(s.created_at, d.updated_at) > now() - interval '24 hours')
+         + (select count(*) from message_outbox m left join message_deliveries d on d.organization_id = m.organization_id and d.channel = m.channel and d.provider_message_id = m.provider_message_id
+             where m.organization_id = $1 and (m.status in ('failed', 'uncertain', 'expired') or d.status = 'failed') and coalesce(m.error_code, '') not in ('opted_out', 'marketing_limit')
+               and greatest(m.updated_at, d.updated_at) > now() - interval '24 hours'))::int as n where $2::int is not null`,
     message: (n) => `${n} automatic message(s) failed or may not have arrived in the last 24 hours.`,
+  },
+  whatsapp_down: {
+    kind: "WHATSAPP_DOWN",
+    severity: "critical",
+    // Also when the chosen one was taken away while another is connected: nothing goes out then.
+    // Only the one that carries the messages: another that is connected beside it disturbs nobody.
+    sql: `select (count(*) + (select count(*) from tenant_settings s
+             where s.organization_id = $1 and s.key = 'messages.whatsapp_provider' and s.updated_at < now() - interval '15 minutes'
+               and exists (select 1 from provider_connections x where x.organization_id = $1 and x.active and x.provider in ('whatsapp_cloud', 'whatsapp_openwa'))
+               and not exists (select 1 from provider_connections x where x.organization_id = $1 and x.active and x.provider = s.value ->> 'provider')
+               and s.value ->> 'provider' is not null))::int as n from provider_connections c
+           where c.organization_id = $1 and c.active and $2::int is not null and c.provider in ('whatsapp_cloud', 'whatsapp_openwa')
+             -- The newest of a provider is the one in use; an older one beside it is not looked at any more.
+             and not exists (select 1 from provider_connections x where x.organization_id = $1 and x.active and x.provider = c.provider and x.updated_at > c.updated_at)
+             and c.live_state not in ('ready', 'limited') and c.live_since < now() - interval '15 minutes'
+             and c.provider = coalesce((select value ->> 'provider' from tenant_settings where organization_id = $1 and key = 'messages.whatsapp_provider'),
+                                       (select min(x.provider) from provider_connections x where x.organization_id = $1 and x.active and x.provider in ('whatsapp_cloud', 'whatsapp_openwa')))`,
+    message: () => "WhatsApp has not been able to send messages for over 15 minutes. Look at the Connections page.",
   },
   flows_failing: {
     kind: "FLOWS_FAILING",

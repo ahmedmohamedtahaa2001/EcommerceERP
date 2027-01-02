@@ -6,7 +6,9 @@ import nodemailer from "nodemailer";
 import type { Pool } from "pg";
 
 import { isPrivateAddress } from "../../../infrastructure/net/public-url";
+import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { gatewayOrigin, internalOrigins, isInternalGateway } from "../whatsapp/openwa/address";
 import {
   defaultProviderFetch,
   PROVIDERS,
@@ -166,6 +168,11 @@ export class ConnectionService {
       }
     }
     this.requireAll(provider, config, secrets);
+    // Else whoever may change the address could have the stored key sent to a server of their own, and read it there.
+    if (provider.id === "whatsapp_openwa" && gatewayOrigin(config.base_url ?? "") !== gatewayOrigin(row.config.base_url ?? "")
+      && !String((input.values as Record<string, unknown> | undefined)?.api_key ?? "").trim()) {
+      throw new ConnectionError("The address changed: enter the API key again.");
+    }
     const label = input.label === undefined ? row.label : this.label(input.label);
     const active = typeof input.active === "boolean" ? input.active : row.active;
     const sealed = Object.keys(secrets).length > 0 ? this.deps.vault.encrypt(secrets) : null;
@@ -260,6 +267,13 @@ export class ConnectionService {
     } finally {
       client.release();
     }
+  }
+
+  /** A fresh look at this gateway found that nothing can be sent. An old look says nothing. */
+  async cannotSend(tenantId: string, connectionId: string): Promise<boolean> {
+    return runAsServer(async () => (await this.deps.pool.query(
+      `select 1 from provider_connections where organization_id = $1 and id = $2 and live_state in ('unreachable', 'needs_login', 'stopped')
+          and live_checked_at > now() - interval '15 minutes'`, [tenantId, connectionId])).rowCount! > 0);
   }
 
   /** Records a failure seen while using a connection (e.g. a rejected token). */
@@ -391,6 +405,7 @@ export class ConnectionService {
       const text = given === undefined || given === null ? "" : String(given).trim();
       if (text.length > 4000) throw new ConnectionError(`${field.label.en} is too long.`);
       if (field.secret) {
+        if (text !== "" && field.minLength && text.length < field.minLength) throw new ConnectionError(`${field.label.en} needs at least ${field.minLength} characters.`);
         if (text !== "") secrets[field.key] = text;
         else if (!secrets[field.key] && field.generate) secrets[field.key] = randomBytes(24).toString("base64url");
       } else {
@@ -403,7 +418,13 @@ export class ConnectionService {
         if (config[field.key] && field.kind === "number" && !/^\d{1,6}$/.test(config[field.key]!)) {
           throw new ConnectionError(`${field.label.en} must be a number.`);
         }
-        if (config[field.key] && field.kind === "url" && !/^https:\/\//i.test(config[field.key]!)) {
+        // An address is looked at when it is given: one that is no longer allowed must not stop anybody from switching it off. Each request checks it again.
+        if (text !== "" && field.key === "base_url" && provider.id === "whatsapp_openwa" && gatewayOrigin(config[field.key]!) === null) {
+          throw new ConnectionError(`${field.label.en} must look like https://wa.example.com, without a password, "?" or "#".`);
+        }
+        // An OpenWA gateway may stand in the server's own network, where whoever runs the server has listed it.
+        if (text !== "" && field.kind === "url" && !/^https:\/\//i.test(config[field.key]!)
+          && !(provider.id === "whatsapp_openwa" && isInternalGateway(config[field.key]!, internalOrigins()))) {
           throw new ConnectionError(`${field.label.en} must start with https://`);
         }
       }

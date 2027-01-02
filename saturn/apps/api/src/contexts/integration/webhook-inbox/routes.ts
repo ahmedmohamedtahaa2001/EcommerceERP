@@ -13,7 +13,7 @@ import type { InboxProvider, InboxStatus } from "./types";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["open", "received", "processing", "processed", "failed", "dead"];
-const PROVIDERS = ["shopify", "bosta"];
+const PROVIDERS = ["shopify", "bosta", "whatsapp"];
 
 /** Webhook deliveries as stored (without payloads), and retry of a failed one. */
 export function registerWebhookInboxRoutes(

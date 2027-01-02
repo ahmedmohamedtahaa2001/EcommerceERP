@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { TICKET_TYPES } from "@saturn/contracts";
 import { InvalidPhoneError, normalizePhone } from "@saturn/shared";
 
-import type { customerFile } from "../../integration/connections/threads";
+import type { customerFile } from "../../integration/whatsapp/customer-file";
 import { phoneAccess } from "../../platform/auth/access";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../../platform/auth/context";
 import { recordAudit } from "../../platform/audit/record";

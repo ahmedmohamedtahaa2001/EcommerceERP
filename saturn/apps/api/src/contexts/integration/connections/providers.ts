@@ -22,6 +22,8 @@ export interface ProviderField {
   help?: { ar: string; en: string };
   /** Generated on first save when left empty (e.g. a webhook verify token). */
   generate?: boolean;
+  /** Shortest value accepted. */
+  minLength?: number;
   default?: string;
 }
 
@@ -31,7 +33,8 @@ export interface TestResult {
   detail: string;
 }
 
-export type ProviderFetch = (url: string, init?: RequestInit) => Promise<Response>;
+/** `timeoutMs`: how long to wait for an answer; 10 seconds unless said otherwise. */
+export type ProviderFetch = (url: string, init?: RequestInit, timeoutMs?: number) => Promise<Response>;
 
 export interface ProviderDefinition {
   id: string;
@@ -121,6 +124,41 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
       if (!res.ok) return { ok: false, detail: await describeFailure(res) };
       const body = (await res.json()) as { display_phone_number?: string; verified_name?: string };
       return { ok: true, detail: [body.verified_name, body.display_phone_number].filter(Boolean).join(" · ") };
+    },
+  },
+  {
+    id: "whatsapp_openwa",
+    category: "messaging",
+    name: { en: "WhatsApp through your own gateway (OpenWA)", ar: "واتساب من خلال بوابتك الخاصة (OpenWA)" },
+    description: {
+      en: "Sends from an ordinary WhatsApp phone linked to an OpenWA server you run. Not an official WhatsApp service: WhatsApp can block the number.",
+      ar: "يبعت من تليفون واتساب عادي مربوط بسيرفر OpenWA إنت اللي مشغّله. دي مش خدمة رسمية من واتساب، وواتساب ممكن يوقف الرقم.",
+    },
+    docsUrl: "https://github.com/rmyndharis/OpenWA",
+    webhook: true,
+    fields: [
+      f("base_url", "Gateway address", "عنوان البوابة", { kind: "url", placeholder: "https://wa.example.com" }),
+      f("session_id", "Session ID", "معرّف الجلسة (Session ID)", {
+        placeholder: "0a941dac-a965-45e7-b318-74ae8be134f0",
+        help: { en: "The long ID of the session, not its name.", ar: "الرقم الطويل بتاع الجلسة، مش اسمها." },
+      }),
+      secret("api_key", "API key", "مفتاح الـ API", {
+        help: { en: "An operator key that may use only this session. Never the master key.", ar: "مفتاح بصلاحية operator للجلسة دي بس. متستخدمش المفتاح الرئيسي أبداً." },
+      }),
+      secret("webhook_secret", "Webhook secret", "كلمة سر الـ Webhook", {
+        minLength: 16,
+        help: {
+          en: "Make up a long random one (16 characters or more) and give OpenWA the same when you register the webhook.",
+          ar: "اعمل كلمة سر عشوائية طويلة (١٦ حرف أو أكتر) واديها لـ OpenWA نفسها وإنت بتسجل الـ Webhook.",
+        },
+      }),
+    ],
+    test: async (values, fetch) => {
+      // Loaded when needed: the adapter itself uses this file.
+      const { openWaAdapter } = await import("../whatsapp/openwa/adapter");
+      const h = await openWaAdapter({ fetch }).health({ connectionId: "test", ...values });
+      // The access is right, also when the phone still has to be linked.
+      return { ok: h.state !== "misconfigured" && h.state !== "unreachable", detail: [h.identity, h.state.replace("_", " "), h.detail].filter(Boolean).join(" · ") };
     },
   },
   {
@@ -319,4 +357,4 @@ export function providerById(id: string): ProviderDefinition | undefined {
   return PROVIDERS.find((p) => p.id === id);
 }
 
-export const defaultProviderFetch: ProviderFetch = (url, init) => fetchWithTimeout(url, init, 10_000);
+export const defaultProviderFetch: ProviderFetch = (url, init, timeoutMs = 10_000) => fetchWithTimeout(url, init, timeoutMs);

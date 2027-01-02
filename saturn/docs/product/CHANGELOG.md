@@ -5,6 +5,24 @@ and what was not.
 
 ---
 
+## WhatsApp through two providers
+
+API, console and **one migration** (`20270113000100`: two tables, new empty columns, one wider check; no row is changed). Nothing is switched on by it. Without WhatsApp connected everything is as before.
+
+- **A second provider.** Besides Meta's Cloud API a business can connect **OpenWA**, a gateway it hosts itself with an ordinary WhatsApp phone. It is not official, and WhatsApp can block the number.
+- **You choose who carries the messages** (Connections). Automations, confirmations, carts and the Inbox work the same with both. Nothing switches by itself.
+- **Honest differences:** OpenWA has no buttons, so customers get numbered lines and answer with the number. It has no templates and no 24-hour rule.
+- **How the connection stands** is looked at every 10 minutes, with what to do. A new alert says when WhatsApp can't send for 15 minutes.
+- **A shared queue** for modules without one: sent once per key, tried again when that is safe. Nothing uses it yet.
+- **Corrected for Meta:** numbers go out with the `+` (Meta's documents say it adds the business's own country code otherwise); webhooks up to 8 MB are taken, before only 1; they are stored first and answered at once; news about another number on the same app is left out; a customer who stops offers in WhatsApp itself is respected; a problem with the account that Meta reports later is shown; one customer's wrong number no longer marks the connection as failed; a message that is too long is refused and not sent to fail. The same order question can be sent again after two minutes, before one.
+- **A "no" cancels only what was asked.** Typed words confirm or cancel an order only if SATURN had asked about it, before the customer wrote, and no colleague wrote in between. Before, "no" from a customer with one open order cancelled it even when nobody had asked. Now that "no" is only noted on the order, which is still asked about later. "Please cancel my order" always reaches a person.
+- **A long list of order questions** pressed twice asks nobody twice within an hour.
+- **Address check:** private addresses written in an IPv6 form are refused for every outside address SATURN calls.
+- **For developers:** [the design](../architecture/whatsapp-messaging.md), [Meta](../integrations/whatsapp-cloud.md), [OpenWA](../integrations/openwa.md).
+- **Checked** with local databases and imitations of both providers. Flows were tried through both from the customer's message to the confirmed order, and the migration on a copy of the live data. **Not checked:** a real number, token or gateway.
+
+---
+
 ## Orders: one check, one hold, and the truth about the store
 
 API, console and **one migration** (`20270111000100`: one table, three functions, one index, two trigger functions replaced; no row is changed).

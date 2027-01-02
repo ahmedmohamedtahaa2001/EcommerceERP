@@ -4,6 +4,9 @@ import type { AuditWriter } from "../contexts/platform/audit/types";
 import type { RequestAuthenticator } from "../contexts/platform/auth/context";
 import { registerConfirmationRoutes } from "../contexts/sales/confirmations/routes";
 import { registerCartRecoveryRoutes } from "../contexts/sales/cart-recovery/routes";
+import { WhatsAppGateway } from "../contexts/integration/whatsapp/gateway";
+import { type InboundDeps, WhatsAppInbound } from "../contexts/integration/whatsapp/inbound";
+import { registerWhatsAppRoutes } from "../contexts/integration/whatsapp/routes";
 import { registerConnectionRoutes } from "../contexts/integration/connections/routes";
 import { registerReportLibraryRoutes } from "../contexts/analytics/report-library/routes";
 import { registerRoleRoutes } from "../contexts/platform/roles/routes";
@@ -104,14 +107,18 @@ export type OperationsServices = Omit<
   /** The Inbox: the threads themselves, what people do with them, and customers' files. */
   conversations?: {
     service: Parameters<typeof registerConversationRoutes>[1]["conversations"];
-    threads: NonNullable<Parameters<typeof registerConnectionRoutes>[1]["threads"]>;
+    threads: NonNullable<InboundDeps["threads"]>;
     file: Parameters<typeof registerConversationRoutes>[1]["file"];
   };
-  messageLog?: Parameters<typeof registerConnectionRoutes>[1]["messageLog"];
+  messageLog?: InboundDeps["messageLog"];
+  /** Who carries WhatsApp messages, the shared queue, and how the connection stands. */
+  whatsapp?: Omit<Parameters<typeof registerWhatsAppRoutes>[1], "requestAuth" | "audit" | "settings"> & { inbound: WhatsAppInbound };
+  /** The durable webhook inbox; absent in tests. */
+  webhookInbox?: Parameters<typeof registerConnectionRoutes>[1]["inbox"];
   messageRules?: MessageRulesService;
   teamNotices?: import("../contexts/automation/notifications/team-notices").TeamNoticeService;
   jobs?: Parameters<typeof registerJobRoutes>[1]["jobs"];
-  marketing?: Parameters<typeof registerConnectionRoutes>[1]["marketing"];
+  marketing?: InboundDeps["marketing"];
   templates?: Parameters<typeof registerConnectionRoutes>[1]["templates"];
   reportLibrary?: Parameters<typeof registerReportLibraryRoutes>[1]["library"];
   quotes?: import("../contexts/sales/quotes/service").QuoteService;
@@ -252,17 +259,25 @@ export function registerOperationRoutes(
   }
   if (services.connections) {
     registerConnectionRoutes(app, {
-      ...(deps.conversations ? { threads: deps.conversations.threads } : {}),
       connections: services.connections,
-      ...(services.messageLog ? { messageLog: services.messageLog } : {}),
-      ...(services.marketing ? { marketing: services.marketing } : {}),
+      gateway: services.whatsapp?.gateway ?? new WhatsAppGateway({ connections: services.connections }),
+      inbound: services.whatsapp?.inbound ?? new WhatsAppInbound({
+        audit, connections: services.connections, log: app.log,
+        ...(deps.conversations ? { threads: deps.conversations.threads } : {}),
+        ...(services.messageLog ? { messageLog: services.messageLog } : {}),
+        ...(services.marketing ? { marketing: services.marketing } : {}),
+        ...(services.confirmations ? { confirmations: services.confirmations } : {}),
+        ...(services.automation ? { automationReply: flowReply(services.automation.runner) } : {}),
+      }),
+      ...(services.webhookInbox ? { inbox: services.webhookInbox } : {}),
       ...(services.templates ? { templates: services.templates } : {}),
-      ...(services.confirmations ? { confirmations: services.confirmations } : {}),
       ...(services.channels ? { channels: services.channels } : {}),
-      ...(services.automation ? { automationReply: flowReply(services.automation.runner) } : {}),
       requestAuth,
       audit,
     });
+  }
+  if (services.whatsapp && services.settings) {
+    registerWhatsAppRoutes(app, { ...services.whatsapp, settings: services.settings, requestAuth, audit });
   }
   if (services.cartRecovery) {
     registerCartRecoveryRoutes(app, { cartRecovery: services.cartRecovery, requestAuth, audit });

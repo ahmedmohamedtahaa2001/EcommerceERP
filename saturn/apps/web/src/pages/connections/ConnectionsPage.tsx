@@ -12,11 +12,13 @@ import {
   type Connection,
   type Provider,
 } from "../../lib/api/connections";
+import { refreshAfterConnectionChange } from "../../lib/api/whatsapp";
 import { problemMessage } from "../../lib/api/problem-message";
 import { useLocale, useT } from "../../lib/i18n";
-import { formatRelative } from "../../lib/format";
+import { formatNumber, formatRelative } from "../../lib/format";
 import { ChannelImports } from "./ChannelImports";
 import { TemplatesCard } from "./TemplatesCard";
+import { WhatsAppCard } from "./WhatsAppCard";
 import { Button, Card, ConfirmDialog, Modal, PageHeader, Skeleton, Tag, useToast } from "../../components/ui";
 
 const CATEGORY_ORDER: Provider["category"][] = ["messaging", "email", "payments", "stores", "ai", "custom"];
@@ -54,6 +56,8 @@ export function ConnectionsPage() {
           {t("conn.builtinLink")}
         </Link>
       </Card>
+
+      <WhatsAppCard />
 
       {CATEGORY_ORDER.map((cat) => {
         const items = list.filter((p) => p.category === cat);
@@ -114,10 +118,7 @@ function ConnectionRow({ provider, connection: c, onEdit }: { provider: Provider
   const qc = useQueryClient();
   const { showToast } = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["connections"] });
-    void qc.invalidateQueries({ queryKey: ["message-templates"] });
-  };
+  const refresh = () => refreshAfterConnectionChange(qc);
   const test = useMutation({
     mutationFn: () => testConnection(c.id),
     onSuccess: (r) => {
@@ -219,6 +220,11 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(provider.fields.filter((f) => !f.secret).map((f) => [f.key, connection?.config[f.key] ?? f.default ?? ""])),
   );
+  const tooShort = (f: Provider["fields"][number]) => {
+    const length = (values[f.key] ?? "").trim().length;
+    return f.minLength !== undefined && length > 0 && length < f.minLength;
+  };
+  const invalid = provider.fields.some(tooShort);
   const save = useMutation({
     mutationFn: () => {
       const clean = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined));
@@ -227,8 +233,7 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
         : createConnection({ provider: provider.id, ...(label ? { label } : {}), values: clean });
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["connections"] });
-      void qc.invalidateQueries({ queryKey: ["message-templates"] });
+      refreshAfterConnectionChange(qc);
       showToast("success", t("conn.saved"));
       onClose();
     },
@@ -243,7 +248,7 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
       footer={
         <>
           <Button variant="outlined" onClick={onClose}>{t("conn.cancel")}</Button>
-          <Button disabled={save.isPending} onClick={() => save.mutate()}>
+          <Button disabled={save.isPending || invalid} onClick={() => save.mutate()}>
             {save.isPending ? t("conn.saving") : t("conn.save")}
           </Button>
         </>
@@ -254,7 +259,7 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
         autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate();
+          if (!invalid) save.mutate();
         }}
       >
         <label className="flex flex-col gap-1 text-body2">
@@ -287,6 +292,8 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
                 <input
                   dir="ltr"
                   type={f.secret ? "password" : f.kind === "number" ? "number" : "text"}
+                  inputMode={f.kind === "url" ? "url" : undefined}
+                  aria-invalid={tooShort(f) || undefined}
                   autoComplete={f.secret ? "new-password" : "off"}
                   placeholder={placeholder}
                   value={values[f.key] ?? ""}
@@ -294,6 +301,7 @@ function ConnectionForm({ provider, connection, onClose }: { provider: Provider;
                   className="h-10 rounded border border-ink-300 bg-surface px-3 font-mono"
                 />
               )}
+              {tooShort(f) ? <span className="text-caption text-alert">{t("conn.tooShort", { n: formatNumber(f.minLength!) })}</span> : null}
               {f.help ? <span className="text-caption text-ink-500">{locale === "ar" ? f.help.ar : f.help.en}</span> : null}
             </label>
           );

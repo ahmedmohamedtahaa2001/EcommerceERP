@@ -137,7 +137,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("the Inbox", () => {
       const sent = await send("sara", thread.id, "أيوه، لحد 3XL");
       expect(sent.statusCode, sent.body).toBe(200);
       expect(sent.json()).toMatchObject({ state: "accepted", sender: "person", authorName: "sara", mine: true });
-      expect(asked).toEqual([{ messaging_product: "whatsapp", to: "201055500001", type: "text", text: { body: "أيوه، لحد 3XL", preview_url: false } }]);
+      expect(asked).toEqual([{ messaging_product: "whatsapp", to: "+201055500001", type: "text", text: { body: "أيوه، لحد 3XL", preview_url: false } }]);
       expect((await threadOf("+201055500001")).waiting_since).toBeNull();
 
       await report(`wamid.out.${n}`, "delivered");

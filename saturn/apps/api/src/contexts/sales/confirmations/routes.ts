@@ -269,7 +269,8 @@ export function registerConfirmationRoutes(
           results.push({ taskId, sent: false, error: `${holder.userName} is working on this right now.` });
           continue;
         }
-        await confirmations.send(tenantId, taskId);
+        // A long list can outlive the browser's patience: pressed again, it goes on where it was and asks nobody twice.
+        await confirmations.send(tenantId, taskId, 60);
         results.push({ taskId, sent: true });
       } catch (error) {
         if (!(error instanceof CodError)) request.log.warn({ err: error, taskId }, "a confirmation request was not sent");

@@ -157,7 +157,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       messenger.send(ORG, { to: "+201011112222", body: "hello", purpose: "transactional" }));
     expect(result).toEqual({ channel: "whatsapp", providerMessageId: "wamid.1" });
     expect(sent[0]!.url).toBe("https://graph.facebook.com/v25.0/1098765/messages");
-    expect(sent[0]!.body).toMatchObject({ to: "201011112222", type: "text", text: { body: "hello" } });
+    expect(sent[0]!.body).toMatchObject({ to: "+201011112222", type: "text", text: { body: "hello" } });
   });
 
   it("testing a custom API on a private network is refused", async () => {
@@ -183,6 +183,9 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     expect(ok.body).toBe("4242");
     const bad = await app.inject({ method: "GET",
       url: `/v1/webhooks/connections/${ids.connection}?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1` });
+    const twice = await app.inject({ method: "GET",
+      url: `/v1/webhooks/connections/${ids.connection}?hub.mode=subscribe&hub.verify_token=${verify}&hub.verify_token=x&hub.challenge=1` });
+    expect(twice.statusCode).toBe(403);
     expect(bad.statusCode).toBe(403);
   });
 
@@ -211,8 +214,35 @@ describe.skipIf(!runDbTests)("credentials center", () => {
       headers: as("owner"), payload: { locationId } });
     expect(validated.json<{ status: string }>().status, validated.body).toBe("validated");
 
-    const payload = JSON.stringify({ entry: [{ changes: [{ value: { messages: [
-      { from: "201055443322", id: "wamid.in.1", type: "text", text: { body: "أيوه" } }] } }] }] });
+    const says = (id: string, body: string, at = Date.now()) => JSON.stringify({ entry: [{ changes: [{ value: { messages: [
+      { from: "201055443322", id, type: "text", timestamp: String(Math.floor(at / 1000)), text: { body } }] } }] }] });
+    const send = (body: string) => app.inject({ method: "POST", url: `/v1/webhooks/connections/${ids.connection}`,
+      headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", "meta-app-secret").update(body).digest("hex")}` }, payload: body });
+    const orderStatus = async () => (await client.query<{ status: string }>("select status from orders where id = $1", [orderId])).rows[0]!.status;
+    // Nobody asked about this order yet: no word of the customer's may confirm or cancel it.
+    for (const [i, word] of ["2", "لا", "no", "أيوه"].entries()) expect((await send(says(`wamid.early.${i}`, word))).statusCode).toBe(200);
+    expect(await orderStatus()).toBe("validated");
+    const taskStatus = async () => (await client.query<{ status: string }>("select status from cod_tasks where order_id = $1", [orderId])).rows[0]!.status;
+    expect(await taskStatus()).toBe("pending");
+    // A wish to cancel in so many words is read by a person, asked or not.
+    await send(says("wamid.wish", "عايز الغي الاوردر لو سمحت"));
+    expect([await orderStatus(), await taskStatus()]).toEqual(["validated", "needs_agent"]);
+    await client.query("update cod_tasks set status = 'pending' where order_id = $1", [orderId]);
+    await client.query("update cod_tasks set sends = 1, first_sent_at = now() - interval '1 hour', last_sent_at = now() - interval '1 hour' where order_id = $1", [orderId]);
+    // Written before the question, and read only now.
+    await send(says("wamid.old", "لا", Date.now() - 3 * 3_600_000));
+    expect(await orderStatus()).toBe("validated");
+    // A colleague asked something else in between: the answer is for them.
+    const thread = (await client.query<{ id: string }>("select id from conversations where organization_id = $1 and contact_phone = '+201055443322'", [ORG])).rows[0]!.id;
+    const person = (await client.query<{ id: string }>(
+      `insert into conversation_messages (organization_id, conversation_id, direction, channel, kind, body, sender, status, occurred_at)
+       values ($1, $2, 'out', 'whatsapp', 'text', '1 or 2 pieces?', 'person', 'accepted', now() - interval '1 minute') returning id`, [ORG, thread])).rows[0]!.id;
+    await send(says("wamid.pieces", "2"));
+    expect(await orderStatus()).toBe("validated");
+    expect((await client.query("select handled from conversation_messages where provider_message_id = 'wamid.pieces'")).rows).toEqual([{ handled: "needs_person" }]);
+    await client.query("update conversation_messages set occurred_at = now() - interval '2 hours' where id = $1", [person]);
+
+    const payload = says("wamid.in.1", "أيوه");
     const unsigned = await app.inject({ method: "POST", url: `/v1/webhooks/connections/${ids.connection}`,
       headers: { "content-type": "application/json" }, payload });
     expect(unsigned.statusCode).toBe(401);
@@ -221,8 +251,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     const signed = await app.inject({ method: "POST", url: `/v1/webhooks/connections/${ids.connection}`,
       headers: { "content-type": "application/json", "x-hub-signature-256": signature }, payload });
     expect(signed.json(), signed.body).toEqual({ ok: true, processed: 1 });
-    const { rows } = await client.query<{ status: string }>("select status from orders where id = $1", [orderId]);
-    expect(rows[0]!.status).toBe("confirmed");
+    expect(await orderStatus()).toBe("confirmed");
   });
 
   it("follow-ups: first request with buttons, resend after the gap, then hand to a person", async () => {
@@ -395,9 +424,11 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     const [fourth, fifth] = [await make("TAP-4"), await make("TAP-5")];
     await confirmations.send(ORG, fourth.task);
     const first = `wamid.tap${sent.length}`;
-    // A double click sends one question; a minute later a person may ask again.
+    // A double click sends one question; two minutes later a person may ask again.
     await expect(confirmations.send(ORG, fourth.task)).rejects.toMatchObject({ code: "just-sent" });
-    await client.query("update cod_tasks set sending_at = now() - interval '61 seconds' where id = $1", [fourth.task]);
+    await client.query("update cod_tasks set sending_at = now() - interval '121 seconds' where id = $1", [fourth.task]);
+    // From a long list pressed twice it is not.
+    await expect(confirmations.send(ORG, fourth.task, 60)).rejects.toMatchObject({ code: "just-sent" });
     await confirmations.send(ORG, fourth.task);
     const typed = (text: string, answersTo?: string) => confirmations.replyFromPhone(ORG, base.phone, text, { messageId: `in.${++n}`, ...(answersTo ? { answersTo } : {}) });
     const statuses = async () => Promise.all([fourth, fifth].map(async (x) => (await order(x.order)).status));
@@ -428,7 +459,7 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     // "Stop" to an open question: the order stays, and a person hears of it.
     const halt = await make("TAP-S");
     await confirmations.send(ORG, halt.task);
-    await confirmations.leaveOptOut(ORG, base.phone, "no, stop", `in.${++n}`);
+    await confirmations.leaveWithAll(ORG, base.phone, "no, stop", `in.${++n}`);
     expect((await order(halt.order)).status).toBe("validated");
     expect(await notes(halt.order)).toEqual([expect.stringContaining("no, stop")]);
     expect((await client.query("select status from cod_tasks where id = $1", [halt.task])).rows[0]!.status).toBe("needs_agent");
@@ -443,6 +474,15 @@ describe.skipIf(!runDbTests)("credentials center", () => {
     expect(await notes(quiet.order)).toEqual([expect.stringContaining("كنسل")]);
     expect((await client.query("select status from cod_tasks where id = $1", [quiet.task])).rows[0]!.status).toBe("needs_agent");
     await client.query("delete from orders where id = $1", [quiet.order]);
+
+    // Two orders nobody asked about: a "no" is noted on both, and both keep their turn to be asked.
+    const fresh = [await make("TAP-N1"), await make("TAP-N2")];
+    expect(await typed("لا")).toBeNull();
+    for (const x of fresh) {
+      expect(await notes(x.order)).toEqual([expect.stringContaining("had not asked")]);
+      expect((await client.query("select status from cod_tasks where id = $1", [x.task])).rows[0]!.status).toBe("pending");
+    }
+    await client.query("delete from orders where id = any($1::uuid[])", [fresh.map((x) => x.order)]);
 
     // Two open questions and words that fit neither: both are read by a person.
     const pair = [await make("TAP-P1"), await make("TAP-P2")];

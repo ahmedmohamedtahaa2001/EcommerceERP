@@ -26,7 +26,7 @@ import {
   TR,
   useToast,
 } from "../../../components/ui";
-import { labelOr, When } from "./bits";
+import { labelOr, ProviderMark, When } from "./bits";
 
 type Pending = { kind: "edit" | "arrived" | "webhook"; id: string; label: string } | null;
 
@@ -165,7 +165,12 @@ export function RecoveryPanels({ canWrite, canSeeWebhooks, provider }: { canWrit
             <tbody>
               {hooks.map((item) => (
                 <TR key={item.id}>
-                  <TD>{t(`health.provider.${item.provider}`)}</TD>
+                  <TD>
+                    <span className="flex items-center gap-2">
+                      <ProviderMark provider={item.provider} size="sm" />
+                      {labelOr(t, `health.provider.${item.provider}`, item.provider)}
+                    </span>
+                  </TD>
                   <TD>
                     <code className="text-caption" dir="ltr">
                       {item.topic}

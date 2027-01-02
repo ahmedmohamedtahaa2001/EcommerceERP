@@ -12,6 +12,8 @@ export interface ProviderField {
   help?: { ar: string; en: string };
   generate?: boolean;
   default?: string;
+  /** Shorter values are refused. */
+  minLength?: number;
 }
 export interface Provider {
   id: string;

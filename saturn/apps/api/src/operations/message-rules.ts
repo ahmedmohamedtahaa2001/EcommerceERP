@@ -73,6 +73,10 @@ export class MessageRulesService {
                   and updated_at < now() - make_interval(days => $2) and (customer_name is not null or phone is not null or recovery_url is not null) limit ${PER_PASS})`,
             `update cart_recovery_sends set detail = null where id in (
                select id from cart_recovery_sends where organization_id = $1 and created_at < now() - make_interval(days => $2) and detail is not null limit ${PER_PASS})`,
+            `update message_outbox set message = '{}'::jsonb, recipient = null, error_detail = null where id in (
+               select id from message_outbox where organization_id = $1 and next_attempt_at is null and status <> 'sending' and updated_at < now() - make_interval(days => $2) and recipient is not null limit ${PER_PASS})`,
+            `update integration_inbox set payload = '{}'::jsonb where id in (
+               select id from integration_inbox where organization_id = $1 and provider = 'whatsapp' and status = 'dead' and received_at < now() - make_interval(days => $2) and payload <> '{}'::jsonb limit ${PER_PASS})`,
             // The Inbox: the words and files go, that there was a message stays. Not while the customer waits.
             `update conversation_messages set body = null, file = null, template = null, error_detail = null where id in (
                select m.id from conversation_messages m join conversations v on v.id = m.conversation_id

@@ -11,20 +11,35 @@ export class UnsafeUrlError extends DomainError {
   }
 }
 
+/** An IPv4 address hidden in an IPv6 one (mapped, compatible, NAT64), in any spelling: "::ffff:7f00:1" is 127.0.0.1. */
+function hiddenIpv4(ip: string): string | null {
+  // URL writes every spelling of an address the same way.
+  const short = new URL(`http://[${ip.split("%")[0]}]`).hostname.slice(1, -1);
+  const tail = /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(short);
+  if (!tail) return null;
+  const [high, low] = [parseInt(tail[1]!, 16), parseInt(tail[2]!, 16)];
+  return [high >> 8, high & 255, low >> 8, low & 255].join(".");
+}
+
 /** Private, loopback, link-local, CGNAT and cloud-metadata addresses. */
 export function isPrivateAddress(ip: string): boolean {
   if (isIP(ip) === 6) {
-    const v = ip.toLowerCase();
-    if (v.startsWith("::ffff:")) return isPrivateAddress(v.slice(7));
-    return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80");
+    const v4 = hiddenIpv4(ip);
+    if (v4) return isPrivateAddress(v4);
+    const v = new URL(`http://[${ip.split("%")[0]}]`).hostname.slice(1, -1);
+    return v === "::1" || v === "::" || /^f[cd]/.test(v) || /^fe[89a-f]/.test(v) ||
+      // Groups, and the ways of writing an IPv4 address that only old bridges use.
+      /^ff/.test(v) || /^2002:/.test(v) || /^64:ff9b:1:/.test(v) || /^::ffff:0:/.test(v);
   }
-  const [a, b] = ip.split(".").map(Number) as [number, number];
+  const [a, b, c] = ip.split(".").map(Number) as [number, number, number];
   return (
     a === 10 || a === 127 || a === 0 ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 100 && b >= 64 && b <= 127) ||
+    // Protocol use, test networks inside a company, and everything that is no single host.
+    (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224
   );
 }
 

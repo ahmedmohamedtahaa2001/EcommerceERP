@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { customerFile, FileError, inboundForThreads, MAX_FILE_BYTES } from "../src/contexts/integration/connections/threads";
+import { FileError, MAX_FILE_BYTES } from "../src/contexts/integration/connections/files";
+import { inboundForThreads } from "../src/contexts/integration/connections/threads";
+import { customerFile } from "../src/contexts/integration/whatsapp/customer-file";
 import { cleanParam, hideNumbers, shorten, stateOf, templateWords, windowUntil } from "../src/contexts/support/conversations/types";
 
 const NOW = new Date("2027-01-05T12:00:00Z");

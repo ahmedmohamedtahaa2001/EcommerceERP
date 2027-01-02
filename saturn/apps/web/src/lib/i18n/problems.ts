@@ -488,6 +488,8 @@ const entries: Array<[code: string, ar: string, en: string]> = [
   ["just-sent", "الرسالة دي لسه متبعتة حالاً.", "This message was sent just now."],
   ["cart-settings", "فيه رقم بره الحدود المسموحة.", "A number is outside what is allowed."],
   ["cart-audience", "اختار مين يوصله التذكير الأول.", "Choose who gets a reminder first."],
+  ["whatsapp-not-connected", "ربط واتساب ده مش متوصل. اربطه الأول.", "This WhatsApp connection isn't connected. Connect it first."],
+  ["whatsapp-no-session", "الربط ده مفيهوش موبايل يتربط أو جلسة تتشغّل.", "This connection has no phone to link and no session to start."],
   ["cart-no-whatsapp", "اربط واتساب الأول.", "Connect WhatsApp first."],
   ["cart-no-template", "اكتب اسم قالب واتساب المعتمد في الربط الأول.", "Enter the name of the approved WhatsApp template in Connections first."],
   ["cart-recovery-off", "تذكير السلال مقفول.", "Cart reminders are switched off."],

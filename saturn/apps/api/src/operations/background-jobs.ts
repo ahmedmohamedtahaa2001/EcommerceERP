@@ -13,6 +13,9 @@ import type { LeadService } from "../contexts/customers/leads/service";
 import type { BostaService } from "../contexts/integration/integrations/bosta/service";
 import type { ThreadKeeper } from "../contexts/support/conversations/thread-keeper";
 import type { ShopifyWebhookWatch } from "../contexts/integration/integrations/shopify/webhook-watch";
+import type { MessageOutbox } from "../contexts/integration/whatsapp/outbox";
+import type { WhatsAppMonitor } from "../contexts/integration/whatsapp/monitor";
+import type { TypedChoices } from "../contexts/integration/whatsapp/typed-choices";
 import type { ReservationService } from "../contexts/inventory/stock/reservation-service";
 import { actorAndTenant, requirePermission, requirePrincipal, type RequestAuthenticator } from "../contexts/platform/auth/context";
 import type { CartRecoveryService } from "../contexts/sales/cart-recovery/service";
@@ -43,6 +46,9 @@ export function backgroundJobs(
     notifications: { closeCutOff(): Promise<number> };
     webhookWatch: Pick<ShopifyWebhookWatch, "runAll">;
     threads: Pick<ThreadKeeper, "sweep">;
+    outbox: Pick<MessageOutbox, "runAll">;
+    whatsapp: Pick<WhatsAppMonitor, "runAll">;
+    typedChoices: Pick<TypedChoices, "clean">;
   },
   cleanRuns: () => Promise<number>,
   env: NodeJS.ProcessEnv = process.env,
@@ -91,11 +97,15 @@ export function backgroundJobs(
     { key: "catalog-change-cleaning", everySeconds: 6 * HOUR, run: async () => { await s.catalogChanges.prune(); } },
     { key: "morning-digest", everySeconds: 10 * MINUTE, off: env.DIGEST_DISABLED === "1", run: ({ problem }) => s.digest.runDue(new Date(), problem) },
     { key: "alert-checks", everySeconds: 10 * MINUTE, off: env.ALERT_CHECKS_DISABLED === "1", run: ({ problem }) => s.alertWatch.checkAll(problem) },
+    // Messages to customers from modules without a queue of their own.
+    { key: "message-outbox", everySeconds: MINUTE, off: env.MESSAGE_OUTBOX_DISABLED === "1", run: ({ problem, stopping }) => s.outbox.runAll(problem, stopping) },
+    // Only looks at the providers; sends nothing and starts nothing.
+    { key: "whatsapp-health", everySeconds: 10 * MINUTE, off: env.WHATSAPP_HEALTH_DISABLED === "1", run: ({ problem, stopping }) => s.whatsapp.runAll(problem, stopping) },
     // Messages the server was reading or sending when it stopped.
     { key: "conversations-sweep", everySeconds: 2 * MINUTE, run: ({ problem }) => s.threads.sweep(problem) },
     // Order news whose sender was cut off half-way.
     { key: "cut-off-notices", everySeconds: 10 * MINUTE, run: async () => ({ closed: await s.notifications.closeCutOff() }) },
-    { key: "old-messages-cleaning", everySeconds: 6 * HOUR, run: ({ problem }) => s.messageRules.clean(problem) },
+    { key: "old-messages-cleaning", everySeconds: 6 * HOUR, run: async ({ problem }) => { await s.typedChoices.clean(); return s.messageRules.clean(problem); } },
     { key: "job-history-cleaning", everySeconds: 6 * HOUR, run: cleanRuns },
   ];
 }

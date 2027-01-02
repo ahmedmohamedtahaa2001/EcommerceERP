@@ -54,7 +54,7 @@ export class ConversationService {
   constructor(private readonly deps: {
     pool: Pool;
     clock: { now(): Date };
-    messenger: Pick<OrgMessenger, "send" | "hasWhatsApp">;
+    messenger: Pick<OrgMessenger, "send" | "hasWhatsApp" | "whatsapp">;
     /** Templates Meta approved and SATURN can fill. */
     templates: (tenantId: string) => Promise<SendableTemplate[]>;
     tickets: Pick<InboxService, "createTicket">;
@@ -122,15 +122,19 @@ export class ConversationService {
       return { row, more, orders, totals, tickets };
     });
     const phone = found.row.contact_phone as string | null;
+    const whatsapp = await this.deps.messenger.whatsapp(tenantId);
     const refused = phone ? await this.server(tenantId, async (c) => (await c.query<{ no: boolean }>("select marketing_refused($1, $2) as no", [tenantId, phone])).rows[0]!.no) : false;
     return {
       ...toRow(found.row, phones),
       linkedByHand: found.more.linked_by_hand,
       noOffers: refused,
+      /** The provider knows no such window: free words may always be sent. */
+      freeAlways: whatsapp !== null && whatsapp.can.freeWindowHours === null,
+      usesTemplates: whatsapp === null || whatsapp.can.templates,
       /** Free words may be sent until then; null: only an approved template. */
       freeUntil: windowUntil(found.more.last_inbound_at, now),
       canReceive: phone !== null,
-      whatsappConnected: await this.deps.messenger.hasWhatsApp(tenantId),
+      whatsappConnected: whatsapp !== null,
       totals: found.totals as { orders: number; delivered: number },
       orders: found.orders.map((o) => ({ id: o.id as string, number: o.order_number as string, status: o.status as string, totalMinor: Number(o.total_minor), currency: o.currency as string, createdAt: o.created_at as Date })),
       tickets: found.tickets.map((t) => ({ id: t.id as string, subject: t.subject as string | null, type: t.type as string, status: t.status as string, createdAt: t.created_at as Date })),
@@ -181,7 +185,7 @@ export class ConversationService {
   }
 
   templates(tenantId: string): Promise<SendableTemplate[]> {
-    return runAsServer(() => this.deps.templates(tenantId));
+    return runAsServer(async () => ((await this.deps.messenger.whatsapp(tenantId))?.can.templates === false ? [] : this.deps.templates(tenantId)));
   }
 
   /** Who may be given a conversation. */
@@ -380,15 +384,15 @@ export class ConversationService {
     also?: (c: PoolClient, messageId: string) => Promise<void>,
   ): Promise<MessageView> {
     const now = this.deps.clock.now();
-    const connected = await this.deps.messenger.hasWhatsApp(tenantId);
+    const whatsapp = await this.deps.messenger.whatsapp(tenantId);
     // First on record, then sent: what the server was doing when it stopped is known.
     const kept = await this.change(tenantId, id, async (c) => {
       const before = await this.asked(c, tenantId, id, me.id, input.requestId, draft.body);
       if (before) return { id: before.id, to: null };
       const to = (await c.query<Target>("select id, contact_phone, last_inbound_at from conversations where organization_id = $1 and id = $2", [tenantId, id])).rows[0]!;
       if (!to.contact_phone) throw new ConversationError("WhatsApp gave no number for this person. Answer in the WhatsApp app.", 409, "no-number");
-      if (!connected) throw new ConversationError("Connect WhatsApp first. Nothing was sent.", 409, "not-connected");
-      if (draft.kind === "text" && !windowUntil(to.last_inbound_at, now)) throw new ConversationError("More than 24 hours since the customer's last message: only an approved template can be sent.", 409, "window-closed");
+      if (!whatsapp) throw new ConversationError("Connect WhatsApp first. Nothing was sent.", 409, "not-connected");
+      if (draft.kind === "text" && whatsapp.can.freeWindowHours !== null && !windowUntil(to.last_inbound_at, now)) throw new ConversationError("More than 24 hours since the customer's last message: only an approved template can be sent.", 409, "window-closed");
       if (retryOf && (await c.query("select 1 from conversation_messages where retry_of = $1", [retryOf])).rowCount) throw new ConversationError("This message was already tried again.", 409, "already-retried");
       if (input.seen !== null && !input.anyway && (await c.query(
         `select 1 from conversation_messages m where conversation_id = $1 and direction = 'out' and sender = 'person' and seq > $2 and author_id is distinct from $3

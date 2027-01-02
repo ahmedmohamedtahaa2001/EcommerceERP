@@ -14,7 +14,7 @@ import { filled, writingOf } from "./words";
 
 const MAX = 4096;
 
-/** The answer box: free words while WhatsApp allows them, an approved template after that, and notes for the team. */
+/** The answer box: free words while WhatsApp allows them, an approved template after that (where there are templates), and notes for the team. */
 export function Composer({ chat, seen, ready, onSent, onRefresh }: { chat: ConversationDetail; seen: number; ready: boolean; onSent: () => void; onRefresh: () => void }) {
   const t = useT();
   const { locale } = useLocale();
@@ -28,7 +28,9 @@ export function Composer({ chat, seen, ready, onSent, onRefresh }: { chat: Conve
   }, []);
   const writing = writingOf(chat, now);
   const [chosen, setChosen] = useState<Mode | null>(null);
-  const mode: Mode = chosen ?? (writing === "template" ? "template" : writing === "nothing" ? "note" : "reply");
+  const withTemplates = chat.usesTemplates !== false;
+  // The provider can change while the page is open: a mode that is gone is not kept.
+  const mode: Mode = (chosen === "template" && !withTemplates ? null : chosen) ?? (writing === "template" && withTemplates ? "template" : writing === "nothing" ? "note" : "reply");
   const draft = useDraft(chat.id);
   const { reply: text, note, sending } = draft;
   const { name: templateName, params } = draft.template;
@@ -77,8 +79,8 @@ export function Composer({ chat, seen, ready, onSent, onRefresh }: { chat: Conve
   return (
     <div onFocusCapture={() => setChosen(mode)} className={`space-y-2 border-t border-ink-200 p-3 transition-colors ${mode === "note" ? "bg-hue-amber-subtle" : "bg-surface"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented ariaLabel={t("inbox.mode")} value={mode} onChange={setChosen} options={(["reply", "template", "note"] as const).map((m) => ({ value: m, label: t(`inbox.mode.${m}`) }))} />
-        {mode === "reply" && writing === "free" && chat.freeUntil ? <span className="text-caption text-ink-600">{t("inbox.freeUntil", { when: formatRelative(chat.freeUntil) })}</span> : null}
+        <Segmented ariaLabel={t("inbox.mode")} value={mode} onChange={setChosen} options={(["reply", "template", "note"] as const).filter((m) => m !== "template" || withTemplates).map((m) => ({ value: m, label: t(`inbox.mode.${m}`) }))} />
+        {mode === "reply" && writing === "free" && !chat.freeAlways && chat.freeUntil ? <span className="text-caption text-ink-600">{t("inbox.freeUntil", { when: formatRelative(chat.freeUntil) })}</span> : null}
         {mode === "note" ? <span className="text-caption text-ink-700">{t("inbox.noteHint")}</span> : null}
       </div>
 

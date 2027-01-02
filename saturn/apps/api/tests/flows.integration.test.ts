@@ -169,7 +169,7 @@ describe.skipIf(!runDbTests)("automation flows", () => {
     const usual = () => confirmations.runFollowUps({ firstDelayMinutes: -1 });
     const other = await order();
     await usual();
-    const written = sent.map((x) => `+${x.body.to}`);
+    const written = sent.map((x) => x.body.to);
     expect([written.includes(other.phone), written.includes(o.phone)]).toEqual([true, false]);
     await due(o.id);
     await runner.runDue(ORG);
@@ -265,6 +265,22 @@ describe.skipIf(!runDbTests)("automation flows", () => {
     expect(await say(o.phone, "1", asked)).toEqual({ orderId: o.id });
     await runner.runDue(ORG);
     expect([await statusOf(o.id), await statusOf(second.id)]).toEqual(["confirmed", "validated"]);
+  });
+
+  it("words written before an automation asked, or after a colleague wrote, are no answer to it", async () => {
+    await live([CONFIRM], [["t", "next", "q"]]);
+    const o = await order();
+    await event(o.id);
+    await runner.runFor(ORG);
+    const say = (more: object) => runner.reply(ORG, { from: o.phone, text: "1", messageId: `in.${randomUUID()}`, ...more });
+    expect(await say({ writtenAt: new Date(Date.now() - 3_600_000) })).toBeNull();
+    expect(await say({ personWroteAt: new Date(Date.now() + 1_000) })).toEqual({ orderId: o.id });
+    await runner.runDue(ORG);
+    expect(await statusOf(o.id)).toBe("validated");
+    expect((await problems(o.id)).map((p) => p.reason_code)).toEqual(["FLOW_CUSTOMER_ANSWER"]);
+    await say({ writtenAt: new Date() });
+    await runner.runDue(ORG);
+    expect(await statusOf(o.id)).toBe("confirmed");
   });
 
   it("asks for the address and gives the words to a person; the order is not changed", async () => {

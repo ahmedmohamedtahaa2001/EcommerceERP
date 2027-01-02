@@ -167,6 +167,8 @@ const OUTBOX_BASELINE = new Set<string>([
   "cutting/routes.ts",
   "floor/routes.ts",
   "workforce/routes.ts",
+  // The WhatsApp provider's settings and phone session: nothing in the business changes, the audit trail says who did it.
+  "whatsapp/routes.ts",
 ]);
 
 /** Modules with POST routes that do not reference idempotency keys yet. */
@@ -272,6 +274,8 @@ const IDEMPOTENCY_BASELINE = new Set<string>([
   // repeated scan answers "already here"; closing or voiding again returns the
   // sheet as it is. A second open sheet is empty and harmless.
   "warehouse/handover-routes.ts",
+  // WhatsApp: looking, starting and stopping the phone session twice ends the same. Sending is not here.
+  "whatsapp/routes.ts",
 ]);
 
 function collectRouteFiles(dir: string, files: string[] = []): string[] {

@@ -1,5 +1,6 @@
-import { asksToStop } from "@saturn/domain";
-import type { FastifyInstance } from "fastify";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import { recordAudit } from "../../platform/audit/record";
 import type { AuditWriter } from "../../platform/audit/types";
@@ -9,16 +10,19 @@ import {
   requirePrincipal,
   type RequestAuthenticator,
 } from "../../platform/auth/context";
-import type { ConfirmationService } from "../../sales/confirmations/service";
-import { deliveryReports, type MessageLog } from "./message-log";
-import type { MarketingGate } from "./marketing-gate";
-import { inboundWhatsAppTexts, inboundWithoutNumber, verifyMetaSignature } from "./messaging";
 import type { ChannelImportService } from "../../sales/channels/service";
 import { verifyEasyOrders, verifySalla } from "../../sales/channels/mappers";
+import type { InboxService as WebhookInboxService } from "../webhook-inbox/service";
+import type { WhatsAppGateway } from "../whatsapp/gateway";
+import type { WhatsAppInbound } from "../whatsapp/inbound";
 import type { ConnectionService } from "./service";
 import type { TemplateRegistry } from "./templates";
-import { inboundForThreads, type ThreadPort } from "./threads";
 
+const WEBHOOK_BYTES = 8 * 1024 * 1024;
+/** In constant time, whatever the lengths. */
+const sameText = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+const SMALL_BYTES = 1024 * 1024;
+const MAX_PARTS = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -30,20 +34,17 @@ export function registerConnectionRoutes(
   app: FastifyInstance,
   options: {
     connections: ConnectionService;
-    confirmations?: ConfirmationService;
     channels?: ChannelImportService;
-    messageLog?: MessageLog;
-    marketing?: Pick<MarketingGate, "optOut">;
     templates?: TemplateRegistry;
-    /** Asked first: not null when the message belongs to an automation, so nobody else reads it as something else. */
-    automationReply?: (tenantId: string, message: ReturnType<typeof inboundWhatsAppTexts>[number]) => Promise<{ orderId: string | null } | null>;
-    /** Keeps the customers' conversations. */
-    threads?: ThreadPort;
+    gateway: Pick<WhatsAppGateway, "adapter">;
+    inbound: Pick<WhatsAppInbound, "process">;
+    /** The durable webhook inbox. Without it (tests) a webhook is read before it is answered. */
+    inbox?: { store: Pick<WebhookInboxService, "enqueue">; kick: () => void };
     requestAuth: RequestAuthenticator;
     audit: AuditWriter;
   },
 ): void {
-  const { connections, requestAuth, audit } = options;
+  const { connections, gateway, inbound, requestAuth, audit } = options;
   const manage = { preHandler: requirePermission(requestAuth, "settings:write") };
   const changedFields = (body: unknown) =>
     Object.keys(((body ?? {}) as { values?: Record<string, unknown> }).values ?? {});
@@ -177,7 +178,7 @@ export function registerConnectionRoutes(
       reply.status(404);
       return { error: "unknown connection" };
     }
-    if (q["hub.mode"] !== "subscribe" || !conn.secrets.verify_token || q["hub.verify_token"] !== conn.secrets.verify_token) {
+    if (q["hub.mode"] !== "subscribe" || !conn.secrets.verify_token || typeof q["hub.verify_token"] !== "string" || !sameText(q["hub.verify_token"], conn.secrets.verify_token)) {
       reply.status(403);
       return { error: "verify token mismatch" };
     }
@@ -185,12 +186,23 @@ export function registerConnectionRoutes(
     return q["hub.challenge"] ?? "";
   });
 
-  app.post("/v1/webhooks/connections/:id", async (request, reply) => {
+  // Meta's webhooks can be 3 MB, and OpenWA may put a whole picture in one. So
+  // the connection is looked up before the body is read: nobody else gets to send that much.
+  const callers = new WeakMap<FastifyRequest, NonNullable<Awaited<ReturnType<ConnectionService["forWebhook"]>>>>();
+  const known = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const conn = UUID.test(id) ? await connections.forWebhook(id) : null;
-    if (!conn) {
-      reply.status(404);
-      return { error: "unknown connection" };
+    if (!conn) return reply.status(404).send({ error: "unknown connection" });
+    if (!gateway.adapter(conn.provider) && Number(request.headers["content-length"] ?? 0) > SMALL_BYTES) return reply.status(413).send({ error: "too large" });
+    callers.set(request, conn);
+  };
+  app.post("/v1/webhooks/connections/:id", { bodyLimit: WEBHOOK_BYTES, onRequest: known }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const conn = callers.get(request)!;
+    // A body sent without saying its length is measured here.
+    if (!gateway.adapter(conn.provider) && (request.rawBody?.length ?? 0) > SMALL_BYTES) {
+      reply.status(413);
+      return { error: "too large" };
     }
     if (conn.provider === "salla" || conn.provider === "easyorders") {
       const headers = request.headers as Record<string, unknown>;
@@ -219,134 +231,33 @@ export function registerConnectionRoutes(
       // Acknowledge even a failed import: it's kept for retry, so the channel needn't resend.
       return { ok: true, status: imported?.status ?? "ignored" };
     }
-    if (conn.provider !== "whatsapp_cloud") {
+    const adapter = gateway.adapter(conn.provider);
+    if (!adapter) {
       reply.status(202);
       return { ok: true, processed: 0 };
     }
-    if (!verifyMetaSignature(request.rawBody, request.headers["x-hub-signature-256"], conn.secrets.app_secret)) {
+    if (!adapter.verifyWebhook(request.rawBody, request.headers as Record<string, unknown>, conn)) {
       reply.status(401);
       return { error: "invalid signature" };
     }
-    // What became of messages we sent. Kept as the provider's word, in its own table.
-    const reports = deliveryReports(request.body);
-    await options.messageLog?.report(conn.organizationId, reports);
-    let processed = 0;
-    let again = false;
-    // The customer's words are kept before anybody acts on them. A thread that
-    // can't be written stops no answer to an order; Meta brings the message again.
-    const thread = async (what: (threads: ThreadPort) => Promise<void>): Promise<void> => {
-      if (!options.threads) return;
-      try {
-        await what(options.threads);
-      } catch (error) {
-        request.log.warn({ err: error, connectionId: id }, "conversation not written");
-        again = true;
-      }
-    };
-    if (reports.length > 0) await thread((x) => x.reported(conn.organizationId, reports.map((r) => r.messageId)));
-    for (const message of inboundForThreads(request.body, new Date())) await thread((x) => x.received(conn.organizationId, message));
-    for (const message of inboundWhatsAppTexts(request.body)) {
-      const turn = await options.messageLog?.take(conn.organizationId, message.messageId);
-      const readBy = (by: Parameters<ThreadPort["readBy"]>[2]) => thread((x) => x.readBy(conn.organizationId, message.messageId, by));
-      if (turn === "read before") {
-        await thread(async (x) => x.readBefore(conn.organizationId, message.messageId, await options.messageLog?.readerOf(conn.organizationId, message.messageId) ?? null));
-        continue;
-      }
-      // Still in other hands, which may break down: Meta brings it again.
-      if (turn === "being read") { again = true; continue; }
-      const broken = async (error: unknown, what: string) => {
-        request.log.warn({ err: error, connectionId: id }, what);
-        if (await options.messageLog?.unread(conn.organizationId, message.messageId)) again = true;
-        else {
-          await readBy("nobody");
-          await recordAudit(request, audit, { action: "connection.message_unread", objectType: "connection", objectId: id, after: { messageId: message.messageId } },
-            { tenantId: conn.organizationId, actorType: "system", actorId: null });
-        }
-      };
-      // "Stop writing to me" is no answer to a question about an order: nobody else reads it.
-      let stop = false;
-      try {
-        stop = options.marketing !== undefined && !message.choiceId && asksToStop(message.text);
-      } catch (error) {
-        await broken(error, "whatsapp reply not read");
-        continue;
-      }
-      if (options.marketing && stop) {
-        try {
-          const first = await options.marketing.optOut(conn.organizationId, message.from, "whatsapp_reply", message.messageId);
-          await options.confirmations?.leaveOptOut(conn.organizationId, message.from, message.text, message.messageId);
-          await options.messageLog?.taken(conn.organizationId, message.messageId, "opt_out");
-          await readBy("opt_out");
-          processed++;
-          if (first) {
-            await recordAudit(request, audit, { action: "customer.opted_out", objectType: "connection", objectId: id, after: { channel: "whatsapp", purpose: "marketing" } },
-              { tenantId: conn.organizationId, actorType: "system", actorId: null });
-          }
-        } catch (error) {
-          await broken(error, "whatsapp opt-out not saved");
-        }
-        continue;
-      }
-      let forFlow: { orderId: string | null } | null | undefined;
-      try {
-        forFlow = await options.automationReply?.(conn.organizationId, message);
-      } catch (error) {
-        // Never read as an answer to the usual question instead: it may be about something else.
-        await broken(error, "whatsapp reply not given to the automation");
-        continue;
-      }
-      if (forFlow) {
-        processed++;
-        await options.messageLog?.taken(conn.organizationId, message.messageId, "flow");
-        await readBy("flow");
-        if (forFlow.orderId) {
-          await recordAudit(
-            request,
-            audit,
-            { action: "flow.customer_replied", objectType: "order", objectId: forFlow.orderId, after: { channel: "whatsapp", button: message.choiceId !== undefined } },
-            { tenantId: conn.organizationId, actorType: "system", actorId: null },
-          );
-        }
-        continue;
-      }
-      let result: Awaited<ReturnType<ConfirmationService["replyFromPhone"]>> | undefined;
-      try {
-        result = await options.confirmations?.replyFromPhone(conn.organizationId, message.from, message.text, message);
-      } catch (error) {
-        const status = (error as { statusCode?: number }).statusCode;
-        if (status === undefined || status >= 500) { await broken(error, "whatsapp reply not applied"); continue; }
-        // Refused for a reason that will not change.
-        request.log.warn({ err: error, connectionId: id }, "whatsapp reply not applied");
-      }
-      const reader = result?.understood ? "confirmation" as const : "nobody" as const;
-      await options.messageLog?.taken(conn.organizationId, message.messageId, reader);
-      await readBy(reader);
-      if (result) {
-        processed++;
-        await recordAudit(
-          request,
-          audit,
-          {
-            action: "confirmation.customer_replied",
-            objectType: "cod_task",
-            objectId: result.taskId,
-            after: { channel: "whatsapp", understood: result.understood, outcome: result.outcome },
-          },
-          { tenantId: conn.organizationId, actorType: "system", actorId: null },
-        );
-      }
+    const news = adapter.read(request.body, conn, new Date());
+    // Meta promises at most 1,000 in one. More would keep everybody else's messages waiting.
+    if (news.reports.length + news.messages.length > MAX_PARTS) {
+      reply.status(413);
+      return { error: "too many parts" };
     }
-    for (const message of inboundWithoutNumber(request.body)) {
-      const turn = await options.messageLog?.take(conn.organizationId, message.messageId);
-      if (turn === "read before") continue;
-      if (turn === "being read") { again = true; continue; }
-      // On the record without the words: a person can open WhatsApp and read them.
-      await recordAudit(request, audit, {
-        action: "connection.message_without_number", objectType: "connection", objectId: id,
-        after: { messageId: message.messageId, askedToStop: message.text !== null && asksToStop(message.text) },
-      }, { tenantId: conn.organizationId, actorType: "system", actorId: null });
-      await options.messageLog?.taken(conn.organizationId, message.messageId);
+    const work = { tenantId: conn.organizationId, connectionId: id, provider: adapter.id, numbered: !adapter.capabilities.choices };
+    if (options.inbox) {
+      // Kept first, answered at once, read afterwards (`storedWebhook`): a provider that waits brings everything again.
+      await options.inbox.store.enqueue(conn.organizationId, {
+        provider: "whatsapp", topic: adapter.id, // Two connections of one business may get the very same words, and only one of them is meant.
+        deliveryId: `${id}:${adapter.deliveryKey(request.rawBody ?? "", request.body)}`, externalResourceId: id,
+        payload: { connectionId: id, body: adapter.trim(request.body) },
+      });
+      options.inbox.kick();
+      return { ok: true };
     }
+    const { processed, again } = await inbound.process(work, news);
     if (again) {
       reply.status(503);
       return { error: "not read yet" };

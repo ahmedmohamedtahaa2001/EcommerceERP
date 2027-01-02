@@ -97,7 +97,13 @@ import { DEFAULT_QUEUE_RULES, queueRulesProblem } from "@saturn/domain";
 import { ASK_BY_MESSAGE } from "./contexts/sales/confirmations/routes";
 import { ConfirmationService } from "./contexts/sales/confirmations/service";
 import { TemplateRegistry } from "./contexts/integration/connections/templates";
-import { customerFile } from "./contexts/integration/connections/threads";
+import { flowReply } from "./operations/register";
+import { customerFile } from "./contexts/integration/whatsapp/customer-file";
+import { WhatsAppGateway } from "./contexts/integration/whatsapp/gateway";
+import { storedWebhook, WhatsAppInbound } from "./contexts/integration/whatsapp/inbound";
+import { WhatsAppMonitor } from "./contexts/integration/whatsapp/monitor";
+import { MessageOutbox } from "./contexts/integration/whatsapp/outbox";
+import { TypedChoices } from "./contexts/integration/whatsapp/typed-choices";
 import { MessageLog } from "./contexts/integration/connections/message-log";
 import { MarketingGate } from "./contexts/integration/connections/marketing-gate";
 import { OrgMessenger } from "./contexts/integration/connections/messaging";
@@ -203,7 +209,8 @@ import { backgroundJobs } from "./operations/background-jobs";
 export function buildFullApp(
   pool: Pool,
   redis: Redis,
-  options: BuildAppOptions = {},
+  /** `storeWebhooks`: also in a test, webhooks are stored first and read by the workers, as in production. */
+  options: BuildAppOptions & { storeWebhooks?: boolean } = {},
   /**
    * Long-lived connections (the LISTEN connection, sync advisory locks).
    * Kept apart so they never starve request traffic; defaults to `pool`.
@@ -313,7 +320,12 @@ export function buildFullApp(
   const marketingGate = new MarketingGate(pool);
   const catalogChanges = new CatalogChangeService(pool);
   const threads = new ThreadKeeper({ pool, clock: systemClock, changed: (tenantId) => events.changed(tenantId, "conversations", null) });
-  const messenger = new OrgMessenger(connections, undefined, messageLog, marketingGate, threads);
+  const settings = new TenantSettingsService(pool);
+  // Who carries WhatsApp messages is the business's choice; modules only know the messenger and the outbox.
+  const whatsappGateway = new WhatsAppGateway({ connections, settings });
+  const typedChoices = new TypedChoices(pool);
+  const messenger = new OrgMessenger(connections, undefined, messageLog, marketingGate, threads, { gateway: whatsappGateway, choices: typedChoices });
+  const messageOutbox = new MessageOutbox({ pool, messenger, clock: systemClock });
   const orderValidation = new OrderValidationService({
     onValidated: async (tenantId, order) => {
       if (order.payment.method === "cod" && confirmations) {
@@ -354,7 +366,6 @@ export function buildFullApp(
   };
 
   // Stateless services shared by every consumer (one instance each).
-  const settings = new TenantSettingsService(pool);
   const cash = new CashService(pool);
   const supplierAccounts = new SupplierAccountService(pool, cash);
   const finance = new FinanceService(pool);
@@ -606,6 +617,14 @@ export function buildFullApp(
   // Durable webhook inbox: Shopify order and Bosta status webhooks are stored
   // once and answered at once; this worker processes them with retries.
   const webhookInbox = new WebhookInboxService(pool);
+  const whatsappInbound: WhatsAppInbound = new WhatsAppInbound({
+    audit, connections, messageLog, marketing: marketingGate, threads, outbox: messageOutbox, choices: typedChoices, confirmations: confirmations!,
+    automationReply: flowReply(flowRunner), log: { warn: (o, m) => app.log.warn(o, m) },
+    // A test must never look at a real provider.
+    ...(testing ? {} : { lookAgain: (tenantId, provider) => whatsappMonitor.soon(tenantId, provider, (error) => app.log.warn({ err: error, tenantId }, "could not look at the WhatsApp connection")) }),
+  });
+  const whatsappMonitor: WhatsAppMonitor = new WhatsAppMonitor({ pool, gateway: whatsappGateway, inbound: whatsappInbound, audit, clock: systemClock });
+  const whatsappWebhook = storedWebhook({ connections, gateway: whatsappGateway, inbound: whatsappInbound });
   const inboxWorker = new InboxWorker(
     webhookInbox,
     {
@@ -641,11 +660,18 @@ export function buildFullApp(
         if (outcome === "applied") events.changed(event.organizationId, "shipments", null);
       },
     },
+    { only: ["shopify", "bosta"] },
   );
+  // Customers' messages have a lane of their own: they never hold up orders, nor orders them.
+  const whatsappWorker = new InboxWorker(webhookInbox, { "whatsapp:whatsapp_cloud": whatsappWebhook, "whatsapp:whatsapp_openwa": whatsappWebhook }, { only: ["whatsapp"] });
+  // Before going back to a program that can't read stored WhatsApp webhooks (it would throw them away): switch storing off, wait until none waits.
+  const readAtOnce = testing && options.storeWebhooks !== true;
+  const store = process.env.WHATSAPP_INBOX_DISABLED !== "1";
+  const kickInbox = () => { inboxWorker.kick(); whatsappWorker.kick(); };
   const app = buildApp({
     ...options,
     // Unit and DB tests keep the in-request path; the inbox has its own tests.
-    ...(testing ? {} : { webhookInbox: { service: webhookInbox, kick: () => inboxWorker.kick() } }),
+    ...(readAtOnce ? {} : { webhookInbox: { service: webhookInbox, kick: kickInbox } }),
     integrationHealth: new IntegrationHealthService(pool),
     integrationHealthCenter: new IntegrationHealthCenterService({
       pool,
@@ -755,6 +781,8 @@ export function buildFullApp(
       recipes,
       automation: { flows, why: new FlowWhy(pool), offers: new OfferService(pool), tagRules, runner: flowRunner, canReach: (tenantId) => messenger.hasWhatsApp(tenantId) },
       messageLog,
+      whatsapp: { gateway: whatsappGateway, monitor: whatsappMonitor, outbox: messageOutbox, inbound: whatsappInbound },
+      ...(readAtOnce || !store ? {} : { webhookInbox: { store: webhookInbox, kick: kickInbox } }),
       marketing: marketingGate,
       teamNotices,
       messageRules,
@@ -790,7 +818,7 @@ export function buildFullApp(
     pool,
     lock: sharedJobLock(controlPool),
     log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
-    jobs: backgroundJobs({ eventLog, threads, callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
+    jobs: backgroundJobs({ outbox: messageOutbox, whatsapp: whatsappMonitor, typedChoices, eventLog, threads, callQueue, webhookWatch, bosta, confirmations: confirmations!, leads, reservations, recipes, flowRunner, tagRules, catalogChanges, digest, alertWatch, cartRecovery, teamNotices, messageRules, notifications }, async () => (await pruneItemProblems(pool)) + (await jobs.clean())),
   });
   if (process.env.NODE_ENV !== "test") {
     app.addHook("onReady", async () => jobs.start());
@@ -800,9 +828,11 @@ export function buildFullApp(
     });
   }
   if (process.env.NODE_ENV !== "test") {
-    inboxWorker.setLogger(app.log);
-    app.addHook("onReady", async () => inboxWorker.start());
-    app.addHook("onClose", async () => inboxWorker.stop());
+    for (const worker of [inboxWorker, whatsappWorker]) {
+      worker.setLogger(app.log);
+      app.addHook("onReady", async () => worker.start());
+      app.addHook("onClose", async () => worker.stop());
+    }
     syncScheduler.setLogger(app.log);
     app.addHook("onReady", async () => {
       await events.start();

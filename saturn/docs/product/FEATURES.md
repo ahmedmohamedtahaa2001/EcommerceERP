@@ -619,7 +619,7 @@ code.
 
 ### Credentials and API keys
 **What it is:** one screen where the owner connects:
-- WhatsApp Business and SMS;
+- WhatsApp, through Meta's official service or your own OpenWA gateway (you choose which one carries the messages), and SMS;
 - email (SMTP) and Telegram;
 - Paymob;
 - Salla and EasyOrders;

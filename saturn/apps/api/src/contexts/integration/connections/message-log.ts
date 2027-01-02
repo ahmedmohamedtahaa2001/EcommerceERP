@@ -25,10 +25,12 @@ const rank = (column: string) => RANK.replace("%", column);
 export class MessageLog {
   constructor(private readonly pool: Pool) {}
 
-  async accepted(tenantId: string, channel: "whatsapp" | "sms", messageId: string): Promise<void> {
+  async accepted(tenantId: string, channel: "whatsapp" | "sms", messageId: string, provider: string | null = null): Promise<void> {
     await runAsServer(() => this.pool.query(
-      `insert into message_deliveries (organization_id, channel, provider_message_id) values ($1, $2, $3) on conflict do nothing`,
-      [tenantId, channel, messageId]));
+      // A report that overtook this row did not know who sent it.
+      `insert into message_deliveries as d (organization_id, channel, provider_message_id, provider) values ($1, $2, $3, $4)
+       on conflict (organization_id, channel, provider_message_id) do update set provider = excluded.provider where d.provider is null`,
+      [tenantId, channel, messageId, provider]));
   }
 
   /**
@@ -67,16 +69,16 @@ export class MessageLog {
   }
 
   /** A report can overtake our own row, so it may create it. Returns how many reports changed something. */
-  async report(tenantId: string, updates: DeliveryUpdate[]): Promise<number> {
+  async report(tenantId: string, updates: DeliveryUpdate[], provider: string | null = null): Promise<number> {
     let changed = 0;
     for (const u of updates) {
       const r = await runAsServer(() => this.pool.query(
-        `insert into message_deliveries as d (organization_id, channel, provider_message_id, status, error_code, error_detail)
-         values ($1, 'whatsapp', $2, $3, $4, $5)
+        `insert into message_deliveries as d (organization_id, channel, provider_message_id, status, error_code, error_detail, provider)
+         values ($1, 'whatsapp', $2, $3, $4, $5, $6)
          on conflict (organization_id, channel, provider_message_id) do update
             set status = excluded.status, error_code = excluded.error_code, error_detail = excluded.error_detail, updated_at = now()
           where ${rank("excluded.status")} > ${rank("d.status")}`,
-        [tenantId, u.messageId.slice(0, 300), u.status, u.errorCode, u.errorDetail]));
+        [tenantId, u.messageId.slice(0, 300), u.status, u.errorCode, u.errorDetail, provider]));
       changed += r.rowCount ?? 0;
     }
     return changed;

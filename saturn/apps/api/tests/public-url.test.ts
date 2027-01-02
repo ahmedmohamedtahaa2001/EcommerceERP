@@ -42,6 +42,18 @@ describe("isPrivateAddress", () => {
     expect(isPrivateAddress("172.20.1.1")).toBe(true);
     expect(isPrivateAddress("100.64.0.1")).toBe(true);
     expect(isPrivateAddress("::ffff:127.0.0.1")).toBe(true);
+    // The same addresses as Node writes them in a URL, and other ways to hide one.
+    for (const ip of ["::ffff:7f00:1", "0:0:0:0:0:ffff:a9fe:a9fe", "64:ff9b::a00:1", "::7f00:1", "::1", "::", "fd00::1", "fe80::1", "febf::1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["2606:4700:4700::1111", "::ffff:8.8.8.8"]) expect(isPrivateAddress(ip), ip).toBe(false);
     expect(isPrivateAddress("8.8.8.8")).toBe(false);
   });
+});
+
+it("refuses a private IPv4 address written as IPv6", async () => {
+  await expect(assertPublicUrl("https://[::ffff:127.0.0.1]/", { production: true })).rejects.toThrow(UnsafeUrlError);
+});
+
+it("old ways of writing an inside address in IPv6 are refused", () => {
+  for (const ip of ["2002:7f00:1::", "::ffff:0:7f00:1", "64:ff9b:1::a00:1", "fec0::1", "ff02::1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+  expect(isPrivateAddress("2a00:1450:4006::1")).toBe(false);
 });

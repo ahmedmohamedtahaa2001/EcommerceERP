@@ -24,6 +24,8 @@ const NOT_LIVE = new Set([
   "governorates",
   "api-keys",
   "connections",
+  // The code that links a phone: only the open dialog asks for it.
+  "whatsapp-qr",
   // Read live from Bosta's API: refreshed by hand, never on every change.
   "bosta-deliveries",
 ]);
@@ -73,6 +75,10 @@ const ISOLATED: ReadonlyArray<{ keys: (key: string) => boolean; areas: ReadonlyS
   {
     keys: (k) => k === "conversations",
     areas: new Set(["conversations", "tickets", "support", "inbox", "customers", "orders"]),
+  },
+  {
+    keys: (k) => k === "whatsapp",
+    areas: new Set(["whatsapp", "connections"]),
   },
   {
     keys: (k) => k === "leads" || k === "lead-scorecards",

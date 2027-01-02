@@ -43,8 +43,8 @@ export function failureText(m: Pick<ConversationMessage, "state" | "errorCode">,
 
 /** What may be written now. */
 export type Writing = "free" | "template" | "nothing";
-export const writingOf = (c: Pick<ConversationDetail, "freeUntil" | "canReceive" | "whatsappConnected">, now: number): Writing =>
-  !c.canReceive || !c.whatsappConnected ? "nothing" : c.freeUntil && new Date(c.freeUntil).getTime() > now ? "free" : "template";
+export const writingOf = (c: Pick<ConversationDetail, "freeUntil" | "freeAlways" | "canReceive" | "whatsappConnected">, now: number): Writing =>
+  !c.canReceive || !c.whatsappConnected ? "nothing" : c.freeAlways || (c.freeUntil && new Date(c.freeUntil).getTime() > now) ? "free" : "template";
 
 /** A template's words as the customer will read them; an empty value stays visible. */
 export const filled = (body: string, params: readonly string[]): string =>

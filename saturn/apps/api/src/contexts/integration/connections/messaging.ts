@@ -1,17 +1,24 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
-import { defaultProviderFetch, type ProviderFetch } from "./providers";
+import { choicesOf, compose, international } from "../whatsapp/compose";
+import { failureOf, MessagingError, noAnswer, type SendFailure } from "../whatsapp/errors";
+import { type ActiveWhatsApp, WhatsAppGateway } from "../whatsapp/gateway";
+import type { TypedChoices } from "../whatsapp/typed-choices";
+import type { Capabilities, MediaKind, WhatsAppProviderId } from "../whatsapp/types";
 import type { MarketingGate } from "./marketing-gate";
-import { graphUrl } from "./meta-api";
 import type { MessageLog } from "./message-log";
+import { defaultProviderFetch, type ProviderFetch } from "./providers";
 import type { ConnectionService, Credentials } from "./service";
 import { smtpTransport } from "./service";
 import type { ThreadPort } from "./threads";
 import { redactSecrets } from "./vault";
 
+// The senders' own words for what went wrong, and what Meta's webhooks say: kept together here for everyone who sends.
+export { failureOf, MessagingError, type SendFailure } from "../whatsapp/errors";
+export { inboundWhatsAppTexts, inboundWithoutNumber, type InboundText, verifyMetaSignature } from "../whatsapp/meta/webhook";
+
 /**
  * Sends messages through the business's own connected accounts:
- * WhatsApp Cloud API first, Twilio SMS as fallback, and — when nothing is
+ * WhatsApp first (through whichever provider the business uses, see
+ * `integration/whatsapp`), Twilio SMS as fallback, and — when nothing is
  * connected — a simulated send that is recorded but reaches no one (the
  * screen says so, instead of pretending).
  */
@@ -52,28 +59,18 @@ export interface OutboundMessage {
   imageUrl?: string;
   /** Use this channel or none; absent: WhatsApp, and SMS when WhatsApp does not take it. */
   only?: "whatsapp" | "sms";
+  /** Another file, with the text under it (WhatsApp only; a public https address). */
+  media?: { kind: MediaKind; url: string; filename?: string };
+  /** The provider's number of the customer's message this one answers. */
+  replyTo?: string;
   /** Whoever sends it keeps it in the customer's thread already. */
   inThread?: true;
-}
-
-/**
- * What a failed send means for trying again:
- *  - `temporary`: the provider clearly did not take it, and may take it later;
- *  - `refused`: it said no to this message, and will say no again;
- *  - `account`: it takes nothing from this account or template until someone
- *    fixes it (expired access, paused template). Nothing was sent, and it is
- *    not this customer's fault, so messages wait instead of being given up;
- *  - `uncertain`: no clear answer. It may have been sent, so it must not be
- *    sent again by itself.
- */
-export type SendFailure = "temporary" | "refused" | "account" | "uncertain";
-
-export class MessagingError extends Error {
-  readonly statusCode = 502;
-  readonly code = "provider-failed";
-  constructor(message: string, readonly failure: SendFailure = "refused", readonly providerCode: string | null = null) {
-    super(message);
-  }
+  /** Names this message for good (a UUID). Only whoever keeps it on record should give one. */
+  key?: string;
+  /** Only from this very sender (`whatsapp().sender`): an unclear send may be repeated nowhere else. */
+  from?: string;
+  /** The caller will try an unclear send again with the same key, and tells the thread itself how it ended. */
+  willRepeat?: true;
 }
 
 /**
@@ -97,18 +94,11 @@ export const MAX_TRIES = RETRY_MINUTES.length + 1;
 /** Null: that was the last try. */
 export const retryAfterMinutes = (tries: number): number | null => RETRY_MINUTES[tries - 1] ?? null;
 
-export const failureOf = (error: unknown): SendFailure => (error instanceof MessagingError ? error.failure : "uncertain");
-
-/** Meta's codes for limits and outages that pass. 131048 (too many people blocked us) is not one: sending more makes it worse. */
-const META_TEMPORARY = new Set([4, 80007, 130429, 131000, 131016, 131056, 131057]);
-/** Access, account and template problems: the same for every customer. */
-const META_ACCOUNT = new Set([0, 3, 10, 190, 368, 131005, 131031, 131042, 131045, 131048, 132001, 132007, 132015, 132016, 133010]);
+/** A failure of the SMS account, not of WhatsApp. */
+export const fromSms = (error: unknown): boolean => error instanceof MessagingError && error.message.startsWith("SMS");
 /** Wait this long before trying an account again. */
 export const ACCOUNT_WAIT_MINUTES = 60;
-/** The connection was never made, so nothing was sent. */
-const NOT_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
-
-/** "+20 101-234-5678" → "201012345678" (Meta and Twilio formats). */
+/** "+20 101-234-5678" → "201012345678" (to compare numbers). */
 export const digitsOnly = (phone: string) => phone.replace(/\D/g, "");
 
 export class OrgMessenger {
@@ -121,39 +111,54 @@ export class OrgMessenger {
     private readonly log?: Pick<MessageLog, "accepted">,
     private readonly gate?: Pick<MarketingGate, "take" | "giveBack">,
     private readonly threads?: Pick<ThreadPort, "sent">,
-  ) {}
+    more: { gateway?: WhatsAppGateway; choices?: Pick<TypedChoices, "ask" | "asked" | "notAsked">; sleep?: (ms: number) => Promise<void> } = {},
+  ) {
+    this.gateway = more.gateway ?? new WhatsAppGateway({ connections, fetch });
+    this.choices = more.choices;
+    this.sleep = more.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
+  }
+
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly nextTurn = new Map<string, number>();
+  /** An ordinary WhatsApp number that writes too fast is blocked: whoever sends through it, one after another. Per server. */
+  private async turn(connectionId: string, gapMs: number): Promise<void> {
+    if (gapMs <= 0) return;
+    const now = Date.now();
+    const at = Math.max(now, this.nextTurn.get(connectionId) ?? 0);
+    this.nextTurn.set(connectionId, at + gapMs);
+    if (at > now) await this.sleep(at - now);
+  }
+
+  private readonly gateway: WhatsAppGateway;
+  private readonly choices: Pick<TypedChoices, "ask" | "asked" | "notAsked"> | undefined;
 
   /** A provider call whose failure says whether trying again is safe. */
   private async call(
     who: string, url: string, init: RequestInit, creds: Credentials,
-    read: (body: Record<string, unknown>) => { code?: number | undefined; text?: string | undefined },
+    read: (body: Record<string, unknown>) => string | undefined,
   ): Promise<Record<string, unknown>> {
     let res: Response;
     try {
       res = await this.fetch(url, init);
     } catch (error) {
-      const e = error as Error & { code?: string; cause?: { code?: string } };
-      const code = e.cause?.code ?? e.code ?? null;
-      const never = code !== null && NOT_CONNECTED.has(code);
-      throw new MessagingError(redactSecrets(`${who} did not answer: ${e.message}`, creds.secrets), never ? "temporary" : "uncertain", code);
+      const none = noAnswer(error);
+      throw new MessagingError(redactSecrets(`${who} did not answer: ${none.text}`, creds.secrets), none.failure, none.code);
     }
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (res.ok && body !== null) return body;
     if (res.ok) throw new MessagingError(`${who} gave an answer that can't be read.`, "uncertain");
-    const error = body === null ? {} : read(body);
+    const text = body === null ? undefined : read(body);
     const failure: SendFailure =
-      res.status === 429 || (error.code !== undefined && META_TEMPORARY.has(error.code)) ? "temporary"
-        : res.status === 401 || res.status === 403 || (error.code !== undefined && META_ACCOUNT.has(error.code)) ? "account"
-        : res.status < 500 ? "refused"
-          // Its own error text means it did not take the message; a bare 502 or 504 says nothing.
-          : error.text !== undefined ? "temporary" : "uncertain";
-    throw new MessagingError(redactSecrets(`${who} refused the message: ${error.text ?? res.status}`, creds.secrets), failure, error.code === undefined ? String(res.status) : String(error.code));
+      res.status === 429 ? "temporary" : res.status === 401 || res.status === 403 ? "account" : res.status < 500 ? "refused"
+        // Its own error text means it did not take the message; a bare 502 or 504 says nothing.
+        : text !== undefined ? "temporary" : "uncertain";
+    throw new MessagingError(redactSecrets(`${who} refused the message: ${text ?? res.status}`, creds.secrets), failure, String(res.status));
   }
 
   /** The message is out: a log that can't be written must not make it look failed. */
-  private async taken(tenantId: string, channel: "whatsapp" | "sms", id: unknown): Promise<SendResult> {
+  private async taken(tenantId: string, channel: "whatsapp" | "sms", id: unknown, provider: WhatsAppProviderId | "twilio_sms"): Promise<SendResult> {
     if (typeof id !== "string" || id === "") throw new MessagingError("The provider answered without a message number.", "uncertain");
-    await this.log?.accepted(tenantId, channel, id).catch(() => undefined);
+    await this.log?.accepted(tenantId, channel, id, provider).catch(() => undefined);
     return { channel, providerMessageId: id };
   }
 
@@ -169,9 +174,15 @@ export class OrgMessenger {
       return sent;
     } catch (error) {
       // Perhaps the customer has it: whoever reads the thread must know.
-      if (failureOf(error) === "uncertain") await told(error instanceof MessagingError && error.message.startsWith("SMS") ? "sms" : "whatsapp", null);
+      // An SMS has no name at its provider, so it is never repeated.
+      if (failureOf(error) === "uncertain" && (!message.willRepeat || fromSms(error))) await told(fromSms(error) ? "sms" : "whatsapp", null);
       throw error;
     }
+  }
+
+  /** An unclear send that will not be tried again: whoever reads the thread must know. */
+  perhapsSent(tenantId: string, message: OutboundMessage): Promise<void> {
+    return this.tellThread(tenantId, message, "whatsapp", null);
   }
 
   /** The customer's thread shows what SATURN wrote. It is out either way: a thread that can't be written must not make it look failed. */
@@ -202,12 +213,17 @@ export class OrgMessenger {
   }
 
   private async deliver(tenantId: string, message: OutboundMessage): Promise<SendResult> {
-    const whatsapp = message.only === "sms" ? null : await this.connections.credentialsFor(tenantId, "whatsapp_cloud");
+    const whatsapp = message.only === "sms" ? null : await this.gateway.active(tenantId);
+    if (message.from && whatsapp?.sender !== message.from) throw new MessagingError("The WhatsApp connection was changed meanwhile.", "account", "sender-changed");
     if (whatsapp) {
       try {
+        // The last look found a gateway nobody can send through: unclear failures one by one would hand every order to a person. A person's own message is tried.
+        if (whatsapp.adapter.capabilities.session && !message.inThread && (await this.connections.cannotSend(tenantId, whatsapp.account.connectionId))) {
+          throw new MessagingError("WhatsApp is not connected right now (see Connections).", "account", "gateway-down");
+        }
         return await this.sendWhatsApp(tenantId, whatsapp, message);
       } catch (error) {
-        await this.connections.reportFailure(tenantId, whatsapp.connectionId, redactSecrets((error as Error).message, whatsapp.secrets));
+        await this.blame(tenantId, whatsapp.account, error);
         // Perhaps it did arrive on WhatsApp: an SMS too would be the same message twice.
         if (failureOf(error) === "uncertain" || message.only === "whatsapp") throw error;
         const sms = await this.connections.credentialsFor(tenantId, "twilio_sms");
@@ -219,7 +235,7 @@ export class OrgMessenger {
       try {
         return await this.sendSms(tenantId, sms, message);
       } catch (error) {
-        await this.connections.reportFailure(tenantId, sms.connectionId, redactSecrets((error as Error).message, sms.secrets));
+        await this.blame(tenantId, sms, error);
         throw error;
       }
     }
@@ -227,21 +243,34 @@ export class OrgMessenger {
     return { channel: "simulated", providerMessageId: null };
   }
 
+  /** One customer's wrong number says nothing about the connection; only a problem of the account does. */
+  private async blame(tenantId: string, account: Credentials, error: unknown): Promise<void> {
+    if (failureOf(error) === "account" && !(error instanceof MessagingError && error.providerCode === "gateway-down")) await this.connections.reportFailure(tenantId, account.connectionId, redactSecrets((error as Error).message, account.secrets));
+  }
+
   /** Whether a real WhatsApp or SMS account is connected (otherwise sends are simulated). */
   async canReach(tenantId: string): Promise<boolean> {
-    return (
-      (await this.connections.credentialsFor(tenantId, "whatsapp_cloud")) !== null ||
-      (await this.connections.credentialsFor(tenantId, "twilio_sms")) !== null
-    );
+    return (await this.hasWhatsApp(tenantId)) || (await this.connections.credentialsFor(tenantId, "twilio_sms")) !== null;
   }
 
   async hasWhatsApp(tenantId: string): Promise<boolean> {
-    return (await this.connections.credentialsFor(tenantId, "whatsapp_cloud")) !== null;
+    return (await this.gateway.active(tenantId)) !== null;
   }
 
-  /** Whether an approved template's name is entered for this use ("cart_recovery_template"). */
+  async hasSms(tenantId: string): Promise<boolean> {
+    return (await this.connections.credentialsFor(tenantId, "twilio_sms")) !== null;
+  }
+
+  /** Who carries WhatsApp messages now and what it can do; null: nobody. Modules ask what it can do, never who it is. */
+  async whatsapp(tenantId: string): Promise<{ provider: WhatsAppProviderId; sender: string; can: Capabilities } | null> {
+    const now = await this.gateway.active(tenantId);
+    return now && { provider: now.adapter.id, sender: now.sender, can: now.adapter.capabilities };
+  }
+
+  /** Whether this use ("cart_recovery_template") has what it needs: an approved template's name, or a provider that knows no templates. */
   async hasTemplate(tenantId: string, key: string): Promise<boolean> {
-    return !!(await this.connections.credentialsFor(tenantId, "whatsapp_cloud"))?.config[key]?.trim();
+    const now = await this.gateway.active(tenantId);
+    return now !== null && (!now.adapter.capabilities.templates || !!now.account.config[key]?.trim());
   }
 
   async canAlertTeam(tenantId: string): Promise<boolean> {
@@ -262,7 +291,7 @@ export class OrgMessenger {
           body: JSON.stringify({ chat_id: tg.config.chat_id, text: text.slice(0, 4000), disable_web_page_preview: true }),
         },
         tg,
-        (b) => ({ text: b.description as string | undefined }),
+        (b) => b.description as string | undefined,
       );
       return true;
     } catch (error) {
@@ -298,77 +327,23 @@ export class OrgMessenger {
     }
   }
 
-  private async sendWhatsApp(tenantId: string, creds: Credentials, message: OutboundMessage): Promise<SendResult> {
-    const template = message.templateName ?? creds.config[message.templateConfigKey ?? "confirmation_template"];
-    const payload =
-      template && message.templateParams
-        ? {
-            messaging_product: "whatsapp",
-            to: digitsOnly(message.to),
-            type: "template",
-            template: {
-              name: template,
-              language: { code: creds.config.template_language || "ar" },
-              components: [
-                {
-                  type: "body",
-                  parameters: message.templateParams.map((text) => ({ type: "text", text })),
-                },
-              ],
-            },
-          }
-        : message.list
-          ? {
-              messaging_product: "whatsapp",
-              to: digitsOnly(message.to),
-              type: "interactive",
-              interactive: {
-                type: "list",
-                body: { text: message.body.slice(0, 1024) },
-                action: {
-                  button: message.list.open.slice(0, 20),
-                  sections: [{ rows: message.list.rows.slice(0, 10).map((r) => ({ id: r.id, title: r.title.slice(0, 24) })) }],
-                },
-              },
-            }
-        : message.buttons
-          ? {
-              messaging_product: "whatsapp",
-              to: digitsOnly(message.to),
-              type: "interactive",
-              interactive: {
-                type: "button",
-                body: { text: message.body.slice(0, 1024) },
-                action: {
-                  buttons: message.buttons.slice(0, 3).map((b) => ({
-                    type: "reply",
-                    reply: { id: b.id, title: b.title.slice(0, 20) },
-                  })),
-                },
-              },
-            }
-          : message.imageUrl
-            ? {
-                messaging_product: "whatsapp",
-                to: digitsOnly(message.to),
-                type: "image",
-                image: { link: message.imageUrl, caption: message.body.slice(0, 1024) },
-              }
-          : {
-              messaging_product: "whatsapp",
-              to: digitsOnly(message.to),
-              type: "text",
-              text: { body: message.body, preview_url: false },
-            };
-    const body = await this.call("WhatsApp", graphUrl(creds.config.phone_number_id ?? "", "messages"), {
-      method: "POST",
-      headers: { authorization: `Bearer ${creds.secrets.access_token}`, "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    }, creds, (b) => {
-      const error = b.error as { message?: string; code?: number } | undefined;
-      return { code: error?.code, text: error?.message };
-    });
-    return this.taken(tenantId, "whatsapp", (body.messages as { id?: unknown }[] | undefined)?.[0]?.id);
+  private async sendWhatsApp(tenantId: string, { adapter, account }: ActiveWhatsApp, message: OutboundMessage): Promise<SendResult> {
+    const content = compose(message, account.config, adapter.capabilities);
+    const to = international(message.to);
+    const choices = choicesOf(message);
+    await this.turn(account.connectionId, adapter.capabilities.gapMs);
+    // Written as numbered lines: what the numbers stand for is kept, so the answer comes back as a tap.
+    const asked = content.kind === "text" && choices.length > 0 ? await this.choices?.ask(tenantId, to, choices) : undefined;
+    try {
+      const { messageId } = await adapter.send(account, {
+        to, content, ...(message.replyTo ? { replyTo: message.replyTo } : {}), ...(message.key ? { key: message.key } : {}),
+      });
+      if (asked) await this.choices?.asked(asked, messageId).catch(() => undefined);
+      return await this.taken(tenantId, "whatsapp", messageId, adapter.id);
+    } catch (error) {
+      if (asked && failureOf(error) !== "uncertain") await this.choices?.notAsked(asked).catch(() => undefined);
+      throw error;
+    }
   }
 
   private async sendSms(tenantId: string, creds: Credentials, message: OutboundMessage): Promise<SendResult> {
@@ -378,71 +353,7 @@ export class OrgMessenger {
       method: "POST",
       headers: { authorization: `Basic ${auth}`, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ To: message.to, From: creds.config.from_number ?? "", Body: message.body }).toString(),
-    }, creds, (b) => ({ text: b.message as string | undefined }));
-    return this.taken(tenantId, "sms", body.sid);
+    }, creds, (b) => b.message as string | undefined);
+    return this.taken(tenantId, "sms", body.sid, "twilio_sms");
   }
-}
-
-/** Meta signs webhook bodies with the app secret: `sha256=<hex HMAC>`. */
-export function verifyMetaSignature(rawBody: string | undefined, header: unknown, appSecret: string | undefined): boolean {
-  if (!rawBody || typeof header !== "string" || !appSecret || !header.startsWith("sha256=")) return false;
-  const expected = Buffer.from(createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex"));
-  const given = Buffer.from(header.slice(7));
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
-export interface InboundText {
-  from: string;
-  text: string;
-  messageId: string;
-  /** The id we gave the button or list row that was tapped. */
-  choiceId?: string;
-  /** Our message it answers, by the provider's number. */
-  answersTo?: string;
-}
-
-const objects = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : []);
-/** Whatever is not the documented shape is passed over: an error here would make Meta send it again and again. */
-const inboundMessages = (body: unknown) => objects((body as { entry?: unknown } | null | undefined)?.entry)
-  .flatMap((e) => objects(e.changes))
-  .flatMap((c) => objects((c.value as { messages?: unknown } | null | undefined)?.messages));
-
-/**
- * Messages whose writer WhatsApp names by a user id only. Since April 2026 a
- * person may have a username, and then the phone number is left out unless we
- * wrote to them, or they to us, in the last 30 days. They can't be tied to a
- * customer or an order, so nobody acts on them, but they must not vanish.
- */
-export function inboundWithoutNumber(body: unknown): { messageId: string; userId: string | null; text: string | null }[] {
-  return inboundMessages(body)
-    // "system" is WhatsApp telling us about the person (a new number), not the person writing.
-    .filter((m) => typeof m.id === "string" && m.id !== "" && !(typeof m.from === "string" && m.from !== "") && m.type !== "system")
-    .map((m) => {
-      const text = (m.text as { body?: unknown } | undefined)?.body;
-      return { messageId: m.id as string, userId: typeof m.from_user_id === "string" ? m.from_user_id.slice(0, 200) : null, text: typeof text === "string" ? text : null };
-    });
-}
-
-/** Customer messages in a WhatsApp Cloud API webhook (text, button, list replies). */
-export function inboundWhatsAppTexts(body: unknown): InboundText[] {
-  const out: InboundText[] = [];
-  for (const m of inboundMessages(body)) {
-    const interactive = m.interactive as { button_reply?: { id?: string }; list_reply?: { id?: string } } | undefined;
-    const buttonId = interactive?.button_reply?.id ?? interactive?.list_reply?.id;
-    const answersTo = (m.context as { id?: unknown } | undefined)?.id;
-    const text =
-      (/^cod_confirm\b/.test(buttonId ?? "") ? "1" : /^cod_cancel\b/.test(buttonId ?? "") ? "2" : undefined) ??
-      (m.text as { body?: string } | undefined)?.body ??
-      (m.button as { text?: string } | undefined)?.text ??
-      (m.interactive as { button_reply?: { title?: string } } | undefined)?.button_reply?.title ??
-      (m.interactive as { list_reply?: { title?: string } } | undefined)?.list_reply?.title;
-    if (typeof m.from === "string" && m.from !== "" && typeof text === "string" && typeof m.id === "string" && !/\p{Cc}/u.test(m.id)) {
-      out.push({
-        from: m.from, text, messageId: m.id,
-        ...(buttonId ? { choiceId: buttonId } : {}),
-        ...(typeof answersTo === "string" ? { answersTo } : {}),
-      });
-    }
-  }
-  return out;
 }

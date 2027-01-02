@@ -19,6 +19,8 @@ import { PgShipmentStore } from "../src/contexts/fulfillment/shipments/pg-store"
 import { MarketingGate } from "../src/contexts/integration/connections/marketing-gate";
 import { MessageLog } from "../src/contexts/integration/connections/message-log";
 import { OrgMessenger } from "../src/contexts/integration/connections/messaging";
+import { WhatsAppGateway } from "../src/contexts/integration/whatsapp/gateway";
+import { WhatsAppInbound } from "../src/contexts/integration/whatsapp/inbound";
 import { registerConnectionRoutes } from "../src/contexts/integration/connections/routes";
 import { ConnectionService } from "../src/contexts/integration/connections/service";
 import { SecretVault } from "../src/contexts/integration/connections/vault";
@@ -140,7 +142,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
   const taskOf = async (id: string) => (await db.query("select status from cod_tasks where order_id = $1", [id])).rows[0].status as string;
   const problems = async (id: string) => (await db.query("select reason_code from exceptions where order_id = $1 order by created_at", [id])).rows.map((r) => r.reason_code as string);
   const due = (orderId: string) => db.query("update flow_runs set resume_at = now() where order_id = $1", [orderId]);
-  const got = (phone: string) => taken.filter((t) => `+${t.to}` === phone);
+  const got = (phone: string) => taken.filter((t) => t.to === phone);
   const choiceIds = (phone: string) => {
     const { action } = got(phone).at(-1)!.body.interactive;
     return ((action.buttons as { reply: { id: string } }[] | undefined)?.map((b) => b.reply) ?? action.sections[0].rows as { id: string }[]).map((x) => x.id);
@@ -211,9 +213,11 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
       await db.query("insert into variants (organization_id, product_id, sku, price_minor) values ($1, $2, $3, 20000)", [ORG, p, sku]);
     }
     web.addContentTypeParser("application/json", { parseAs: "string" }, (req, body, done) => { (req as { rawBody?: string }).rawBody = body as string; done(null, JSON.parse(body as string)); });
+    const audit = { record: async () => undefined } as never;
     registerConnectionRoutes(web, {
-      connections, confirmations, messageLog, marketing, automationReply: flowReply(runner), requestAuth: { authenticate: async () => null } as never, audit: { record: async () => undefined } as never,
-    } as unknown as Parameters<typeof registerConnectionRoutes>[1]);
+      connections, gateway: new WhatsAppGateway({ connections }), requestAuth: { authenticate: async () => null } as never, audit,
+      inbound: new WhatsAppInbound({ audit, connections, confirmations, messageLog, marketing, automationReply: flowReply(runner) }),
+    });
     await web.ready();
   });
   beforeEach(async () => {
@@ -859,7 +863,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     if (who === "flow first") { await runner.runFor(ORG); await recipes.runFor(ORG); }
     if (who === "recipe first") { await recipes.runFor(ORG); await runner.runFor(ORG); }
     if (who === "at once") await Promise.all([recipes.runFor(ORG), runner.runFor(ORG)]);
-    const heard = () => taken.filter((t) => (team ? t.to === "team" : `+${t.to}` === o.phone));
+    const heard = () => taken.filter((t) => (team ? t.to === "team" : t.to === o.phone));
     expect(heard()).toHaveLength(1);
     // It looked while the automatic message was on its way: it waits to see how that ended.
     if (who === "at once" && (await runOf(o.id))!.status === "waiting") {
@@ -885,7 +889,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
       tag.mockRestore();
     } else await runner.runFor(ORG);
     await recipes.runFor(ORG);
-    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(1);
+    expect(taken.filter((t) => t.to === o.phone)).toHaveLength(1);
   });
 
   it("but another message after a wait is something else, and goes out", async () => {
@@ -897,7 +901,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await recipes.runFor(ORG);
     await due(o.id);
     await runner.runDue(ORG);
-    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(2);
+    expect(taken.filter((t) => t.to === o.phone)).toHaveLength(2);
   });
 
   it("also when the customer confirmed, or the flow began with news the automatic message told", async () => {
@@ -909,7 +913,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await recipes.runFor(ORG);
     await due(o.id);
     await runner.runDue(ORG);
-    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(2);
+    expect(taken.filter((t) => t.to === o.phone)).toHaveLength(2);
 
     await live([node("a", "ask", { question: "choices", text: "Shall we?", minutes: 60, choices: [{ id: "c1", title: "Yes", means: "confirm" }] }), node("w", "wait", { minutes: 120 }), node("m", "message", { text: "Send us your location" }), node("c", "assign")],
       [["t", "next", "a"], ["a", "c1", "w"], ["w", "next", "m"], ["a", "no_response", "c"], ["a", "failed", "c"]], { type: "order_status", is: "validated" });
@@ -922,7 +926,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await due(asked.id);
     await runner.runDue(ORG);
     // The question, the automatic "confirmed", and what the flow says two hours later.
-    expect(taken.filter((t) => `+${t.to}` === asked.phone)).toHaveLength(3);
+    expect(taken.filter((t) => t.to === asked.phone)).toHaveLength(3);
   });
 
   it.each(["they say yes", "the flow confirms"])("a confirmation after a wait is told once: %s", async (how) => {
@@ -943,7 +947,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await runner.runDue(ORG);
     expect((await db.query("select status from orders where id = $1", [o.id])).rows[0].status).toBe("confirmed");
     // The question, if any, and the news once.
-    expect(taken.filter((t) => `+${t.to}` === o.phone)).toHaveLength(asks ? 2 : 1);
+    expect(taken.filter((t) => t.to === o.phone)).toHaveLength(asks ? 2 : 1);
   });
 
   const shippedBoth = async () => {
@@ -1127,7 +1131,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     await event(now.id, "delivered");
     await change(f, drawing([node("m", "message", { text: "Hello" })], [["t", "next", "m"]], { type: "order_status", is: "delivered", oncePerOrder: false }));
     expect((await runner.runFor(ORG)).started).toBe(1);
-    expect(taken.map((t) => `+${t.to}`)).toEqual([now.phone]);
+    expect(taken.map((t) => t.to)).toEqual([now.phone]);
   });
 
   it("an old order that moves today is not written to", async () => {
@@ -1287,6 +1291,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("automation flows, whatever go
     for (const [said, status] of [["1", "confirmed"], ["cancel", "cancelled"]] as const) {
       const o = await order();
       const task = (await db.query("select id from cod_tasks where order_id = $1", [o.id])).rows[0].id as string;
+      await db.query("update cod_tasks set sends = 1, first_sent_at = now(), last_sent_at = now() where id = $1", [task]);
       const messageId = `in.half-${status}`;
       await db.query("insert into inbound_messages (organization_id, message_id) values ($1, $2)", [ORG, messageId]);
       await db.query(`create or replace function zz_half() returns trigger language plpgsql as $$ begin if new.task_id = '${task}' then raise exception 'cut'; end if; return new; end $$`);

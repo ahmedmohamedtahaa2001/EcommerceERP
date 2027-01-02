@@ -5,12 +5,13 @@ import type {
   HealthIssue,
   HealthRun,
   HealthState,
+  InboxDelivery,
   ProviderOverview,
 } from "../../../lib/api/integration-health";
 import { formatDate, formatNumber, formatRelative } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import { Tag, type TagTone } from "../../../components/ui";
-import { HUE } from "../../../components/ui/hue";
+import { HUE, type Hue } from "../../../components/ui/hue";
 
 type T = (key: string, params?: Record<string, string | number>) => string;
 
@@ -119,13 +120,19 @@ export function Count({ value, hidden }: { value: number | null; hidden?: boolea
   return <span className={value > 0 ? "text-alert-dark" : undefined}>{formatNumber(value)}</span>;
 }
 
+const MARK: Partial<Record<string, { hue: Hue; initial: string }>> = {
+  shopify: { hue: "green", initial: "S" },
+  bosta: { hue: "blue", initial: "B" },
+  whatsapp: { hue: "teal", initial: "W" },
+};
+
 /** A small mark for an integration: its initial in a tinted square (no third-party logos are bundled). */
-export function ProviderMark({ provider, size = "md" }: { provider: "shopify" | "bosta"; size?: "md" | "lg" }) {
-  const tint = provider === "shopify" ? `${HUE.green.tint} ${HUE.green.text}` : `${HUE.blue.tint} ${HUE.blue.text}`;
-  const box = size === "lg" ? "h-11 w-11 text-heading6" : "h-9 w-9 text-body1";
+export function ProviderMark({ provider, size = "md" }: { provider: InboxDelivery["provider"]; size?: "sm" | "md" | "lg" }) {
+  const { hue, initial } = MARK[provider] ?? { hue: "violet", initial: "?" };
+  const box = size === "lg" ? "h-11 w-11 text-heading6" : size === "sm" ? "h-6 w-6 text-caption" : "h-9 w-9 text-body1";
   return (
-    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-md font-bold ${tint} ${box}`}>
-      {provider === "shopify" ? "S" : "B"}
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-md font-bold ${HUE[hue].tint} ${HUE[hue].text} ${box}`}>
+      {initial}
     </span>
   );
 }

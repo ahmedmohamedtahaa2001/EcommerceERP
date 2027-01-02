@@ -36,6 +36,9 @@ _Updated 2026-11-16 with everything collected during the audit and the manager-r
   control plus a small VPS). Shopify and Bosta cannot send updates to a
   computer on your desk.
 
+- [ ] **Choose the WhatsApp provider.** Recommended: Meta's official service. OpenWA
+  only with a number you can afford to lose. Setup: `docs/integrations/whatsapp-cloud.md`
+  and `docs/integrations/openwa.md`. Both still need a first try with a spare number.
 - [ ] **Before you publish automation flows that write to customers:** connect
   WhatsApp (Credentials page) and have the message templates approved by Meta.
   Without a template, only customers who wrote in the last 24 hours can be reached.
@@ -135,9 +138,6 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
   `SettingsPage`, `DashboardKpis` and `TrackPage` were rewritten but do not
   compile (40 type errors). I need to know, for each: which roles may see it,
   and which API it should call. Tell me, or send me the intended design.
-- [ ] **4.13 WhatsApp in production.** The WhatsApp channel is still a stub in
-  production wiring. Is WhatsApp needed for launch? If yes, which provider and
-  account (see section 5).
 - [ ] **4.15 Manufacturing: before going live.** The migrations
   `20261214000100_manufacturing_core.sql` and
   `20261215000100_manufacturing_materials.sql` and
@@ -168,7 +168,7 @@ settings endpoint (`PUT /v1/settings/operations/<key>`).
 
 ## 5. Accounts and access (you create these, then give me the details securely)
 
-- [ ] **WhatsApp Business API account** (Meta), if 4.13 is yes.
+- [ ] **WhatsApp Business API account** (Meta), if you choose Meta.
 - [ ] **SMTP account** for email (any provider), for the `SMTP_*` variables above.
 - [ ] **Shopify**: store address (`your-store.myshopify.com`) and the Client ID
   and Client secret from an app created in the Shopify Dev Dashboard and

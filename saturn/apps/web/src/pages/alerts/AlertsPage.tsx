@@ -21,6 +21,7 @@ const WHERE: Record<string, string> = {
   STORE_NOT_SYNCED: "/integrations/health",
   EDITS_NOT_SENT: "/integrations/health",
   OVERSOLD: "/inventory/availability",
+  WHATSAPP_DOWN: "/connections",
   ORDERS_HELD: "/orders/held",
   PROBLEMS_LATE: "/exceptions",
   TICKETS_LATE: "/support",

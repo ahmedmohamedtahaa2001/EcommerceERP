@@ -2,13 +2,16 @@ import type { Pool } from "pg";
 
 import { runAsServer } from "../../../infrastructure/supabase/request-context";
 import { withOrg } from "../../../infrastructure/supabase/with-org";
+import { storable } from "./storable";
 import {
   INBOX_RETENTION_DAYS,
   inboxRetryDelayMs,
   STALE_CLAIM_MS,
   statusAfterInboxFailure,
 } from "./rules";
-import type { InboxEvent, InboxEventInput, InboxProvider, InboxStatus } from "./types";
+import { INBOX_PROVIDERS, type InboxEvent, type InboxEventInput, type InboxProvider, type InboxStatus } from "./types";
+
+const PER_BUSINESS = 5;
 
 interface InboxRow {
   id: string;
@@ -85,7 +88,7 @@ export class InboxService {
             input.deliveryId,
             input.eventId ?? null,
             input.externalResourceId ?? null,
-            JSON.stringify(input.payload ?? null),
+            storable(input.payload ?? null),
           ],
         );
         const id = r.rows[0]?.id ?? null;
@@ -97,21 +100,29 @@ export class InboxService {
   /**
    * Claims up to `limit` due deliveries of any business, oldest first.
    * `for update skip locked` lets several API servers share the work
-   * without two of them taking the same delivery.
+   * without two of them taking the same delivery. At most `PER_BUSINESS` of
+   * one business: a flood at one must not hold up the others.
    */
-  async claim(limit: number): Promise<InboxEvent[]> {
+  async claim(limit: number, providers: readonly InboxProvider[] = INBOX_PROVIDERS): Promise<InboxEvent[]> {
     return runAsServer(async () => {
       const r = await this.pool.query<InboxRow>(
-        `update integration_inbox i
+        `with taken as (update integration_inbox i
             set status = 'processing', claimed_at = now(), attempts = i.attempts + 1
           where i.id in (
-            select id from integration_inbox
-             where status in ('received', 'failed') and next_attempt_at <= now()
-             order by next_attempt_at, received_at
-             for update skip locked
+            select d.id from (select distinct organization_id from integration_inbox
+                               where status in ('received', 'failed') and next_attempt_at <= now() and provider = any($2)) o
+             cross join lateral (
+               select id, next_attempt_at from integration_inbox
+                where organization_id = o.organization_id and status in ('received', 'failed') and next_attempt_at <= now() and provider = any($2)
+                order by next_attempt_at, received_at
+                for update skip locked
+                limit ${PER_BUSINESS}) d
+             order by d.next_attempt_at
              limit $1)
-          returning ${COLUMNS.split(",").map((c) => `i.${c.trim()}`).join(", ")}`,
-        [limit],
+          returning i.*)
+         -- What a customer wrote first is read first; an update gives its rows back in any order.
+         select ${COLUMNS} from taken order by next_attempt_at, received_at, id`,
+        [limit, providers],
       );
       return r.rows.map((row) => toEvent(row));
     });
@@ -120,7 +131,9 @@ export class InboxService {
   async complete(event: InboxEvent): Promise<void> {
     await runAsServer(() =>
       this.pool.query(
-        `update integration_inbox set status = 'processed', processed_at = now(), last_error = null
+        // A customer's words live in their conversation, under its own cleaning rules: no second copy stays here.
+        `update integration_inbox set status = 'processed', processed_at = now(), last_error = null,
+                payload = case when provider = 'whatsapp' then '{}'::jsonb else payload end
           where organization_id = $1 and id = $2`,
         [event.organizationId, event.id],
       ),
@@ -166,7 +179,9 @@ export class InboxService {
     return runAsServer(async () => {
       const r = await this.pool.query(
         `delete from integration_inbox
-          where status = 'processed' and processed_at < now() - ($1::int * interval '1 day')`,
+          where (status = 'processed' and processed_at < now() - ($1::int * interval '1 day'))
+             -- Given up: customers' words are not kept for ever.
+             or (provider = 'whatsapp' and status = 'dead' and received_at < now() - ($1::int * interval '1 day'))`,
         [INBOX_RETENTION_DAYS],
       );
       return r.rowCount ?? 0;
@@ -198,7 +213,7 @@ export class InboxService {
   async counts(tenantId: string): Promise<InboxCounts> {
     return withOrg(this.pool, tenantId, async (client) => {
       const r = await client.query<{
-        waiting: number; failed: number; dead: number; oldest: Date | null; shopify: Date | null; bosta: Date | null;
+        waiting: number; failed: number; dead: number; oldest: Date | null; shopify: Date | null; bosta: Date | null; whatsapp: Date | null;
       }>(
         `select
            (select count(*)::int from integration_inbox where organization_id = $1 and status in ('received', 'processing')) as waiting,
@@ -206,7 +221,8 @@ export class InboxService {
            (select count(*)::int from integration_inbox where organization_id = $1 and status = 'dead') as dead,
            (select min(received_at) from integration_inbox where organization_id = $1 and status in ('received', 'processing', 'failed')) as oldest,
            (select max(received_at) from integration_inbox where organization_id = $1 and provider = 'shopify') as shopify,
-           (select max(received_at) from integration_inbox where organization_id = $1 and provider = 'bosta') as bosta`,
+           (select max(received_at) from integration_inbox where organization_id = $1 and provider = 'bosta') as bosta,
+           (select max(received_at) from integration_inbox where organization_id = $1 and provider = 'whatsapp') as whatsapp`,
         [tenantId],
       );
       const row = r.rows[0]!;
@@ -215,7 +231,7 @@ export class InboxService {
         failed: row.failed,
         dead: row.dead,
         oldestWaitingAt: row.oldest?.toISOString() ?? null,
-        lastReceivedAt: { shopify: row.shopify?.toISOString() ?? null, bosta: row.bosta?.toISOString() ?? null },
+        lastReceivedAt: { shopify: row.shopify?.toISOString() ?? null, bosta: row.bosta?.toISOString() ?? null, whatsapp: row.whatsapp?.toISOString() ?? null },
       };
     });
   }
